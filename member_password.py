@@ -22,20 +22,29 @@ def login(conn, identifier, password, kind="mobile"):
     contact=identifier if isinstance(identifier,str) else ''
     channel='phone'
     contact=auth.normalize(channel,contact) or contact.strip().lower()[:254]
-    keys=[auth.key('password-ip:'+(client_ip.client_ip(request))),auth.key('password-contact:'+contact.strip().lower())]
-    if not sessions.throttle(conn,keys,10,900):return None,auth.failure('Please wait 15 minutes before trying again.',429,'rate_limited')
+    address=client_ip.client_ip(request)
+    backoff_key=auth.key('password-pair:'+str(len(contact))+':'+contact+':'+address)
+    wait=sessions.password_backoff_remaining(conn,backoff_key)
+    if wait:
+        response,status=auth.failure('Please wait before trying again.',429,'rate_limited')
+        response.headers['Retry-After']=str(wait)
+        return None,(response,status)
     a=account_for(conn,identifier)
     value=password if isinstance(password,str) and len(password)<=128 else ''
     valid=check_password_hash((a or {}).get('password_hash') or DUMMY,value)
-    if not a or not a.get('password_hash') or not valid:return None,auth.failure('Phone number or password was not accepted. Use a code to set or reset your password.',400,'invalid_credentials')
+    if not a or not a.get('password_hash') or not valid:
+        sessions.record_password_failure(conn,backoff_key)
+        return None,auth.failure('Phone number or password was not accepted. Use a code to set or reset your password.',400,'invalid_credentials')
     # Recheck under the same lock used by password reset to prevent old-password races.
     with sessions.transaction(conn):
         suffix=' FOR UPDATE' if db._is_postgres_connection(conn) else ''
         current=sessions.sql(conn,'SELECT * FROM "Account" WHERE id=?'+suffix,(a['id'],)).fetchone()
-        if not current or not current['auth_enabled'] or current['password_hash']!=a['password_hash'] or not current['verified_'+channel] or auth.normalize(channel,current[channel],stored=True)!=contact:
-            return None,auth.failure('Phone number or password was not accepted.',400,'invalid_credentials')
-        client_ip.note_identity(client_ip.client_ip(request),'member:'+a['user_id'])   # sec-ip safety net
-        return sessions.issue_in_transaction(conn,a['user_id'],kind),None
+        if current and current['auth_enabled'] and current['password_hash']==a['password_hash'] and current['verified_'+channel] and auth.normalize(channel,current[channel],stored=True)==contact:
+            sessions.sql(conn,'DELETE FROM "AuthThrottle" WHERE id=?',(backoff_key,))
+            client_ip.note_identity(address,'member:'+a['user_id'])   # sec-ip safety net
+            return sessions.issue_in_transaction(conn,a['user_id'],kind),None
+    sessions.record_password_failure(conn,backoff_key)
+    return None,auth.failure('Phone number or password was not accepted.',400,'invalid_credentials')
 
 def register(app,get_db,payload):
     @app.post('/api/v1/auth/password/login')

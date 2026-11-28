@@ -280,7 +280,7 @@ def register_auth(app, get_db):
             if response.status_code == 401:
                 response.headers['WWW-Authenticate'] = 'Bearer realm="DhaShu API"'
             elif response.status_code == 429:
-                response.headers['Retry-After'] = '600'
+                response.headers.setdefault('Retry-After', '600')
         return response
 
     @app.context_processor

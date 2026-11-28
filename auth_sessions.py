@@ -16,6 +16,8 @@ ACCESS_SECONDS = 15 * 60
 WEB_SECONDS = 12 * 60 * 60
 REFRESH_SECONDS = 7 * 24 * 60 * 60
 SESSION_SECONDS = 30 * 24 * 60 * 60
+PASSWORD_BACKOFF_WINDOW_SECONDS = 15 * 60
+PASSWORD_BACKOFF_CAP_SECONDS = 60
 
 
 def now():
@@ -202,3 +204,30 @@ def throttle(conn, keys, limit=5, seconds=60):
                 RETURNING attempts''', (key, timestamp + seconds, timestamp, timestamp)).fetchone()
             allowed = allowed and row['attempts'] <= limit
     return allowed
+
+
+def password_backoff_delay(failures):
+    """Delay after a failed password check, capped to avoid permanent lockout."""
+    return min(1 << min(max(failures - 1, 0), 6), PASSWORD_BACKOFF_CAP_SECONDS)
+
+
+def password_backoff_remaining(conn, key):
+    """Read the current delay without counting a blocked request as a failure."""
+    row = sql(conn, 'SELECT attempts, expires_at FROM "AuthThrottle" WHERE id = ?', (key,)).fetchone()
+    timestamp = now()
+    if not row or row['expires_at'] <= timestamp:
+        return 0
+    last_failure = row['expires_at'] - PASSWORD_BACKOFF_WINDOW_SECONDS
+    return max(0, last_failure + password_backoff_delay(row['attempts']) - timestamp)
+
+
+def record_password_failure(conn, key):
+    """Atomically increment failed checks for one hashed account/address pair."""
+    timestamp = now()
+    with transaction(conn):
+        sql(conn, 'DELETE FROM "AuthThrottle" WHERE expires_at < ?', (timestamp - 86400,))
+        sql(conn, '''INSERT INTO "AuthThrottle" (id, attempts, expires_at) VALUES (?, 1, ?)
+            ON CONFLICT (id) DO UPDATE SET
+            attempts = CASE WHEN "AuthThrottle".expires_at <= ? THEN 1 ELSE "AuthThrottle".attempts + 1 END,
+            expires_at = excluded.expires_at
+            RETURNING attempts''', (key, timestamp + PASSWORD_BACKOFF_WINDOW_SECONDS, timestamp)).fetchone()
