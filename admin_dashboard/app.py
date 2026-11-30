@@ -13,7 +13,7 @@ import db
 from . import reports, security
 
 # problems/guru/signzy are owner sections with their own owner-only routes (they were missing here, so their tabs never showed).
-SECTIONS = {'overview','users','sessions','checks','marketing','audit','activities','markets','waitlist','problems','guru','signzy'}
+SECTIONS = {'overview','users','sessions','checks','marketing','audit','activities','markets','waitlist','problems','guru','signzy','payments','resets'}
 PERMISSIONS = {'owner':SECTIONS,'support':{'overview','users','sessions','checks'},'marketing':{'marketing'}}
 
 def create_app():
@@ -267,6 +267,74 @@ def create_app():
             security.audit(get_db(), g.admin['admin_id'], 'report_view', 'signzy')
         return jsonify(rows=signzy_guard.status(get_db()), backoff_minutes=[b // 60 for b in signzy_guard.BACKOFF],
                        generated_at=int(time.time()))
+
+    # payments-verify A5: Admin › Payments. Owner only; every view and refund audited.
+    # Opaque member ids; never card data, keys or provider text.
+    def owner_only():
+        return None if g.admin['role'] == 'owner' else (jsonify(error='Owner access required.'), 403)
+
+    def api_error(exc):
+        return jsonify(error=exc.message, code=exc.code), exc.status
+
+    @app.get('/api/reports/payments')
+    def payments_report():
+        if owner_only(): return owner_only()
+        import admin_payments
+        from api_contract import ApiError
+        filters = {k: request.args[k] for k in ('status', 'product', 'mode') if request.args.get(k)}
+        try:
+            result = admin_payments.listing(get_db(), filters)
+        except ApiError as exc:
+            return api_error(exc)
+        with auth_sessions.transaction(get_db()):
+            security.audit(get_db(), g.admin['admin_id'], 'report_view', 'payments')
+        return jsonify({**result, 'generated_at': int(time.time())})
+
+    @app.post('/api/payments/refund')
+    def payments_refund():
+        if owner_only(): return owner_only()
+        body = request.get_json(silent=True)
+        if type(body) is not dict or set(body) != {'purchase_id', 'reason'}:
+            return jsonify(error='Choose a payment and give a reason.'), 400
+        if not auth_sessions.throttle(get_db(), ['admin-refund:' + auth_sessions.digest(g.admin['admin_id'])], 10, 600):
+            return jsonify(error='Please wait a few minutes before refunding again.'), 429
+        import admin_payments
+        from api_contract import ApiError
+        try:
+            result = admin_payments.refund(get_db(), body['purchase_id'], body['reason'], g.admin['admin_id'])
+        except ApiError as exc:
+            with auth_sessions.transaction(get_db()):
+                security.audit(get_db(), g.admin['admin_id'], 'payment_refund_refused', 'payments')
+            return api_error(exc)
+        with auth_sessions.transaction(get_db()):
+            security.audit(get_db(), g.admin['admin_id'], 'payment_refund', 'payments')
+        return jsonify(result)
+
+    # payments-verify B6: "Reset this step" for verification stuck as outcome unknown / stalled.
+    @app.get('/api/reports/resets')
+    def resets_report():
+        if owner_only(): return owner_only()
+        import verification_reset
+        with auth_sessions.transaction(get_db()):
+            security.audit(get_db(), g.admin['admin_id'], 'report_view', 'resets')
+        return jsonify(rows=verification_reset.candidates(get_db()), history=verification_reset.history(get_db()),
+                       generated_at=int(time.time()))
+
+    @app.post('/api/verification/reset')
+    def verification_reset_route():
+        if owner_only(): return owner_only()
+        body = request.get_json(silent=True)
+        if type(body) is not dict or set(body) != {'user_id', 'step', 'reason', 'provider_checked'} or not isinstance(body['user_id'], str) or not 1 <= len(body['user_id']) <= 128:
+            return jsonify(error='Choose the member and step, confirm the provider check and give a reason.'), 400
+        import verification_reset
+        from api_contract import ApiError
+        try:
+            result = verification_reset.reset(get_db(), g.admin['admin_id'], body['user_id'], body['step'], body['reason'], body['provider_checked'])
+        except ApiError as exc:
+            return api_error(exc)
+        with auth_sessions.transaction(get_db()):
+            security.audit(get_db(), g.admin['admin_id'], 'verification_reset_' + body['step'], 'resets')
+        return jsonify(result)
 
     @app.post('/api/guru/test-ai')
     def guru_test_ai():

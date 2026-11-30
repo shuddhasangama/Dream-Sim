@@ -555,6 +555,9 @@ def inject_globals():
         "session_user": user,
         "brand_name": brand.NAME,
         "support_email": brand.SUPPORT_EMAIL,
+        # payments-verify A6: Terms/Privacy link slots, shown only when configured.
+        "terms_url": os.environ.get("DHASHU_TERMS_URL", "") if os.environ.get("DHASHU_TERMS_URL", "").startswith("https://") else "",
+        "privacy_url": os.environ.get("DHASHU_PRIVACY_URL", "") if os.environ.get("DHASHU_PRIVACY_URL", "").startswith("https://") else "",
         "bottom_tabs": _bottom_tabs(reached, request.endpoint) if user else [],
         "session_user_name": own_display_name(user["user_id"], user["gender"]) if user else None,
         "week_number": get_week_number(),
@@ -4986,6 +4989,8 @@ auth.register_auth(app, get_db)
 local_harness.register(app, get_db)
 import billing_api
 billing_api.register_web(app, get_db, current_user)
+import pay_api
+pay_api.register_web(app, get_db)
 import waitlist_api
 waitlist_api.register(app, get_db)
 import signzy_digilocker_callback
@@ -4998,6 +5003,8 @@ restaurant_web.register(app, get_db, current_user, login_required)
 
 # sec-peruser: per-member write limits (abuse_guard), registered after sign-in.
 abuse_guard.register_member_limits(app, current_user=current_user, get_db=get_db)
+import rate_budgets   # security Part 4: per-route budgets (member id or trusted client IP)
+rate_budgets.register(app, current_user=current_user, get_db=get_db)
 
 register_api(
     app, current_user=current_user, reach_locked=reach_locked,

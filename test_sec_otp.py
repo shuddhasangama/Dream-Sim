@@ -27,9 +27,21 @@ class OtpPolicyTests(unittest.TestCase):
         for number in ('+919876543210', '+919800000000'):          # known account / unknown number
             statuses = []
             for i in range(7):
-                with self.advance(61 * i):                         # past the 60 s per-number pacing
+                # security 3.1 (pacing replaced): sends an hour apart clear the per-number back-off,
+                # so only the daily cap of five decides.
+                with self.advance(3601 * i):
                     statuses.append(self.request(number, f'10.1.{i}.{len(number)}').status_code)
             self.assertEqual(statuses, [202] * 5 + [429, 429], number)
+
+    def test_back_off_grows_and_says_how_long_to_wait(self):
+        statuses, waits = [], []
+        for i in range(5):
+            with self.advance(61 * i):                             # a request every minute
+                r = self.request('+919800000001', f'10.9.{i}.1')
+                statuses.append(r.status_code); waits.append(r.headers.get('Retry-After'))
+        self.assertEqual(statuses[:3], [202, 202, 202])
+        self.assertEqual(statuses[3:], [429, 429])                  # 3 in 10 minutes, then wait
+        self.assertEqual(waits[3], '600')                          # the real window, not a fixed guess
 
     def test_global_breaker_pauses_everyone_and_alerts_once(self):
         with mock.patch.dict(os.environ, {'DHASHU_OTP_GLOBAL_PER_HOUR': '2'}), self.assertLogs('dhashu.alert', level='WARNING') as logs:

@@ -15,7 +15,7 @@ class Razorpay:
     def __init__(self):
         self.key = os.getenv('RAZORPAY_KEY_ID', '')
         self.secret = os.getenv('RAZORPAY_KEY_SECRET', '')
-        prefix = 'rzp_test_' if billing_catalog.mode() == 'sandbox' else 'rzp_live_'
+        prefix = billing_catalog.key_prefix()
         if not self.key.startswith(prefix) or not self.secret:
             raise ApiError('gateway_configuration', 'Matching Razorpay credentials are required.', 503)
         if billing_catalog.mode() == 'live_pilot' and os.getenv('DHASHU_BILLING_LIVE_ACK') != 'charge-real-money':
@@ -38,15 +38,36 @@ class Razorpay:
             'receipt': purchase['id'], 'notes': {'purchase_id': purchase['id']}})
 
     def create_subscription(self, purchase):
-        plan_id = os.getenv('RAZORPAY_GURU_TEST_PLAN_ID', '')
-        if not plan_id.startswith('plan_') or not plan_id.replace('_', '').isalnum():
-            raise ApiError('plan_required', 'Configure a monthly INR 1 Guru test plan.', 503)
+        plan_id = plan_setting()
         plan = self.call('GET', 'plans/'+plan_id)
         item = plan.get('item', {})
         if (plan.get('period'), plan.get('interval'), item.get('amount'), item.get('currency')) != ('monthly', 1, purchase['amount'], purchase['currency']):
-            raise ApiError('plan_mismatch', 'Guru provider plan must match the quoted monthly test price.', 409)
-        return self.call('POST', 'subscriptions', {'plan_id': plan_id, 'total_count': 12,
+            raise ApiError('plan_mismatch', 'Guru provider plan must match the quoted monthly price.', 409)
+        return self.call('POST', 'subscriptions', {'plan_id': plan_id, 'total_count': billing_catalog.GURU_CYCLES,
             'quantity': 1, 'customer_notify': 1, 'notes': {'purchase_id': purchase['id']}})
+
+
+def plan_setting():
+    """RAZORPAY_GURU_PLAN_ID: the Razorpay plan for Guru (monthly, interval 1, the catalogue
+    amount in INR). RAZORPAY_GURU_TEST_PLAN_ID is read as the older name for the same thing."""
+    plan_id = os.getenv('RAZORPAY_GURU_PLAN_ID') or os.getenv('RAZORPAY_GURU_TEST_PLAN_ID', '')
+    if not plan_id.startswith('plan_') or not plan_id.replace('_', '').isalnum():
+        raise ApiError('plan_required', 'Configure the monthly Guru plan.', 503)
+    return plan_id
+
+
+def _hmac(secret, message):
+    return hmac.new(secret.encode(), message.encode(), hashlib.sha256).hexdigest()
+
+
+def checkout_signature_valid(provider_id, payment_id, signature, subscription=False):
+    """Razorpay Standard Checkout signature, checked with the KEY secret in constant time.
+    Orders sign "order_id|payment_id"; subscriptions sign "payment_id|subscription_id"."""
+    secret = os.getenv('RAZORPAY_KEY_SECRET', '')
+    if not secret or not isinstance(signature, str) or not signature:
+        return False
+    message = (payment_id + '|' + provider_id) if subscription else (provider_id + '|' + payment_id)
+    return hmac.compare_digest(_hmac(secret, message), signature)
 
 
 def verify_webhook(raw, signature):

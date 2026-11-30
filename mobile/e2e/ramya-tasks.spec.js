@@ -179,8 +179,7 @@ for (const width of [320, 375, 414]) {
       await page.getByLabel('Invite code (optional)').fill('abcde-23456');                  // typed, any case
       await page.getByRole('button', {name: 'Send SMS code'}).click();
       await expect(page.getByText('Invite accepted for Bengaluru.')).toBeVisible();
-      await page.getByLabel('Verification code').fill('123456');
-      await page.getByRole('button', {name: 'Sign in', exact: true}).click();
+      await page.getByLabel('Verification code').fill('123456');   // forms A2: submits itself at 6 digits
       await expect(page.getByLabel('Verification code')).toHaveCount(0);
       expect(await noOverflow(page)).toBe(true);
     });

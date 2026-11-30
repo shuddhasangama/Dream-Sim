@@ -197,7 +197,7 @@ def register(app):
             response.headers['Vary'] = 'Origin'
             if request.method == 'OPTIONS':
                 response.headers['Access-Control-Allow-Methods'] = 'GET, POST, PUT, PATCH, DELETE'
-                response.headers['Access-Control-Allow-Headers'] = 'Authorization, Content-Type, X-Request-ID'
+                response.headers['Access-Control-Allow-Headers'] = 'Authorization, Content-Type, X-Request-ID, X-DhaShu-Device'
                 response.headers['Access-Control-Max-Age'] = '600'
         if request.path.startswith('/api/') and response.status_code in (403, 404):
             key = client_key()

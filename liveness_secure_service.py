@@ -23,8 +23,31 @@ MESSAGES = {'not_started': 'Verify your live face against Aadhaar.', 'queued_cre
     'queued_get': 'Checking your capture result.', 'retrieving': 'Checking your capture result.',
     'pending': 'Capture is not complete yet. Finish on Signzy before checking again.',
     'matched': 'Liveness and Aadhaar face match passed.', 'not_matched': 'One or more face checks did not pass.',
-    'unknown': 'The outcome could not be confirmed. Contact support before starting another paid check.',
-    'expired': 'The capture session has expired. Contact support.', 'deleted': 'Private face evidence removed.'}
+    'unknown': 'We are double-checking this with our partner. You do not need to do anything.',
+    'expired': 'The capture session has expired. Contact support.', 'deleted': 'Private face evidence removed.',
+    'reset': 'Our team has reopened this step. Start a new face check when you are ready.'}
+
+
+# payments-verify B5 (owner decision): after a face mismatch the member may try again, up to
+# RETRY_LIMIT new captures per rolling RETRY_WINDOW, after reading the tips. Fraud protection
+# stays: the SAME Aadhaar reference photo is used, a new provider session is created each
+# time (never a replayed one), only a "did not match" result can be retried (an unknown or
+# expired outcome goes to support), and every earlier result is kept, encrypted.
+RETRY_LIMIT = 3
+RETRY_WINDOW = timedelta(hours=24)
+TIPS = ['Find good, even light; face a window or a lamp.', 'Hold the phone at eye level.',
+        'Remove glasses, a mask, a cap or anything covering your face.', 'Keep still and follow the on-screen prompts.']
+
+
+def retry_state(r, now=None):
+    """(retries_left, retry_after ISO or None) for a LivenessSession row."""
+    now = now or datetime.now(timezone.utc)
+    start = r.get('retry_window_start') if r else None
+    if not start or now - datetime.fromisoformat(start) >= RETRY_WINDOW:
+        return RETRY_LIMIT, None
+    used = r.get('retry_count') or 0
+    left = max(0, RETRY_LIMIT - used)
+    return left, (None if left else (datetime.fromisoformat(start) + RETRY_WINDOW).isoformat())
 
 
 def stamp():
@@ -50,18 +73,22 @@ def view(conn, uid):
         summary={**summary,**signzy_guard.public_pause(conn,Config.from_env(),'liveness_secure_data' if state=='queued_get' else 'liveness_secure_create')}
     can_complete = bool(r and state in ('awaiting_capture', 'pending') and r['fetch_count'] < 3
         and r['next_fetch_at'] <= stamp() and r['capture_until'] > stamp())
+    retries_left, retry_after = retry_state(r)
     url = None
     if r and state in ('awaiting_capture', 'pending') and r.get('protected_session') and r['capture_until'] > stamp():
         url = Protection().open(r['protected_session'])['url']
     return {'enabled': enabled(), 'operation': 'liveness_secure', 'provider': 'signzy', 'sandbox': True,
         'state': state, 'session_id': r['flow_id'] if r else None, 'message': summary.get('user_message') or MESSAGES.get(state, 'Check status.'),
         'checked_at': r['updated_at'] if r and state in ('matched', 'not_matched') else None,
-        'reference_ready': bool(source), 'can_request': enabled() and not r and bool(source) and not summary.get('provider_paused'),
+        'reference_ready': bool(source), 'can_request': enabled() and (not r or state == 'reset') and bool(source) and not summary.get('provider_paused'),
         'can_complete': enabled() and can_complete, 'capture_url': url, 'consent_version': VERSION, 'consent_text': CONSENT,
         'threshold': .6, 'liveness': 'passed' if summary.get('liveness_passed') is True else 'failed' if summary.get('liveness_passed') is False else 'pending',
         'face_match_passed': summary.get('face_match_passed'), 'match_percentage': summary.get('match_percentage'),
         'combined_passed': summary.get('combined_passed'), 'additional_checks_passed': summary.get('additional_checks_passed'),
-        'automatic_verification': False}
+        'automatic_verification': False,
+        'can_retry': enabled() and state == 'not_matched' and retries_left > 0 and not summary.get('provider_paused'),
+        'retries_left': retries_left if state == 'not_matched' else None, 'retry_after': retry_after if state == 'not_matched' else None,
+        'retry_limit': RETRY_LIMIT, 'tips': TIPS}
 
 
 def queue_create(conn, uid, body):
@@ -72,7 +99,8 @@ def queue_create(conn, uid, body):
         raise ApiError('consent_required', 'Confirm Signzy capture consent.')
     with auth_sessions.transaction(conn):
         db.lock_user_rows(conn, uid)  # perf-rowlock (was a table-wide LOCK TABLE)
-        if row(conn, uid):
+        existing = row(conn, uid)
+        if existing and existing['state'] != 'reset':
             return  # Existing capture reservation is idempotent, including lost responses.
         _, source = face_match_service.sources(conn, uid)
         if not source or not reference({'result': {'photo': source[1].get('url')}}):
@@ -82,7 +110,43 @@ def queue_create(conn, uid, body):
             'digilocker_session_id': source[0]['id'], 'protected_input': Protection().seal({'photo_url': source[1]['url']}),
             'protected_session': None, 'protected_result': None, 'fetch_count': 0, 'next_fetch_at': stamp(),
             'consent_version': VERSION, 'consent_at': stamp(), 'created_at': stamp(), 'updated_at': stamp(),
-            'capture_until': (now + timedelta(hours=24)).isoformat(), 'expires_at': (now + timedelta(days=30)).isoformat()})
+            'capture_until': (now + timedelta(hours=24)).isoformat(), 'expires_at': (now + timedelta(days=30)).isoformat(),
+            # payments-verify B6: after an owner reset, earlier results and retry counters are kept.
+            'retry_count': existing['retry_count'] if existing else 0, 'retry_window_start': existing['retry_window_start'] if existing else None,
+            'protected_history': existing['protected_history'] if existing else None})
+
+
+def retry(conn, uid, body):
+    if not enabled():
+        raise ApiError('liveness_unavailable', 'Hosted liveness is not enabled.', 503)
+    if body.get('consent') is not True or body.get('consent_version') != VERSION:
+        raise ApiError('consent_required', 'Confirm Signzy capture consent.')
+    if body.get('tips_read') is not True:
+        raise ApiError('validation_error', 'Read the tips before trying again.')
+    with auth_sessions.transaction(conn):
+        db.lock_user_rows(conn, uid)
+        r = row(conn, uid)
+        if not r or r['state'] != 'not_matched':
+            if r and r['state'] in ('queued_create', 'creating', 'awaiting_capture'):
+                return                                   # a retry already started: idempotent
+            raise ApiError('retry_unavailable', 'A new face check is not available for this result. Contact support.', 409)
+        now = datetime.now(timezone.utc)
+        left, after = retry_state(r, now)
+        if left <= 0:
+            raise ApiError('face_retry_limit', "You have used today's face checks. Please try again tomorrow.", 429)
+        window = r.get('retry_window_start')
+        if not window or now - datetime.fromisoformat(window) >= RETRY_WINDOW:
+            window, used = now.isoformat(), 0
+        else:
+            used = r.get('retry_count') or 0
+        previous = Protection().open(r['protected_result']) if r.get('protected_result') else {}
+        history = Protection().open(r['protected_history']) if r.get('protected_history') else []
+        history.append({'at': r['updated_at'], 'state': r['state'], 'summary': previous.get('summary', {})})   # no selfie kept
+        auth_sessions.sql(conn, '''UPDATE "LivenessSession" SET flow_id=?, state=?, protected_session=NULL, protected_result=NULL,
+            fetch_count=0, next_fetch_at=?, consent_version=?, consent_at=?, updated_at=?, capture_until=?,
+            retry_count=?, retry_window_start=?, protected_history=? WHERE id=? AND state=?''',
+            (secrets.token_hex(16), 'queued_create', stamp(), VERSION, stamp(), stamp(), (now + timedelta(hours=24)).isoformat(),
+             used + 1, window, Protection().seal(history), uid, 'not_matched'))
 
 
 def queue_get(conn, uid, flow_id):

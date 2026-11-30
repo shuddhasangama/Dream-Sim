@@ -1,6 +1,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
-const labels={overview:'Overview',users:'Users',sessions:'Sessions',checks:'Verification & errors',marketing:'Marketing',audit:'Access audit',activities:'Activity review',markets:'City readiness',waitlist:'Waitlist invites',problems:'Problem reports',guru:'Guru',signzy:'Signzy pauses'};
+const labels={overview:'Overview',users:'Users',sessions:'Sessions',checks:'Verification & errors',marketing:'Marketing',audit:'Access audit',activities:'Activity review',markets:'City readiness',waitlist:'Waitlist invites',problems:'Problem reports',guru:'Guru',signzy:'Signzy pauses',payments:'Payments',resets:'Verification resets'};
+let payFilter={};
 let section='overview',page=1,query='',csrf='',busy=false,serial=0,cohort='',cohortLabel='',checkFilter=null,detailId=null,canViewUsers=false;
 function el(tag,text,cls){const node=document.createElement(tag);if(text!==undefined)node.textContent=text;if(cls)node.className=cls;return node;}
 function date(value){if(value===null||value===undefined||value==='')return '—';let d;if(typeof value==='number'||/^\d{10}(\.\d+)?$/.test(String(value)))d=new Date(Number(value)*1000);else d=new Date(value);if(Number.isNaN(d.valueOf()))return String(value);return new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',dateStyle:'medium',timeStyle:'short'}).format(d)+' IST';}
@@ -48,8 +49,42 @@ function renderSignzy(data){const root=$('report');const rows=data.rows||[];
    el('p',`Re-checks: ${r.recheck_count} · last ${r.last_recheck_at?date(r.last_recheck_at):'—'}${r.active&&r.next_recheck_at?' · next '+date(r.next_recheck_at):''}`));
   if(r.resume_reason)card.append(el('p','Resolved: '+r.resume_reason));root.append(card);}
  $('updated').textContent='Updated '+date(data.generated_at);$('pagination').hidden=true;}
+// payments-verify A5: Admin › Payments — filters, refund with a reason (owner only, audited).
+function rupees(minor){return '₹'+(Number(minor||0)/100).toLocaleString('en-IN');}
+function renderPayments(data){const root=$('report');
+ root.append(el('p',data.test_mode?`Billing mode: ${data.mode} · Test payments (no real money moves).`:`Billing mode: ${data.mode}.`));
+ const form=el('form',undefined,'card filters');
+ for(const [key,options] of [['status',['','paid','refunded','pending','failed','cancelled','not_completed']],['product',['','verification','date_mechanics','relationship_entry','engagement_marriage','guru']],['mode',['','test','live','sandbox','live_pilot']]]){
+  const label=el('label',human(key));const select=el('select');select.name=key;for(const o of options){const opt=el('option',o?human(o):'All');opt.value=o;opt.selected=(payFilter[key]||'')===o;select.append(opt);}label.append(select);form.append(label);}
+ const apply=el('button','Filter');form.append(apply);form.addEventListener('submit',e=>{e.preventDefault();payFilter={};for(const s of form.querySelectorAll('select'))if(s.value)payFilter[s.name]=s.value;load();});root.append(form);
+ const abuse=Object.entries(data.abuse_24h||{}).filter(([,v])=>v.events);
+ root.append(el('p',abuse.length?'Last 24 hours: '+abuse.map(([k,v])=>`${human(k)} ${v.events} (${v.members} member${v.members===1?'':'s'})`).join(' · '):'Last 24 hours: no suspicious payment activity.'));
+ const totals=Object.entries(data.paid_totals||{});if(totals.length)root.append(el('p','Paid: '+totals.map(([k,v])=>human(k)+' '+rupees(v)).join(' · ')));
+ if(!(data.payments||[]).length){root.append(el('p','No payments to show.','empty'));}
+ for(const p of data.payments||[]){const card=el('div',undefined,'card');
+  card.append(el('h2',`${human(p.product)} · ${rupees(p.amount)}${p.test_payment?' · Test':''}`),el('p',`Member ${p.member} · ${p.status.replaceAll('_',' ')} · ${date(p.created_at)}${p.paid_until?' · paid until '+date(p.paid_until):''}${p.subscription_status?' · subscription '+p.subscription_status:''}`));
+  if(p.refund_reason)card.append(el('p','Refund reason: '+p.refund_reason));
+  if(p.can_refund){const reason=el('input');reason.placeholder='Reason for the refund';reason.maxLength=300;reason.setAttribute('aria-label','Reason for the refund');const b=el('button','Refund in full');
+   b.addEventListener('click',async()=>{if(reason.value.trim().length<5){fail(new Error('Give a reason of at least 5 characters.'));return;}if(!confirm(`Refund ${rupees(p.amount)} in full? The step it unlocked closes again.`))return;b.disabled=true;
+    try{await api('/api/payments/refund',{method:'POST',body:JSON.stringify({purchase_id:p.id,reason:reason.value.trim()})});await load();}catch(error){fail(error,b);}});card.append(reason,b);}
+  root.append(card);}
+ $('updated').textContent='Updated '+date(data.generated_at);$('pagination').hidden=true;}
+// payments-verify B6: "Reset this step" for verification stuck as outcome unknown / stalled.
+function renderResets(data){const root=$('report');
+ root.append(el('p','Check with the provider first that no result was produced and no charge completed. A reset only lets the member start this step again; nothing is sent to the provider.'));
+ if(!(data.rows||[]).length)root.append(el('p','No verification steps are stuck.','empty'));
+ for(const r of data.rows||[]){const card=el('div',undefined,'card');card.append(el('h2',`${r.label} · ${r.state}`),el('p',`Member ${r.user_id} · ${r.provider} · stuck ${r.age_hours===null?'—':r.age_hours+' h'}`));
+  const check=el('label','I checked with the provider: no result and no completed charge');const box=el('input');box.type='checkbox';check.prepend(box);
+  const reason=el('input');reason.placeholder='Reason (what the provider said)';reason.maxLength=300;reason.setAttribute('aria-label','Reason');const b=el('button','Reset this step');
+  b.addEventListener('click',async()=>{if(!box.checked||reason.value.trim().length<10){fail(new Error('Confirm the provider check and give a reason of at least 10 characters.'));return;}b.disabled=true;
+   try{await api('/api/verification/reset',{method:'POST',body:JSON.stringify({user_id:r.user_id,step:r.step,reason:reason.value.trim(),provider_checked:true})});await load();}catch(error){fail(error,b);}});
+  card.append(check,reason,b);root.append(card);}
+ table('Recent resets',(data.history||[]).map(h=>({user_id:h.user_id,step:h.step,previous_state:h.previous_state,reason:h.reason,by:h.actor,created_at:h.created_at})));
+ $('updated').textContent='Updated '+date(data.generated_at);$('pagination').hidden=true;}
 function render(data){const root=$('report');root.replaceChildren();
  if(section==='signzy'){renderSignzy(data);return;}
+ if(section==='payments'){renderPayments(data);return;}
+ if(section==='resets'){renderResets(data);return;}
  if(section==='waitlist'&&data.invites){renderWaitlist(data);return;}
  if(section==='guru'){renderGuru(data);return;}
  if(data.markets){
@@ -83,7 +118,7 @@ async function detail(user_id){detailId=user_id;$('page-title').textContent='Use
 async function api(path,opts={}){const response=await fetch(path,{credentials:'same-origin',...opts,headers:{'Content-Type':'application/json',...(opts.method?{'X-CSRF-Token':csrf}:{}),...opts.headers}});let data;try{data=await response.json();}catch{data={error:'The dashboard service could not return this report.'};}if(!response.ok){if(response.status===401&&path!=='/api/login')showLogin();throw new Error(data.error||'Request failed.');}return data;}
 function showLogin(){$('workspace').hidden=true;$('login').hidden=false;$('report').replaceChildren();csrf='';}
 async function load(){const requestId=++serial;busy=true;$('refresh').disabled=true;$('report-error').hidden=true;$('report').setAttribute('aria-busy','true');
- try{const data=detailId?await api('/api/user-summary',{method:'POST',body:JSON.stringify({user_id:detailId})}):checkFilter?await api('/api/check-records?'+new URLSearchParams({...checkFilter,page})):section==='users'&&query?await api('/api/search/users',{method:'POST',body:JSON.stringify({q:query,page})}):await api('/api/reports/'+section+'?page='+page+(cohort?'&filter='+encodeURIComponent(cohort):''));if(requestId===serial)render(data);}
+ try{const data=detailId?await api('/api/user-summary',{method:'POST',body:JSON.stringify({user_id:detailId})}):checkFilter?await api('/api/check-records?'+new URLSearchParams({...checkFilter,page})):section==='users'&&query?await api('/api/search/users',{method:'POST',body:JSON.stringify({q:query,page})}):await api('/api/reports/'+section+'?page='+page+(cohort?'&filter='+encodeURIComponent(cohort):'')+(section==='payments'?'&'+new URLSearchParams(payFilter):''));if(requestId===serial)render(data);}
  catch(error){if(requestId===serial){$('report-error').textContent=error.message;$('report-error').hidden=false;$('report').replaceChildren();$('pagination').hidden=true;}}
  finally{if(requestId===serial){busy=false;$('refresh').disabled=false;$('report').setAttribute('aria-busy','false');}}
 }

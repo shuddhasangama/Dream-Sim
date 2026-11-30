@@ -17,7 +17,7 @@ export function render(state, safe) {
     ${state._prompt ? `<p role="alert" class="notice">${safe(state._prompt)}</p>` : ''}
     <p class="hint">Optional at sign-up. Needed before you accept a match or plan a date, so a venue suits you both.</p>
     ${state._error ? `<p role="alert" class="warn">${safe(state._error)}</p>` : ''}
-    <form id="date-prefs-form">
+    <form id="date-prefs-form" data-autofocus>
       ${(options.neighbourhoods || []).length ? `<fieldset><legend>Neighbourhood · up to three${needed('neighbourhoods')}</legend>
         ${ticks('neighbourhoods', options.neighbourhoods, values.neighbourhoods, (p) => p.name, (p) => p.id)}</fieldset>` : ''}
       <label>Diet${needed('diet')}<select name="diet" ${state.diet_locked ? 'disabled' : ''}><option value="">Choose…</option>

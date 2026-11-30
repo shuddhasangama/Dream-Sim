@@ -25,7 +25,9 @@ def register(api,get_db,get_clock,week_to_date,derive,vision_options):
             'topics':[allowlist(t,('kind','topic_key')) for t in db.fetch_all(get_db(),'GuruTopic',couple_id=cid,stage=row['stage'])],
             'partner_disclosed_vision_changes':db.fetch_all(get_db(),'VisionChange',user_id=partner,disclosed_to_partner=1),
             'partner_disclosed_stat_changes':db.fetch_all(get_db(),'StatChange',user_id=partner,disclosed_to_partner=1),
-            'guru_mode':'simulation','mediator_delivery_available':False,'clock_mode':'simulation'}
+            'guru_mode':'simulation','mediator_delivery_available':False,'clock_mode':'simulation',
+            # payments-verify: Engagement + Marriage, Rs 1,999 each; the checkpoints open when both have paid.
+            'payment':__import__('pay_service').status(get_db(),uid(),'engagement_marriage',cid) if journey.next_stage(row['stage']) else None}
 
     @api.get('/couples/<cid>')
     def relationship_read(cid):return jsonify(summary(cid))
@@ -128,17 +130,17 @@ def register(api,get_db,get_clock,week_to_date,derive,vision_options):
 
     @api.post('/couples/<cid>/exits')
     def exit_create(cid):
-        eid=service.exit_start(get_db(),uid(),cid,json_object(required={'stage'}),get_clock())
-        return jsonify(service.exit_read(get_db(),uid(),cid,eid))
+        eid=service.exit_start(get_db(),uid(),cid,json_object(required={'stage'},optional={'reason'}),get_clock())
+        return jsonify(service.exit_read(get_db(),uid(),cid,eid,get_clock(),today()))
 
     @api.get('/couples/<cid>/exits/<eid>')
-    def exit_read(cid,eid):return jsonify(service.exit_read(get_db(),uid(),cid,eid))
+    def exit_read(cid,eid):return jsonify(service.exit_read(get_db(),uid(),cid,eid,get_clock(),today()))
 
     def exit_handler(action):
         def handle(cid,eid):
-            body=json_object(required={'acknowledged'} if action=='interview' else {'declined'} if action=='feedback' else set(),optional={'text'} if action=='feedback' else set())
+            body=json_object(required={'acknowledged'} if action=='interview' else {'declined'} if action=='feedback' else set(),optional={'text','reason'} if action=='feedback' else set())
             service.exit_action(get_db(),uid(),cid,eid,action,body,get_clock(),today())
-            return jsonify(service.exit_read(get_db(),uid(),cid,eid))
+            return jsonify(service.exit_read(get_db(),uid(),cid,eid,get_clock(),today()))
         return handle
     for action in ('interview','feedback','reentry'):
         api.add_url_rule('/couples/<cid>/exits/<eid>/'+action,endpoint='exit_'+action,view_func=exit_handler(action),methods=['POST'])

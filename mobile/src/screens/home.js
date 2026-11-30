@@ -159,6 +159,19 @@ function ringTiles(key, ctx) {
 // Home follows the server action, not a schedule timestamp that may belong to another task.
 // Owner decision 2026-11-27: while the server's DHASHU_PAYMENT_BYPASS is on, the
 // dashboard carries payment_bypass:true and Home says so in one small line.
+// feat-exit: a relationship that is ending (either side) or in its cool-off gets one clear card.
+export function exitCard(journey, safe) {
+  const e = journey?.exit;
+  if (!e) return '';
+  const cool = e.status === 'cooloff';
+  const ends = e.cooloff_ends ? new Date(e.cooloff_ends).toLocaleDateString(undefined, {day: 'numeric', month: 'long'}) : '';
+  const title = cool ? 'Your cool-off' : e.started_by_me ? 'Ending your relationship' : 'Your partner has ended the relationship';
+  const body = cool ? (ends ? `Take this time for yourself. You can return to matching after ${ends}.` : 'Take this time for yourself.')
+    : e.started_by_me ? 'Your partner has been told. Their 3 days to respond are running.' : 'We are sorry. You have 3 days to share your thoughts privately, if you want to.';
+  return `<section class="card exit-home-card" aria-labelledby="exit-home-title"><h2 id="exit-home-title">${safe(title)}</h2><p>${safe(body)}</p>
+    <button type="button" class="primary" id="exit-home-open" data-couple="${safe(e.couple_id)}" data-exit="${safe(e.exit_id)}" data-stage="${safe(e.stage)}">See next steps</button></section>`;
+}
+
 export function testModeNote(journey) {
   return journey?.payment_bypass === true
     ? '<p class="hint test-mode-note" role="note" id="test-mode-note">Test mode: payments off</p>' : '';
@@ -213,6 +226,7 @@ export function render(ctx) {
       </div>`) : '<div class="p-card p-next-up-empty">Nothing due — enjoy your week</div>'}
 
     ${testModeNote(journey)}
+    ${exitCard(journey, safe)}
 
     ${journey.background_prompt ? `<section class="p-card background-prompt" role="status" aria-label="Background details">
       <h2>Please confirm your background details</h2>
@@ -262,6 +276,7 @@ export function bind(root, ctx) {
   const { run, session, navigateTo, folds, dashboardStats } = ctx;
 
   root.querySelector('#home-guru')?.addEventListener('click', () => navigateTo('guru'));
+  root.querySelector('#exit-home-open')?.addEventListener('click', (e) => { const d = e.currentTarget.dataset; navigateTo('exit', {coupleId: d.couple, exitId: d.exit, stage: d.stage}); });
   if(personalData&&selectedRing==='stats'&&dashboardStats) personal.bind(root,{...ctx,data:personalData,patch:next=>{personalData=next;}});
   root.querySelector('#p-avatar')?.addEventListener('click', () => navigateTo('avatar'));
   root.querySelectorAll('[data-open-avatar]').forEach((b) => b.addEventListener('click', () => navigateTo('avatar')));

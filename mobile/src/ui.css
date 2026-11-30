@@ -297,3 +297,80 @@ body.keyboard-open main.container{padding-bottom:16px!important}
 .verify-progress span{display:block;height:100%;background:var(--brand-terracotta);border-radius:4px;transition:width var(--ui-med) var(--ui-ease)}
 .before-camera{background:var(--brand-clay);border-radius:12px;padding:10px 14px;margin:8px 0}.before-camera p{margin:0 0 4px}.before-camera ul{margin:0;padding-left:18px;line-height:1.5;font-size:14px}
 .verify-state{font-weight:600}
+
+/* payments-verify: pay card, pay screen, receipts, Payments settings (brand theme). */
+.pay-card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.pay-card-head h2{margin:0}
+.pay-chip{display:inline-flex;align-items:center;min-height:28px;padding:2px 12px;border-radius:999px;background:var(--brand-clay);color:var(--brand-charcoal);font-size:13px;font-weight:600}
+.pay-price{font-size:30px;font-weight:700;margin:8px 0 4px;color:var(--brand-charcoal)}
+.pay-price .hint{font-size:14px;font-weight:500}
+.pay-state{border-radius:12px;padding:10px 12px;margin:10px 0;background:var(--brand-clay);color:var(--brand-charcoal);animation:ui-fade-in var(--ui-med) var(--ui-ease)}
+.pay-state.is-done{background:#E7F0E8}
+.pay-state.is-attention{background:#F7E1DC;color:#7A2E1C}
+.pay-links{margin-top:12px}.pay-links a{display:inline-block;min-height:44px;line-height:44px;color:var(--brand-terracotta)}
+.pay-card .primary,.pay-screen .primary,.pay-screen .secondary,.pay-result .primary,.pay-result .secondary{width:100%;min-height:48px}
+.pay-result{text-align:center;animation:ui-pop var(--ui-med) var(--ui-ease)}
+.pay-result .success-icon{width:64px;height:64px;color:var(--brand-terracotta);margin:8px auto}
+.pay-history{list-style:none;padding:0;margin:0}.pay-history-item .settings-row{width:100%}
+.pay-history-amount{font-weight:700;white-space:nowrap}
+.pay-receipt .settings-fact strong{overflow-wrap:anywhere}
+.guru-grace{margin:0 0 12px}.guru-grace .text-button{min-height:44px}
+/* payments-verify B1: the verification stepper. */
+.verify-steps{list-style:none;padding:0;margin:12px 0 0}
+.verify-step{display:flex;gap:12px;align-items:flex-start;padding:12px 0;border-top:1px solid var(--border,#E9E2DC);animation:ui-fade-in var(--ui-med) var(--ui-ease)}
+.verify-step:first-child{border-top:0}
+.verify-step-num{flex:0 0 32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700;background:var(--brand-clay);color:var(--brand-charcoal)}
+.verify-step.is-done .verify-step-num{background:var(--brand-terracotta);color:var(--brand-warm-white)}
+.verify-step.is-locked{opacity:.62}
+.verify-step-name{margin:0;font-weight:600;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.verify-step-text{margin:4px 0 0;font-size:15px}
+.verify-next{margin:10px 0 0}
+.bgv-badge.locked{background:transparent;color:var(--muted,#6B625C)}
+.face-retry{margin:12px 0;padding:12px;border-radius:12px;background:var(--brand-clay)}
+.face-retry ul{margin:6px 0 10px;padding-left:20px}
+@keyframes ui-fade-in{from{opacity:0}to{opacity:1}}
+@media (prefers-reduced-motion:reduce){.pay-state,.pay-result,.verify-step{animation:none!important}}
+/* vis-vision: the Together plan rows (signup and Home Vision editor). */
+.plan-rows{display:flex!important;flex-direction:column;gap:8px!important;background:transparent!important;padding:0!important;margin:16px 0 20px}
+.plan-row-wrap{border-radius:14px;transition:background var(--ui-med) var(--ui-ease)}
+.plan-rows .plan-row{display:flex!important;align-items:center;gap:14px;width:100%;min-height:64px;padding:12px 14px!important;text-align:left;background:var(--brand-warm-white)!important;color:var(--brand-charcoal)!important;border:1.5px solid #E3D9D2!important;border-radius:14px!important;font-weight:400;transition:border-color var(--ui-fast) var(--ui-ease),background var(--ui-fast) var(--ui-ease),transform var(--ui-fast) var(--ui-ease)}
+.plan-rows .plan-row:active{transform:scale(.99)}
+.plan-rows .plan-row.is-selected{background:var(--brand-clay)!important;border-color:var(--brand-terracotta)!important}
+.plan-rows .plan-row[disabled]{opacity:1}
+.plan-row-text{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}
+.plan-row-label{font-weight:700;font-size:16px}
+.plan-row-desc{font-size:13px;line-height:1.35;color:var(--muted,#5E5650)}
+.plan-rows .plan-icon{width:28px;height:28px;flex:none;color:var(--brand-terracotta)}
+.plan-rows .plan-selection{margin-left:auto;flex:none;width:26px;height:26px;display:flex;align-items:center;justify-content:center}
+.plan-ring{width:22px;height:22px;border-radius:50%;border:2px solid #C9BDB4;display:block}
+.plan-check{width:26px;height:26px}.plan-check circle{fill:var(--brand-terracotta)}.plan-check path{fill:none;stroke:var(--brand-warm-white);stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+.plan-follow-up{margin:6px 4px 4px 56px;animation:ui-fade-in var(--ui-med) var(--ui-ease)}
+@media (prefers-reduced-motion:reduce){.plan-row-wrap,.plan-rows .plan-row,.plan-follow-up{transition:none!important;animation:none!important}}
+/* bug-safearea: screens without the brand bar (signup, splash, success, locked) keep clear of
+   the notch / status bar; fixed bottom bars and sheets keep clear of the home indicator. */
+#app:not(:has(.brandbar)){padding-top:env(safe-area-inset-top)}
+.success-screen,.app-splash{padding-top:max(24px,env(safe-area-inset-top))}
+.confirm-sheet{padding-bottom:max(16px,env(safe-area-inset-bottom))}
+/* forms batch: clear button, counters, live errors, summary, required marker, password meter, code field. */
+.field-clear-wrap{position:relative;display:block}
+.field-clear-wrap>input{padding-right:48px!important;width:100%}
+.field-clear{position:absolute;right:2px;top:50%;transform:translateY(-50%);width:44px;height:44px;min-height:44px!important;margin:0!important;padding:0!important;border:0!important;background:transparent!important;color:var(--muted,#6B5E56)!important;font-size:16px;border-radius:50%}
+.field-clear:focus-visible{outline:2px solid var(--brand-terracotta)}
+.field-counter{display:block;text-align:right;font-size:12px;color:var(--muted,#6B5E56);margin-top:4px}
+.field-counter.is-near{color:#9A3412;font-weight:600}
+.live-error,.field-error{color:#A8201A;font-size:14px;margin:6px 0 0}
+.form-error-summary{background:#F7E1DC;color:#7A2E1C;border-radius:12px;padding:10px 12px;margin:12px 0;font-weight:600}
+.required-mark{display:block;font-size:12px;font-weight:600;color:var(--muted,#6B5E56);margin:-2px 0 6px}
+.password-meter{display:grid;gap:4px;margin:6px 0 10px;font-size:13px}
+.meter-bar{display:block;height:6px;border-radius:3px;background:var(--brand-clay);overflow:hidden}
+.meter-bar span{display:block;height:100%;background:var(--brand-terracotta);transition:width var(--ui-med) var(--ui-ease)}
+.password-meter[data-score="0"] .meter-label{color:#A8201A}
+.meter-label{font-weight:700}.meter-tip{color:var(--muted,#6B5E56)}
+.otp-field{letter-spacing:.6em;font-size:24px!important;text-align:center;font-variant-numeric:tabular-nums;background:repeating-linear-gradient(90deg,transparent 0 calc(16.66% - 4px),var(--brand-clay) calc(16.66% - 4px) 16.66%)!important}
+@media (prefers-reduced-motion:reduce){.meter-bar span{transition:none}}
+.date-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}.date-actions button{flex:1 1 140px;min-height:48px}
+/* forms D15: reserve image space and show the brand placeholder while loading. */
+img.img-loading{background:var(--brand-clay);color:transparent}
+img.profile-portrait{aspect-ratio:4/5;object-fit:cover;width:100%;height:auto}
+img.avatar-mini{width:48px;height:48px;object-fit:cover;border-radius:50%}
+.avatar-options img{aspect-ratio:1/1;object-fit:cover;width:100%;height:auto}

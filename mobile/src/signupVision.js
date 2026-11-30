@@ -1,3 +1,4 @@
+import * as planRows from './ui/planRows.js';   // vis-vision: one look for the plan in signup and Home
 // Initial setup: versioned server vocabulary, separate from profile evolution.
 const PLANS=[['grow','Family'],['two','Together'],['explore','Travel together'],['custom','Customise your plan']];
 // Client answer 1: Custom lets the member add up to four pillars of their own.
@@ -42,7 +43,7 @@ export function render({data,safe}){
  const available=!!data?.signup_presets;
  const active=Object.hasOwn(draft.pillars,focus);
  return `<section class="card signup-vision"><h1>Your Together plan</h1><p class="hint">Choose a starting point. Make it yours.</p>
- <div class="signup-plans" role="group" aria-label="Together Plan">${PLANS.map(([key,name])=>`<button type="button" data-signup-plan="${key}" aria-pressed="${draft.plan===key}" ${available?'':'disabled'}><svg class="plan-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">${ICONS[key]}</svg><span>${name}</span><span class="plan-selection" aria-hidden="true">${draft.plan===key?"●":"○"}</span></button>`).join('')}</div>
+ ${planRows.render({selected:draft.plan,safe,attr:'data-signup-plan',disabled:!available})}
  ${available?`<form id="signup-vision-form"><h2 class="pillars-heading">Your pillars</h2><p class="hint">Your plan includes these pillars. Adjust the optional ones.</p><div class="signup-focus-grid">${PILLARS.map(key=>{
   const included=Object.hasOwn(draft.pillars,key),detailed=key==='Intimacy',optional=emotionalOptional(draft);
   return `<div class="signup-pillar-tile ${focus===key?'is-focused':''}"><div class="signup-pillar-heading">

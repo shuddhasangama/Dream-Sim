@@ -56,6 +56,11 @@ import * as errors from './errors.js';
 import * as settingsScreen from './screens/settings.js';
 import * as reportScreen from './screens/report.js';
 import * as exitScreen from './screens/exit.js';
+import {deviceId} from './ui/deviceId.js';
+import * as forms from './ui/forms.js';
+import * as realLife from './realLife.js';               // forms C12-C14: calendar, directions, local reminders                   // forms batch: keys, Next/Done, clear, counters, checks, errors            // security: per-install id for device-bound sessions
+import * as payScreen from './screens/pay.js';            // payments-verify: one pay screen for every paid step
+import * as paymentsScreen from './screens/payments.js';  // payments-verify: Settings › Payments
 import * as versionCheck from './ui/versionCheck.js';
 import * as permissions from './ui/permissions.js';
 import {applyInlineStyles} from './ui/cspStyles.js';
@@ -87,7 +92,8 @@ const vault = native ? {
 } : {read:async()=>temporary,write:async value=>{temporary=value;},clear:async()=>{temporary=null;}};
 const transport = preview ? previewTransport() : localProxy ? sameOriginTransport() : async (path,method,data,token,extra={}) => {
   if (!native || apiConfig.kind !== 'remote') throw new Error('Please use the installed DhaShu app.');
-  return CapacitorHttp.request({url:API+path,method,data,headers:{'Content-Type':'application/json',...extra,...(token?{Authorization:`Bearer ${token}`}:{})},
+  const device = deviceId();
+  return CapacitorHttp.request({url:API+path,method,data,headers:{'Content-Type':'application/json',...extra,...(device?{'X-DhaShu-Device':device}:{}),...(token?{Authorization:`Bearer ${token}`}:{})},
     // speed-verify Part B: DigiLocker link creation and retrieval wait up to 20 s for the provider
     // on the server; the app waits longer, so it never reports a timeout for a call that then succeeds.
     connectTimeout:15000,readTimeout:/^\/api\/v1\/verification\/digilocker\/sessions/.test(path)?35000:15000,disableRedirects:true,responseType:'json'});
@@ -171,7 +177,7 @@ let accountBlock=null;                     // 12: 'account_locked' | 'session_re
 let offlineKey=null;                       // 13: screen showing its last good copy, read-only
 let pendingLink=null;                      // 6: a deep link waiting for sign-in (memory only)
 let formDirty=false;                       // 10: typed edits not yet saved (asks before leaving)
-let navDirection='fade', lastScreenKey=null, focusAfterRender=null, contentFadePending=false;   // 15: transitions, focus
+let navDirection='fade', lastScreenKey=null, focusAfterRender=null, contentFadePending=false, autofocusPending=false, revealPending=false;   // 15: transitions, focus
 let lastPress=null, lastPressAt=0;         // 12: the last pressed button
 let runPress=null, pullRefreshing=false;   // one-loader: what started the running action (button / pull)
 const scrollMemo=new Map();                // F: scroll position kept per screen when going back
@@ -219,6 +225,8 @@ const screens = {
   settings: settingsScreen,   // e2e-flow 8
   report: reportScreen,       // e2e-flow 16
   exit: exitScreen,           // e2e-flow A.3: end a relationship (was API-only)
+  pay: payScreen,
+  payments: paymentsScreen,
 };
 // design_handoff_app_ui_pulse/README.md: Vision, Stats and Chemistry are
 // Home's three rings, not screens or tabs of their own any more — a link
@@ -234,8 +242,9 @@ const DASHBOARD_RING_KEYS = ['vision', 'chemistry', 'stats'];
 function buildCtx() {
   return {
     session, journey, profile, data: screenData, busy, safe,
-    params: nav.current.params, simulatedClockBuild,
-    run, navigateTo, goBack,
+    params: nav.current.params, simulatedClockBuild, navDepth: nav.depth, platform: native ? Capacitor.getPlatform() : 'web', realLife,
+    celebrate(key) { if (success.MOMENTS[key]) { successKey = key; haptics[success.MOMENTS[key].haptic]?.(); } },
+    run, navigateTo, goBack, payments: paymentHelpers,
     patch(next) { screenData = next; if(nav.current.key==='verify')screenDirty=false; },
     // For a mutation that can change eligibility/tabs (e.g. mutual interest
     // creating a lock-in, which closes REACH) — refetches journey/status
@@ -272,7 +281,27 @@ function buildCtx() {
   };
 }
 
+// forms A1/A3: a re-render replaces the screen's HTML; the field the member was in (or that
+// auto-focus chose) gets its focus and caret back, so typing is never interrupted.
+// forms A1: the screens that ARE a form get the cursor in their first empty required field.
+const AUTOFOCUS_KEYS = new Set(['signin-code', 'password', 'signup', 'report', 'exit']);
+let focusMemo = null;
+function rememberFocus() {
+  const el = document.activeElement;
+  if (!el || el === document.body || !root.contains(el) || !el.matches?.('input,textarea,select')) { focusMemo = null; return; }
+  focusMemo = {id: el.id, name: el.name, form: el.form?.id || '', start: el.selectionStart ?? null, end: el.selectionEnd ?? null};
+}
+function restoreFocus() {
+  const m = focusMemo; focusMemo = null;
+  if (!m || (document.activeElement && document.activeElement !== document.body)) return false;
+  const el = (m.id && root.querySelector('#' + CSS.escape(m.id))) || (m.name && root.querySelector(`${m.form ? '#' + CSS.escape(m.form) + ' ' : ''}[name="${CSS.escape(m.name)}"]`));
+  if (!el) return false;
+  el.focus({preventScroll: true});
+  try { if (m.start != null) el.setSelectionRange(m.start, m.end); } catch { /* not a text field */ }
+  return true;
+}
 function render() {
+  rememberFocus();
   busyBar.hidden = true;   // one-loader: afterRender shows it again only when nothing else indicates busy
   const signedIn = !!journey;
   privacy?.setPrivate(signedIn);   // Android FLAG_SECURE only while signed in; iOS blur always
@@ -354,6 +383,9 @@ function render() {
   });
   if(import.meta.env.MODE==='emulator'&&devLogin&&!signedIn&&devPicker.users===null&&!devPicker.error&&!busy)setTimeout(()=>run(loadDevUsers));
   const form=root.querySelector('#signin-form');
+  // forms A2: the code field takes any pasted text, keeps digits only and submits itself at 6 digits.
+  const codeField=challenge?form?.querySelector('input[name="code"]'):null;
+  codeField?.addEventListener('input',()=>{const digits=codeField.value.replace(/\D/g,'').slice(0,6);if(digits!==codeField.value)codeField.value=digits;codeField.closest('form')?.querySelector('[role="alert"]')?.remove();if(digits.length===6&&!busy)form.requestSubmit();});
   form?.addEventListener('submit', e=>{
     e.preventDefault(); if(busy)return;
     const fields=new FormData(form);
@@ -411,6 +443,7 @@ function render() {
 function afterRender(signedIn) {
   applyInlineStyles(root);                                            // F: release CSP drops style="" attributes
   bindEyes(root);                                                     // 18
+  forms.enhance(root);                                                // forms A3/A6/B7-B11
   // one-loader: exactly ONE visible busy indicator (pull > skeleton > pressed button > top bar),
   // plus one visually hidden role=status for screen readers (the skeleton carries its own).
   const hasSkeleton = !!root.querySelector('[data-skeleton]');
@@ -423,13 +456,14 @@ function afterRender(signedIn) {
   root.querySelector('#notice-action')?.addEventListener('click', (e) => errorAction(e.currentTarget.dataset.errorAction));
   if (message && messageKind !== 'error') toast.sync(message); else toast.clear();   // 7
   toast.lifted(!!root.querySelector('.p-tabbar'));
-  const key = !signedIn ? (welcomeOpen ? 'welcome' : 'signin') : successKey ? 'success' : signupActive ? 'signup' : nav.current.key;
+  const key = !signedIn ? (welcomeOpen ? 'welcome' : passwordSetup ? 'password' : challenge ? 'signin-code' : 'signin') : successKey ? 'success' : signupActive ? 'signup' : nav.current.key;
   // 15: animate only when the screen changes (slide for push/back, fade for tabs); when
   // its content arrives after a skeleton, the content fades in once.
   const main = root.querySelector('main');
   if (key !== lastScreenKey) {
     if (main && lastScreenKey !== null && !reducedMotion()) main.classList.add(navDirection === 'push' ? 'screen-push' : navDirection === 'pop' ? 'screen-pop' : 'screen-fade');
     contentFadePending = lastScreenKey !== null ? (busy ? 'loading' : 'waiting') : false;
+    autofocusPending = lastScreenKey !== null && !booting;          // forms A1: never on the first app open
     lastScreenKey = key; navDirection = 'fade';
   } else if (contentFadePending) {
     if (busy) contentFadePending = 'loading';
@@ -442,9 +476,16 @@ function afterRender(signedIn) {
     makeReadOnly(root.querySelector('main'));
     root.querySelector('#offline-retry')?.addEventListener('click', () => run(reloadCurrent, {retry: true}));
   }
+  if (restoreFocus() && !busy) { revealPending = false; autofocusPending = false; return; }
   if (busy) return;
   if (pendingScroll !== null) { const y = pendingScroll; pendingScroll = null; globalThis.scrollTo?.(0, y); }
-  if (focusAfterRender) { const el = root.querySelector(focusAfterRender); focusAfterRender = null; el?.focus?.({preventScroll: false}); return; }
+  if (focusAfterRender) { const el = root.querySelector(focusAfterRender); focusAfterRender = null; el?.focus?.({preventScroll: false}); autofocusPending = false; return; }
+  // forms A4: bring the result into view, unless the screen already moved focus to a field (its own error jump).
+  const inField = document.activeElement && root.contains(document.activeElement) && document.activeElement.matches?.('input,textarea,select');
+  if (revealPending) { revealPending = false; if (!inField && forms.revealResult(root)) { autofocusPending = false; return; } }
+  // Wait for the screen's form (a self-loading screen first shows its loading card).
+  if (autofocusPending && !AUTOFOCUS_KEYS.has(key) && !root.querySelector('form[data-autofocus]')) autofocusPending = false;   // tabs never pop the keyboard
+  if (autofocusPending && !root.querySelector('[data-skeleton]') && root.querySelector('main form')) { autofocusPending = false; if (forms.autofocus(root, {dialogOpen: confirmOpen()})) return; }
   const notice = root.querySelector('#notice.is-error');                // F: show the error, never off screen
   if (notice && (!document.activeElement || document.activeElement === document.body)) { notice.scrollIntoView?.({block: 'center'}); notice.focus?.({preventScroll: true}); }
 }
@@ -554,7 +595,7 @@ function bindChrome(current) {
   }));
   const deleted=async(body)=>{
     try{await accountDeletion.confirm(session,body);}catch(e){deleteFlow={...deleteFlow,_error:e.message};return;}
-    deleteFlow=null;journey=null;profile=null;avatarSheetOpen=false;nav.resetTo('dashboard');lastGood.clear();offlineKey=null;
+    deleteFlow=null;journey=null;profile=null;avatarSheetOpen=false;nav.resetTo('dashboard');lastGood.clear();offlineKey=null;clearLocalReminders();
     try { localStorage.removeItem(guruScreen.BADGE_FLAG); } catch { /* storage blocked */ }
     await session.logout();
     message='Deletion requested. You have been signed out everywhere. Sign in within the grace period to cancel.';
@@ -586,6 +627,7 @@ async function signOut(everywhere) {
   run(async () => {
     journey=null;profile=null;challenge=null;phone='';passwordSetup=false;codeLogin=false;signupActive=false;authIntent='login';screenDirty=false;formDirty=false;folds=newFolds();weekSummary=null;avatarSheetOpen=false;nav.resetTo('dashboard');
     lastGood.clear();offlineKey=null;pendingLink=null;screenData=null;
+    clearLocalReminders();   // forms C14: no reminders for a signed-out member
     try { localStorage.removeItem(guruScreen.BADGE_FLAG); } catch { /* storage blocked */ }   // derived from this member's next step
     const revoked = await session.logout({everywhere});
     message = revoked ? (everywhere ? 'You have signed out on all devices.' : 'You have signed out.')
@@ -623,6 +665,23 @@ async function setAppLock(on) {
     message = changed ? (on ? 'App lock is on.' : 'App lock is off.') : 'App lock was not changed.';
   });
 }
+// payments-verify: what every paid step needs from the app shell. The hosted checkout and the
+// refund policy open on OUR server in the in-app browser (Custom Tabs / SFSafariViewController).
+const apiOrigin = () => API || globalThis.location?.origin || '';
+let browserModule = null;
+// Kept inside an object: awaiting a Capacitor plugin proxy directly would call proxy.then().
+const loadBrowser = () => browserModule || (browserModule = import('@capacitor/browser').then((m) => ({plugin: m.Browser})));
+const paymentHelpers = {
+  apiOrigin: API || '',
+  browser: {
+    open: async (opts) => (await loadBrowser()).plugin.open(opts),
+    close: async () => { try { await (await loadBrowser()).plugin.close(); } catch { /* already closed */ } },
+    addListener: async (name, fn) => (await loadBrowser()).plugin.addListener(name, fn),
+  },
+  haptic: (kind) => (kind === 'success' ? haptics.medium() : kind === 'error' ? haptics.warning() : haptics.tap()),
+  toast: (text) => { message = text; messageKind = 'info'; render(); },
+  openPolicy: () => paymentHelpers.browser.open({url: apiOrigin() + '/refund-policy'}).catch(() => { location.href = apiOrigin() + '/refund-policy'; }),
+};
 function openStore() {
   const url = (Capacitor.getPlatform() === 'ios' ? appConfig?.store_url_ios : appConfig?.store_url_android) || appConfig?.store_url_android;
   if (!url) return;
@@ -646,7 +705,7 @@ function signin() {
   return `${howItWorks(safe)}<section class="intro"><span class="eyebrow">A LITTLE CLOSER</span><h1>${challenge?'Check your messages':'Welcome to<br>DhaShu.'}</h1><p>${challenge?'Enter your verification code.':authIntent==='signup'?'Start with your own phone number.':'Sign in with your password.'}</p></section>
     ${!challenge?`<div class="auth-options" role="group" aria-label="Choose how to enter"><button type="button" class="${authIntent==='login'?'primary':'secondary'}" data-auth-intent="login">Log in</button><button type="button" class="${authIntent==='signup'?'primary':'secondary'}" data-auth-intent="signup">Sign up</button></div>`:''}
     <form id="signin-form" class="card">${!challenge?`<label for="phone-country">Country code</label><select id="phone-country" name="country">${countryOptions()}</select>`:''}<label for="credential">${challenge?'Verification code':authIntent==='signup'?'Phone number':'Phone number'}</label>
-    ${challenge?'<input id="credential" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{4,10}" maxlength="10" required>':`<input id="credential" name="phone" type="tel" autocomplete="username" maxlength="32" inputmode="tel" required placeholder="10-digit mobile number" value="${safe(phone.startsWith('+91')?phone.slice(3):phone)}">`}
+    ${challenge?'<input id="credential" name="code" class="otp-field" type="text" inputmode="numeric" autocomplete="one-time-code" enterkeyhint="go" pattern="[0-9]{4,10}" maxlength="10" required aria-describedby="otp-hint"><p class="hint" id="otp-hint">Enter the 6-digit code from the SMS. It fills in by itself when your phone offers it.</p>':`<input id="credential" name="phone" type="tel" autocomplete="username" maxlength="32" inputmode="tel" required placeholder="10-digit mobile number" value="${safe(phone.startsWith('+91')?phone.slice(3):phone)}">`}
     ${passwordLogin?'<label>Password<input name="password" type="password" autocomplete="current-password" maxlength="128" required></label>':''}
     ${!challenge&&authIntent==='signup'?`<label for="invite-code">Invite code (optional)</label><input id="invite-code" name="invite" type="text" autocomplete="off" autocapitalize="characters" maxlength="20" placeholder="ABCDE-23456" value="${safe(inviteCode)}"><p class="hint">From your waitlist invite. Leave it empty if you don’t have one.</p>`:''}
     <button class="primary" ${busy?'disabled':''}>${challenge||passwordLogin?'Sign in':authIntent==='signup'?'Send SMS code':'Send recovery code'} <span aria-hidden="true">→</span></button>
@@ -848,7 +907,41 @@ async function load() {
     ...FOLDS.map(loadFold),
     session.get('/api/v1/week').then((v) => { weekSummary = v; }, () => { weekSummary = null; }),
   ]);
+  scheduleReminders();   // forms C14: never blocks the load
 }
+
+// forms C14: local reminders (no Firebase). Date: the day before and one hour before a
+// confirmed date; Guru: 2 days before renewal, and when a renewal fails (grace). Each type
+// follows Settings › Notifications. Asked once, with the shared explainer, only when there
+// is something to remind about. Cleared at sign-out and account deletion.
+let notificationsPlugin = null, reminderAsked = false, reminderTapWired = false;
+async function localNotifications() {
+  if (!native) return null;
+  if (!notificationsPlugin) notificationsPlugin = import('@capacitor/local-notifications').then((m) => ({plugin: m.LocalNotifications})).catch(() => ({plugin: null}));
+  return (await notificationsPlugin).plugin;
+}
+async function scheduleReminders() {
+  try {
+    const plugin = await localNotifications();
+    if (!plugin || !journey) return;
+    const [prefs, guru] = await Promise.all([
+      session.get('/api/v1/settings/notifications').then((v) => v.preferences || {}, () => ({})),
+      session.get('/api/v1/payments/guru').catch(() => null),
+    ]);
+    const plan = realLife.reminderPlan({date: weekSummary?.date_plan || null, guru}, prefs);
+    if (plan.length) {
+      let state = (await plugin.checkPermissions()).display;
+      if (permissions.nextStep(state) === 'explain' && !reminderAsked) {
+        reminderAsked = true;
+        if (await confirmAction(permissions.EXPLAIN.notifications)) state = (await plugin.requestPermissions()).display;
+      }
+      if (state !== 'granted') return;
+    }
+    await realLife.syncReminders(plugin, plan);
+    if (!reminderTapWired) { reminderTapWired = true; plugin.addListener?.('localNotificationActionPerformed', (e) => openLink(String(e?.notification?.extra?.kind || '').startsWith('date') ? 'dhashu://plan' : 'dhashu://settings')); }
+  } catch { /* reminders are best effort; the app never fails because of them */ }
+}
+async function clearLocalReminders() { try { await realLife.clearReminders(await localNotifications()); } catch { /* none set */ } }
 // True when the open screen/editor holds a server-confirmed save (screens set _saved
 // only after the server's own read-back matches; see statsFields / chemistry).
 function savedFlag() {
@@ -909,7 +1002,7 @@ async function run(action, {retry=false}={}) {
     else if (c.kind === 'conflict') { try { await reloadCurrent(); } catch {} }
   }
   finally {
-    busy=false;runPress=null;
+    busy=false;runPress=null;revealPending=true;   // forms A4: bring the result into view
     // ui-ux 9: a moment only for a change the server has confirmed (never on start-up).
     const moment = !failed && !booting ? success.detect(before, {journey, week: weekSummary}) : null;
     if (moment) { successKey = moment; haptics[success.MOMENTS[moment].haptic]?.(); }
@@ -1028,6 +1121,19 @@ function openRoute(route) {
 function openLink(url) {
   const route = deepLinks.parse(url);
   if (!route) return;
+  // payments-verify: back from the hosted checkout or from DigiLocker. Close the in-app
+  // browser and ask the server for the result; the link itself proves nothing.
+  if (route.kind === 'pay-return' || route.kind === 'digilocker-return') {
+    paymentHelpers.browser.close();
+    if (booting || !journey) { pendingLink = route.kind === 'digilocker-return' ? {kind: 'screen', key: 'verify', params: {digilockerReturn: true}} : null; return; }
+    if (route.kind === 'pay-return') {
+      if (nav.current.key === 'pay') payScreen.onReturn(buildCtx()).catch(() => {});
+      return;
+    }
+    if (nav.current.key === 'verify') { screenData = {...(screenData || {}), _digilockerReturn: true}; run(() => loadScreen('verify', {digilockerReturn: true})); }
+    else navigateTo('verify', {digilockerReturn: true});
+    return;
+  }
   if (booting) { pendingLink = route; return; }                 // decided once start-up knows who is signed in
   const what = deepLinks.decide(route, !!journey && !signupActive);
   if (what === 'open') openRoute(route);

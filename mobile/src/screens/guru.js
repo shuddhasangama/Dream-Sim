@@ -2,6 +2,7 @@ import { renderChat, renderMemories, renderTogether, bindNavigator, resendQueued
 import { renderSlides, bindSlides } from '../ui/welcome.js';
 import { confirmAction } from '../ui/confirmSheet.js';
 import * as voice from '../ui/voice.js';
+import * as payCard from '../ui/payCard.js';
 
 // guru-batch: the redesigned Guru tab. Top to bottom: header (breathing G, stage pill,
 // "Need help?"), your next step, quick actions, Ask Guru topic chips, daily tip, date-prep
@@ -202,7 +203,22 @@ export function render(ctx) {
   const actions = quickActionsFor(data, journey?.surfaces || []);
   const topics = n?.enabled ? (n.topics || []) : chipsFor(data);
   const checklist = n?.checklist;
-  return `<section class="p-guru-header guru-head">
+  // payments-verify A3: Guru subscription (Rs 199 a month). Locked -> a clear "Renew Guru" screen;
+  // grace (a renewal failed) -> a gentle reminder with the date Guru stays open until.
+  const sub = n?.subscription;
+  const header = `<section class="p-guru-header guru-head">
+      <div class="guru-avatar guru-orb" aria-hidden="true">G</div>
+      <div class="guru-head-text"><div class="guru-name">Guru</div><div class="p-guru-role">Your relationship guide</div></div></section>`;
+  if (sub?.required && sub.locked) {
+    const offer = {...(sub.offer || {}), state: 'not_paid'};
+    return `${header}<section class="card guru-renew" aria-labelledby="guru-renew-title"><span class="eyebrow">GURU</span>
+      <h2 id="guru-renew-title">${sub.state === 'not_subscribed' ? 'Subscribe to Guru' : 'Renew Guru'}</h2>
+      <p>${sub.state === 'not_subscribed' ? 'Guru helps you plan, reflect and talk things through, privately.' : 'Your Guru subscription has ended. Renew to keep chatting with Guru.'}</p>
+      <p class="hint">Your private chat and notes are kept safely. You can still delete them in Settings.</p></section>
+      ${payCard.render(offer, safe, {id: 'guru-pay', title: 'Guru'})}`;
+  }
+  const graceNote = sub?.state === 'grace' ? `<p class="notice guru-grace" role="status">Your Guru renewal did not go through. Guru stays open until ${safe(new Date(sub.grace_until * 1000).toLocaleDateString('en-IN', {day: 'numeric', month: 'short'}))}. <button type="button" class="text-button" id="guru-renew-now">Renew now</button></p>` : '';
+  return `${graceNote}<section class="p-guru-header guru-head">
       <div class="guru-avatar guru-orb ${thinking ? 'is-thinking' : ''}" aria-hidden="true">G</div>
       <div class="guru-head-text"><div class="guru-name">Guru</div><div class="p-guru-role">Your relationship guide</div>
         <span class="guru-stage-pill">${safe(STAGE_LABELS[stage] || 'Dating')}</span></div>
@@ -294,6 +310,8 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
 export function bind(root, ctx) {
   const { data, navigateTo, run, session, journey } = ctx;
   if (!data) return;
+  payCard.bind(root, {open: () => navigateTo('pay', {product: 'guru', returnTo: 'guru'}), openPolicy: () => ctx.payments?.openPolicy?.()});
+  root.querySelector('#guru-renew-now')?.addEventListener('click', () => navigateTo('pay', {product: 'guru', returnTo: 'guru'}));
   if (!introSeen()) {
     bindSlides(root, {prefix: 'guru-intro', count: INTRO_SLIDES.length, index: introIndex,
       onIndex: (i) => { introIndex = i; ctx.rerender ? ctx.rerender() : ctx.patch?.({...data}); },

@@ -25,13 +25,15 @@ class SecurityHeaderTests(RouteTestCase):
             self.assertIn('camera=()', headers['Permissions-Policy'])
             self.assertEqual(headers['Content-Security-Policy'], "default-src 'none'; frame-ancestors 'none'")
 
-    def test_html_policy_is_report_only_by_default_and_enforced_on_request(self):
-        page = self.client.get('/stats')
+    def test_html_policy_is_enforced_by_default_and_report_only_on_request(self):
+        # security 5.3 (behaviour replaced): the policy is ENFORCED by default now; report-only is opt-in.
+        with mock.patch.dict(os.environ, {'DHASHU_CSP_MODE': 'report-only'}):
+            page = self.client.get('/stats')
         self.assertEqual(page.status_code, 200)
         self.assertIn('Content-Security-Policy-Report-Only', page.headers)
         self.assertNotIn('Content-Security-Policy', page.headers)
-        with mock.patch.dict(os.environ, {'DHASHU_CSP_MODE': 'enforce'}):
-            page = self.client.get('/stats')
+        os.environ.pop('DHASHU_CSP_MODE', None)
+        page = self.client.get('/stats')
         policy = page.headers['Content-Security-Policy']
         for directive in ("frame-ancestors 'none'", "object-src 'none'", "base-uri 'self'", "default-src 'self'"):
             self.assertIn(directive, policy)
@@ -41,7 +43,7 @@ class SecurityHeaderTests(RouteTestCase):
         page_nonces = set(re.findall(r'<script nonce="([^"]+)"', html))
         self.assertEqual(page_nonces, {header_nonce})                    # every inline script is allowed, nothing else
         self.assertNotIn('<script>', html)
-        again = self.client.get('/stats').headers.get('Content-Security-Policy-Report-Only', '')
+        again = self.client.get('/stats').headers.get('Content-Security-Policy', '')
         self.assertNotIn(header_nonce, again)                            # fresh nonce per request
 
     def test_hsts_only_over_https(self):

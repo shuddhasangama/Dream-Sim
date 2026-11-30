@@ -107,3 +107,15 @@ def _no_otp_response_padding(monkeypatch):
     accounts. The suite turns the padding off for speed; test_sec_session.py
     turns it back on to test it."""
     monkeypatch.setenv('DHASHU_OTP_MIN_RESPONSE_MS', '0')
+
+
+@pytest.fixture(autouse=True)
+def _fresh_read_budgets():
+    """security Part 4: the in-memory read counters (rate_budgets.READS) start empty for every
+    test, as they do for every new server process; write counters live in each test's database."""
+    try:
+        import rate_budgets
+        rate_budgets.reset()
+    except Exception:   # noqa: BLE001 - a test that never imports the app
+        pass
+    yield

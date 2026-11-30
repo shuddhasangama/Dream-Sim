@@ -42,7 +42,7 @@ TABLES = {
     "DigiLockerSession",
     "WaitlistEntry", "WaitlistMarket", "WaitlistAudit", "WaitlistInvite",
     "NotificationPreference", "ProblemReport",
-    "GuruChecklist", "GuruFeedback",
+    "GuruChecklist", "GuruFeedback", "VerificationReset",
     "BgvEvidence",
     "BgvRequest",
     "ProviderJob",

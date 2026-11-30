@@ -10,9 +10,10 @@ import {avatarMarkup, uploadPrompt} from '../ui/avatar.js';
 // confirm sheets and navigation); this module only renders and wires buttons.
 export const NOTIFICATION_KINDS = [
   {key: 'matches', label: 'New matches', hint: 'When your weekly matches are ready.'},
-  {key: 'dates', label: 'Date reminders', hint: 'Before a date you have planned.'},
+  {key: 'dates', label: 'Date reminders', hint: 'The day before and one hour before a date you have planned.'},
   {key: 'partner', label: 'Messages and replies', hint: 'When your match or Guru replies.'},
   {key: 'verification', label: 'Verification updates', hint: 'When a check finishes or needs you.'},
+  {key: 'guru_billing', label: 'Guru renewal reminders', hint: 'Two days before Guru renews, and if a renewal does not go through.'},
   {key: 'news', label: 'News and tips', hint: 'Occasional product news. Off unless you turn it on.'},
 ];
 
@@ -33,9 +34,10 @@ export const LICENCES = [
 const maskPhone = (p) => { const s = String(p || ''); return s.length > 4 ? s.slice(0, 3) + ' ••••• ' + s.slice(-4) : s ? '••••' : 'Not available'; };
 
 export async function load(session) {
-  const [prefs, password] = await Promise.allSettled([
+  const [prefs, password, notices] = await Promise.allSettled([
     session.get('/api/v1/settings/notifications'),
     session.get('/api/v1/auth/password/status'),
+    session.get('/api/v1/security/notices'),
   ]);
   if (prefs.status === 'rejected' && prefs.reason?.status === 401) throw prefs.reason;
   return {
@@ -43,7 +45,18 @@ export async function load(session) {
     _notificationsError: prefs.status === 'rejected',
     phone: password.status === 'fulfilled' ? password.value.phone : null,
     passwordSet: password.status === 'fulfilled' ? !!password.value.password_set : null,
+    notices: notices.status === 'fulfilled' ? (notices.value.notices || []) : [],
   };
+}
+
+// security 3.3: recent sign-in and password notices (codes and dates only).
+export const NOTICE_TEXT = {new_device_sign_in: 'A new phone signed in to your account', password_changed: 'Your password was changed',
+  refresh_token_reuse: 'We signed you out everywhere to keep your account safe', refresh_wrong_device: 'A sign-in from another phone was blocked'};
+export function securityNotices(list, safe) {
+  const items = (list || []).filter((n) => NOTICE_TEXT[n.kind]).slice(0, 5);
+  if (!items.length) return '';
+  return `<div class="security-notices" role="status"><strong>Recent security notices</strong><ul class="settings-list">${items.map((n) => `<li>${safe(NOTICE_TEXT[n.kind])} · ${safe(new Date(n.at * 1000).toLocaleDateString(undefined, {day: 'numeric', month: 'short'}))}</li>`).join('')}</ul>
+    <p class="hint">Not you? Sign out of all devices and change your password.</p></div>`;
 }
 
 function group(title, id, inner) {
@@ -64,9 +77,13 @@ export function render(ctx) {
       ${row('settings-password', data.passwordSet === false ? 'Set your password' : 'Change password', 'Confirmed with an SMS code')}
       ${row('settings-signout', 'Sign out')}
       ${row('settings-signout-all', 'Sign out of all devices', 'Every phone signed in to your account')}`)}
+    ${group('Payments', 'set-payments', `
+      ${row('settings-payments', 'Payments and receipts', 'History, receipts and your Guru subscription')}
+      <a class="settings-row" href="#" id="settings-refund-policy"><span>Refund &amp; cancellation policy</span><span aria-hidden="true" class="settings-chevron">›</span></a>`)}
     ${group('Security', 'set-security', `
       ${s.lockAvailable ? `<label class="settings-switch"><span><strong>App lock</strong><small>Fingerprint, face or device PIN when you open DhaShu</small></span><input type="checkbox" id="settings-app-lock" role="switch" ${s.lockEnabled ? 'checked' : ''}></label>`
         : '<p class="hint">App lock needs fingerprint, face or a device PIN set up on this phone.</p>'}
+      ${securityNotices(data.notices, safe)}
       <p class="hint">Signed in on another phone you no longer use? Sign out of all devices above.</p>`)}
     ${group('Privacy', 'set-privacy', `
       <ul class="settings-list">
@@ -103,6 +120,8 @@ export function bind(root, ctx) {
   root.querySelector('#settings-signout-all')?.addEventListener('click', () => s.signOutAll?.());
   root.querySelector('#settings-app-lock')?.addEventListener('change', (e) => s.setLock?.(e.target.checked));
   root.querySelector('#settings-report')?.addEventListener('click', () => ctx.navigateTo('report'));
+  root.querySelector('#settings-payments')?.addEventListener('click', () => ctx.navigateTo('payments'));
+  root.querySelector('#settings-refund-policy')?.addEventListener('click', (e) => { e.preventDefault(); ctx.payments?.openPolicy?.(); });
   root.querySelectorAll('[data-open-avatar]').forEach((b) => b.addEventListener('click', () => ctx.navigateTo('avatar')));
   root.querySelector('#settings-delete')?.addEventListener('click', () => s.deleteAccount?.());
   root.querySelector('#settings-guru-delete')?.addEventListener('click', () => s.deleteGuruData?.());

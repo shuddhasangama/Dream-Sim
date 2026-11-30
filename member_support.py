@@ -26,8 +26,10 @@ import db
 from api_contract import ApiError
 
 # ── notification preferences ────────────────────────────────────────────────
-NOTIFICATION_KINDS = ('matches', 'dates', 'partner', 'verification', 'news')
-DEFAULT_NOTIFICATIONS = {'matches': True, 'dates': True, 'partner': True, 'verification': True, 'news': False}
+# forms 14: 'guru_billing' (Guru renewal and grace-period reminders, shown on the phone as
+# local notifications). 'dates' also drives the local date reminders.
+NOTIFICATION_KINDS = ('matches', 'dates', 'partner', 'verification', 'guru_billing', 'news')
+DEFAULT_NOTIFICATIONS = {'matches': True, 'dates': True, 'partner': True, 'verification': True, 'guru_billing': True, 'news': False}
 
 
 def push_enabled() -> bool:

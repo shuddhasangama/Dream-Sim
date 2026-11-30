@@ -134,7 +134,8 @@ test('settings: notification choices are saved and shown as Saved only when the 
     session: {put: async (_p, body) => { sent = body; return {preferences: {...body.preferences}}; }}};
   settings.bind(root, ctx);
   await listeners.submit({preventDefault() {}, target: {}});
-  assert.deepEqual(sent.preferences, {matches: true, dates: true, partner: false, verification: false, news: false});
+  // forms 14 (kinds extended): the new guru_billing choice is sent too (unchecked in this fake form).
+  assert.deepEqual(sent.preferences, {matches: true, dates: true, partner: false, verification: false, guru_billing: false, news: false});
   assert.equal(patched._notificationsSaved, true);
   ctx.session.put = async () => ({preferences: {matches: false}});           // server disagrees -> not "Saved"
   await listeners.submit({preventDefault() {}, target: {}});

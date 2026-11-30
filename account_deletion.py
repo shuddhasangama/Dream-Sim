@@ -345,6 +345,9 @@ def purge(conn, uid):
                 VALUES (?, 'exiting', 'declared', '{"deleted": true}', '[]', '{}', '{}')''', (tomb,))
         _retain_contact(conn, uid)          # before the Account row goes (client answer 7)
         _clear_sides(conn, uid)
+        # payments-verify: payment rows keep amounts only (as before); the free-text refund
+        # reason, who refunded and the app's idempotency key go with the member.
+        sessions.sql(conn, 'UPDATE "BillingPurchase" SET refund_reason = NULL, refund_actor = NULL, idempotency_key = NULL WHERE user_id = ?', (uid,))
         for table in schema.tables:
             if table in ('User', 'DeletedContactRetention'):
                 continue

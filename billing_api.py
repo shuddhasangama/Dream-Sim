@@ -98,6 +98,9 @@ def register_web(app,get_db,current_user):
             return jsonify(received=True)
         except ApiError as exc:
             webhook_failure(exc.code, exc.status)
+            if exc.code == 'invalid_signature':      # security 2.8: counted for the owner, codes only
+                import payment_guard
+                payment_guard.record(get_db(), None, 'webhook_signature_invalid')
             return jsonify(code=exc.code,error=exc.message),exc.status
         except Exception as exc:
             webhook_failure('internal_error', 500, type(exc).__name__)

@@ -21,6 +21,9 @@ export default defineConfig({
   webServer: [
     {command: `"${python}" ../tools/e2e_server.py --port 5000`, url: 'http://127.0.0.1:5000/api/v1/health',
      reuseExistingServer: false, timeout: 120_000},
+    // payments-verify: a second local backend with billing in TEST mode, no bypass, fake Razorpay.
+    {command: `"${python}" ../tools/e2e_server.py --port 5001 --payments`, url: 'http://127.0.0.1:5001/api/v1/health',
+     reuseExistingServer: false, timeout: 120_000},
     {command: 'npm run dev:local -- --port 5174 --strictPort', url: 'http://127.0.0.1:5174',
      reuseExistingServer: false, timeout: 120_000},
     // The emulator build (same mode as `npm run sync:emulator`) pointed at the

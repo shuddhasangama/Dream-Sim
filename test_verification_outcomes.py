@@ -49,12 +49,12 @@ class OutcomeTests(_Base):
         with patch.object(service, 'now', return_value=service.now() + timedelta(minutes=31)):
             self.assertTrue(service.view(self.conn, 'u1')['session']['can_restart'])
 
-    def test_cancelled_consent_202_is_not_a_failure_and_can_restart_after_cooldown(self):
+    def test_cancelled_consent_202_is_not_a_failure_and_can_restart_at_once(self):
+        # payments-verify B4 replaces "restart only after the cooldown": a cancel is shown with Try again now.
         _, _, s = self.retrieve({}, 202)
         self.assertEqual(s['state'], 'not_confirmed')
-        self.assertFalse(s['can_restart'])
-        with patch.object(service, 'now', return_value=service.now() + timedelta(minutes=31)):
-            self.assertTrue(service.view(self.conn, 'u1')['session']['can_restart'])
+        self.assertTrue(s['can_restart'])
+        self.assertFalse(s['cooling_down'])
 
     def test_billing_trouble_is_never_member_retryable(self):
         _, _, s = self.retrieve({'error': {'status': 402, 'reason': 'Insufficient wallet balance'}}, 200)
@@ -73,13 +73,17 @@ class OutcomeTests(_Base):
         self.assertFalse(s['can_restart'])                                      # never retried blind: may have been charged
 
     def test_daily_link_limit_says_so(self):
-        for _ in range(3):
+        # payments-verify B4: the owner's limit is 5 links a day (was 3), and the view says how many are left.
+        for used in range(service.DAILY_LINK_LIMIT):
+            self.assertEqual(service.view(self.conn, 'u1')['attempts_left'], service.DAILY_LINK_LIMIT - used)
             self.new_link()
             self.conn.execute('UPDATE "DigiLockerSession" SET expires_at=?', ((service.now() - timedelta(seconds=1)).isoformat(),)); self.conn.commit()
+        self.assertEqual(service.view(self.conn, 'u1')['attempts_left'], 0)
         with self.assertRaises(ApiError) as limit:
             self.new_link()
         self.assertEqual(limit.exception.code, 'rate_limited')
         self.assertIn('Daily', str(limit.exception))
+        self.assertEqual(service.DAILY_LINK_LIMIT, 5)
 
     def test_pass_still_works(self):
         _, _, s = self.retrieve({'result': {'name': 'SYNTHETIC PERSON', 'dob': '01/01/1995', 'address': 'Synthetic address'}})

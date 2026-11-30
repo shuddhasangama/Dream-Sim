@@ -1,3 +1,4 @@
+import * as planRows from '../ui/planRows.js';   // vis-vision: same plan rows as signup
 // Vision & Evolution (§2.6, round3-fixes-spec.md §7). `goals` are the real,
 // current pillars (Intimacy / Travel together / Kids / Cohabitate) and their
 // sub-selections; `pillar_options` is where every pillar's fixed sub-selection
@@ -45,13 +46,14 @@ export function render(ctx) {
     ${ctx.onboarding ? `    <section class="card"><h2>${safe(data.template_label || 'Choose your starting point')}</h2>
       <p>Templates set your pillars. Review the choices before saving. These preferences never imply consent to an activity.</p>
       <form id="vision-template-form">
-      <label>Starting point<select name="template">${(data.presets || []).filter(p=>p.key!=='marriage').map(p=>`<option value="${safe(p.key)}" ${p.key===(data.template_key||'custom')?'selected':''}>${safe(p.label)} — ${safe(p.description)}</option>`).join('')}</select></label>
+      ${planRows.render({selected: data._plan || data.template_key || 'custom', safe, attr: 'data-vision-plan', label: 'Starting point'})}
+      <input type="hidden" name="template" value="${safe(data._plan || data.template_key || 'custom')}">
       <div id="template-preview"></div><label id="optional-travel" hidden><input type="checkbox" name="travel"> Travel together (optional)</label>
       <div id="custom-pillars" hidden>
       ${element_keys.map(k=>`<fieldset><legend><label><input type="checkbox" name="pillar" value="${safe(k)}" ${byKey.has(k)?'checked':''}> ${safe(k)}</label></legend>${(pillar_options[k]||[]).map(o=>`<label class="checkbox-row"><input type="checkbox" data-pillar-choice="${safe(k)}" value="${safe(o)}" ${stanceOf(byKey.get(k)||{}).includes(o)?'checked':''}> ${safe(o)}</label>`).join('')}</fieldset>`).join('')}
       <label>Future children<select name="kids_intent">${[['undecided','Undecided'],['open','Open to children'],['want','Want children'],['no','Do not want additional children']].map(([k,l])=>`<option value="${k}" ${data.kids_intent===k?'selected':''}>${l}</option>`).join('')}</select></label></div>
       <button class="primary" type="submit">Save Vision</button></form>
-    </section>` : `<section class="card"><h2>${safe(data.template_label || 'Your current Vision')}</h2><p>Current choices.${detailKeys.length ? ' Use Add detail or Declare a change below.' : ''}</p><fieldset disabled>${element_keys.map(k=>`<label class="checkbox-row"><input type="checkbox" ${byKey.has(k)?'checked':''}>${safe(k)}${k==='Intimacy'&&byKey.has(k)?' · '+safe(stanceOf(byKey.get(k)).join(', ')):''}</label>`).join('')}</fieldset></section>`}
+    </section>` : `<section class="card"><h2>${safe(data.template_label || 'Your current Vision')}</h2>${data.template_key ? planRows.render({selected: data.template_key, safe, attr: 'data-vision-plan', readOnly: true, label: 'Your plan'}) : ''}<p>Current choices.${detailKeys.length ? ' Use Add detail or Declare a change below.' : ''}</p><fieldset disabled>${element_keys.map(k=>`<label class="checkbox-row"><input type="checkbox" ${byKey.has(k)?'checked':''}>${safe(k)}${k==='Intimacy'&&byKey.has(k)?' · '+safe(stanceOf(byKey.get(k)).join(', ')):''}</label>`).join('')}</fieldset></section>`}
 
     ${detailKeys.length ? `<details class="card vision-editor" data-vision-panel="add" ${ctx.onboarding || data._panels?.add ? 'open' : ''}><summary><strong>Add detail</strong></summary>
     <p class="hint">A pillar or choice you haven't set yet. This only ever adds — it never removes anything.</p>
@@ -95,7 +97,13 @@ export function bind(root, ctx) {
     root.querySelector('#custom-pillars').hidden=item?.key!=='custom';
     root.querySelector('#template-preview').textContent=item?.choices ? Object.entries(item.choices).map(([k,v])=>k+(v.length?': '+v.join(', '):'')).join(' · ') : 'Customise your pillars below.';
   };
-  templateForm?.elements.template.addEventListener('change',showTemplate);
+  // vis-vision: choosing a plan row updates the hidden template value and the rows' markers.
+  root.querySelectorAll('[data-vision-plan]:not([disabled])').forEach(row=>row.addEventListener('click',()=>{
+    if(!templateForm)return;
+    templateForm.elements.template.value=row.dataset.visionPlan;data._plan=row.dataset.visionPlan;
+    root.querySelectorAll('[data-vision-plan]').forEach(b=>{const on=b===row;b.setAttribute('aria-pressed',String(on));b.classList.toggle('is-selected',on);b.parentElement?.classList.toggle('is-selected',on);});
+    showTemplate();
+  }));
   if(templateForm) showTemplate();
   templateForm?.addEventListener('submit',e=>{e.preventDefault();run(async()=>{
     const form=new FormData(templateForm), pillars={};

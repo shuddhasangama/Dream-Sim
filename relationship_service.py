@@ -100,16 +100,22 @@ def checkpoint_state(conn,uid,cid,source):
         'partner_complete':bool(theirs and ceremony.is_complete(theirs)),'my_signed_name':mine['signed_name'],
         'acks':ceremony.acks_for(ceremony.STAGE_GATE), **ceremony.document_view(mine,ceremony.clauses_for(ceremony.STAGE_GATE)),
         'face_mode':'capture' if identity['enabled'] else 'simulation','face_simulation_available':not identity['enabled'] and after_date_service.simulation_allowed(conn,uid),
-        'payment':{'enforced':not billing_catalog.payment_bypass(),
-            'satisfied':billing_service.fee_satisfied(conn,uid,payments.STAGE_GATE,scope),
-            'purpose':payments.STAGE_GATE,'scope_id':scope,'amount_inr':payments.fee(payments.STAGE_GATE)['amount_inr'],
-            'provider_mode':billing_catalog.mode(),'api_payment_available':False}}
+        # payments-verify (owner decision): Engagement + Marriage, Rs 1,999 each, one payment per
+        # member per couple covers both checkpoints; it opens only when BOTH have paid.
+        'payment':{'enforced':not billing_catalog.payment_bypass(),'product':'engagement_marriage','reference':cid,
+            'mine':billing_service.fee_satisfied(conn,uid,'engagement_marriage',cid),
+            'partner_paid':billing_service.fee_satisfied(conn,other,'engagement_marriage',cid),
+            'satisfied':billing_service.fee_satisfied(conn,uid,'engagement_marriage',cid) and billing_service.fee_satisfied(conn,other,'engagement_marriage',cid),
+            'purpose':'engagement_marriage','scope_id':cid,'amount':billing_catalog.PRODUCTS['engagement_marriage']['amount'],
+            'provider_mode':billing_catalog.mode(),'api_payment_available':billing_catalog.mode() in billing_catalog.CHECKOUT_MODES}}
 
 
 def checkpoint_step(conn,uid,cid,source,body,clock):
     with transaction(conn, uid, cid=cid):
         info=checkpoint_state(conn,uid,cid,source)
-        if not info['payment']['satisfied']:raise ApiError('payment_required','Checkpoint payment prerequisite is not satisfied.',409)
+        if not info['payment']['enforced'] or info['payment']['satisfied']:pass
+        elif not info['payment']['mine']:raise ApiError('payment_required','Pay your engagement and marriage share to continue.',409)
+        else:raise ApiError('partner_payment_pending','This opens once your match has paid their share too.',409)
         mine=db.fetch_one(conn,'Ceremony',user_id=uid,kind=ceremony.STAGE_GATE,scope_id=info['scope']) or ceremony.new_state(uid,ceremony.STAGE_GATE,info['scope'],str(clock))
         if body.get('document_sha256') and body['document_sha256']!=info['document_sha256']:
             raise ApiError('terms_changed','Review the current agreement before signing.',409)
@@ -157,14 +163,109 @@ def advance(conn,uid,cid,source,clock,today):
         return result
 
 
-def exit_read(conn,uid,cid,eid):
+# feat-exit (one-sided exit): either partner can start ending the relationship stage and the
+# other cannot block it. The other partner's input (interview acknowledgement, private
+# feedback) has PARTNER_HOURS; when that time passes the exit completes on its own and the
+# 14-day cool-off starts. Reasons are private: each member sees only their own, and the
+# other partner only ever sees Guru's depersonalised reflection.
+PARTNER_HOURS = 72
+REASONS = {
+    'different_things': 'We want different things right now',
+    'values': 'Our values or plans did not line up',
+    'connection': 'The connection is not what I hoped for',
+    'timing': 'The timing is not right for me',
+    'circumstances': 'Distance or life circumstances',
+    'private': 'I would rather not say',
+}
+
+
+def _now():
+    import time
+    return int(time.time())
+
+
+def _iso(epoch):
+    from datetime import datetime, timezone
+    return datetime.fromtimestamp(epoch, timezone.utc).isoformat()
+
+
+def _epoch(value):
+    from datetime import datetime, timezone
+    try:
+        moment = datetime.fromisoformat(str(value))
+    except ValueError:
+        return None
+    return int((moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)).timestamp())
+
+
+def _audit(conn,cid,uid,eid,kind,payload,clock):
+    db.insert_row(conn,'JourneyAction',{'id':eid+':'+kind+':'+uid,'couple_id':cid,'user_id':uid,'scope':eid,'kind':kind,
+        'payload_json':db.json_field(payload),'created_at':str(clock)})
+
+
+def finish_if_due(conn,eid,clock,today,now=None):
+    """Complete an exit whose partner window has passed: missing steps are recorded as
+    timed out (audited), the interview closes and the cool-off starts. Idempotent."""
+    record=db.fetch_one(conn,'Exit',id=eid)
+    if not record or record['status'] not in ('interview','feedback') or not record.get('partner_deadline'):
+        return False
+    due=_epoch(record['partner_deadline'])
+    if due is None or (now or _now())<due:
+        return False
+    pair=db.fetch_one(conn,'Couple',id=record['couple_id'])
+    for who in (pair['partner_a_id'],pair['partner_b_id']):
+        for step in ('interview','feedback'):
+            if not db.fetch_one(conn,'JourneyAction',id=eid+':'+step+':'+who):
+                _audit(conn,pair['id'],who,eid,step,{'timed_out':True},clock)
+    if record['status']=='interview':
+        journey.complete_exit_interview(conn,eid)
+    journey.synthesize_guru_feedback(conn,eid,today)
+    _audit(conn,pair['id'],record['initiated_by'],eid,'exit_completed',{'by':'deadline'},clock)
+    return True
+
+
+def sweep_exit_deadlines(conn,clock,today,now=None):
+    """Worker pass: finish every exit whose partner window has passed (nobody needs to open the app)."""
+    done=0
+    for record in db.fetch_all(conn,'Exit'):
+        if record['status'] in ('interview','feedback') and record.get('partner_deadline'):
+            pair=db.fetch_one(conn,'Couple',id=record['couple_id'])
+            with transaction(conn, pair['partner_a_id'], cid=pair['id']):
+                done+=bool(finish_if_due(conn,record['id'],clock,today,now))
+    return done
+
+
+def exit_read(conn,uid,cid,eid,clock=None,today=None):
     row=couple(conn,uid,cid,True);side=role(row,uid)
     record=db.fetch_one(conn,'Exit',id=eid)
     if not record or record['couple_id']!=cid:raise ApiError('not_found','Exit not found.',404)
+    if clock is not None and today is not None and record['status'] in ('interview','feedback'):
+        with transaction(conn, uid, cid=cid):
+            if finish_if_due(conn,eid,clock,today):
+                record=db.fetch_one(conn,'Exit',id=eid)
+    other=row['partner_b_id'] if side=='a' else row['partner_a_id']
+    started=record['initiated_by']==uid
+    deadline=record.get('partner_deadline')
+    reason=record.get('reason_'+side)
     return {'id':eid,'status':record['status'],'stage_at_exit':record['stage_at_exit'],'cooloff_ends':record['cooloff_ends'],
         'my_feedback':record['feedback_'+side+'_raw'],'my_reflection':record['guru_synthesis_for_'+side],'guru_mode':'simulation',
         'my_interview_complete':bool(db.fetch_one(conn,'JourneyAction',id=eid+':interview:'+uid)),
-        'my_reentry_complete':bool(db.fetch_one(conn,'JourneyAction',id=eid+':reentry:'+uid))}
+        'my_reentry_complete':bool(db.fetch_one(conn,'JourneyAction',id=eid+':reentry:'+uid)),
+        # feat-exit: who started, the partner window, and MY private reason only.
+        'started_by_me':started,'partner_deadline':deadline,'partner_hours':PARTNER_HOURS,
+        'input_open':record['status'] in ('interview','feedback') and bool(deadline) and _now()<(_epoch(deadline) or 0),
+        'partner_responded':bool(db.fetch_one(conn,'JourneyAction',id=eid+':interview:'+other)) and not json.loads((db.fetch_one(conn,'JourneyAction',id=eid+':interview:'+other) or {}).get('payload_json') or '{}').get('timed_out'),
+        'my_reason':reason,'my_reason_label':REASONS.get(reason),'reasons':[{'key':k,'label':v} for k,v in REASONS.items()]}
+
+
+def exit_for_member(conn,uid):
+    """The member's latest exit, if any: ids and status only (never a reason or feedback)."""
+    rows=[c for c in db.fetch_all(conn,'Couple') if uid in (c['partner_a_id'],c['partner_b_id'])]
+    exits=[e for c in rows for e in db.fetch_all(conn,'Exit',couple_id=c['id'])]
+    if not exits:return None
+    e=exits[-1]
+    return {'couple_id':e['couple_id'],'exit_id':e['id'],'started_by_me':e['initiated_by']==uid,'status':e['status'],
+            'partner_deadline':e.get('partner_deadline'),'cooloff_ends':e['cooloff_ends'],'stage':e['stage_at_exit']}
 
 
 def exit_start(conn,uid,cid,body,clock):
@@ -173,20 +274,31 @@ def exit_start(conn,uid,cid,body,clock):
         existing=db.fetch_all(conn,'Exit',couple_id=cid)
         if existing:return existing[-1]['id']
         couple(conn,uid,cid);stage(row,body.get('stage'))
+        reason=body.get('reason')
+        if reason is not None and reason not in REASONS:raise ApiError('validation_error','Choose one of the listed reasons.')
         eid=cid+':exit'
         journey.initiate_exit(conn,eid,cid,uid)
+        record=db.fetch_one(conn,'Exit',id=eid)
+        record['partner_deadline']=_iso(_now()+PARTNER_HOURS*3600)
+        if reason:record['reason_'+role(row,uid)]=reason
+        db.insert_row(conn,'Exit',record)
+        # Starting IS the starter's acknowledgement; the other partner cannot block it.
+        _audit(conn,cid,uid,eid,'interview',{'started':True},clock)
+        _audit(conn,cid,uid,eid,'exit_started',{'reason_given':bool(reason)},clock)
         return eid
 
 
 def exit_action(conn,uid,cid,eid,action,body,clock,today):
     with transaction(conn, uid, cid=cid):
         pair=couple(conn,uid,cid,True);exit_read(conn,uid,cid,eid)
+        finish_if_due(conn,eid,clock,today)      # feat-exit: a passed window completes the exit first
         record=db.fetch_one(conn,'Exit',id=eid)
         rid=eid+':'+action+':'+uid
         side=role(pair,uid)
         if action=='interview' and body.get('acknowledged') is not True:raise ApiError('validation_error','Explicit interview acknowledgement required.')
         if action=='feedback':
             if type(body.get('declined')) is not bool:raise ApiError('validation_error','declined must be boolean.')
+            if body.get('reason') is not None and body['reason'] not in REASONS:raise ApiError('validation_error','Choose one of the listed reasons.')
             proposed='' if body['declined'] else text(body.get('text'),'text')
             if body['declined'] and body.get('text') is not None:raise ApiError('validation_error','A decline cannot include feedback.')
         if db.fetch_one(conn,'JourneyAction',id=rid):
@@ -201,6 +313,8 @@ def exit_action(conn,uid,cid,eid,action,body,clock,today):
             value='' if body['declined'] else text(body.get('text'),'text')
             if body['declined'] and body.get('text') is not None:raise ApiError('validation_error','A decline cannot include feedback.')
             journey.submit_feedback(conn,eid,**{'feedback_'+side+'_raw':value})
+            if body.get('reason'):
+                fresh=db.fetch_one(conn,'Exit',id=eid);fresh['reason_'+side]=body['reason'];db.insert_row(conn,'Exit',fresh)
         elif action=='reentry':
             if not journey.check_cooloff(conn,eid,today)['cooloff_over']:raise ApiError('cooloff_active','Wait until the recorded cool-off ends.',409)
             user=db.fetch_one(conn,'User',id=uid)

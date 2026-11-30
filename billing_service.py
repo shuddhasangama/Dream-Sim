@@ -87,8 +87,8 @@ def public(row):
     return {key: row[key] for key in ('id','product','scope_id','amount','currency','mode','status',
             'payment_status','refund_status','expires_at','paid_until','cancel_requested')} | {
         'label': price['label'], 'recurring': price['recurring'], 'catalog_amount': price['catalog_amount'],
-        'price_version': price['version'], 'test_price': True,
-        'subscription_cycles': 12 if price['recurring'] else None}
+        'price_version': price['version'], 'test_price': row['mode'] != 'live', 'test_payment': row['mode'] != 'live',
+        'subscription_cycles': catalog.GURU_CYCLES if price['recurring'] else None}
 
 
 def checkout(conn, uid, pid, accept_recurring=False):
@@ -105,7 +105,7 @@ def checkout(conn, uid, pid, accept_recurring=False):
         if scope(conn, uid, row['product'], row['reference_id']) != row['scope_id']:
             raise ApiError('scope_changed', 'The date has changed. Refresh the quote.', 409)
         if row['product'] == 'guru' and accept_recurring is not True:
-            raise ApiError('recurring_consent', 'Accept monthly billing for up to 12 cycles before continuing.')
+            raise ApiError('recurring_consent', 'Accept monthly billing until you cancel before continuing.')
         others = db.fetch_all(conn, 'BillingPurchase', user_id=uid, product=row['product'], scope_id=row['scope_id'], mode=row['mode'])
         if any(r['id'] != pid and r['status'] not in ('quoted', 'refunded', 'cancelled', 'failed') for r in others):
             raise ApiError('purchase_exists', 'A purchase already exists for this action. Check its status.', 409)
@@ -165,12 +165,18 @@ def legacy_entitled(conn, uid, purpose, scoped):
         return entitled(conn,uid,'relationship_entry',scoped)
     if purpose == 'guru':
         return entitled(conn,uid,'guru',uid)
+    if purpose in ('verification', 'relationship_entry', 'engagement_marriage'):
+        return entitled(conn,uid,purpose,scoped)
     return False
 
 
+FEE_PURPOSES = ('availability', 'agreement', 'stage_gate', 'guru', 'verification', 'relationship_entry', 'engagement_marriage')
+
+
 def fee_satisfied(conn, uid, purpose, scoped):
-    """The only authority for the four historical fee gates."""
-    if purpose not in ('availability', 'agreement', 'stage_gate', 'guru'):
+    """The only authority for the historical fee gates (payments-verify adds the
+    relationship_entry and engagement_marriage products, scoped to the pair / couple)."""
+    if purpose not in FEE_PURPOSES:
         return False
     if not isinstance(uid, str) or not uid or not isinstance(scoped, str) or not scoped:
         return False
@@ -198,7 +204,9 @@ def apply_payment(conn, row, payment, paid_until=None):
     if row['product'] == 'guru' and (row['paid_until'] or 0) > (paid_until or 0):
         return
     status = 'cancelled' if row['status']=='cancelled' else 'paid'
-    update(conn, row['id'], status=status, payment_status='captured', payment_id=payment['id'], paid_until=expiry)
+    extra = {'subscription_status': 'cancelled' if status == 'cancelled' else 'active'} if row['product'] == 'guru' else {}
+    update(conn, row['id'], status=status, payment_status='captured', payment_id=payment['id'], paid_until=expiry,
+           last_outcome=None, last_error_code=None, **extra)
     grant(conn, get(conn, row['id']))
 
 
@@ -247,8 +255,9 @@ def apply_refund(conn, row, refund):
         update(conn, row['id'], refund_status=status, refund_id=refund['id'])
 
 
-def refund(conn, pid):
-    """Operations-only entry point. Full one-time refunds; never exposed to an ordinary user."""
+def refund(conn, pid, reason=None, actor=None):
+    """Operations-only entry point (CLI and the owner's Admin › Payments). Full one-time
+    refunds; never exposed to a member. reason/actor are kept on the purchase for the audit."""
     gateway = Razorpay()
     owner = get(conn, pid)['user_id']
     with transaction(conn, owner):
@@ -257,7 +266,8 @@ def refund(conn, pid):
             raise ApiError('refund_unavailable', 'Use provider operations for subscription refunds.', 409)
         if row['payment_status'] != 'captured' or row['refund_status'] != 'none':
             raise ApiError('refund_unavailable', 'Refund is unavailable or already requested.', 409)
-        update(conn,pid,refund_status='requested')
+        update(conn,pid,refund_status='requested',
+               **({'refund_reason': reason[:300]} if reason else {}), **({'refund_actor': actor[:128]} if actor else {}))
     try:
         result = gateway.call('POST','payments/'+row['payment_id']+'/refund', {'amount':row['amount'], 'notes':{'purchase_id':pid}})
         with transaction(conn, owner):
@@ -281,6 +291,12 @@ def cancel_subscription(conn, uid, pid):
 
 
 EVENT_ID = re.compile(r'[A-Za-z0-9_]{1,64}')
+_CODE = re.compile(r'[A-Z_]{1,64}')
+
+
+def _safe_code(value):
+    """A provider error CODE only (e.g. BAD_REQUEST_ERROR); never its description text."""
+    return value if isinstance(value, str) and _CODE.fullmatch(value) else None
 
 
 def event_keys(raw, event_id=None):
@@ -324,21 +340,29 @@ def webhook(conn, raw, signature, event_id=None):
               (refund_entity.get('payment_id') and r['payment_id']==refund_entity['payment_id'])),None)
     if row is None:
         # A notification can race create_order's response; retry delivery later.
-        if kind in ('payment.captured','subscription.charged','refund.processed','refund.failed'):
+        if kind in ('payment.captured','order.paid','subscription.charged','refund.processed','refund.failed'):
             raise ApiError('purchase_not_ready','Purchase mapping not ready.',503)
         return None
     with transaction(conn, row['user_id']):
         if _seen(conn, keys):              # a concurrent delivery of this event won the member lock
             return 'duplicate'
         row=get(conn,row['id'])            # fresh under the lock
-        if kind == 'payment.captured' and row['product'] != 'guru':
+        if kind in ('payment.captured','order.paid') and row['product'] != 'guru':
             apply_payment(conn,row,payment)
         elif kind == 'subscription.charged' and row['product']=='guru':
             apply_payment(conn,row,payment,subscription.get('current_end'))
         elif kind in ('refund.processed','refund.failed'):
             apply_refund(conn,row,refund_entity)
         elif kind in ('subscription.cancelled','subscription.completed'):
-            update(conn,row['id'],status='cancelled')
+            # Access continues to the end of the paid month (paid_until), then Guru locks.
+            update(conn,row['id'],status='cancelled',subscription_status='cancelled')
+        elif kind == 'subscription.activated' and row['product'] == 'guru' and row['status'] != 'cancelled':
+            update(conn,row['id'],subscription_status='active')
+        elif kind in ('subscription.pending','subscription.halted') and row['product'] == 'guru' and row['status'] != 'cancelled':
+            # A renewal failed: 3 days of grace from the end of the paid month, with a reminder.
+            update(conn,row['id'],subscription_status='past_due')
+        elif kind == 'payment.failed' and row['payment_status'] != 'captured':
+            update(conn,row['id'],last_outcome='failed',last_error_code=_safe_code(payment.get('error_code')))
         planning.save(conn,'BillingEvent',{'id':keys[0],'purchase_id':row['id'],
             'kind':kind,'received_at':int(time.time())})
         # Failures/authorized mandates never grant access or overwrite a captured payment.

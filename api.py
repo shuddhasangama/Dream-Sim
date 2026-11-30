@@ -44,6 +44,8 @@ def register_api(app, *, current_user, reach_locked, reach_state, reach_actions,
         bgv_app_api.register(api, evolution['get_db'])
         import digilocker_api
         digilocker_api.register(api, evolution['get_db'])
+        import pay_api   # payments-verify: the app's Razorpay flow for every paid step
+        pay_api.register(api, evolution['get_db'])
         import guru_navigator
         guru_navigator.register(api, evolution['get_db'], journey_state)
         import account_deletion   # feat-delete: delete with a grace period
@@ -126,6 +128,12 @@ def register_api(app, *, current_user, reach_locked, reach_state, reach_actions,
             pending = account_deletion.scheduled(evolution['get_db'](), g.api_user['user_id']) if evolution else None
             if pending:
                 state = {**state, 'account_deletion': {'due_at': pending['due_at']}}
+            if evolution and state.get('user', {}).get('journey_state') in ('exiting', 'cooloff'):
+                # feat-exit: the member's own exit (either side), so Home can show the next step.
+                import relationship_service
+                current = relationship_service.exit_for_member(evolution['get_db'](), g.api_user['user_id'])
+                if current:
+                    state = {**state, 'exit': current}
             import billing_catalog
             if billing_catalog.payment_bypass():   # the app shows "Test mode: payments off"
                 state = {**state, 'payment_bypass': True}

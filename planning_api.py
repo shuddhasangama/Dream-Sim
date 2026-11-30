@@ -71,7 +71,9 @@ def register(api, get_db, get_clock, slot_datetime, agreement_context):
                 'booking': booking_coordination.view(get_db(), uid(), lid),
                 'current_plan_id': plan['id'] if plan else None, 'editable': plan is None,
                 'cycle': len(db.fetch_all(get_db(), 'DatePlan', lockin_id=lid))+(0 if plan else 1),
-                'payment': entitlement(payments.AVAILABILITY, service.availability_scope(get_db(),lid))}
+                'payment': {**entitlement(payments.AVAILABILITY, service.availability_scope(get_db(),lid)),
+                            # payments-verify: date mechanics, Rs 999 each; planning opens when both have paid.
+                            'offer': __import__('pay_service').status(get_db(), uid(), 'date_mechanics', lid)}}
 
     def plan_view(pid):
         active, plan = service.owned_plan(get_db(), uid(), pid)

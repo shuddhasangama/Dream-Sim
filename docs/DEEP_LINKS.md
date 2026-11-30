@@ -12,6 +12,9 @@ Member screens still need sign-in. A link that arrives while signed out is kept 
 | `dhashu://verify` | Verification |
 | `dhashu://settings` | Profile and settings sheet |
 | `dhashu://vision`, `dhashu://stats`, `dhashu://chemistry` | Home with that ring's editor open |
+| `dhashu://plan` | The current date plan (a date reminder opens it) |
+| `dhashu://pay/return?purchase=<id>` | Back from the hosted Razorpay checkout: the pay screen reads the result from the server |
+| `dhashu://verify/digilocker` | Back from DigiLocker (Allow or Cancel): the Verification step fetches its result once |
 | `dhashu://invite/ABCDE-23456` | Sign-up with the invite code filled in. A member who is already signed in sees "You already have an account, so this invite is not needed." |
 
 If a member is not eligible for a screen yet (for example REACH during a date cycle), they see the server's own reason, the same as when they tap the tab.

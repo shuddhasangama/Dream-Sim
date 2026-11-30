@@ -5,7 +5,8 @@ import digilocker_signup as service
 
 def register(api, get_db):
     def actor():
-        if not request.headers.get('Authorization','').startswith('Bearer ') or not getattr(g,'auth_session',None):
+        import auth   # payments-verify: same rule as avatar/face (auth.bearer_session; harness-only locally)
+        if not request.headers.get('Authorization','').startswith('Bearer ') or not auth.bearer_session():
             # Signed in, but not with the app's secure sign-in: not a refused session (auth.APP_SESSION_REQUIRED).
             raise ApiError('app_session_required','Sign in through the app to verify your details.',401)
         return g.api_user['user_id']
@@ -19,6 +20,13 @@ def register(api, get_db):
                 row=db.fetch_one(get_db(),'User',id=uid)
                 if json.loads(row['stats_json'] or '{}').get('identity_session_id')!=existing['id']:
                     verified_identity.apply(get_db(),uid,existing['id'],existing['identity'],snapshot['environment'])
+        # payments-verify B3: the app shows "Age · Verified from Aadhaar", never the full date of
+        # birth, so the DOB is not sent to the app at all (it stays in the encrypted record).
+        if existing.get('identity'):
+            existing['identity']={k:v for k,v in existing['identity'].items() if k!='dob'}
+            existing['identity']['age_source']='aadhaar'
+        if existing:
+            existing['attempts_left']=snapshot.get('attempts_left')
         result = jsonify(snapshot)
         result.headers['Cache-Control']='no-store'
         return result

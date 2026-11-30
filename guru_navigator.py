@@ -355,13 +355,16 @@ def register(api,get_db,journey_state):
     def guru_state():
         if not enabled(): return jsonify(enabled=False)
         conn,uid,guidance=context()
-        return jsonify(state(conn,uid,guidance))
+        import pay_service   # payments-verify A3: subscription status (active / grace / locked)
+        return jsonify({**state(conn,uid,guidance),'subscription':pay_service.guru_access(conn,uid)})
 
     @api.post('/guru/private')
     def guru_private():
         body=json_object(required=('action',),optional=('text','topic','request_id','memory_id','enabled'))
         conn,uid,guidance=context()
         if body['action']=='message':
+            import pay_service   # payments-verify A3: a lapsed Guru subscription locks new messages
+            pay_service.require_guru(conn,uid)   # (history, memory and delete always stay available)
             send_message(conn,uid,guidance,body,lambda:stage_guidance(g.api_user,journey_state(g.api_user)['next_action']))
             return jsonify(state(conn,uid,guidance))
         if body['action']=='settle_pending':
@@ -431,6 +434,8 @@ def register(api,get_db,journey_state):
     def guru_invite():
         body=json_object(required=('topic',))
         conn,uid,guidance=context()
+        import pay_service
+        pay_service.require_guru(conn,uid)
         with write(conn, uid):
             scope=active_scope(conn,uid)
             topic=body['topic']

@@ -32,6 +32,17 @@ def _signzy_recheck(conn):
         logging.error('Signzy re-check failed: %s',type(error).__name__)
 
 
+def _exit_deadlines(conn):
+    # feat-exit: an exit whose 72-hour partner window has passed completes even if nobody opens the app.
+    try:
+        from datetime import date
+        import relationship_service
+        relationship_service.sweep_exit_deadlines(conn,'worker',date.today().isoformat())
+    except Exception as error:
+        import logging
+        logging.error('Exit deadline sweep failed: %s',type(error).__name__)
+
+
 def bgv_step(once=False):
     conn=db.acquire()
     try:
@@ -42,6 +53,7 @@ def bgv_step(once=False):
         if once:processed=avatar_service.work_one(conn) or processed
         processed=provider_jobs.work_one(conn) or processed   # perf-worker: background provider calls
         _signzy_recheck(conn)
+        _exit_deadlines(conn)
         return bgv_app.work_one(conn) or processed
     finally:db.release(conn)
 

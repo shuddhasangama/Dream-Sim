@@ -315,6 +315,12 @@
    "message": "Face comparison is not available right now. Please try again later.",
    "action": "go:verify"
   },
+  "face_retry_limit": {
+   "title": "Try again tomorrow",
+   "message": "You have used today's face checks. You can try again tomorrow.",
+   "action": "wait",
+   "useServerMessage": true
+  },
   "face_simulation_failed": {
    "title": "Face check failed",
    "message": "The face check did not pass this time. You can try again.",
@@ -379,6 +385,11 @@
    "title": "Guru is not open yet",
    "message": "Guru conversations are not switched on yet. Please check back soon.",
    "action": "back"
+  },
+  "guru_subscription_required": {
+   "title": "Renew Guru",
+   "message": "Your Guru subscription has ended. Renew to keep chatting with Guru.",
+   "action": "go:guru"
   },
   "guru_unavailable": {
    "title": "Guru is unavailable",
@@ -523,6 +534,12 @@
    "message": "The live face check is not available right now. Please try again later.",
    "action": "go:verify"
   },
+  "login_locked": {
+   "title": "Too many tries",
+   "message": "Please wait 15 minutes, or sign in with a code instead.",
+   "action": "wait",
+   "useServerMessage": true
+  },
   "maintenance": {
    "title": "DhaShu is busy right now",
    "message": "We are doing quick maintenance or have many visitors. Please try again in a few minutes.",
@@ -633,6 +650,11 @@
    "message": "This pairing is no longer available. Explore other profiles in REACH.",
    "action": "go:reach"
   },
+  "partner_payment_pending": {
+   "title": "Waiting for your match",
+   "message": "This opens once your match has paid their share too. We will show it here.",
+   "action": "wait"
+  },
   "payload_too_large": {
    "title": "Too much to send",
    "message": "That was too large to send. Shorten it or use a smaller photo, then try again.",
@@ -642,6 +664,11 @@
    "title": "Nothing to pay",
    "message": "Payments are switched off in this test, so there is nothing to pay.",
    "action": "back"
+  },
+  "payment_failed": {
+   "title": "Payment did not go through",
+   "message": "Nothing was charged. You can try again, or use another payment method.",
+   "action": "retry"
   },
   "payment_mismatch": {
    "title": "Payment not matched",
@@ -745,6 +772,11 @@
    "message": "You are in a match, so REACH is paused for now.",
    "action": "go:week"
   },
+  "receipt_unavailable": {
+   "title": "Receipt not ready",
+   "message": "A receipt is ready once the payment is confirmed. Check again shortly.",
+   "action": "refresh"
+  },
   "recipient_required": {
    "title": "Not yours to answer",
    "message": "Only the person who received this can respond.",
@@ -814,6 +846,11 @@
    "title": "Result not available",
    "message": "We could not get a confirmed result. Refresh, or contact support if it persists.",
    "action": "refresh"
+  },
+  "retry_unavailable": {
+   "title": "Contact support",
+   "message": "A new face check is not available for this result. Our team will help you finish.",
+   "action": "support"
   },
   "round_started": {
    "title": "Round already started",
@@ -971,6 +1008,11 @@
    "message": "Digital purchases in the app go through your app store. Update the app to continue.",
    "action": "update"
   },
+  "store_subscription": {
+   "title": "Manage it in your app store",
+   "message": "You bought Guru through your phone's app store. Cancel or change it there.",
+   "action": "back"
+  },
   "subscription_period_missing": {
    "title": "No paid period found",
    "message": "We could not find a paid subscription period. Contact support.",
@@ -1000,6 +1042,11 @@
    "title": "This is taking too long",
    "message": "DhaShu did not answer in time. Check your connection and try again.",
    "action": "retry"
+  },
+  "uidai_unavailable": {
+   "title": "Aadhaar not verified yet",
+   "message": "Aadhaar could not be verified right now. This can happen in test mode or when UIDAI is busy. Please try again later.",
+   "action": "wait"
   },
   "unavailable": {
    "title": "Not available right now",
@@ -1063,14 +1110,15 @@
    "message": "The waitlist is busy right now. Please try again in a few minutes.",
    "action": "retry"
   },
+  "weak_password": {
+   "title": "Choose a stronger password",
+   "message": "This password is too easy to guess. Choose something only you would know.",
+   "action": "fix",
+   "useServerMessage": true
+  },
   "week_not_started": {
    "title": "Week not open yet",
    "message": "The matching week has not started. We will let you know when it opens.",
-   "action": "wait"
-  },
-  "uidai_unavailable": {
-   "title": "Aadhaar not verified yet",
-   "message": "Aadhaar could not be verified right now. This can happen in test mode or when UIDAI is busy. Please try again later.",
    "action": "wait"
   }
  }

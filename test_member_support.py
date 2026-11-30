@@ -20,7 +20,7 @@ class NotificationSettingsTests(_Signup):
         r = self.client.get('/api/v1/settings/notifications', headers=h)
         self.assertEqual(r.status_code, 200)
         self.assertEqual(r.json['data']['preferences'],
-                         {'matches': True, 'dates': True, 'partner': True, 'verification': True, 'news': False})
+                         {'matches': True, 'dates': True, 'partner': True, 'verification': True, 'guru_billing': True, 'news': False})   # forms 14 adds guru_billing
         self.assertFalse(r.json['data']['push_enabled'])                      # off until Firebase
         r = self.client.put('/api/v1/settings/notifications', headers=h, json={'preferences': {'news': True, 'dates': False}})
         self.assertEqual(r.status_code, 200)

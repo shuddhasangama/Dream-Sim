@@ -1,0 +1,181 @@
+"""payments-verify Part A routes.
+
+App (bearer sign-in only, owner-of-data checks in pay_service, per-member rate limits):
+    GET  /api/v1/payments/offer/<product>?reference=   price, what it unlocks, state
+    POST /api/v1/payments/orders                        create or reuse the order
+    POST /api/v1/payments/orders/<pid>/verify           signature + payment check, grant once
+    POST /api/v1/payments/orders/<pid>/outcome          closed / failed attempt (never grants)
+    POST /api/v1/payments/orders/<pid>/refresh          pending: ask the provider once
+    GET  /api/v1/payments/history                       Settings › Payments
+    GET  /api/v1/payments/receipts/<pid>                one receipt (no GST invoice)
+    GET  /api/v1/payments/guru                          Guru subscription status
+    POST /api/v1/payments/guru/cancel                   cancel at the end of the paid month
+
+Web (no member session; a short-lived signed token names ONE purchase of ONE member):
+    GET  /pay/checkout/<token>    hosted Razorpay Standard Checkout, opened in the in-app browser
+    POST /pay/verify/<token>      same checks as the app verify route
+    POST /pay/outcome/<token>     closed / failed attempt
+    GET  /refund-policy           public Refund & cancellation policy (draft for approval)
+"""
+import os
+import re
+
+from flask import g, jsonify, render_template, request
+
+import auth_sessions
+import pay_service as service
+from api_contract import ApiError, json_object
+
+PRODUCT = re.compile(r'[a-z_]{3,40}')
+REFERENCE = re.compile(r'[A-Za-z0-9_:.|\-]{1,200}')   # lock-in ids look like lockin:a|b:week
+PID = re.compile(r'[a-f0-9]{32}')
+LIMITS = {'create': (10, 600), 'verify': (20, 600), 'outcome': (30, 600), 'refresh': (30, 600), 'cancel': (5, 600)}
+
+
+def _limit(conn, kind, who):
+    count, seconds = LIMITS[kind]
+    if not auth_sessions.throttle(conn, ['pay-' + kind + ':' + auth_sessions.digest(who)], count, seconds):
+        raise ApiError('rate_limited', 'Too many requests. Please wait and try again.', 429)
+
+
+def _pid(value):
+    if not isinstance(value, str) or not PID.fullmatch(value):
+        raise ApiError('not_found', 'Payment not found.', 404)
+    return value
+
+
+def _reference(value):
+    if value in (None, ''):
+        return None
+    if not isinstance(value, str) or not REFERENCE.fullmatch(value):
+        raise ApiError('validation_error', 'Invalid payment reference.')
+    return value
+
+
+def _no_store(payload):
+    response = jsonify(payload)
+    response.headers['Cache-Control'] = 'no-store'
+    return response
+
+
+def register(api, get_db):
+    def actor():
+        import auth   # app (bearer) sign-in only; the local test harness's own bearer session counts locally
+        if not request.headers.get('Authorization', '').startswith('Bearer ') or not auth.bearer_session():
+            raise ApiError('app_session_required', 'Sign in through the app to make a payment.', 401)
+        return g.api_user['user_id']
+
+    @api.get('/payments/offer/<product>')
+    def payments_offer(product):
+        uid = actor()
+        if not PRODUCT.fullmatch(product):
+            raise ApiError('unknown_product', 'Unknown product.')
+        return _no_store(service.status(get_db(), uid, product, _reference(request.args.get('reference'))))
+
+    @api.post('/payments/orders')
+    def payments_create():
+        uid = actor()
+        body = json_object(required={'product', 'idempotency_key'}, optional={'reference'})
+        if not isinstance(body['product'], str) or not PRODUCT.fullmatch(body['product']):
+            raise ApiError('unknown_product', 'Unknown product.')
+        _limit(get_db(), 'create', uid)
+        return _no_store(service.create_order(get_db(), uid, body['product'], _reference(body.get('reference')), body['idempotency_key']))
+
+    @api.post('/payments/orders/<pid>/verify')
+    def payments_verify(pid):
+        uid = actor()
+        body = json_object(required={'razorpay_payment_id', 'razorpay_signature'},
+                           optional={'razorpay_order_id', 'razorpay_subscription_id'})
+        _limit(get_db(), 'verify', uid)
+        return _no_store(service.verify(get_db(), uid, _pid(pid), body))
+
+    @api.post('/payments/orders/<pid>/outcome')
+    def payments_outcome(pid):
+        uid = actor()
+        body = json_object(required={'outcome'}, optional={'code'})
+        _limit(get_db(), 'outcome', uid)
+        return _no_store(service.outcome(get_db(), uid, _pid(pid), body))
+
+    @api.post('/payments/orders/<pid>/refresh')
+    def payments_refresh(pid):
+        uid = actor()
+        json_object()
+        _limit(get_db(), 'refresh', uid)
+        return _no_store(service.refresh(get_db(), uid, _pid(pid)))
+
+    @api.get('/payments/history')
+    def payments_history():
+        return _no_store(service.history(get_db(), actor()))
+
+    @api.get('/payments/receipts/<pid>')
+    def payments_receipt(pid):
+        return _no_store(service.receipt(get_db(), actor(), _pid(pid)))
+
+    @api.get('/payments/guru')
+    def payments_guru():
+        uid = actor()
+        return _no_store({**service.guru_access(get_db(), uid), 'offer': service.offer('guru')})
+
+    @api.post('/payments/guru/cancel')
+    def payments_guru_cancel():
+        uid = actor()
+        json_object()
+        _limit(get_db(), 'cancel', uid)
+        return _no_store(service.cancel_guru(get_db(), uid))
+
+
+def register_web(app, get_db):
+    def page(template, status=200, **context):
+        response = app.make_response((render_template(template, **context), status))
+        response.headers['Cache-Control'] = 'no-store'
+        response.headers['Referrer-Policy'] = 'no-referrer'
+        return response
+
+    def body():
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict) or not request.is_json or (request.content_length or 0) > 4096:
+            raise ApiError('validation_error', 'Invalid payment request.')
+        return data
+
+    def answer(fn):
+        try:
+            return _no_store({'data': fn(), 'error': None})
+        except ApiError as exc:
+            response = jsonify({'data': None, 'error': {'code': exc.code, 'message': exc.message}})
+            response.status_code = exc.status
+            response.headers['Cache-Control'] = 'no-store'
+            return response
+
+    @app.get('/pay/checkout/<token>')
+    def pay_checkout(token):
+        try:
+            row = service.from_token(get_db(), token)
+            options = service.create_order(get_db(), row['user_id'], row['product'],
+                                           None if row['product'] in ('verification', 'guru') else row['reference_id'],
+                                           row['idempotency_key'] or ('page-' + row['id']))
+        except ApiError as exc:
+            return page('pay_checkout.html', 404 if exc.status == 404 else 200, error=exc.message, options=None,
+                        offer=None, token=token, links=service.links())
+        return page('pay_checkout.html', options=options.get('checkout'), offer=options, token=token,
+                    error=None, links=service.links(), already=options['state'] in ('already_paid', 'paid', 'waiting_for_match'))
+
+    @app.post('/pay/verify/<token>')
+    def pay_verify(token):
+        def run():
+            row = service.from_token(get_db(), token)
+            _limit(get_db(), 'verify', row['user_id'])
+            return service.verify(get_db(), row['user_id'], row['id'], body())
+        return answer(run)
+
+    @app.post('/pay/outcome/<token>')
+    def pay_outcome(token):
+        def run():
+            row = service.from_token(get_db(), token)
+            _limit(get_db(), 'outcome', row['user_id'])
+            return service.outcome(get_db(), row['user_id'], row['id'], body())
+        return answer(run)
+
+    @app.get('/refund-policy')
+    def refund_policy():
+        return page('refund_policy.html', links=service.links(),
+                    support=os.environ.get('DHASHU_SUPPORT_EMAIL', 'hello@dhashu.com'))

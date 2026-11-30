@@ -1,0 +1,108 @@
+// payments-verify Part A: the pay screen for every paid step. States, all server-confirmed:
+// Pay → Paying… (hosted checkout in the in-app browser) → Paid ✓ (success moment, haptic,
+// receipt) | Failed (Try again) | Cancelled (Try again) | Confirming (refreshes on its own,
+// then "Check again" — never stuck) | Waiting for your match | Already paid (no second charge).
+// After a result, "Continue" goes back to where the member came from (date planning, Guru, …).
+import * as payments from '../payments.js';
+import {policyLinks, testLabel} from '../ui/payCard.js';
+
+let pollTimer = null;
+let browserListener = null;
+
+export async function load(session, params = {}) {
+  const offer = await session.get(payments.offerPath(params.product, params.reference));
+  return {...offer, _polls: 0};
+}
+
+const ICON = '<svg class="success-icon" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="21" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="m15 24.5 6 6 12-13" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const CONTINUE = {verification: 'Continue verification', date_mechanics: 'Back to date planning', relationship_entry: 'Back to your relationship step',
+  engagement_marriage: 'Back to your checkpoint', guru: 'Open Guru'};
+
+export function render({data, safe, busy = false}) {
+  if (!data) return '<section class="card"><p>Loading payment…</p></section>';
+  const v = payments.view(data, {polls: data._polls || 0});
+  const price = payments.money(data.amount, data.currency) + (data.recurring ? ' / month' : '');
+  const done = payments.settled(v.state);
+  const head = `<section class="intro"><span class="eyebrow">PAYMENT</span><h1 id="pay-title" tabindex="-1">${safe(data.label)}</h1></section>`;
+  if (done && v.state !== 'waiting_for_match') {
+    return `${head}<section class="card pay-result is-done" aria-labelledby="pay-result-title">${ICON}
+      <h2 id="pay-result-title">${safe(v.title)} ✓</h2>${testLabel(data, safe)}<p role="status">${safe(v.body)}</p>
+      <p class="pay-price">${safe(price)}</p>
+      ${data.purchase_id && v.state !== 'not_required' ? `<button type="button" class="secondary" id="pay-receipt" data-purchase="${safe(data.purchase_id)}">View receipt</button>` : ''}
+      <button type="button" class="primary" id="pay-continue">${safe(CONTINUE[data.product] || 'Continue')}</button></section>`;
+  }
+  const status = v.title ? `<p class="pay-state is-${['failed'].includes(v.state) ? 'attention' : 'wait'}" role="status"><strong>${safe(v.title)}</strong><br>${safe(v.body)}</p>` : '';
+  const action = v.action === 'pay' ? `<button type="button" class="primary" id="pay-start" ${busy ? 'disabled' : ''}>${v.state === 'failed' || v.state === 'cancelled' ? 'Try again' : 'Pay ' + safe(price)}</button>`
+    : v.action === 'check' ? `<button type="button" class="secondary" id="pay-check" ${busy ? 'disabled' : ''}>${v.state === 'checkout' ? 'I have finished paying' : 'Check again'}</button>`
+    : v.action === 'continue' ? `<button type="button" class="primary" id="pay-continue">${safe(CONTINUE[data.product] || 'Continue')}</button>`
+    : `<button type="button" class="secondary" id="pay-back">Back</button>`;
+  const partner = data.both_pay && v.state === 'not_paid' && data.partner_paid ? '<p class="hint">Your match has already paid their share.</p>' : '';
+  return `${head}<section class="card pay-card pay-screen" aria-labelledby="pay-title">
+      <div class="pay-card-head"><p class="pay-price">${safe(price)}${data.both_pay ? ' <span class="hint">each, you pay your own share</span>' : ''}</p>${testLabel(data, safe)}</div>
+      <p>${safe(data.unlocks)}</p>
+      ${data.recurring ? '<p class="hint">Renews every month until you cancel. Cancel anytime in Settings › Payments.</p>' : ''}
+      ${status}${partner}${action}
+      <p class="hint">UPI, cards and netbanking are handled securely by our payment partner. DhaShu never sees your card, UPI or bank details.</p>
+      ${policyLinks(data.links, safe)}</section>`;
+}
+
+function stopPolling() { clearTimeout(pollTimer); pollTimer = null; }
+
+export function bind(root, ctx) {
+  const {session, run, data, patch, rerender, goBack, navigateTo, payments: helpers = {}} = ctx;
+  stopPolling();
+  if (!data) return;
+  const params = ctx.params || {};
+  const update = (next, {polls = 0} = {}) => {
+    const before = data.state;
+    const fresh = {...next, _polls: polls};
+    if (!payments.settled(before) && payments.settled(fresh.state) && fresh.state !== 'not_required') helpers.haptic?.('success');
+    if (['failed'].includes(fresh.state) && before !== 'failed') helpers.haptic?.('error');
+    patch(fresh); rerender?.();
+  };
+  const reload = async (polls = 0) => {
+    const next = await load(session, params);
+    // Closed the secure window without paying: nothing was charged, say so calmly.
+    if (data.state === 'checkout' && next.state === 'not_paid') next.state = 'cancelled';
+    update(next, {polls});
+  };
+  const startPayment = () => run(async () => {
+    const key = data._key || payments.newKey();
+    data._key = key;
+    if (browserListener) { await browserListener.remove?.(); browserListener = null; }
+    try {
+      browserListener = await helpers.browser?.addListener?.('browserFinished', () => { reload().catch(() => {}); });
+    } catch { browserListener = null; }
+    const result = await payments.start({session, product: data.product, reference: params.reference, key, apiOrigin: helpers.apiOrigin, browser: helpers.browser});
+    update({...data, ...result, _key: key, state: result.state === 'already_paid' ? 'already_paid' : result.state});
+  });
+  root.querySelector('#pay-start')?.addEventListener('click', startPayment);
+  root.querySelector('#pay-check')?.addEventListener('click', () => run(async () => {
+    if (data.purchase_id) update({...data, ...(await payments.refresh(session, data.purchase_id))}); else await reload();
+  }));
+  root.querySelector('#pay-continue')?.addEventListener('click', () => {
+    if (params.returnTo && ctx.navDepth > 1) goBack(); else navigateTo(params.returnTo || 'dashboard', params.returnParams);
+  });
+  root.querySelector('#pay-back')?.addEventListener('click', () => goBack());
+  root.querySelector('#pay-receipt')?.addEventListener('click', (e) => navigateTo('payments', {receipt: e.currentTarget.dataset.purchase}));
+  root.querySelectorAll('[data-policy="refund"]').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); helpers.openPolicy?.(); }));
+  // Pending: refresh on its own every few seconds, quietly (no loader), then stop with "Check again".
+  const polls = data._polls || 0;
+  if (data.state === 'pending' && polls < payments.PENDING_POLL_LIMIT) {
+    pollTimer = setTimeout(async () => {
+      if (!root.isConnected) return;
+      try {
+        const next = data.purchase_id ? await payments.refresh(session, data.purchase_id) : await load(session, params);
+        if (root.isConnected) update({...data, ...next}, {polls: polls + 1});
+      } catch { if (root.isConnected) update(data, {polls: polls + 1}); }
+    }, payments.PENDING_POLL_MS);
+  }
+}
+
+// The app came back from the hosted checkout (dhashu://pay/return): read the result.
+export async function onReturn(ctx) {
+  if (!ctx?.data) return;
+  stopPolling();
+  ctx.patch(await load(ctx.session, ctx.params || {}));
+  ctx.rerender?.();
+}

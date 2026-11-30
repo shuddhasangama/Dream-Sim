@@ -1,0 +1,444 @@
+"""payments-verify Part A: the app's Razorpay flow for every paid step.
+
+One flow for verification, date mechanics, relationship entry, engagement + marriage and
+the Guru subscription:
+
+    create_order  -> the server makes the Razorpay order (or Guru subscription) for the
+                     signed-in member and the exact scope. Amount, currency and product come
+                     only from billing_catalog. A double tap, a retry or the same
+                     idempotency key reuses the same order: one order, never two charges.
+    checkout      -> the member pays on our hosted checkout page (Razorpay Standard
+                     Checkout, opened from the app in the in-app browser). No card, UPI or
+                     bank detail ever reaches this server.
+    verify        -> razorpay_order_id / payment_id / signature are checked with the key
+                     secret (constant time), then the payment itself is fetched and must
+                     match the saved order, amount and currency before the entitlement is
+                     granted, once.
+    webhook       -> billing_service.webhook confirms or reconciles the same purchase if
+                     the app was closed (idempotent per event id).
+
+States the app shows: not_paid, pending, paid, waiting_for_match, failed, cancelled,
+already_paid, not_required (development bypass) and unavailable (billing off).
+Nothing here logs or returns a key, secret, signature or provider text.
+"""
+import base64
+import hashlib
+import hmac
+import json
+import os
+import re
+import time
+import uuid
+
+from flask import current_app
+
+import auth_sessions
+import billing_catalog as catalog
+import billing_service as billing
+import db
+import planning_service as planning
+from api_contract import ApiError
+from billing_razorpay import Razorpay, checkout_signature_valid
+
+sql = auth_sessions.sql
+PROVIDER = 'razorpay'
+IDEMPOTENCY = re.compile(r'[A-Za-z0-9_-]{8,64}')
+PROVIDER_IDS = {'order': re.compile(r'order_[A-Za-z0-9]{6,40}'), 'subscription': re.compile(r'sub_[A-Za-z0-9]{6,40}'),
+                'payment': re.compile(r'pay_[A-Za-z0-9]{6,40}')}
+SIGNATURE = re.compile(r'[a-f0-9]{64}')
+TOKEN_SECONDS = 1800
+OPEN = ('creating', 'checkout_ready', 'reconciling')
+STATUS_LABELS = {'paid': 'Paid', 'refunded': 'Refunded', 'failed': 'Failed', 'cancelled': 'Cancelled',
+                 'pending': 'Processing', 'checkout_ready': 'Not completed'}
+
+
+def now():
+    return int(time.time())
+
+
+# ── policy links (pay screens, receipts, Settings, web footer) ───────────────────────
+
+def links():
+    """Refund & cancellation policy (always ours) plus Terms/Privacy when configured."""
+    out = {'refund_policy': '/refund-policy'}
+    for key, setting in (('terms', 'DHASHU_TERMS_URL'), ('privacy', 'DHASHU_PRIVACY_URL')):
+        value = os.environ.get(setting, '')
+        if value.startswith('https://') and len(value) <= 300:
+            out[key] = value
+    return out
+
+
+def offer(product):
+    """What the pay screen shows before paying. Amount from the catalogue only."""
+    if product not in catalog.PRODUCTS:
+        raise ApiError('unknown_product', 'Unknown product.')
+    item = catalog.PRODUCTS[product]
+    amount = catalog.amount(product)            # prd-pricing: the one price list
+    current = catalog.mode() if os.getenv('DHASHU_BILLING_MODE', 'disabled') in catalog.MODES else 'disabled'
+    return {'product': product, 'label': item['label'], 'unlocks': item['unlocks'], 'amount': amount, 'currency': 'INR',
+            'recurring': bool(item.get('recurring')), 'period': 'month' if item.get('recurring') else None,
+            'both_pay': bool(item.get('both_pay')), 'test_payment': current != 'live', 'mode': current, 'links': links()}
+
+
+# ── scope and partner ────────────────────────────────────────────────────────────────
+
+def scope_for(conn, uid, product, reference):
+    return billing.scope(conn, uid, product, reference)
+
+
+def partner(conn, uid, product, reference):
+    """The other member who must also pay (pair products), else None."""
+    if product in ('date_mechanics', 'relationship_entry'):
+        active = planning.pair(conn, uid, reference)
+        return active['user_b'] if active['user_a'] == uid else active['user_a']
+    if product == 'engagement_marriage':
+        couple = db.fetch_one(conn, 'Couple', id=reference)
+        if not couple or uid not in (couple['partner_a_id'], couple['partner_b_id']):
+            raise ApiError('not_found', 'Couple not found.', 404)
+        return couple['partner_b_id'] if couple['partner_a_id'] == uid else couple['partner_a_id']
+    return None
+
+
+def _rows(conn, uid, product, scoped, providers=(PROVIDER,)):
+    rows = db.fetch_all(conn, 'BillingPurchase', user_id=uid, product=product, scope_id=scoped, mode=catalog.mode())
+    return sorted((r for r in rows if r['provider'] in providers), key=lambda r: (r['created_at'], r['id']), reverse=True)
+
+
+def both_paid(conn, uid, product, reference):
+    """True when the member and (for pair products) their match both hold the entitlement,
+    or the development bypass is on. The pair gates use this."""
+    scoped = scope_for(conn, uid, product, reference)
+    purpose = {'date_mechanics': 'availability'}.get(product, product)
+    other = partner(conn, uid, product, reference)
+    return all(billing.fee_satisfied(conn, who, purpose, scoped) for who in ([uid, other] if other else [uid]))
+
+
+# ── Guru subscription access (active / grace / locked) ───────────────────────────────
+
+def guru_access(conn, uid, at=None):
+    """Owner decision: Rs 199 a month, auto-renewing; cancel anytime (access to the end of
+    the paid month); a failed renewal gets 3 days of grace with a reminder, then Guru locks.
+    The paywall applies only when real checkout runs (billing mode test or live)."""
+    at = at or now()
+    if catalog.payment_bypass() or os.getenv('DHASHU_BILLING_MODE', 'disabled') not in catalog.CHECKOUT_MODES:
+        return {'required': False, 'state': 'open', 'locked': False}
+    # prd-pricing (Option A): ONE Guru entitlement whichever store sold it (Razorpay today;
+    # Google Play / App Store purchases are recorded with their own provider later).
+    rows = [r for r in _rows(conn, uid, 'guru', uid, catalog.GURU_PROVIDERS) if r['payment_status'] == 'captured' and r['refund_status'] == 'none']
+    base = {'required': True, 'offer': offer('guru')}
+    if not rows:
+        return {**base, 'state': 'not_subscribed', 'locked': True}
+    row = max(rows, key=lambda r: r['paid_until'] or 0)
+    paid_until = row['paid_until'] or 0
+    cancelled = row['status'] == 'cancelled' or bool(row['cancel_requested'])
+    info = {**base, 'purchase_id': row['id'], 'provider': row['provider'], 'paid_until': paid_until, 'cancel_requested': cancelled,
+            'test_payment': row['mode'] != 'live'}
+    if at < paid_until:
+        return {**info, 'state': 'cancelled_active' if cancelled else 'active', 'locked': False,
+                'next_renewal': None if cancelled else paid_until,
+                'renewal_failed': row.get('subscription_status') == 'past_due'}
+    grace_until = paid_until + catalog.GURU_GRACE_SECONDS
+    if not cancelled and at < grace_until:
+        return {**info, 'state': 'grace', 'locked': False, 'grace_until': grace_until,
+                'reminder': 'Your Guru renewal did not go through. Renew before the grace period ends to keep Guru.'}
+    return {**info, 'state': 'locked', 'locked': True, 'grace_until': None if cancelled else grace_until}
+
+
+def require_guru(conn, uid):
+    access = guru_access(conn, uid)
+    if access['locked']:
+        raise ApiError('guru_subscription_required', 'Renew Guru to keep chatting.', 402)
+    return access
+
+
+# ── status ───────────────────────────────────────────────────────────────────────────
+
+def status(conn, uid, product, reference=None):
+    base = offer(product)
+    if catalog.payment_bypass():
+        return {**base, 'state': 'not_required', 'payment_bypass': True}
+    if os.getenv('DHASHU_BILLING_MODE', 'disabled') not in catalog.CHECKOUT_MODES:
+        return {**base, 'state': 'unavailable'}
+    scoped = scope_for(conn, uid, product, reference)
+    other = partner(conn, uid, product, reference)
+    purpose = {'date_mechanics': 'availability'}.get(product, product)
+    mine = billing.fee_satisfied(conn, uid, purpose, scoped)
+    theirs = billing.fee_satisfied(conn, other, purpose, scoped) if other else None
+    rows = _rows(conn, uid, product, scoped)
+    row = rows[0] if rows else None
+    result = {**base, 'reference': reference, 'purchase_id': row['id'] if row else None,
+              'partner_paid': theirs if other else None}
+    if product == 'guru':
+        access = guru_access(conn, uid)
+        result['guru'] = access
+        mine = not access['locked']
+    if mine:
+        state = 'paid' if not other or theirs else 'waiting_for_match'
+    elif row and (row['status'] in ('creating', 'reconciling') or row['payment_status'] == 'authorized'):
+        state = 'pending'
+    elif row and row['status'] == 'checkout_ready' and row['last_outcome'] in ('failed', 'cancelled'):
+        state = row['last_outcome']
+    else:
+        state = 'not_paid'
+    result['state'] = state
+    if row and state == 'failed':
+        result['error_code'] = 'payment_failed'
+    return result
+
+
+# ── create order (idempotent) ────────────────────────────────────────────────────────
+
+def _require_checkout():
+    if catalog.payment_bypass():
+        raise ApiError('payment_bypass', 'Test mode: payments are off, so there is nothing to pay.', 409)
+    if catalog.mode() not in catalog.CHECKOUT_MODES:
+        raise ApiError('billing_disabled', 'Payment checkout is not enabled.', 503)
+
+
+def create_order(conn, uid, product, reference=None, idempotency_key=None):
+    _require_checkout()
+    if not isinstance(idempotency_key, str) or not IDEMPOTENCY.fullmatch(idempotency_key):
+        raise ApiError('validation_error', 'A payment request id is required.')
+    price = catalog.price(uid, product)
+    scoped = scope_for(conn, uid, product, reference)
+    gateway = Razorpay()          # credentials checked BEFORE anything is reserved
+    stamp = now()
+    with billing.transaction(conn, uid):
+        current = status(conn, uid, product, reference)
+        if current['state'] in ('paid', 'waiting_for_match'):
+            return {**current, 'state': 'already_paid' if current['state'] == 'paid' else current['state']}
+        if product == 'guru' and current.get('guru', {}).get('state') == 'grace':
+            return {**current, 'state': 'already_paid'}
+        rows = _rows(conn, uid, product, scoped)
+        same = next((r for r in rows if r.get('idempotency_key') == idempotency_key), None)
+        reuse = same or next((r for r in rows if r['status'] == 'checkout_ready' and r['provider_id']
+                              and r['amount'] == price['amount'] and r['payment_status'] in ('unpaid', 'authorized')), None)
+        if reuse and reuse['status'] == 'checkout_ready':
+            return _checkout(conn, uid, reuse, gateway, product, reference)
+        if reuse and reuse['status'] in ('creating', 'reconciling'):
+            return {**current, 'state': 'pending', 'purchase_id': reuse['id']}
+        if any(r['status'] == 'creating' for r in rows):
+            return {**current, 'state': 'pending'}
+        unpaid = sum(1 for r in db.fetch_all(conn, 'BillingPurchase', user_id=uid)
+                     if r['payment_status'] == 'unpaid' and r['created_at'] > stamp - 86400 and r['status'] == 'checkout_ready')
+        pid = uuid.uuid4().hex
+        planning.save(conn, 'BillingPurchase', {
+            'id': pid, 'user_id': uid, 'product': product, 'scope_id': scoped, 'reference_id': reference or uid,
+            'mode': price['mode'], 'provider': PROVIDER, 'amount': price['amount'], 'currency': price['currency'],
+            'price_json': json.dumps(price), 'status': 'creating', 'payment_status': 'unpaid', 'refund_status': 'none',
+            'idempotency_key': idempotency_key, 'created_at': stamp, 'updated_at': stamp, 'expires_at': stamp + 86400})
+    import payment_guard
+    if unpaid >= payment_guard.budget('order_unpaid')[0]:
+        _security('order_unpaid', uid, conn)
+    row = billing.get(conn, pid)
+    try:
+        result = gateway.create_subscription(row) if product == 'guru' else gateway.create_order(row)
+        provider_id = result.get('id') if isinstance(result, dict) else None
+        kind = 'subscription' if product == 'guru' else 'order'
+        if not isinstance(provider_id, str) or not PROVIDER_IDS[kind].fullmatch(provider_id):
+            raise ApiError('provider_unavailable', 'Payment provider response unavailable. Check status before retrying.', 503)
+        if kind == 'order' and (result.get('amount'), result.get('currency')) != (row['amount'], row['currency']):
+            raise ApiError('provider_unavailable', 'Payment provider response unavailable. Check status before retrying.', 503)
+    except ApiError:
+        # An order or subscription nobody can see cannot be paid, so a failed create never
+        # blocks a fresh attempt (no money moved). It is kept for the record.
+        with billing.transaction(conn, uid):
+            billing.update(conn, pid, status='create_failed')
+        raise
+    except Exception:
+        with billing.transaction(conn, uid):
+            billing.update(conn, pid, status='create_failed')
+        raise ApiError('provider_unavailable', 'Payment provider response unavailable. Check status before retrying.', 503) from None
+    with billing.transaction(conn, uid):
+        billing.update(conn, pid, provider_id=provider_id, status='checkout_ready')
+    return _checkout(conn, uid, billing.get(conn, pid), gateway, product, reference)
+
+
+def _checkout(conn, uid, row, gateway, product, reference):
+    price = json.loads(row['price_json'])
+    options = {'key': gateway.key, 'name': 'DhaShu', 'description': price['label'], 'currency': row['currency'],
+               'theme': {'color': '#9E4F35'}, 'notes': {'purchase_id': row['id']}}
+    if row['product'] == 'guru':
+        options['subscription_id'] = row['provider_id']
+    else:
+        options.update(order_id=row['provider_id'], amount=row['amount'])
+    current = status(conn, uid, product, reference)
+    return {**current, 'state': 'checkout', 'purchase_id': row['id'], 'amount': row['amount'],
+            'checkout': options, 'checkout_path': '/pay/checkout/' + token(row['id'], uid)}
+
+
+# ── hosted checkout token (in-app browser) ───────────────────────────────────────────
+
+def _token_mac(body):
+    return hmac.new(current_app.secret_key.encode(), ('pay-checkout:' + body).encode(), hashlib.sha256).hexdigest()[:32]
+
+
+def token(pid, uid, at=None):
+    """A short-lived capability for ONE purchase of ONE member's hosted checkout page."""
+    expires = (at or now()) + TOKEN_SECONDS
+    body = pid + '.' + str(expires) + '.' + hashlib.sha256(uid.encode()).hexdigest()[:16]
+    return base64.urlsafe_b64encode(body.encode()).decode().rstrip('=') + '.' + _token_mac(body)
+
+
+def from_token(conn, value, at=None):
+    """(purchase row) for a valid, unexpired token, else ApiError 404 (no detail)."""
+    missing = ApiError('not_found', 'This payment link has expired. Go back to the app and tap Pay again.', 404)
+    if not isinstance(value, str) or len(value) > 200 or value.count('.') != 1:
+        raise missing
+    encoded, mac = value.split('.')
+    try:
+        body = base64.urlsafe_b64decode(encoded + '=' * (-len(encoded) % 4)).decode()
+        pid, expires, owner = body.split('.')
+        expires = int(expires)
+    except (ValueError, UnicodeDecodeError):
+        raise missing from None
+    if not hmac.compare_digest(_token_mac(body), mac) or expires < (at or now()):
+        raise missing
+    row = db.fetch_one(conn, 'BillingPurchase', id=pid)
+    if not row or hashlib.sha256(row['user_id'].encode()).hexdigest()[:16] != owner:
+        raise missing
+    return row
+
+
+# ── verify (signature + payment fetch) ───────────────────────────────────────────────
+
+def _field(body, name, kind):
+    value = body.get(name) if isinstance(body, dict) else None
+    if not isinstance(value, str) or not PROVIDER_IDS[kind].fullmatch(value):
+        raise ApiError('validation_error', 'Payment details are incomplete.')
+    return value
+
+
+def verify(conn, uid, pid, body):
+    row = billing.get(conn, pid, uid)                       # another member's purchase -> 404
+    if row['provider'] != PROVIDER or row['mode'] != catalog.mode():
+        raise ApiError('environment_mismatch', 'Use the original billing environment.', 409)
+    guru = row['product'] == 'guru'
+    payment_id = _field(body, 'razorpay_payment_id', 'payment')
+    provider_id = _field(body, 'razorpay_subscription_id' if guru else 'razorpay_order_id', 'subscription' if guru else 'order')
+    signature = body.get('razorpay_signature')
+    if provider_id != row['provider_id']:
+        raise ApiError('payment_mismatch', 'Payment does not match the saved purchase.', 409)
+    if not isinstance(signature, str) or not SIGNATURE.fullmatch(signature) or \
+            not checkout_signature_valid(provider_id, payment_id, signature, subscription=guru):
+        _security('payment_signature_invalid', uid, conn)
+        raise ApiError('invalid_signature', 'Payment could not be confirmed.', 400)
+    reference = None if row['reference_id'] == uid and row['product'] in ('verification', 'guru') else row['reference_id']
+    if row['payment_status'] == 'captured' and row['refund_status'] == 'none':
+        return {**status(conn, uid, row['product'], reference), 'purchase_id': pid}
+    gateway = Razorpay()
+    payment = gateway.call('GET', 'payments/' + payment_id)
+    if not isinstance(payment, dict) or payment.get('id') != payment_id:
+        raise ApiError('payment_mismatch', 'Payment does not match the saved purchase.', 409)
+    paid_until = None
+    if guru:
+        invoice = gateway.call('GET', 'invoices/' + str(payment.get('invoice_id') or 'missing'))
+        if invoice.get('subscription_id') != provider_id or invoice.get('payment_id') != payment_id:
+            raise ApiError('payment_mismatch', 'Payment does not match the saved purchase.', 409)
+        subscription = gateway.call('GET', 'subscriptions/' + provider_id)
+        paid_until = subscription.get('current_end') if isinstance(subscription.get('current_end'), int) else invoice.get('billing_end')
+    elif payment.get('order_id') != provider_id:
+        raise ApiError('payment_mismatch', 'Payment does not match the saved purchase.', 409)
+    if (payment.get('amount'), payment.get('currency')) != (row['amount'], row['currency']):
+        _security('payment_amount_mismatch', uid, conn)
+        raise ApiError('payment_mismatch', 'Payment does not match the saved purchase.', 409)
+    state = payment.get('status')
+    with billing.transaction(conn, uid):
+        fresh = billing.get(conn, pid)
+        if state == 'captured':
+            billing.apply_payment(conn, fresh, payment, paid_until)
+        elif state == 'authorized' and fresh['payment_status'] != 'captured':
+            billing.update(conn, pid, payment_status='authorized', payment_id=payment_id)
+        elif state == 'failed' and fresh['payment_status'] != 'captured':
+            billing.update(conn, pid, last_outcome='failed', last_error_code=billing._safe_code(payment.get('error_code')))
+    return {**status(conn, uid, row['product'], reference), 'purchase_id': pid}
+
+
+def outcome(conn, uid, pid, body):
+    """The checkout page reports a closed (cancelled) or failed attempt. Never grants;
+    a paid purchase is left untouched. Only a provider error CODE is kept."""
+    row = billing.get(conn, pid, uid)
+    if not isinstance(body, dict) or body.get('outcome') not in ('cancelled', 'failed'):
+        raise ApiError('validation_error', 'Unknown payment outcome.')
+    with billing.transaction(conn, uid):
+        fresh = billing.get(conn, pid)
+        if fresh['payment_status'] != 'captured' and fresh['status'] == 'checkout_ready':
+            billing.update(conn, pid, last_outcome=body['outcome'], last_error_code=billing._safe_code(body.get('code')))
+            failed = body['outcome'] == 'failed'
+        else:
+            failed = False
+    if failed:
+        _security('payment_failed', uid, conn)
+    reference = None if row['product'] in ('verification', 'guru') else row['reference_id']
+    return {**status(conn, uid, row['product'], reference), 'purchase_id': pid}
+
+
+def refresh(conn, uid, pid):
+    """Pending: ask Razorpay once (billing_service.reconcile), then return the state."""
+    row = billing.get(conn, pid, uid)
+    if row['provider_id'] and row['payment_status'] != 'captured':
+        billing.request_reconcile(conn, uid, pid)
+    reference = None if row['product'] in ('verification', 'guru') else row['reference_id']
+    return {**status(conn, uid, row['product'], reference), 'purchase_id': pid}
+
+
+def _security(kind, uid, conn=None):
+    """A refused signature or tampered amount: a SecurityEvent (code only) and, past the
+    member's budget, a payment_abuse alert (payment_guard)."""
+    if conn is None:
+        return
+    import payment_guard
+    payment_guard.record(conn, uid, kind)
+
+
+# ── history, receipts, Guru cancel ───────────────────────────────────────────────────
+
+def _public_status(row):
+    if row['refund_status'] == 'processed':
+        return 'refunded'
+    if row['payment_status'] == 'captured':
+        return 'cancelled' if row['product'] == 'guru' and row['status'] == 'cancelled' else 'paid'
+    if row['payment_status'] == 'authorized' or row['status'] in ('creating', 'reconciling'):
+        return 'pending'
+    if row['last_outcome'] in ('failed', 'cancelled'):
+        return row['last_outcome']
+    return 'checkout_ready'
+
+
+def history(conn, uid):
+    rows = [r for r in db.fetch_all(conn, 'BillingPurchase', user_id=uid)
+            if r['status'] not in ('quoted', 'create_failed') and (r['payment_status'] != 'unpaid' or r['last_outcome'])]
+    rows.sort(key=lambda r: (r['created_at'], r['id']), reverse=True)
+    out = []
+    for r in rows[:50]:
+        state = _public_status(r)
+        out.append({'id': r['id'], 'product': r['product'], 'label': catalog.PRODUCTS.get(r['product'], {}).get('label', r['product']),
+                    'amount': r['amount'], 'currency': r['currency'], 'date': r['updated_at'], 'status': state,
+                    'status_label': STATUS_LABELS.get(state, 'Not completed'), 'test_payment': r['mode'] != 'live',
+                    'receipt': state in ('paid', 'refunded', 'cancelled')})
+    return {'payments': out, 'guru': guru_access(conn, uid), 'links': links()}
+
+
+def receipt(conn, uid, pid):
+    row = billing.get(conn, pid, uid)
+    state = _public_status(row)
+    if state not in ('paid', 'refunded', 'cancelled'):
+        raise ApiError('receipt_unavailable', 'A receipt is ready once the payment is confirmed.', 409)
+    return {'receipt_number': 'DS-' + row['id'][:10].upper(), 'product': row['product'],
+            'label': catalog.PRODUCTS.get(row['product'], {}).get('label', row['product']),
+            'amount': row['amount'], 'currency': row['currency'], 'paid_at': row['updated_at'], 'status': state,
+            'status_label': STATUS_LABELS.get(state), 'payment_reference': row['payment_id'],
+            'paid_until': row['paid_until'] if row['product'] == 'guru' else None,
+            'test_payment': row['mode'] != 'live', 'tax_invoice': False,
+            'note': 'Payment receipt. Not a tax invoice.', 'links': links()}
+
+
+def cancel_guru(conn, uid):
+    access = guru_access(conn, uid)
+    if not access.get('purchase_id') or access['state'] not in ('active', 'grace'):
+        raise ApiError('subscription_unavailable', 'There is no active Guru subscription to cancel.', 409)
+    if access.get('provider') not in (None, PROVIDER):
+        # prd-pricing: a store-sold Guru subscription is cancelled in that store.
+        raise ApiError('store_subscription', 'Manage this subscription in the app store you bought it from.', 409)
+    billing.cancel_subscription(conn, uid, access['purchase_id'])
+    return guru_access(conn, uid)
