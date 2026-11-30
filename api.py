@@ -53,6 +53,8 @@ def register_api(app, *, current_user, reach_locked, reach_state, reach_actions,
         static_lists.register(api, evolution['get_db'])
         import waitlist_invites   # prd-waitlist: invite code check (public) and redeem
         waitlist_invites.register(api, evolution['get_db'])
+        import member_support   # e2e-flow 8/16: notification choices and "Report a problem"
+        member_support.register(api, evolution['get_db'])
         import background_prompt   # ethnicity-restore fallback (DHASHU_ETHNICITY_PROMPT)
         background_prompt.register(api, evolution['get_db'])
     if planning is not None:

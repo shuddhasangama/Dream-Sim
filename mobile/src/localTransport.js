@@ -4,7 +4,9 @@
 // server forwards them to the local Flask backend, so the backend's session
 // cookie works with no CORS change. Paths are relative only: this transport
 // cannot reach any other origin. Never sends an Authorization header.
-export function sameOriginTransport(fetchImpl = (...args) => fetch(...args)) {
+// e2e-flow 13: every request has a timeout (same 15 s as the native transport).
+export const TIMEOUT_MS = 15000;
+export function sameOriginTransport(fetchImpl = (...args) => fetch(...args), timeoutMs = TIMEOUT_MS) {
   return async (path, method = 'GET', data, _token, extra = {}) => {
     if (typeof path !== 'string' || !path.startsWith('/') || path.startsWith('//')) throw new Error('Same-origin paths only.');
     const init = { method, credentials: 'same-origin', redirect: 'manual', headers: { Accept: 'application/json', ...extra } };
@@ -12,7 +14,12 @@ export function sameOriginTransport(fetchImpl = (...args) => fetch(...args)) {
       init.headers['Content-Type'] = 'application/json';
       init.body = JSON.stringify(data);
     }
-    const response = await fetchImpl(path, init);
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    if (controller) init.signal = controller.signal;
+    const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+    let response;
+    try { response = await fetchImpl(path, init); }
+    finally { if (timer) clearTimeout(timer); }
     let body = null;
     try { body = response.status === 304 ? null : await response.json(); } catch { body = null; }
     const etag = response.headers?.get?.('ETag');

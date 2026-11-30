@@ -26,4 +26,5 @@
   <button type="submit" class="btn-primary">Send code</button>
 </form>
 <p>Beta access is by invitation. Contact the beta organiser if your contact details need updating.</p>
+<script src="{{ url_for('static', filename='password-eye.js') }}" nonce="{{ csp_nonce() }}" defer></script>
 {% endblock %}

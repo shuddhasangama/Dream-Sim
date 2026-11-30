@@ -24,4 +24,5 @@
     <p class="hint">Questions: <a href="mailto:{{ support_email }}">{{ support_email }}</a></p>
   {% endif %}
 </section>
+<script src="{{ url_for('static', filename='password-eye.js') }}" nonce="{{ csp_nonce() }}" defer></script>
 {% endblock %}

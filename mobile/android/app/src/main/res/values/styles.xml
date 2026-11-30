@@ -16,7 +16,10 @@
     </style>
 
 
+    <!-- ui-ux 1: native splash in brand colours (warm white), then the in-app splash. -->
     <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
         <item name="android:background">@drawable/splash</item>
+        <item name="windowSplashScreenBackground">@color/brand_warm_white</item>
+        <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>
     </style>
 </resources>

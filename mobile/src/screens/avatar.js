@@ -1,6 +1,7 @@
 import * as faceMatch from '../faceMatch.js';
 import {Camera} from '@capacitor/camera';
-import {captureOptions} from './identity.js';
+import {captureOptions, cameraPermission} from './identity.js';
+import * as cropper from '../ui/photoCrop.js';
 export async function load(session){
  const [avatar,face]=await Promise.allSettled([session.get('/api/v1/profile/avatar'),faceMatch.load(session)]);
  // Kept session (session.js keptSession): this panel is unavailable, the member stays signed in.
@@ -15,7 +16,7 @@ export function render({data,safe,busy,embedded=false}){
  if(!data)return '<section class="card">Loading avatar…</section>';
  return `${embedded?'':'<section class="intro"><h1>Your avatar</h1><p>One selfie. Two choices. One generation run.</p></section>'}<section class="card avatar-flow"><p role="status">${safe(data._requestNote||statusText(data))}</p>
  ${!data.enabled?'<p>Avatar generation is being configured.</p>':''}
- ${data.can_capture&&!['queued','submitting','ready','accepted'].includes(data.state)?`${embedded&&data.verified_selfie_preview?'<p class="hint">Your live-capture selfie is ready.</p>':`<button type="button" id="avatar-camera" ${busy?'disabled':''}>${data._stagedSelfie?'Retake selfie':'Capture latest selfie'}</button>`}<img id="avatar-selfie" class="profile-portrait" ${data._stagedSelfie?`src="${safe(data._stagedSelfie)}"`:'hidden'} alt="Review your private selfie"><p id="avatar-note" role="status">${safe(data._cameraNote||'')}</p>
+ ${data.can_capture&&!['queued','submitting','ready','accepted'].includes(data.state)?`${embedded&&data.verified_selfie_preview?'<p class="hint">Your live-capture selfie is ready.</p>':`<button type="button" id="avatar-camera" ${busy?'disabled':''}>${data._stagedSelfie?'Retake selfie':'Capture latest selfie'}</button>`}${data._stagedSelfie?'':'<div class="photo-placeholder" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="9" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg></div>'}<img id="avatar-selfie" class="profile-portrait" ${data._stagedSelfie?`src="${safe(data._stagedSelfie)}"`:'hidden'} alt="Review your private selfie"><p id="avatar-note" role="status">${safe(data._cameraNote||'')}</p>
  ${data._stagedSelfie?`<label class="checkbox-row"><input id="avatar-consent" type="checkbox" ${data._avatarConsent?'checked':''} ${busy?'disabled':''}> I agree to send this selfie to OpenAI to generate two avatars.</label><details><summary>How your photo is used</summary><p>${safe(data.consent_text)}</p></details>`:''}
  <button type="button" id="avatar-generate" ${data._stagedSelfie&&data._avatarConsent?'':'hidden'} ${busy?'disabled':''}>Generate 2 avatars</button><p class="hint">GPT Image 2 · Low quality</p>`:''}
  ${!data._stagedSelfie&&data.can_generate?'<p>Your latest saved selfie is ready. Capture it again to review it before generation.</p>':''}
@@ -32,7 +33,9 @@ export function captureError(error){
  if(text.includes('large'))return 'The photo is too large. Retake your selfie and try again.';
  return 'The camera did not return a usable photo. Try capturing again. Nothing was uploaded.';
 }
-export function bind(root,{session,run,patch,data,embedded=false},takePhoto=options=>Camera.getPhoto(options)){
+// ui-ux 17: a newly captured photo goes through a square crop + zoom step before it is
+// staged; only the cropped result is uploaded, and the existing size limit still applies.
+export function bind(root,{session,run,patch,data,embedded=false},takePhoto=options=>Camera.getPhoto(options),crop=src=>cropper.open(src),permit=cameraPermission){
  let staged=data?._stagedSelfie||null;
  const refresh=async()=>{
   try{
@@ -47,10 +50,14 @@ export function bind(root,{session,run,patch,data,embedded=false},takePhoto=opti
   // native picker is open. Stage the result in screen memory, not a stale DOM.
   run(async()=>{
    try{
+    if(!(await permit())){patch({...data,_cameraNote:'Camera access is needed to take your selfie. Nothing was uploaded.'});return;}
     const image=await takePhoto({...captureOptions,source});
     if(!image.dataUrl)throw Error('No usable image');
-    if(image.dataUrl.length>2_800_000)throw Error('Photo too large');
-    patch({...data,_stagedSelfie:image.dataUrl,_avatarConsent:false,_requestNote:'',_cameraNote:'Review your selfie, then give consent.'});
+    const cropped=await crop(image.dataUrl);
+    if(!cropped){patch({...data,_stagedSelfie:staged,_cameraNote:'Photo not used. Nothing was uploaded.'});return;}
+    if(cropped.length>2_800_000)throw Error('Photo too large');
+    staged=cropped;
+    patch({...data,_stagedSelfie:cropped,_avatarConsent:false,_requestNote:'',_cameraNote:'Review your selfie, then give consent.'});
    }catch(error){patch({...data,_stagedSelfie:null,_cameraNote:captureError(error)});}
   });
  }

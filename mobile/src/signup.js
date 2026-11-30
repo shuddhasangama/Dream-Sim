@@ -3,6 +3,7 @@ import * as reach from './screens/reach.js';
 import * as vision from './signupVision.js';
 import * as chemistry from './screens/chemistry.js';
 import * as signupStats from './signupStats.js';
+import {confirmAction} from './ui/confirmSheet.js';
 import { editableFieldsForm, changedFields, fieldErrorsFromServer, fieldsEqual, withSubmittedValues } from './statsFields.js';
 
 export const needsSignup = user => !!user && ['onboarding','dating'].includes(user.journey_state) && user.bgv_status !== 'verified';
@@ -11,9 +12,9 @@ export const SIGNUP_STEPS = ['Vision', 'Stats', 'Chemistry', 'Verification'];
 
 // Signup presentation for authenticated onboarding accounts.
 // Initial persistence still uses the existing protected profile APIs.
-export function createSignup({session, run, safe, finish, getBusy=()=>false}) {
+export function createSignup({session, run, safe, finish, getBusy=()=>false, later=()=>{}}) {
   let step = 0, data = null, dirty = false, error = '', draft = [];
-  let visionDraft = null, modern=false, reachData=null, showingReach=false;
+  let visionDraft = null, modern=false, reachData=null, showingReach=false, pausedNote='';
   const key = () => SIGNUP_STEPS[step].toLowerCase();
   async function load() {
     data = step===3 ? await verification.load(session) : step===1&&modern?{...await session.get('/api/v1/signup/state/lite'),options:await session.catalog('signup-options')}:await session.get(`/api/v1/profile/${key()}`);
@@ -32,6 +33,8 @@ export function createSignup({session, run, safe, finish, getBusy=()=>false}) {
     }};
   }
   return {
+    // ui-ux 5: hardware back on signup steps (0 = first step, nothing to go back to).
+    currentStep() { return showingReach ? 1 : step; },
     async begin() { showingReach=false;reachData=null;step=0;data=null;visionDraft=null;const status=await session.get('/api/v1/signup/state/lite');modern=!!status.modern;if(modern)step=status.next_step;await load(); },
     async refreshStatus() {
       if(showingReach||step!==3||!verification.canAutoRefresh(data)||document.activeElement?.closest?.('form')||document.querySelector('#avatar-consent:checked'))return false;
@@ -55,6 +58,7 @@ export function createSignup({session, run, safe, finish, getBusy=()=>false}) {
       return `<section class="card signup-intro" data-signup-step="${step}"><span class="eyebrow">CREATE YOUR PROFILE</span>
         <h2>Step ${step + 1} of 4 · ${SIGNUP_STEPS[step]}</h2>
         <p>Choose what matters to you, then complete your details and verification.</p>
+        <div class="signup-meter" role="progressbar" aria-label="Profile setup progress" aria-valuemin="1" aria-valuemax="4" aria-valuenow="${step + 1}" aria-valuetext="Step ${step + 1} of 4, ${SIGNUP_STEPS[step]}"><span class="w${step}"></span></div>
         <ol class="signup-progress">${SIGNUP_STEPS.map((label,i)=>`<li class="${i<step?'is-complete':''}" ${i===step?'aria-current="step"':''}><span class="signup-step-number">${i<step?'✓':i+1}</span><span>${label}</span></li>`).join('')}</ol></section>
         ${body}${error ? `<p class="warn" role="alert">${safe(error)}</p>` : ''}
         <div class="signup-actions">
@@ -63,6 +67,7 @@ export function createSignup({session, run, safe, finish, getBusy=()=>false}) {
           ${step===1&&modern?'':`<button id="signup-next" class="primary" type="button">${step===3?'Check approval and continue':'Continue to '+SIGNUP_STEPS[step+1]}</button>`}
           ${step<3?'<button id="signup-verification" class="secondary" type="button">Go to identity &amp; background checks</button>':'<p class="hint">Your profile stays in setup while verification is pending.</p>'}
           ${step>0&&step<3?'<button id="signup-reload" class="text-button" type="button">Discard unsaved edits and reload this step</button>':''}
+          <button id="signup-later" class="text-button" type="button">Save and continue later</button>
         </div>`;
     },
     bind(root) {
@@ -129,6 +134,22 @@ export function createSignup({session, run, safe, finish, getBusy=()=>false}) {
       root.querySelector('#signup-next')?.addEventListener('click', ()=>run(()=>move(1)));
       root.querySelector('#signup-back')?.addEventListener('click', ()=>run(()=>move(-1)));
       root.querySelector('#signup-reload')?.addEventListener('click', ()=>run(load));
+      // ui-ux 3: "Save and continue later". Vision is saved here; Stats and Chemistry are
+      // saved by their own Save buttons (unsaved typing is never silently dropped: the
+      // member is asked first). The server remembers the step (signup/state next_step),
+      // so the next sign-in opens this same step.
+      root.querySelector('#signup-later')?.addEventListener('click', async ()=>{
+        if(step!==0&&dirty&&!(await confirmAction({title:'Leave with unsaved edits?',body:'Your saved answers are kept. Edits on this step that you have not saved yet will be lost.',confirm:'Leave for now',cancel:'Keep editing',danger:true})))return;
+        run(async()=>{
+          // Vision: save a chosen plan; with nothing chosen yet there is nothing to keep.
+          if(step===0&&data?._signupVision?.plan){
+            try{await vision.save(session,data);}
+            catch(e){data={...data,_error:e.message};return;}
+          }
+          dirty=false;draft=[];error='';
+          await later(SIGNUP_STEPS[step]);
+        });
+      });
     },
   };
 }

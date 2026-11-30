@@ -1,3 +1,4 @@
+import {confirmAction} from '../ui/confirmSheet.js';
 // Date feedback (§2.5). Flag/decision options come from DateDebrief's own
 // green_flag_options/red_flag_options/decision_options — never a hardcoded
 // list. flagsValid() is the one bit of this screen worth unit-testing on
@@ -64,13 +65,16 @@ export function bind(root, ctx) {
   const { session, run, patch, refreshJourney } = ctx;
   const planId = encodeURIComponent(ctx.data.plan_id);
 
-  root.querySelectorAll('[data-next-step]').forEach(button=>button.addEventListener('click',()=>run(async()=>{
+  // ui-ux 8: ending a pairing is asked on the shared confirm sheet, before anything is sent.
+  root.querySelectorAll('[data-next-step]').forEach(button=>button.addEventListener('click',async()=>{
     const choice=button.dataset.nextStep;
-    if(choice==='end' && !window.confirm('End this pairing?')) return;
-    patch(await session.post(`/api/v1/date-plans/${planId}/feedback/next-step`,{choice}));
-    await refreshJourney();
-    if(choice==='discuss') ctx.navigateTo('guru');
-  })));
+    if(choice==='end' && !(await confirmAction({title:'End this pairing?',body:'You and your match will both be told, and this date cycle closes.',confirm:'End pairing',cancel:'Keep pairing',danger:true}))) return;
+    run(async()=>{
+      patch(await session.post(`/api/v1/date-plans/${planId}/feedback/next-step`,{choice}));
+      await refreshJourney();
+      if(choice==='discuss') ctx.navigateTo('guru');
+    });
+  }));
 
   const picked = { green: new Set(), red: new Set() };
   const submitBtn = root.querySelector('#flags-form button[type="submit"]');

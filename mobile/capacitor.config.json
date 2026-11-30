@@ -7,6 +7,20 @@
       "ITSAppUsesNonExemptEncryption": false
     }
   },
-  "android": {"allowMixedContent": false},
-  "loggingBehavior": "none"
+  "android": {
+    "allowMixedContent": false
+  },
+  "loggingBehavior": "none",
+  "plugins": {
+    "SplashScreen": {
+      "launchAutoHide": true,
+      "launchShowDuration": 3000,
+      "launchFadeOutDuration": 200,
+      "backgroundColor": "#FCFBF9",
+      "showSpinner": false,
+      "androidScaleType": "CENTER_CROP",
+      "splashFullScreen": false,
+      "splashImmersive": false
+    }
+  }
 }

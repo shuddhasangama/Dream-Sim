@@ -4,6 +4,7 @@ GET /api/v1/catalog/<name> (no sign-in; shared data only, never anything about a
 - signup-options   cities, neighbourhoods by city, Stats choice lists and ranges, health labels
 - profile-choices  Vision templates and pillar options, Chemistry answers and activities
 - booking-markets  the configured booking markets (cities, budget ranges)
+- app-config       e2e-flow 11: minimum app version (off when unset), store and policy links
 
 Each answer carries a strong content hash as ETag (computed from the exact JSON body) and
 `Cache-Control: public, max-age=300, must-revalidate`; a matching If-None-Match gets an
@@ -18,7 +19,7 @@ import json
 from flask import g, jsonify, make_response, request
 
 CACHE_CONTROL = 'public, max-age=300, must-revalidate'
-NAMES = ('signup-options', 'profile-choices', 'booking-markets')
+NAMES = ('signup-options', 'profile-choices', 'booking-markets', 'app-config')
 
 
 def etag_for(payload) -> str:
@@ -76,6 +77,9 @@ def payload_for(name, get_db):
         return profile_choices()
     if name == 'booking-markets':
         return booking_markets()
+    if name == 'app-config':
+        import member_support
+        return member_support.app_config()
     return None
 
 

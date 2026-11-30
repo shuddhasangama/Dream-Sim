@@ -265,10 +265,11 @@ export function bind(root, ctx) {
   root.querySelector('#p-next-up')?.addEventListener('click', (e) => navigateTo(e.currentTarget.dataset.destination));
 
   // vis-chem: ask BEFORE run(): run() re-renders first, which would drop the unsaved edits.
-  root.querySelectorAll('[data-ring]').forEach((btn) => btn.addEventListener('click', () => (btn.dataset.ring === selectedRing || leaveGuard.confirmLeave()) && run(async () => {
-    leaveGuard.disarm();
-    selectedRing = btn.dataset.ring;
-  })));
+  // ui-ux 8: the question comes from the shared confirm sheet, so it is awaited.
+  root.querySelectorAll('[data-ring]').forEach((btn) => btn.addEventListener('click', async () => {
+    if (btn.dataset.ring !== selectedRing && !(await leaveGuard.confirmLeave())) return;
+    run(async () => { leaveGuard.disarm(); selectedRing = btn.dataset.ring; });
+  }));
 
   // One-time background prompt (DHASHU_ETHNICITY_PROMPT): Review opens the Stats
   // editor where Background & health lives; "Not now" dismisses it for good.
@@ -285,11 +286,14 @@ export function bind(root, ctx) {
     if (key === 'stats') { const [stats,details]=await Promise.all([session.get('/api/v1/profile/stats'),session.get('/api/v1/profile/personal')]);personalData=details;ctx.setDashboardStats(stats); return; }
     ctx.toggleFold(key, true);
   }));
-  root.querySelector('#p-close-editor')?.addEventListener('click', () => leaveGuard.confirmLeave() && run(async () => {
-    leaveGuard.disarm();
-    if (selectedRing === 'stats') { ctx.setDashboardStats(null); return; }
-    ctx.toggleFold(selectedRing, false);
-  }));
+  root.querySelector('#p-close-editor')?.addEventListener('click', async () => {
+    if (!(await leaveGuard.confirmLeave())) return;
+    run(async () => {
+      leaveGuard.disarm();
+      if (selectedRing === 'stats') { ctx.setDashboardStats(null); return; }
+      ctx.toggleFold(selectedRing, false);
+    });
+  });
 
   const editorBody = root.querySelector(`[data-editor-body="${selectedRing}"]`);
   if (editorBody) {
