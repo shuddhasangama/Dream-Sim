@@ -27,18 +27,22 @@ sys.path.insert(0, str(ROOT))
 PRODUCTION_MARKERS = ('RAILWAY_ENVIRONMENT', 'RAILWAY_PROJECT_ID', 'RAILWAY_SERVICE_ID')
 REMOVE = ('DATABASE_URL', 'TEST_DATABASE_URL', 'ADMIN_REPORT_DATABASE_URL', 'TWILIO_ACCOUNT_SID', 'TWILIO_AUTH_TOKEN',
           'TWILIO_VERIFY_SERVICE_SID', 'MSG91_AUTH_KEY', 'OPENAI_API_KEY', 'RAZORPAY_KEY_ID', 'RAZORPAY_KEY_SECRET',
-          'SIGNZY_API_KEY', 'SIGNZY_ENV', 'SIGNZY_PRODUCTION_ENABLED', 'SENTRY_DSN')
+          'SIGNZY_API_KEY', 'SIGNZY_TEST_API_KEY', 'SIGNZY_PRODUCTION_API_KEY', 'SIGNZY_ENV', 'SIGNZY_PRODUCTION_ENABLED', 'SENTRY_DSN')   # speed-verify: the real key names too
 MEMBERS = {'test_owner': 'female', 'test_partner': 'male', 'test_stranger': 'female',
            # A second compatible pair in another city (Ramya tasks journey): it only ever
            # matches itself, so the Bangalore pair still sees exactly one match.
            'test_r_owner': 'female', 'test_r_partner': 'male',
            # e2e-flow: a third pair (Delhi) for the entry-to-exit journey, independent of the others.
-           'test_e_owner': 'female', 'test_e_partner': 'male'}
+           'test_e_owner': 'female', 'test_e_partner': 'male',
+           # guru-batch: a fourth pair (Chennai) for the two-member Guru journey.
+           'test_g_owner': 'female', 'test_g_partner': 'male'}
 PHONES = {'test_owner': '+919876500011', 'test_partner': '+919876500012', 'test_stranger': '+919876500013',
           'test_r_owner': '+919876500014', 'test_r_partner': '+919876500015',
-          'test_e_owner': '+919876500016', 'test_e_partner': '+919876500017'}
+          'test_e_owner': '+919876500016', 'test_e_partner': '+919876500017',
+          'test_g_owner': '+919876500018', 'test_g_partner': '+919876500019'}
 CITIES = {'test_r_owner': ('Mumbai', 'bandra-west'), 'test_r_partner': ('Mumbai', 'bandra-west'),
-          'test_e_owner': ('Delhi', 'hauz-khas'), 'test_e_partner': ('Delhi', 'hauz-khas')}
+          'test_e_owner': ('Delhi', 'hauz-khas'), 'test_e_partner': ('Delhi', 'hauz-khas'),
+          'test_g_owner': ('Chennai', 'nungambakkam'), 'test_g_partner': ('Chennai', 'nungambakkam')}
 
 
 def prepare_environment(tmp):
@@ -56,7 +60,11 @@ def prepare_environment(tmp):
         # prd-waitlist: throwaway local keys so the invite journey can run (never deployed).
         'DHASHU_WAITLIST_ENABLED': '1', 'WAITLIST_HASH_KEY': 'e2e-local-only-waitlist-hash-key-0001',
         'WAITLIST_ENCRYPTION_KEY': 'ZTJlLWxvY2FsLW9ubHktd2FpdGxpc3Qta2V5LTAwMDE=',
+        # guru-batch: Guru on, with a key generated for this run only (never stored); AI stays off.
+        'DHASHU_GURU_ENABLED': '1',
     })
+    from cryptography.fernet import Fernet
+    os.environ['DHASHU_GURU_ENCRYPTION_KEY'] = Fernet.generate_key().decode()
     return Path(tmp) / 'e2e.db'
 
 

@@ -17,7 +17,7 @@ export default defineConfig({
   retries: ci ? 1 : 0,
   reporter: ci ? [['list'], ['html', {outputFolder: 'playwright-report/backend', open: 'never'}]] : 'list',
   // ui-ux 2: start as a returning install (welcome slides already seen).
-  use: {baseURL: 'http://127.0.0.1:5174', storageState: {cookies: [], origins: ['http://127.0.0.1:5174', 'http://127.0.0.1:5175'].map((origin) => ({origin, localStorage: [{name: 'dhashu.welcomeSeen', value: '1'}]}))}, viewport: {width: 390, height: 844}, trace: ci ? 'retain-on-failure' : 'off', ...browser},
+  use: {baseURL: 'http://127.0.0.1:5174', storageState: {cookies: [], origins: ['http://127.0.0.1:5174', 'http://127.0.0.1:5175'].map((origin) => ({origin, localStorage: [{name: 'dhashu.welcomeSeen', value: '1'}, {name: 'dhashu.guruIntroSeen', value: '1'}]}))}, viewport: {width: 390, height: 844}, trace: ci ? 'retain-on-failure' : 'off', ...browser},
   webServer: [
     {command: `"${python}" ../tools/e2e_server.py --port 5000`, url: 'http://127.0.0.1:5000/api/v1/health',
      reuseExistingServer: false, timeout: 120_000},

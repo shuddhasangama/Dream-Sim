@@ -64,6 +64,21 @@ def update(conn, sid, **values):
     values['updated_at'] = now().isoformat()
     auth_sessions.sql(conn, 'UPDATE "DigiLockerSession" SET ' + ','.join('"'+k+'"=?' for k in values) + ' WHERE id=?', (*values.values(), sid))
 
+# speed-verify Part B: a temporary provider failure ("Transaction failed at UIDAI", provider
+# down, a consent cancelled at DigiLocker) is no longer a dead end: once the cooldown has
+# passed the member may start a new link (the daily link limit and provider pause still apply).
+RETRY_AFTER_COOLDOWN = {'uidai_unavailable', 'provider_unavailable', 'provider_error', 'invalid_input'}
+
+def retry_after_cooldown(row):
+    if cooling(row):
+        return False
+    if row['state'] == 'not_confirmed':
+        return True
+    if row['state'] == 'unavailable' and row.get('protected_result'):
+        issue = Protection().open(row['protected_result']).get('provider_issue', {}) or {}
+        return issue.get('error_code') in RETRY_AFTER_COOLDOWN
+    return False
+
 def view(conn, uid):
     try:
         cfg = configuration(uid)
@@ -95,7 +110,7 @@ def view(conn, uid):
         item['portrait_download_state']=photo.get('download_state','not_started')
         item['cooldown_until']=row.get('cooldown_until')
         item['cooling_down']=cooling(row)
-        item['can_restart']=state=='not_confirmed' and not cooling(row)
+        item['can_restart']=retry_after_cooldown(row)
         item['can_request_photo']=state=='complete' and not cooling(row) and (row['consent_version']!=BUNDLE_VERSION or not row.get('protected_photo'))
         if state!='complete' and row.get('protected_result'):
             issue=Protection().open(row['protected_result']).get('provider_issue',{})
@@ -132,8 +147,8 @@ def create(conn, uid, body):
         if previous:
             last = previous[0]
             old_completed=last['state']=='complete' and (last['consent_version']!=BUNDLE_VERSION or not last.get('protected_photo'))
-            retry_after_cooldown=last['state']=='not_confirmed' and not cooling(last)
-            if not old_completed and not retry_after_cooldown and (last['state'] in ('creating','retrieving','outcome_unknown','complete') or now() < datetime.fromisoformat(last['expires_at'])):
+            may_retry=retry_after_cooldown(last)
+            if not old_completed and not may_retry and (last['state'] in ('creating','retrieving','outcome_unknown','complete') or now() < datetime.fromisoformat(last['expires_at'])):
                 raise ApiError('session_exists', 'Resume your existing DigiLocker session or contact support.', 409)
         signzy_guard.require_available(conn,cfg,'digilocker_create_url')
         stamp = now()

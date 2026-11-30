@@ -21,6 +21,17 @@ def avatar_step():
     finally:db.release(conn)
 
 
+def _signzy_recheck(conn):
+    # speed-verify add-on 5: an authentication pause re-checks itself on its back-off.
+    # Outside any transaction; a failure here never stops the worker (code-only log).
+    try:
+        import signzy_guard
+        signzy_guard.recheck_due(conn,bgv_app.config())
+    except Exception as error:
+        import logging
+        logging.error('Signzy re-check failed: %s',type(error).__name__)
+
+
 def bgv_step(once=False):
     conn=db.acquire()
     try:
@@ -30,6 +41,7 @@ def bgv_step(once=False):
         processed=face_match_service.work_one(conn) or processed
         if once:processed=avatar_service.work_one(conn) or processed
         processed=provider_jobs.work_one(conn) or processed   # perf-worker: background provider calls
+        _signzy_recheck(conn)
         return bgv_app.work_one(conn) or processed
     finally:db.release(conn)
 

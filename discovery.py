@@ -103,6 +103,26 @@ def excluded(conn, a, b):
     return any({r['user_a'],r['user_b']} == {a,b} for r in db.fetch_all(conn, 'LockIn'))
 
 
+def excluded_ids(conn, a):
+    """speed-verify: everyone excluded(conn, a, b) is True for, in a few queries instead of
+    several per candidate. Same rules, both directions: a block, a pass/block decision, a
+    legacy pre-date pass not reopened by 'reset', or any lock-in the two ever shared."""
+    out = set()
+    for mine, theirs in (('user_id', 'candidate_id'), ('candidate_id', 'user_id')):
+        picks = {r[theirs]: r['action'] for r in db.fetch_all(conn, 'DiscoveryDecision', **{mine: a})}
+        out |= {r[theirs] for r in db.fetch_all(conn, 'DiscoveryBlock', **{mine: a})}
+        out |= {b for b, action in picks.items() if action in ('pass', 'block')}
+        out |= {r[theirs] for r in db.fetch_all(conn, 'Match', **{mine: a}, action='pass') if picks.get(r[theirs]) != 'reset'}
+    for r in auth_sessions_sql(conn, 'SELECT user_a, user_b FROM "LockIn" WHERE user_a = ? OR user_b = ?', (a, a)):
+        out.add(r['user_b'] if r['user_a'] == a else r['user_a'])
+    return out
+
+
+def auth_sessions_sql(conn, statement, values):
+    import auth_sessions
+    return auth_sessions.sql(conn, statement, values).fetchall()
+
+
 def compatible(conn, a, b, cycle):
     if a['user_id']==b['user_id'] or not complete(a) or not complete(b):
         return False
@@ -224,6 +244,7 @@ def act(conn, uid, candidate, action, cycle):
         if action=='block':
             db.insert_row(conn,'DiscoveryBlock',dict(id=f'{uid}:{candidate}',user_id=uid,candidate_id=candidate))
         db.insert_row(conn,'DiscoveryDecision',dict(id=f'{uid}:{candidate}',user_id=uid,candidate_id=candidate,action=action,updated_at=int(time.time())))
+        import reach_cache; reach_cache.invalidate(uid, candidate)   # speed-verify: both REACH pools recompute
         event(conn,uid,candidate,action)
         if action in ('pass','block','reset'):
             for row in db.fetch_all(conn,'DiscoveryProposal',state='proposed'):

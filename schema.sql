@@ -1163,6 +1163,29 @@ CREATE TABLE IF NOT EXISTS "ProblemReport" (
 CREATE INDEX IF NOT EXISTS idx_problem_report_created ON "ProblemReport" (created_at);
 CREATE INDEX IF NOT EXISTS idx_problem_report_user ON "ProblemReport" (user_id, created_at);
 
+-- guru-batch C: private date-prep checklist ticks (one row per member and current date).
+CREATE TABLE IF NOT EXISTS "GuruChecklist" (
+    id          TEXT PRIMARY KEY,
+    user_id     TEXT NOT NULL,
+    scope_id    TEXT NOT NULL,
+    ticks_json  TEXT NOT NULL,
+    updated_at  BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_guru_checklist_user ON "GuruChecklist" (user_id);
+
+-- guru-batch F: private reply ratings; a reference to the reply only, never its text.
+CREATE TABLE IF NOT EXISTS "GuruFeedback" (
+    id          TEXT PRIMARY KEY,
+    user_id     TEXT NOT NULL,
+    topic       TEXT NOT NULL,
+    mode        TEXT NOT NULL CHECK (mode IN ('ai','guided')),
+    message_at  TEXT NOT NULL,
+    rating      TEXT NOT NULL CHECK (rating IN ('up','down')),
+    reason      TEXT,
+    created_at  BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_guru_feedback_user ON "GuruFeedback" (user_id);
+
 CREATE TABLE IF NOT EXISTS "SecurityEvent" (
     id          TEXT PRIMARY KEY,
     user_id     TEXT NOT NULL,
@@ -1221,7 +1244,9 @@ CREATE TABLE IF NOT EXISTS "LivenessSession" (
 CREATE TABLE IF NOT EXISTS "SignzyGuard" (
  id TEXT PRIMARY KEY, environment TEXT NOT NULL, operation TEXT NOT NULL,
  error_code TEXT NOT NULL, paused_until INTEGER NOT NULL DEFAULT 0,
- active INTEGER NOT NULL DEFAULT 1, updated_at INTEGER NOT NULL, resume_reason TEXT
+ active INTEGER NOT NULL DEFAULT 1, updated_at INTEGER NOT NULL, resume_reason TEXT,
+ recheck_count INTEGER NOT NULL DEFAULT 0,
+ last_recheck_at INTEGER
 );
 
 -- Observed member activity from authenticated requests, using real UTC time.

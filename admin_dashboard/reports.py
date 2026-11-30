@@ -140,9 +140,12 @@ def checks(c):
         for row in data:results.append({'operation':label,'environment':row.get('environment','not an identity check' if table=='AvatarJob' else 'preproduction'),'state':row['state'],'checks':row['checks']})
     pauses=rows(c,'SELECT environment,operation,error_code,paused_until,updated_at FROM "SignzyGuard" WHERE active=1 AND (paused_until=0 OR paused_until>?) ORDER BY updated_at DESC LIMIT 50',(int(time.time()),))
     errors=rows(c,'SELECT reference,occurred_at,user_id,endpoint,error_type FROM "ErrorReport" ORDER BY occurred_at DESC LIMIT 50')
-    return {'rows':results,'pauses':pauses,'errors':errors,'notes':['Check counts are request/session records, not distinct verified people. Sandbox results remain labelled sandbox.',
+    import verification_stuck   # speed-verify Part B: where each member is in verification
+    stuck=verification_stuck.summary(c)
+    return {'rows':results,'pauses':pauses,'errors':errors,'stuck':stuck['members'],'stuck_by_step':stuck['by_step'],'notes':['Check counts are request/session records, not distinct verified people. Sandbox results remain labelled sandbox.',
         'Technical errors are not identity failures. No raw provider response, document, stack trace or private error message is exposed.',
-        'The existing CLI recovery procedure is still required to clear a provider pause. No paid check can be retriggered here.']}
+        'The existing CLI recovery procedure is still required to clear a provider pause. No paid check can be retriggered here.',
+        'Where members are: one row per member still in onboarding, blocked first, then the longest waiting. Internal ids only.']}
 
 def marketing(c):
     enabled=' FROM "Account" a JOIN "User" u ON u.id=a.user_id WHERE a.auth_enabled=1 '

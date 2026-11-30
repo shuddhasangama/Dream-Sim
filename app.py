@@ -1047,12 +1047,31 @@ def reach_pool(user: dict) -> tuple[list[dict], bool]:
 def _reach_everyone(user: dict) -> list[dict]:
     """Everyone REACH could ever count for this member, before the visibility rule."""
     import account_deletion   # feat-delete: a member who asked to be deleted is never shown
-    hidden = account_deletion.hidden_ids(get_db())
-    everyone = [u for u in load_pool() if u.get("gender") and u.get("city") and u.get("visions") and u.get("journey_state") in ("onboarding", "dating") and u["user_id"] not in hidden]
+    hidden = account_deletion.hidden_ids(get_db())   # always fresh: never served from the cache below
+    return [u for u in _reach_candidates(user) if u["user_id"] not in hidden]
+
+
+def _reach_candidates(user: dict) -> list[dict]:
+    """speed-verify: the expensive part (every member, then the discovery rules), kept a few
+    seconds per member in reach_cache (same result, see reach_cache.py). The discovery
+    rules use one batched lookup instead of ~7 queries per candidate (N+1)."""
+    import reach_cache
+    key = reach_cache.fingerprint(user)
+    cached = reach_cache.get(user["user_id"], key)
+    if cached is not None:
+        return list(cached)
+    everyone = [u for u in load_pool() if u.get("gender") and u.get("city") and u.get("visions") and u.get("journey_state") in ("onboarding", "dating")]
     if __import__("discovery").enabled():
         import discovery
-        everyone=[u for u in everyone if discovery.market(get_db(),u["city"])["discovery"] and not discovery.excluded(get_db(),user["user_id"],u["user_id"])]
-    return everyone
+        markets = {}
+        def market_open(city):
+            if city not in markets:
+                markets[city] = discovery.market(get_db(), city)["discovery"]
+            return markets[city]
+        excluded = discovery.excluded_ids(get_db(), user["user_id"])
+        everyone = [u for u in everyone if market_open(u["city"]) and u["user_id"] not in excluded]
+    reach_cache.put(user["user_id"], key, everyone)
+    return list(everyone)
 
 
 def zero_reason(user: dict, pool: list[dict], counts: dict, counting_unverified: bool, filters: list[dict]) -> dict | None:

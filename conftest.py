@@ -28,6 +28,10 @@ import pytest
 # their own fixture; startup tests clear these values in child processes.
 os.environ.setdefault("SECRET_KEY", "local-test-only-secret-key-at-least-32-characters")
 os.environ["AUTH_ENABLED"] = "1"
+# speed-verify: the REACH pool cache is per process; every test gets a fresh database with the
+# same member ids, so the suite runs uncached (exactly the previous behaviour). test_speed_server.py
+# switches it on to test the cache itself.
+os.environ.setdefault("DHASHU_REACH_CACHE_SECONDS", "0")
 os.environ["AUTH_PUBLIC_ORIGIN"] = "https://localhost"
 # MSG91 is the primary OTP provider (auth_delivery.configured); synthetic,
 # non-credential placeholders so secure startup passes. Nothing is ever sent:

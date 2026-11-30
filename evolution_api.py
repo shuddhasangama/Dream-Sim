@@ -15,6 +15,13 @@ import evolution_service as service
 from api_contract import ApiError, json_object, allowlist
 
 
+
+def _as_list(value):
+    """speed-verify (bug found): older profiles store one ethnicity as a string; the API always returns a list."""
+    if isinstance(value, list):
+        return value
+    return [value] if isinstance(value, str) and value else []
+
 def register(api,get_db,get_clock,stats_situation,milestones,reach_locked=None):
     def uid(): return g.api_user['user_id']
     def expectation_hours(pace):
@@ -148,7 +155,7 @@ def register(api,get_db,get_clock,stats_situation,milestones,reach_locked=None):
         prefs=db.load_json_field(row['preferences_json'],{})
         pic=db.fetch_one(get_db(),'ProfilePhoto',id=uid())
         return jsonify(health=stats.get('health_shared',{}), openness=prefs.get('health_openness',{}),
-            ethnicity=stats.get('ethnicity',[]), ethnicity_options=onboarding.STAT_OPTIONS['ethnicity'],
+            ethnicity=_as_list(stats.get('ethnicity')), ethnicity_options=onboarding.STAT_OPTIONS['ethnicity'],
             categories=profile_choices.HEALTH, photo=(__import__('avatar_service').public(get_db(),uid()).get('photo') or (pic['data_url'] if pic else None)), avatar=__import__('avatar_service').public(get_db(),uid()))
 
     @api.put('/profile/bio')

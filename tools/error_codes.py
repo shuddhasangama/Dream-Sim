@@ -22,6 +22,8 @@ SNAKE = r"[a-z][a-z0-9_]*"
 PATTERNS = [
     re.compile(r"ApiError\(\s*['\"](" + SNAKE + r")['\"]"),
     re.compile(r"failure\([^\n]*?,\s*\d{3}\s*,\s*['\"](" + SNAKE + r")['\"]"),
+    # api.py's own helper takes the code first: failure('code', 'message', status)
+    re.compile(r"failure\(\s*['\"](" + SNAKE + r")['\"]\s*,\s*['\"]"),
     re.compile(r"\bcode\s*=\s*['\"](" + SNAKE + r")['\"]"),
     re.compile(r"\b(?:[A-Z_]*CODE[A-Z_]*|APP_SESSION_REQUIRED)\s*=\s*['\"](" + SNAKE + r")['\"]"),
 ]

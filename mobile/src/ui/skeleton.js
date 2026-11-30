@@ -3,11 +3,14 @@
 const bar = (cls = '') => `<span class="sk sk-bar ${cls}"></span>`;
 const card = (inner) => `<div class="sk-card">${inner}</div>`;
 
+// speed-verify add-on 1: each shape follows its screen's real blocks (heights measured at
+// 375 px), so nothing jumps when the content arrives (e2e/speed.spec.js checks positions).
 const SHAPES = {
-  dashboard: () => `${bar('sk-title')}<div class="sk-rings"><span class="sk sk-ring"></span><span class="sk sk-ring"></span><span class="sk sk-ring"></span></div>${card(bar() + bar('sk-short'))}${card(bar() + bar() + bar('sk-short'))}`,
-  reach: () => `<div class="sk sk-hero"></div><div class="sk-chips">${bar('sk-chip')}${bar('sk-chip')}${bar('sk-chip')}</div>${card(bar() + bar('sk-short'))}${card(bar() + bar('sk-short'))}`,
-  week: () => `${bar('sk-title')}<div class="sk-days">${'<span class="sk sk-day"></span>'.repeat(7)}</div>${card(bar() + bar() + bar('sk-short'))}${card(bar() + bar('sk-short'))}`,
-  guru: () => `${bar('sk-title')}${card(bar() + bar() + bar('sk-short'))}<div class="sk sk-input"></div>`,
+  dashboard: () => `<div class="sk-home-head"><div class="sk-guru-lines">${bar('sk-eyebrow')}${bar('sk-title')}</div><span class="sk sk-orb is-small"></span></div><span class="sk sk-stepper"></span><div class="sk sk-next-card"></div><div class="sk-rings"><span class="sk sk-ring"></span><span class="sk sk-ring"></span><span class="sk sk-ring"></span></div>`,
+  reach: () => `<div class="sk sk-hero"></div>${bar()}${bar('sk-short')}${card(bar() + bar('sk-short'))}`,
+  week: () => `<div class="sk-card sk-week-card">${bar('sk-eyebrow')}${bar('sk-title')}${bar()}${bar('sk-short')}</div><div class="sk-week-title">${bar('sk-title')}<span class="sk sk-pill"></span></div><div class="sk-days">${'<span class="sk sk-day"></span>'.repeat(7)}</div><div class="sk-card sk-week-list">${bar()}${bar()}${bar('sk-short')}</div>`,
+  // Matches the Guru layout: header with the round G, next-step card, chip row, chat bubbles, message box.
+  guru: () => `<div class="sk-guru-head"><span class="sk sk-orb"></span><div class="sk-guru-lines">${bar('sk-short')}${bar('sk-pill')}</div></div><div class="sk sk-next-card"></div><div class="sk-chips">${bar('sk-chip')}${bar('sk-chip')}${bar('sk-chip')}</div><div class="sk-card sk-chat"><span class="sk sk-bubble"></span><span class="sk sk-bubble is-me"></span><span class="sk sk-bubble"></span><div class="sk sk-input"></div></div>`,
   verify: () => `${bar('sk-title')}${card(bar() + bar('sk-short'))}${card(bar() + bar('sk-short'))}${card(bar() + bar('sk-short'))}`,
   settings: () => `${bar('sk-title')}${card(bar() + bar())}${card(bar() + bar())}${card(bar())}`,
   default: () => `${bar('sk-title')}${card(bar() + bar() + bar('sk-short'))}${card(bar() + bar('sk-short'))}`,

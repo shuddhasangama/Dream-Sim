@@ -48,7 +48,8 @@ RETIRED = {
 }
 ADMIN_PUBLIC = {'/healthz', '/', '/robots.txt', '/api/login', '/static/<path:filename>'}
 ADMIN_OWNER = {'/api/reports/markets', '/api/markets/readiness', '/api/reports/activities', '/api/activities/review',
-               '/api/members/lock', '/api/members/unlock', '/api/reports/deletions', '/api/reports/problems'}
+               '/api/members/lock', '/api/members/unlock', '/api/reports/deletions', '/api/reports/problems',
+               '/api/reports/guru', '/api/reports/signzy', '/api/guru/test-ai'}
 
 
 def member_class(rule):

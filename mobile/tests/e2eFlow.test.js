@@ -127,7 +127,7 @@ test('settings: grouped Account, Security, Privacy, Notifications, Help, About, 
 test('settings: notification choices are saved and shown as Saved only when the server copy matches', async () => {
   const listeners = {};
   const form = {addEventListener: (ev, fn) => { listeners.submit = fn; }};
-  const root = {querySelector: (sel) => (sel === '#settings-notifications' ? form : null)};
+  const root = {querySelector: (sel) => (sel === '#settings-notifications' ? form : null), querySelectorAll: () => []};
   let patched = null, sent = null;
   globalThis.FormData = class { constructor() {} has(k) { return ['notify_matches', 'notify_dates'].includes(k); } };
   const ctx = {data: {notifications: {preferences: {}}}, patch: (n) => { patched = n; }, run: async (fn) => fn(),

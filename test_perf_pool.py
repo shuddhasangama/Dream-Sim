@@ -112,6 +112,29 @@ class PostgresPoolTests(unittest.TestCase):
         self.assertIsNone(exists)                              # the uncommitted work is gone
         conn.commit(); db.release(conn)
 
+    def test_returned_connection_is_idle_and_the_pool_logs_no_rollback_warning(self):
+        # speed-verify: release() ends an open (read-only or failed) transaction itself, so
+        # psycopg_pool no longer warns "rolling back returned connection" on every request.
+        import logging
+        from psycopg.pq import TransactionStatus
+        self.single_connection_pool()
+        with self.assertNoLogs('psycopg.pool', level=logging.WARNING):
+            for broken in (False, True):
+                conn = db.acquire()
+                conn.execute('SELECT 1')                       # opens a transaction, never committed
+                if broken:
+                    try:
+                        conn.execute('SELECT * FROM no_such_table_probe')
+                    except Exception:
+                        pass                                   # the transaction is now INERROR
+                self.assertIn(conn.info.transaction_status, (TransactionStatus.INTRANS, TransactionStatus.INERROR))
+                db.release(conn)
+                self.assertEqual(conn.info.transaction_status, TransactionStatus.IDLE)
+            self.settled()
+        conn = db.acquire()
+        self.assertEqual(conn.execute('SELECT 1 AS ok').fetchone()['ok'], 1)   # still reusable
+        conn.commit(); db.release(conn)
+
     def test_committed_session_settings_are_reset_on_return(self):
         # A committed SET survives a rollback; only the pool's RESET ALL clears it.
         self.single_connection_pool()

@@ -15,6 +15,7 @@
     "e2e:backend": "playwright test -c playwright.backend.config.js"
   },
   "dependencies": {
+    "@capacitor-community/speech-recognition": "7.0.1",
     "@capacitor/android": "8.4.3",
     "@capacitor/app": "^8.1.1",
     "@capacitor/browser": "^8.0.5",

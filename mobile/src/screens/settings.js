@@ -1,4 +1,5 @@
 import {sentence} from '../errors.js';
+import {avatarMarkup, uploadPrompt} from '../ui/avatar.js';
 // e2e-flow 8: Settings, grouped. Account (phone, change password, sign out, sign out of
 // all devices), Security (app lock; active-session listing is not offered by the server,
 // so "sign out of all devices" is the control), Privacy (what is shared and when, policy
@@ -58,6 +59,7 @@ export function render(ctx) {
   const c = s.config || {};
   return `<section class="intro"><h1 id="settings-title" tabindex="-1">Settings</h1></section>
     ${group('Account', 'set-account', `
+      <div class="settings-avatar">${avatarMarkup({photo: s.avatarPhoto, name: s.displayName, size: 'md', alt: 'Your avatar'}, safe)}${uploadPrompt(!!s.avatarPhoto, safe, 'settings-avatar-prompt')}</div>
       <p class="settings-fact"><span>Phone</span><strong>${safe(maskPhone(data.phone))}</strong></p>
       ${row('settings-password', data.passwordSet === false ? 'Set your password' : 'Change password', 'Confirmed with an SMS code')}
       ${row('settings-signout', 'Sign out')}
@@ -73,7 +75,8 @@ export function render(ctx) {
         <li><strong>Never shared:</strong> your phone number, ID documents, check results and private Guru notes.</li>
       </ul>
       ${c.privacy_url ? link(safe(c.privacy_url), 'Privacy policy') : ''}${c.terms_url ? link(safe(c.terms_url), 'Terms of use') : ''}
-      ${!c.privacy_url || !c.terms_url ? '<p class="hint">The full privacy policy and terms will be linked here. Until then, ask us anything at the address below.</p>' : ''}`)}
+      ${!c.privacy_url || !c.terms_url ? '<p class="hint">The full privacy policy and terms will be linked here. Until then, ask us anything at the address below.</p>' : ''}
+      ${row('settings-guru-delete', 'Delete all my Guru data', 'Private chat, saved notes, checklist and ratings')}`)}
     ${group('Notifications', 'set-notifications', data._notificationsError ? '<p class="hint">Your notification choices could not be loaded. Pull down or try again later.</p>' : `
       <form id="settings-notifications">${NOTIFICATION_KINDS.map((k) => `<label class="settings-switch"><span><strong>${safe(k.label)}</strong><small>${safe(k.hint)}</small></span><input type="checkbox" role="switch" name="notify_${k.key}" ${prefs[k.key] ? 'checked' : ''}></label>`).join('')}
       <button type="submit" class="primary">Save notification choices</button>
@@ -100,7 +103,9 @@ export function bind(root, ctx) {
   root.querySelector('#settings-signout-all')?.addEventListener('click', () => s.signOutAll?.());
   root.querySelector('#settings-app-lock')?.addEventListener('change', (e) => s.setLock?.(e.target.checked));
   root.querySelector('#settings-report')?.addEventListener('click', () => ctx.navigateTo('report'));
+  root.querySelectorAll('[data-open-avatar]').forEach((b) => b.addEventListener('click', () => ctx.navigateTo('avatar')));
   root.querySelector('#settings-delete')?.addEventListener('click', () => s.deleteAccount?.());
+  root.querySelector('#settings-guru-delete')?.addEventListener('click', () => s.deleteGuruData?.());
   root.querySelector('#settings-notifications')?.addEventListener('submit', (e) => {
     e.preventDefault();
     const form = new FormData(e.target);

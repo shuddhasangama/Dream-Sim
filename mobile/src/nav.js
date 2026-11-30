@@ -71,6 +71,7 @@ export function createNav(onChange) {
   return {
     get current() { return stack[stack.length - 1]; },
     get depth() { return stack.length; },
+    peekBelow() { return stack[stack.length - 2] || null; },   // the screen Back returns to
     push(key, params) {
       stack.push(params ? { key, params } : { key });
       onChange();
@@ -98,12 +99,30 @@ export async function wireHardwareBack(native, nav, onExitAttempt) {
   });
 }
 
-// Inputs must not be obscured by the on-screen keyboard (§1). A short delay
-// lets the keyboard's own show animation finish before we scroll.
-export function wireKeyboardScroll() {
-  document.addEventListener('focusin', (e) => {
-    if (e.target.matches('input,textarea,select')) {
-      setTimeout(() => e.target.scrollIntoView({ block: 'center', behavior: 'smooth' }), 300);
-    }
+// Inputs must not be obscured by the on-screen keyboard (§1), and (speed-verify Part C)
+// neither must the form's main button: when the field and its button fit above the
+// keyboard together, both are shown; otherwise the field is centred. While the keyboard is
+// open the floating tab bar steps aside (body.keyboard-open) so it never covers a button.
+export function keyboardTarget(field, viewportHeight) {
+  const form = field.closest?.('form');
+  const button = form ? [...form.querySelectorAll('button[type="submit"], button.primary')].pop() : null;
+  if (!button) return {el: field, block: 'center'};
+  const f = field.getBoundingClientRect(), b = button.getBoundingClientRect();
+  return b.bottom - f.top + 32 <= viewportHeight ? {el: button, block: 'end'} : {el: field, block: 'center'};
+}
+export function wireKeyboardScroll(win = globalThis) {
+  const doc = win.document, vv = win.visualViewport;
+  const reveal = () => {
+    const field = doc.activeElement;
+    if (!field?.matches?.('input,textarea,select')) return;
+    const {el, block} = keyboardTarget(field, vv ? vv.height : win.innerHeight);
+    el.scrollIntoView({block, behavior: win.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'});
+  };
+  doc.addEventListener('focusin', (e) => {
+    if (e.target.matches('input,textarea,select')) setTimeout(reveal, 300);   // after the keyboard's own animation
+  });
+  vv?.addEventListener('resize', () => {
+    doc.body.classList.toggle('keyboard-open', vv.height < win.innerHeight * 0.75);
+    reveal();
   });
 }

@@ -1,5 +1,6 @@
 import { heightLabel } from '../heightUnits.js';
 import * as leaveGuard from '../leaveGuard.js';
+import { avatarMarkup, uploadPrompt } from '../ui/avatar.js';
 import * as personal from './personal.js';
 let personalData=null, personalOwner=null;
 // Home (design_handoff_app_ui_pulse/README.md, option "1a Pulse"): replaces
@@ -193,8 +194,9 @@ export function render(ctx) {
         ${journey.clock ? `<div class="p-eyebrow">WEEK ${safe(journey.clock.week)} · ${safe(String(journey.clock.day || '').toUpperCase())}</div>` : ''}
         <h1 class="p-hi">Hi, ${firstName}</h1>
       </div>
-      <button type="button" id="p-avatar" class="p-avatar" aria-label="Choose your avatar" ${busy ? 'disabled' : ''}>${journey.own_avatar?.photo?`<img src="${safe(journey.own_avatar.photo)}" alt="Your AI avatar" style="width:100%;height:100%;object-fit:cover;border-radius:50%">`:safe((user.display_name || '?').trim()[0] || '?').toUpperCase()}</button>
+      <button type="button" id="p-avatar" class="p-avatar" aria-label="Choose your avatar" ${busy ? 'disabled' : ''}>${avatarMarkup({photo: journey.own_avatar?.photo, name: user.display_name, size: 'sm', alt: 'Your avatar'}, safe)}</button>
     </section>
+    ${uploadPrompt(!!journey.own_avatar?.photo, safe, 'home-avatar-prompt')}
 
     ${indicator?.show ? `<div class="p-stage-stepper" role="list" aria-label="${safe(indicator.label)}">
       ${(indicator.stages || []).map((s) => `<div role="listitem" class="p-stage-col">
@@ -262,6 +264,7 @@ export function bind(root, ctx) {
   root.querySelector('#home-guru')?.addEventListener('click', () => navigateTo('guru'));
   if(personalData&&selectedRing==='stats'&&dashboardStats) personal.bind(root,{...ctx,data:personalData,patch:next=>{personalData=next;}});
   root.querySelector('#p-avatar')?.addEventListener('click', () => navigateTo('avatar'));
+  root.querySelectorAll('[data-open-avatar]').forEach((b) => b.addEventListener('click', () => navigateTo('avatar')));
   root.querySelector('#p-next-up')?.addEventListener('click', (e) => navigateTo(e.currentTarget.dataset.destination));
 
   // vis-chem: ask BEFORE run(): run() re-renders first, which would drop the unsaved edits.

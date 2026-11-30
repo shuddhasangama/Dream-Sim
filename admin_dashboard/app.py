@@ -12,7 +12,8 @@ import billing_catalog
 import db
 from . import reports, security
 
-SECTIONS = {'overview','users','sessions','checks','marketing','audit','activities','markets','waitlist'}
+# problems/guru/signzy are owner sections with their own owner-only routes (they were missing here, so their tabs never showed).
+SECTIONS = {'overview','users','sessions','checks','marketing','audit','activities','markets','waitlist','problems','guru','signzy'}
 PERMISSIONS = {'owner':SECTIONS,'support':{'overview','users','sessions','checks'},'marketing':{'marketing'}}
 
 def create_app():
@@ -242,6 +243,42 @@ def create_app():
         with auth_sessions.transaction(get_db()):
             security.audit(get_db(), g.admin['admin_id'], 'deleted_contact_lookup', 'deletions')
         return jsonify(found=bool(rows), records=rows, generated_at=int(time.time()))
+
+    # guru-batch F + Part 5: Guru reply ratings (counts per topic, no text) and the
+    # owner's "Test Guru AI". Owner only; every view and test is audited.
+    @app.get('/api/reports/guru')
+    def guru_report():
+        if g.admin['role'] != 'owner':
+            return jsonify(error='Owner access required.'), 403
+        import guru_extras, guru_provider
+        with auth_sessions.transaction(get_db()):
+            security.audit(get_db(), g.admin['admin_id'], 'report_view', 'guru')
+        return jsonify(rows=guru_extras.feedback_summary(get_db()), ai_configured=guru_provider.available(),
+                       model=os.environ.get('DHASHU_GURU_MODEL') or None, generated_at=int(time.time()))
+
+    # speed-verify add-on 5: Signzy provider pauses (code, timing, automatic re-check state).
+    # Owner only, audited. No tokens or provider bodies: ids are credential hashes, not returned.
+    @app.get('/api/reports/signzy')
+    def signzy_report():
+        if g.admin['role'] != 'owner':
+            return jsonify(error='Owner access required.'), 403
+        import signzy_guard
+        with auth_sessions.transaction(get_db()):
+            security.audit(get_db(), g.admin['admin_id'], 'report_view', 'signzy')
+        return jsonify(rows=signzy_guard.status(get_db()), backoff_minutes=[b // 60 for b in signzy_guard.BACKOFF],
+                       generated_at=int(time.time()))
+
+    @app.post('/api/guru/test-ai')
+    def guru_test_ai():
+        if g.admin['role'] != 'owner':
+            return jsonify(error='Owner access required.'), 403
+        if not auth_sessions.throttle(get_db(), ['admin-guru-test:' + auth_sessions.digest(g.admin['admin_id'])], 5, 600):
+            return jsonify(error='Please wait a few minutes before testing again.'), 429
+        import guru_provider
+        result = guru_provider.diagnose()     # one fixed prompt; never the key, never member text
+        with auth_sessions.transaction(get_db()):
+            security.audit(get_db(), g.admin['admin_id'], 'guru_ai_test_' + result['result'], 'guru')
+        return jsonify(result)
 
     # e2e-flow 16: "Report a problem" messages from the app. Owner only, every view audited;
     # members appear by an opaque id, never phone or email.

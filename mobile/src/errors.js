@@ -59,7 +59,7 @@ export function codeFor(error) {
 export function waitTime(text) {
   const m = String(text || '').match(/(\d+)\s*(second|minute|hour|day)s?/i);
   if (m) return `${m[1]} ${m[2].toLowerCase()}${m[1] === '1' ? '' : 's'}`;
-  return /tomorrow/i.test(String(text || '')) ? 'until tomorrow' : '';
+  return /tomorrow|daily|today/i.test(String(text || '')) ? 'until tomorrow' : '';   // "Daily … limit reached" too
 }
 
 export function describe(error) {

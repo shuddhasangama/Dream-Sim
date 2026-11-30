@@ -5,10 +5,12 @@ import {confirmAction} from './confirmSheet.js';
 
 export const EXPLAIN = {
   camera: {title: 'Allow camera?', body: 'DhaShu uses your camera only when you take a selfie or a verification photo. Nothing is saved to your gallery.', confirm: 'Continue', cancel: 'Not now'},
+  microphone: {title: 'Speak your message?', body: 'Your phone’s speech service turns what you say into text in the message box. You can edit it before sending. DhaShu never receives the audio.', confirm: 'Continue', cancel: 'Not now'},
   biometrics: {title: 'Use fingerprint or face?', body: 'App lock asks for your fingerprint, face or device PIN when you open DhaShu. Your biometrics never leave this phone.', confirm: 'Continue', cancel: 'Not now'},
 };
 export const DENIED = {
   camera: {title: 'Camera is blocked', body: 'To take a photo, allow Camera for DhaShu in your phone’s Settings: Apps › DhaShu › Permissions › Camera.', confirm: 'Open Settings', cancel: 'Not now'},
+  microphone: {title: 'Microphone is blocked', body: 'To speak your message, allow Microphone for DhaShu in your phone’s Settings: Apps › DhaShu › Permissions › Microphone.', confirm: 'Open Settings', cancel: 'Not now'},
   biometrics: {title: 'Fingerprint or face is not set up', body: 'Set up a fingerprint, face or screen lock in your phone’s Settings, then turn on app lock again.', confirm: 'Open Settings', cancel: 'Not now'},
 };
 

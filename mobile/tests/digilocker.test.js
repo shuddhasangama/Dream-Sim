@@ -5,7 +5,8 @@ const safe=v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').repla
 test('DigiLocker requires explicit consent and explains sandbox',()=>{
   const html=render({enabled:true,environment:'preproduction',consent_text:'Consent',session:null},safe);
   assert.match(html,/checkbox/); assert.match(html,/required/); assert.match(html,/Sandbox test/);
-  assert.equal(render({enabled:false},safe),'');
+  // speed-verify Part B (behaviour replaced): a disabled service explains itself instead of leaving the step blank.
+  const off=render({enabled:false},safe); assert.match(off,/not open yet/); assert.doesNotMatch(off,/digilocker-start|digilocker-complete/);
 });
 test('consent completion triggers retrieval, pending never displays identity approval',async()=>{
   const handlers={}; const calls=[];

@@ -10,6 +10,7 @@ import os
 import uuid
 import time
 import guru_provider
+import guru_extras
 import provider_jobs
 from flask import g, jsonify, request
 import db
@@ -169,6 +170,8 @@ def state(conn, uid, guidance):
         'remember':value['remember'], 'topics':[{'id':t,'label':TOPICS[t][0]} for t in topics],
         'shared_topics':[{'id':t,'label':TOPICS[t][0]} for t in topics if t in SHARED_TOPICS] if scope else [],
         'discussions':discussions,
+        # guru-batch C/F: the member's own checklist and reply ratings (never a partner's).
+        'feedback':guru_extras.my_feedback(conn,uid), 'checklist':guru_extras.checklist(conn,uid),
         'pending_job':({'job_id':value['pending']['job'],'until':int(value['pending']['until'])}
                        if (value.get('pending') or {}).get('job') else None)}
 
@@ -393,9 +396,36 @@ def register(api,get_db,journey_state):
                 value['memories']=[x for x in value['memories'] if x['id']!=body.get('memory_id')]
             elif action=='delete_private':
                 value={'history':[],'memories':[],'remember':False,'receipts':[],'usage':value.get('usage',[]),'ai_consent':False}
+                guru_extras.purge(conn,uid)   # guru-batch: checklist ticks and reply ratings go too
             else: raise ApiError('validation_error','Unknown action.')
             save_private(conn,uid,value)
         return jsonify(state(conn,uid,guidance))
+
+    def limited(scope, limit, window):
+        import auth_sessions, abuse_guard
+        if not auth_sessions.throttle(get_db(), ['guru:'+scope+':'+auth_sessions.digest('user:'+g.api_user['user_id'])], limit, window):
+            abuse_guard.event('rate_limited', scope='guru_'+scope)
+            raise ApiError('rate_limited','Please wait 10 minutes before trying again.',429)
+
+    # guru-batch C: the member's private date-prep checklist (only with a current date).
+    @api.get('/guru/checklist')
+    def guru_checklist():
+        if not enabled(): return jsonify(enabled=False, available=False, items=[])   # a read answers "off", like /guru/state (smoke: no 5xx)
+        conn,uid,_=context()
+        return jsonify(guru_extras.checklist(conn,uid))
+
+    @api.put('/guru/checklist')
+    def guru_checklist_save():
+        conn,uid,_=context()
+        limited('checklist',60,600)
+        return jsonify(guru_extras.save_checklist(conn,uid,request.get_json(silent=True)))
+
+    # guru-batch F: thumbs up/down on one of the member's own Guru replies (no text copied).
+    @api.post('/guru/feedback')
+    def guru_feedback():
+        conn,uid,_=context()
+        limited('feedback',60,600)
+        return jsonify(guru_extras.save_feedback(conn,uid,request.get_json(silent=True),private(conn,uid)['history']))
 
     @api.post('/guru/discussions')
     def guru_invite():

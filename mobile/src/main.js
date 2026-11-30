@@ -45,11 +45,13 @@ import {createHaptics, forOutcome} from './ui/haptics.js';
 import {decideBack} from './ui/back.js';
 import * as deepLinks from './ui/deepLinks.js';
 import {createLastGood, isOfflineError, renderBanner as offlineBanner, makeReadOnly} from './ui/offline.js';
+import * as swr from './ui/swr.js';
 import {wireGestures, renderPullIndicator, PULL_PX} from './ui/gestures.js';
 import {bindEyes} from './ui/passwordEye.js';
 import * as cropper from './ui/photoCrop.js';
 import {skeleton} from './ui/skeleton.js';
 import * as press from './ui/press.js';
+import {chooseIndicator, renderBar, SR_STATUS} from './ui/busyIndicator.js';
 import * as errors from './errors.js';
 import * as settingsScreen from './screens/settings.js';
 import * as reportScreen from './screens/report.js';
@@ -86,7 +88,9 @@ const vault = native ? {
 const transport = preview ? previewTransport() : localProxy ? sameOriginTransport() : async (path,method,data,token,extra={}) => {
   if (!native || apiConfig.kind !== 'remote') throw new Error('Please use the installed DhaShu app.');
   return CapacitorHttp.request({url:API+path,method,data,headers:{'Content-Type':'application/json',...extra,...(token?{Authorization:`Bearer ${token}`}:{})},
-    connectTimeout:15000,readTimeout:15000,disableRedirects:true,responseType:'json'});
+    // speed-verify Part B: DigiLocker link creation and retrieval wait up to 20 s for the provider
+    // on the server; the app waits longer, so it never reports a timeout for a call that then succeeds.
+    connectTimeout:15000,readTimeout:/^\/api\/v1\/verification\/digilocker\/sessions/.test(path)?35000:15000,disableRedirects:true,responseType:'json'});
 };
 // feat-session: a bad network shows "Reconnecting…" and keeps the member signed in.
 let connection='online';
@@ -94,7 +98,6 @@ const session = new Session(transport,vault,undefined,{cookieAuth:localProxy,onS
 const root = document.querySelector('#app');
 installHeightSync(root);   // client answer 6: cm and feet/inches stay in step while typing
 let challenge=null, phone='', busy=false, message='', journey=null, profile=null;
-let accountSecurity=null;
 // Emulator dev build only: the local-harness user picker (devLogin.js). Stays
 // null in every other build; Vite removes the import and all uses below.
 let devLogin=null, devPicker={users:null,error:''};
@@ -169,7 +172,8 @@ let offlineKey=null;                       // 13: screen showing its last good c
 let pendingLink=null;                      // 6: a deep link waiting for sign-in (memory only)
 let formDirty=false;                       // 10: typed edits not yet saved (asks before leaving)
 let navDirection='fade', lastScreenKey=null, focusAfterRender=null, contentFadePending=false;   // 15: transitions, focus
-let lastPress=null, lastPressAt=0;         // 12: the button that started the running action
+let lastPress=null, lastPressAt=0;         // 12: the last pressed button
+let runPress=null, pullRefreshing=false;   // one-loader: what started the running action (button / pull)
 const scrollMemo=new Map();                // F: scroll position kept per screen when going back
 let pendingScroll=null;
 const lastGood=createLastGood();
@@ -182,6 +186,7 @@ const safe = value => String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':
 // exactly as the old Dashboard/REACH inline editors already did.
 const statsFields = { editableFieldsForm, changedFields, fieldErrorsFromServer, fieldsEqual, withSubmittedValues, bindStatsForm };
 
+const busyBar = (() => { const host = document.createElement('div'); host.innerHTML = renderBar(); const el = host.firstElementChild; document.body.appendChild(el); return el; })();
 const nav = createNav(render);
 
 // ── screen registry (§1) ───────────────────────────────────────────────
@@ -251,12 +256,14 @@ function buildCtx() {
     rerender: () => render(),
     settings: {
       version: appInfo.version, build: appInfo.build, config: appConfig, support: errors.SUPPORT_EMAIL,
+      avatarPhoto: journey?.own_avatar?.photo || null, displayName: journey?.user?.display_name || '',
       lockAvailable: !!(lockAvailable && appLock), lockEnabled: !!appLock?.isEnabled?.(), pushAvailable: false,
       changePassword: () => changePassword(),
       signOut: () => signOut(false),
       signOutAll: () => signOut(true),
       setLock: (on) => setAppLock(on),
       deleteAccount: () => startDeletion(),
+      deleteGuruData: () => deleteGuruData(),
     },
     async refreshProfile() {
       profile = await session.get('/api/v1/profile');
@@ -266,6 +273,7 @@ function buildCtx() {
 }
 
 function render() {
+  busyBar.hidden = true;   // one-loader: afterRender shows it again only when nothing else indicates busy
   const signedIn = !!journey;
   privacy?.setPrivate(signedIn);   // Android FLAG_SECURE only while signed in; iOS blur always
   // ui-ux 1: splash while start-up checks run; sign-in only after a real refusal.
@@ -332,7 +340,6 @@ function render() {
     ${message&&messageKind==='error'?(lastError?errors.render(lastError,safe,{retry:!!retryAction,hide:signedIn?[]:['signin']}):`<div id="notice" role="alert" class="notice is-error" tabindex="-1"><span class="error-message">${safe(message)}</span></div>`):''}
     ${apiConfig.badge?`<aside class="preview" data-api-mode="${safe(apiConfig.kind)}">${safe(apiConfig.badge)}${localProxy&&!signedIn?' · <a href="/pool">sign in at /pool</a>':''}</aside>`:''}
     ${passwordSetup ? `<main class="container"><section class="card"><h1>Set your password</h1><p>Next time, sign in with your phone number and this password.</p><form id="password-form"><label>Password<input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label><label>Confirm password<input name="confirmation" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label><p class="hint">Use 12 or more characters. A memorable passphrase works well.</p><button class="primary" ${busy?'disabled':''}>Save password and continue</button><button type="button" id="password-new-code" class="text-button">Request a new verification code</button></form></section></main>` : signedIn ? journey.account_deletion ? accountDeletion.renderScheduled(journey.account_deletion, safe) : deleteFlow ? accountDeletion.renderConfirm(deleteFlow, safe) : prefsFlow ? datePrefs.render(prefsFlow, safe) : signupActive ? (signupPaused ? renderSignupPaused() : `<main class="container">${signup.render()}</main>`) : renderChrome(current, tabs) : `<main class="container">${import.meta.env.MODE==='emulator'&&devLogin?devLogin.pickerHtml(devPicker,safe):''}${signin()}</main>`}
-    ${busy?'<div class="loading" role="status">Please wait…</div>':''}
     ${signedIn && !signupActive ? '' : '<footer>Connection. Clarity. Together.</footer>'}`;
   root.querySelector('#password-form')?.addEventListener('submit',e=>{
     e.preventDefault();const f=new FormData(e.target),password=String(f.get('password')||'');
@@ -404,7 +411,15 @@ function render() {
 function afterRender(signedIn) {
   applyInlineStyles(root);                                            // F: release CSP drops style="" attributes
   bindEyes(root);                                                     // 18
-  if (busy && lastPress && Date.now() - lastPressAt < 1500) press.markBusy(root, lastPress);   // 10/12
+  // one-loader: exactly ONE visible busy indicator (pull > skeleton > pressed button > top bar),
+  // plus one visually hidden role=status for screen readers (the skeleton carries its own).
+  const hasSkeleton = !!root.querySelector('[data-skeleton]');
+  const hasInline = !!root.querySelector('[data-busy-inline]');
+  const buttonEl = busy && !pullRefreshing && !hasSkeleton && !hasInline && runPress ? press.markBusy(root, runPress) : null;
+  const indicator = chooseIndicator({busy, pullRefreshing, skeleton: hasSkeleton, inline: hasInline, buttonFound: !!buttonEl});
+  busyBar.hidden = indicator !== 'bar';
+  root.dataset.busyIndicator = indicator;
+  if (busy && !hasSkeleton) root.insertAdjacentHTML('beforeend', SR_STATUS);
   root.querySelector('#notice-action')?.addEventListener('click', (e) => errorAction(e.currentTarget.dataset.errorAction));
   if (message && messageKind !== 'error') toast.sync(message); else toast.clear();   // 7
   toast.lifted(!!root.querySelector('.p-tabbar'));
@@ -450,7 +465,7 @@ function renderChrome(current, tabs) {
   const body = screenBlocked ? blockedScreen(current.key)
     : screenUnavailable ? unavailableScreen(current.key)
     : loading ? skeleton(current.key)
-    : screen ? screen.render(ctx)
+    : screen ? safeRender(screen, ctx, current.key)
     : genericScreen(current.key);
   return `<main class="container ${tabs.length ? 'has-tabbar' : ''}">
       ${renderRehearsal(journey.async_rehearsal, safe, journey.clock)}
@@ -465,9 +480,22 @@ function renderChrome(current, tabs) {
     ${renderAvatarSheet()}`;
 }
 
+// speed-verify (bug found): a screen that throws while drawing (e.g. unexpected data) used
+// to leave the app frozen on its busy state. Now it shows the error card with Retry, and
+// only the error code goes to Sentry.
+function safeRender(screen, ctx, key) {
+  try { return screen.render(ctx); }
+  catch (error) {
+    errors.report({code: 'unknown', status: 0});
+    if (import.meta.env.DEV) console.error('[render]', key, error);
+    return `<section class="card empty-state screen-error" role="alert"><h2>This screen could not be shown</h2><p>Something went wrong on our side. Please try again.</p><button type="button" class="primary" id="screen-retry" data-key="${safe(key)}">Retry</button></section>`;
+  }
+}
 function renderTabBar(current, tabs) {
   const icons={dashboard:'<path d="M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10"/>',reach:'<circle cx="12" cy="12" r="9"/><path d="m16 8-2 6-6 2 2-6z"/>',week:'<rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M8 3v4M16 3v4M3.5 10h17"/>',guru:'<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-4.5 4v-4A2.5 2.5 0 0 1 4 13.5z"/>'};
-  return `<nav class="p-tabbar" aria-label="Sections">${tabs.map(t=>`<button type="button" class="p-tab ${t.key===current.key?'is-active':''}" data-nav="${safe(t.key)}" ${t.key===current.key?'aria-current="page"':''}><svg class="p-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[t.key]||''}</svg>${safe(t.label)}</button>`).join('')}</nav>`;
+  // guru-batch G: a small dot on Guru when there is a new next step or shared message; it clears when Guru opens.
+  const guruBadge = current.key !== 'guru' && guruScreen.hasBadge(journey, lastGood.get('guru')?.navigator);
+  return `<nav class="p-tabbar" aria-label="Sections">${tabs.map(t=>`<button type="button" class="p-tab ${t.key===current.key?'is-active':''}" data-nav="${safe(t.key)}" ${t.key===current.key?'aria-current="page"':''}><svg class="p-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[t.key]||''}</svg>${safe(t.label)}${t.key==='guru'&&guruBadge?'<span class="p-tab-badge" aria-hidden="true"></span><span class="sr-only"> (new)</span>':''}</button>`).join('')}</nav>`;
 }
 
 function renderAvatarSheet() {
@@ -527,6 +555,7 @@ function bindChrome(current) {
   const deleted=async(body)=>{
     try{await accountDeletion.confirm(session,body);}catch(e){deleteFlow={...deleteFlow,_error:e.message};return;}
     deleteFlow=null;journey=null;profile=null;avatarSheetOpen=false;nav.resetTo('dashboard');lastGood.clear();offlineKey=null;
+    try { localStorage.removeItem(guruScreen.BADGE_FLAG); } catch { /* storage blocked */ }
     await session.logout();
     message='Deletion requested. You have been signed out everywhere. Sign in within the grace period to cancel.';
   };
@@ -544,7 +573,11 @@ function bindChrome(current) {
   // actually be populated.
   const screen = screens[current.key];
   const ready = current.key === 'dashboard' || screenData || screen?.load;
-  if (!screenBlocked && !screenUnavailable && ready) screen?.bind?.(root, buildCtx());
+  root.querySelector('#screen-retry')?.addEventListener('click', () => { screenData = null; run(() => loadScreen(current.key, current.params), {retry: true}); });
+  if (!screenBlocked && !screenUnavailable && ready && !root.querySelector('.screen-error')) {
+    try { screen?.bind?.(root, buildCtx()); }
+    catch (error) { errors.report({code: 'unknown', status: 0}); if (import.meta.env.DEV) console.error('[bind]', current.key, error); }
+  }
 }
 
 // ── e2e-flow 8: account actions shared by the sheet and the Settings screen ──
@@ -553,6 +586,7 @@ async function signOut(everywhere) {
   run(async () => {
     journey=null;profile=null;challenge=null;phone='';passwordSetup=false;codeLogin=false;signupActive=false;authIntent='login';screenDirty=false;formDirty=false;folds=newFolds();weekSummary=null;avatarSheetOpen=false;nav.resetTo('dashboard');
     lastGood.clear();offlineKey=null;pendingLink=null;screenData=null;
+    try { localStorage.removeItem(guruScreen.BADGE_FLAG); } catch { /* storage blocked */ }   // derived from this member's next step
     const revoked = await session.logout({everywhere});
     message = revoked ? (everywhere ? 'You have signed out on all devices.' : 'You have signed out.')
       : 'Signed out on this device. The server could not be reached to revoke the session; it will expire automatically.';
@@ -565,6 +599,15 @@ function changePassword() {
     const result=await session.recoveryCode(status.phone);
     challenge=result.challenge_id;phone=status.phone;codeLogin=true;authIntent='login';journey=null;profile=null;avatarSheetOpen=false;
     message='Enter the SMS code to set or reset your password.';
+  });
+}
+// guru-batch Part 2.9: the same "Delete all my Guru data" as in Guru, from Settings › Privacy.
+async function deleteGuruData() {
+  if (!(await confirmAction({title: 'Delete all your Guru data?', body: 'Your private chat, saved notes, checklist ticks and ratings are deleted. Shared conversations are not affected. This cannot be undone.', confirm: 'Delete everything', cancel: 'Keep it', danger: true}))) return;
+  run(async () => {
+    await session.post('/api/v1/guru/private', {action: 'delete_private'});
+    lastGood.remember('guru', null);
+    message = 'Your Guru data has been deleted.';
   });
 }
 async function startDeletion() {
@@ -644,10 +687,14 @@ async function navigateTo(key, params) {
   scrollMemo.set(nav.depth+':'+nav.current.key, globalThis.scrollY||0);
   const tab = !params && PRIMARY_TAB_KEYS.includes(key);
   navDirection = tab ? 'fade' : 'push';
+  const copy = key === 'dashboard' ? journey : lastGood.get(cacheKey(key, params));
+  const plan = swr.openPlan({key, hasCopy: !!copy});
+  if (plan.showCopy && key !== 'dashboard') screenData = copy;  // speed-verify: shown at once, no skeleton
   if (tab) nav.resetTo(key);
   else nav.push(key, params);
   pendingScroll = tab ? (scrollMemo.get('1:'+key) || 0) : 0;
-  run(() => loadScreen(key, params), {retry:true});
+  if (plan.quiet) refreshQuietly(key, params);
+  else run(() => loadScreen(key, params), {retry:true});
 }
 function openHomeRing(key) {
   screenData=null; screenBlocked=null; screenUnavailable=false; avatarSheetOpen=false;
@@ -672,10 +719,73 @@ async function goBack() {
   formDirty=false;
   screenData=null; screenBlocked=null; screenUnavailable=false; dashboardStats=null; offlineKey=null;
   navDirection='pop';
-  if (nav.pop()) {
+  if (nav.depth > 1) {
+    const prev = nav.peekBelow();
+    const copy = prev.key === 'dashboard' ? journey : lastGood.get(cacheKey(prev.key, prev.params));
+    const plan = swr.openPlan({key: prev.key, hasCopy: !!copy});
+    if (plan.showCopy && prev.key !== 'dashboard') screenData = copy;
+    nav.pop();
     pendingScroll = scrollMemo.get(nav.depth+':'+nav.current.key) || 0;   // F: back keeps the scroll position
-    run(() => loadScreen(nav.current.key, nav.current.params), {retry:true});
+    if (plan.quiet) refreshQuietly(nav.current.key, nav.current.params);
+    else run(() => loadScreen(nav.current.key, nav.current.params), {retry:true});
   }
+}
+
+// speed-verify: refresh a screen that is already showing its last copy, quietly — no
+// skeleton, no spinner, no bar. The new data is applied only if the member is still on
+// that screen and has not started editing; a network failure keeps the copy and shows the
+// offline banner; a refused session signs out as usual.
+let quietSeq = 0;
+async function refreshQuietly(key, params) {
+  const seq = ++quietSeq;
+  const same = () => seq === quietSeq && nav.current.key === key && JSON.stringify(nav.current.params) === JSON.stringify(params);
+  try {
+    if (key === 'dashboard') {
+      const before = {journey, week: weekSummary};
+      await load();
+      if (!swr.applyQuiet({stillHere: same(), busy, editing: false})) return;
+      const moment = success.detect(before, {journey, week: weekSummary});
+      if (moment) successKey = moment;
+    } else {
+      const fresh = await fetchScreen(key, params);
+      if (!fresh || !swr.applyQuiet({stillHere: same(), busy, editing: formDirty || leaveGuard.dirty() || avatarSheetOpen})) return;
+      lastGood.remember(cacheKey(key, params), fresh.data);
+      screenData = fresh.data; screenBlocked = fresh.blocked; screenUnavailable = fresh.unavailable;
+    }
+    offlineKey = null;
+    render();
+  } catch (e) {
+    const next = swr.quietFailure({stillHere: same(), kind: classify(e).kind, code: e?.code, offline: isOfflineError(e)});
+    if (next === 'signout') { run(() => Promise.reject(e)); return; }
+    if (next === 'offline') { offlineKey = key; render(); }
+  }
+}
+// The same data loadScreenFresh() fetches, returned instead of assigned (for quiet refresh and prefetch).
+async function fetchScreen(key, params, {readOnly = false} = {}) {
+  const screen = screens[key];
+  if (screen?.load) return {data: await screen.load(session, params), blocked: null, unavailable: false};
+  const surface = journey?.surfaces?.find(s=>s.key===key);
+  if (!surface || !surface.eligible) return {data: null, blocked: surface?.blocked_reason || "This isn't available right now.", unavailable: false};
+  if (!surface.request) return {data: null, blocked: null, unavailable: true};
+  let data = await session.get(surface.request.path);
+  if (key === 'reach' && data.discovery?.prepare_request) { if (readOnly) return null; data = {...data, discovery: await session.post('/api/v1/discovery/prepare', {})}; }
+  if (key === 'week') { if (readOnly && data?.prepare_request) return null; data = await weekScreen.ensurePrepared(session, data); }
+  return {data, blocked: null, unavailable: false};
+}
+
+// speed-verify: after a screen has settled, fetch the other tabs' data in the background
+// (reads only — a tab that needs a one-time setup step is left for its first real visit).
+let prefetchTimer = null;
+function schedulePrefetch() {
+  clearTimeout(prefetchTimer);
+  prefetchTimer = setTimeout(async () => {
+    const targets = swr.prefetchTargets({tabs: journey ? primaryTabs(journey.surfaces).map((x) => x.key) : [], has: (k) => !!lastGood.get(k),
+      current: nav.current.key, busy, signup: signupActive, signedIn: !!journey});
+    for (const t of targets) {
+      if (lastGood.get(t) || busy || nav.current.key === t) continue;
+      try { const fresh = await fetchScreen(t, undefined, {readOnly: true}); if (fresh?.data) lastGood.remember(t, fresh.data); } catch { /* prefetch is best effort */ }
+    }
+  }, swr.PREFETCH_IDLE_MS);
 }
 // ui-ux 13: a load that fails on the network shows the last good copy (memory only),
 // read-only, under the offline banner. Anything else is a real error.
@@ -699,16 +809,10 @@ async function loadScreenFresh(key, params) {
   // journey/status surface entry of its own — its real path always needs a
   // specific plan id) supplies its own loader instead of the generic
   // surface lookup below.
-  const screen = screens[key];
-  if (screen?.load) { screenData = await screen.load(session, params); return; }
-  const surface = journey?.surfaces?.find(s=>s.key===key);
-  if (!surface || !surface.eligible) { screenBlocked = surface?.blocked_reason || "This isn't available right now."; return; }
-  if (!surface.request) { screenUnavailable = true; return; }
-  screenData = await session.get(surface.request.path);
-  // A screen may finish loading with a one-off setup step (Week: prepare).
-  // Done here — on navigation — never from render().
-  if(key==='reach'&&screenData.discovery?.prepare_request)screenData={...screenData,discovery:await session.post('/api/v1/discovery/prepare',{})};
-  if (key === 'week') screenData = await weekScreen.ensurePrepared(session, screenData);
+  // A screen may finish loading with a one-off setup step (Week: prepare, REACH:
+  // discovery prepare). Done here — on navigation — never from render(). See fetchScreen().
+  const fresh = await fetchScreen(key, params);
+  screenData = fresh.data; screenBlocked = fresh.blocked; screenUnavailable = fresh.unavailable;
 }
 async function reloadCurrent() {
   offlineKey = null;
@@ -726,7 +830,8 @@ async function reloadCurrent() {
 async function load() {
   const [nextJourney,nextProfile]=await Promise.all([session.get('/api/v1/journey/status'),session.get('/api/v1/profile')]);
   journey=nextJourney;profile=nextProfile;
-  try{accountSecurity=await session.get('/api/v1/auth/password/status');}catch{accountSecurity=null;}
+  // speed-verify Part B: verified on the server (poller, resume or another device) -> leave signup for Home.
+  if(signupActive&&!needsSignup(journey?.user)){signupActive=false;screenDirty=false;nav.resetTo('dashboard');}
   if(needsSignup(journey?.user)){
     if(!signupActive){await signup.begin();signupActive=true;avatarSheetOpen=false;}
     return;
@@ -736,15 +841,13 @@ async function load() {
     await session.post(req.path,req.body);
     journey=await session.get('/api/v1/journey/status');
   }
-  try { statsSummary=await session.get('/api/v1/profile/stats'); } catch { statsSummary=null; }
-  // design_handoff_app_ui_pulse/README.md: Home's Vision/Stats/Chemistry
-  // rings need a real percentage the moment the screen first paints, not
-  // only once a person taps one open — so these two load unconditionally
-  // now (they used to wait for the fold to be opened).
-  await Promise.all(FOLDS.map(loadFold));
-  // Read-only (§2.2) — feeds Home's "Next up" card, never triggers
-  // week/prepare (only actually opening the Week tab does that).
-  try { weekSummary = await session.get('/api/v1/week'); } catch { weekSummary = null; }
+  // speed-verify: Home's Stats ring, Vision/Chemistry rings and "Next up" (read-only week,
+  // never week/prepare) are independent: one parallel round instead of three in a row.
+  await Promise.all([
+    session.get('/api/v1/profile/stats').then((v) => { statsSummary = v; }, () => { statsSummary = null; }),
+    ...FOLDS.map(loadFold),
+    session.get('/api/v1/week').then((v) => { weekSummary = v; }, () => { weekSummary = null; }),
+  ]);
 }
 // True when the open screen/editor holds a server-confirmed save (screens set _saved
 // only after the server's own read-back matches; see statsFields / chemistry).
@@ -769,7 +872,9 @@ function errorAction(action) {
   message=''; lastError=null; render();
 }
 async function run(action, {retry=false}={}) {
-  if(busy)return;busy=true;message='';messageKind='info';retryAction=null;lastError=null;render();
+  if(busy)return;busy=true;message='';messageKind='info';retryAction=null;lastError=null;
+  runPress = Date.now() - lastPressAt < 400 ? lastPress : null;    // one-loader: only a press that just started this action
+  render();
   const before = {journey, week: weekSummary};
   const savedBefore = savedFlag();
   let failed = false;
@@ -804,12 +909,13 @@ async function run(action, {retry=false}={}) {
     else if (c.kind === 'conflict') { try { await reloadCurrent(); } catch {} }
   }
   finally {
-    busy=false;
+    busy=false;runPress=null;
     // ui-ux 9: a moment only for a change the server has confirmed (never on start-up).
     const moment = !failed && !booting ? success.detect(before, {journey, week: weekSummary}) : null;
     if (moment) { successKey = moment; haptics[success.MOMENTS[moment].haptic]?.(); }
     render();
     openPendingLink();
+    if (!failed && journey) schedulePrefetch();
   }
 }
 
@@ -818,7 +924,15 @@ wireKeyboardScroll();
 // overwrite an edited form, or interrupt a playing walkthrough.
 async function refreshAcceleratedClock() {
   if (busy || !journey || document.hidden) return;
-  if(signupActive){try{const changed=await signup.refreshStatus();if(changed&&signupActive&&!busy)render();}catch{}return;}
+  if(signupActive){
+    try{
+      const changed=await signup.refreshStatus();
+      // speed-verify Part B: the server marked the member verified -> straight to Home (with the success moment).
+      if(signupActive&&!busy&&await signup.handoff()==='home'){await run(async()=>{await load();});return;}
+      if(changed&&signupActive&&!busy)render();
+    }catch{}
+    return;
+  }
   // A newly captured private selfie is unsaved screen memory. App-resume or
   // clock polling must not replace its preview while the person reviews it.
   if (nav.current.key==='avatar' && screenData?._stagedSelfie) return;
@@ -892,17 +1006,18 @@ async function handleBack() {
 if (native) import('@capacitor/app').then(({App}) => App.addListener('backButton', () => { handleBack(); })).catch(() => {});
 
 // ── ui-ux 5 + 14: edge swipe-back on inner screens, pull-to-refresh on Home/Reach/Week ──
+function hidePull() { pullEl.style.opacity = '0'; pullEl.classList.remove('is-refreshing'); }
 const pullEl = (() => { const host = document.createElement('div'); host.innerHTML = renderPullIndicator(); const el = host.firstElementChild; document.body.appendChild(el); return el; })();
 wireGestures(document, {
   canSwipeBack: () => !!journey && !busy && !signupActive && !avatarSheetOpen && nav.depth > 1,
   onSwipeBack: () => { goBack(); },
   canPull: () => !!journey && !busy && !signupActive && !avatarSheetOpen && !successKey && !deleteFlow && !prefsFlow && ['dashboard', 'reach', 'week'].includes(nav.current.key),
-  onPull: () => run(reloadCurrent, {retry: true}),
+  // one-loader: the pull indicator stays (spinning) until the refresh has really finished.
+  onPull: () => { pullRefreshing = true; lastPressAt = 0; run(reloadCurrent, {retry: true}).finally(() => { pullRefreshing = false; hidePull(); }); },
   indicator: (distance, refreshing) => {
     pullEl.classList.toggle('is-refreshing', refreshing);
     pullEl.style.opacity = refreshing ? '1' : String(Math.min(1, distance / PULL_PX));
     pullEl.style.transform = `translateY(${refreshing ? 0 : distance - 40}px) rotate(${distance * 4}deg)`;
-    if (refreshing) setTimeout(() => { pullEl.style.opacity = '0'; pullEl.classList.remove('is-refreshing'); }, 600);
   },
 });
 
@@ -959,13 +1074,18 @@ async function boot(){
     appConfig=result.config;updateRequired=result.update;
   })().catch(()=>{});
   try{
+    if(import.meta.env.MODE==='emulator'){devLogin=await import('./devLogin.js');devLogin.enableHarnessSession(session);}
+    // speed-verify: the version check and the session restore run side by side.
+    const restoring=session.restore().then(value=>({value}),error=>({error}));
     await versionChecked;
     if(updateRequired)return;
-    if(import.meta.env.MODE==='emulator'){devLogin=await import('./devLogin.js');devLogin.enableHarnessSession(session);}
-    try{restored=await session.restore();}
-    catch(e){if(import.meta.env.MODE!=='emulator')throw e;}  // emulator: a stale local token just shows the picker
+    const outcome=await restoring;
+    if(outcome.error){if(import.meta.env.MODE!=='emulator')throw outcome.error;}  // emulator: a stale local token just shows the picker
+    else restored=outcome.value;
     if(import.meta.env.MODE==='emulator'&&!restored)await loadDevUsers();
-    if(restored){await load();if(!preview&&!localProxy&&import.meta.env.MODE!=='emulator'){const status=await session.get('/api/v1/auth/password/status');if(!status.password_set){if(status.can_set)passwordSetup=true;else{phone=status.phone;codeLogin=true;journey=null;profile=null;message='Set your login password: request a fresh code once.';}return;}}if(!signupActive&&profile?.stats?.signup_version===3&&!profile.stats.signup_submitted){await signup.begin();signupActive=true;}}
+    const needsPasswordStatus=!preview&&!localProxy&&import.meta.env.MODE!=='emulator';
+    // speed-verify: Home's data and the password status load together, not one after the other.
+    if(restored){const [,status]=await Promise.all([load(),needsPasswordStatus?session.get('/api/v1/auth/password/status'):null]);if(needsPasswordStatus){if(!status.password_set){if(status.can_set)passwordSetup=true;else{phone=status.phone;codeLogin=true;journey=null;profile=null;message='Set your login password: request a fresh code once.';}return;}}if(!signupActive&&profile?.stats?.signup_version===3&&!profile.stats.signup_submitted){await signup.begin();signupActive=true;}}
   }catch(e){
     const c=classify(e);
     if(c.kind!=='auth'&&isOfflineError(e)&&(restored||session.tokens)){journey=null;profile=null;bootError=c.message;}   // still signed in

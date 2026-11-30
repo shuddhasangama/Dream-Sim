@@ -1,6 +1,6 @@
 'use strict';
 const $ = id => document.getElementById(id);
-const labels={overview:'Overview',users:'Users',sessions:'Sessions',checks:'Verification & errors',marketing:'Marketing',audit:'Access audit',activities:'Activity review',markets:'City readiness',waitlist:'Waitlist invites',problems:'Problem reports'};
+const labels={overview:'Overview',users:'Users',sessions:'Sessions',checks:'Verification & errors',marketing:'Marketing',audit:'Access audit',activities:'Activity review',markets:'City readiness',waitlist:'Waitlist invites',problems:'Problem reports',guru:'Guru',signzy:'Signzy pauses'};
 let section='overview',page=1,query='',csrf='',busy=false,serial=0,cohort='',cohortLabel='',checkFilter=null,detailId=null,canViewUsers=false;
 function el(tag,text,cls){const node=document.createElement(tag);if(text!==undefined)node.textContent=text;if(cls)node.className=cls;return node;}
 function date(value){if(value===null||value===undefined||value==='')return '—';let d;if(typeof value==='number'||/^\d{10}(\.\d+)?$/.test(String(value)))d=new Date(Number(value)*1000);else d=new Date(value);if(Number.isNaN(d.valueOf()))return String(value);return new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',dateStyle:'medium',timeStyle:'short'}).format(d)+' IST';}
@@ -29,8 +29,29 @@ function renderWaitlist(data){const root=$('report');
  table('',data.invites.map(i=>({contact:i.contact,city:i.city,status:i.status,created_at:i.created_at,expires_at:i.expires_at,sent_at:i.sent_at,used_at:i.used_at})));
  for(const invite of data.invites.filter(i=>i.status==='pending')){const b=el('button',`Mark ${invite.contact} as sent`,'quiet');b.addEventListener('click',async()=>{b.disabled=true;try{await api('/api/waitlist/invites/sent',{method:'POST',body:JSON.stringify({invite_id:invite.invite_id})});await load();}catch(error){fail(error,b);}});root.append(b);}
  $('updated').textContent='Updated '+date(data.generated_at);$('pagination').hidden=true;}
+// guru-batch Part 5: "Test Guru AI" sends one fixed prompt with the server's own key and shows only the outcome.
+function renderGuru(data){const root=$('report');
+ root.append(el('p',`AI replies: ${data.ai_configured?'configured':'not configured'}${data.model?' · model '+data.model:''}`));
+ const button=el('button','Test Guru AI');const out=el('div',undefined,'card');out.hidden=true;
+ button.addEventListener('click',async()=>{button.disabled=true;out.hidden=false;out.replaceChildren(el('p','Testing…'));
+  try{const r=await api('/api/guru/test-ai',{method:'POST',body:'{}'});out.replaceChildren(el('h2',`Result: ${r.result}`),el('p',`Configured: ${r.configured?'yes':'no'} · Model: ${r.model||'not set'} · Latency: ${r.latency_ms===null?'—':r.latency_ms+' ms'}`));
+   if(r.detail)out.append(el('p',r.detail));if(r.reply)out.append(el('blockquote',r.reply));}
+  catch(error){out.replaceChildren(el('p',error.message));}finally{button.disabled=false;}});
+ root.append(button,out);table('Reply ratings (counts only, no text)',data.rows||[]);
+ $('updated').textContent='Updated '+date(data.generated_at);$('pagination').hidden=true;}
+// speed-verify add-on 5: Signzy pauses — error code, when it paused, how it resumes and the last automatic re-check.
+function renderSignzy(data){const root=$('report');const rows=data.rows||[];
+ root.append(el('p',`Authentication pauses re-check themselves after ${(data.backoff_minutes||[]).join(', ')} minutes (then hourly) and resume when the provider accepts the credentials. Billing and credit pauses need a manual resume.`));
+ if(!rows.length)root.append(el('p','No provider pauses recorded.'));
+ for(const r of rows){const card=el('div',undefined,'card');card.append(el('h2',`${r.active?'Paused':'Not paused'} · ${r.error_code}`),
+   el('p',`${r.environment} · ${r.operation==='*'?'all checks':r.operation} · paused ${date(r.paused_at)} · resume: ${r.resume}`),
+   el('p',`Re-checks: ${r.recheck_count} · last ${r.last_recheck_at?date(r.last_recheck_at):'—'}${r.active&&r.next_recheck_at?' · next '+date(r.next_recheck_at):''}`));
+  if(r.resume_reason)card.append(el('p','Resolved: '+r.resume_reason));root.append(card);}
+ $('updated').textContent='Updated '+date(data.generated_at);$('pagination').hidden=true;}
 function render(data){const root=$('report');root.replaceChildren();
+ if(section==='signzy'){renderSignzy(data);return;}
  if(section==='waitlist'&&data.invites){renderWaitlist(data);return;}
+ if(section==='guru'){renderGuru(data);return;}
  if(data.markets){
    root.append(el('p','Enable dates only after verification, payments, restaurant operations and support are ready. Pausing stops new allocations; existing dates continue.'));
    for(const item of data.markets){const card=el('form',undefined,'card');card.append(el('h2',item.name));
@@ -51,7 +72,7 @@ function render(data){const root=$('report');root.replaceChildren();
  if(data.metrics){const cards=el('div',undefined,'cards');for(const m of data.metrics){const c=el('div',undefined,'card');const number=el(m.filter&&m.value!==null?'button':'p',m.value===null?'Not recorded':Number(m.value).toLocaleString('en-IN'),'metric');if(number.tagName==='BUTTON'){number.type='button';number.setAttribute('aria-label','View '+m.label);number.addEventListener('click',()=>openCohort(m.filter,m.label));}c.append(el('p',m.label,'metric-label'),number,el('p',m.note,'note'));cards.append(c);}root.append(cards);}
  if(data.groups)table('Journey stages',data.groups);if(data.funnel)table('Recorded signup milestones',data.funnel);
  if(cohort||data.account||checkFilter){const back=el('button',data.account?'← Back to list':checkFilter?'← Back to verification counts':'← Back to overview','quiet');back.addEventListener('click',()=>{if(data.account){detailId=null;$('page-title').textContent=cohortLabel||labels[section];load();}else select(checkFilter?'checks':'overview');});root.prepend(back);}if(data.account)table('Account',data.account);if(data.account&&data.can_lock)lockControls(root,data.account[0]);if(data.lock_history&&data.lock_history.length)table('Lock history',data.lock_history);if(data.checks)table('Recent verification records',data.checks);
- if(data.rows)table('',data.rows);if(data.pauses)table('Active provider pauses',data.pauses);if(data.errors)table('Recent application errors',data.errors);
+ if(data.rows)table('',data.rows);if(data.stuck_by_step)table('Where members are in verification',data.stuck_by_step);if(data.stuck)table('Members still verifying (blocked first)',data.stuck.map(m=>({user:m.user_id,step:m.step,state:m.state,blocked_by:m.blocker||'—',waiting_days:m.days??'—'})));if(data.pauses)table('Active provider pauses',data.pauses);if(data.errors)table('Recent application errors',data.errors);
  if(data.cities)table('Registrations by city',data.cities);if(data.payments)table('Captured payments by mode',data.payments);
  if(data.unavailable)table('Integrations still needed',data.unavailable.map(x=>({metric:x,status:'Not connected'})));
  const notes=el('div',undefined,'notes');for(const note of data.notes||[])notes.append(el('p',note));root.append(notes);

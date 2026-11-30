@@ -633,6 +633,11 @@
    "message": "This pairing is no longer available. Explore other profiles in REACH.",
    "action": "go:reach"
   },
+  "payload_too_large": {
+   "title": "Too much to send",
+   "message": "That was too large to send. Shorten it or use a smaller photo, then try again.",
+   "action": "fix"
+  },
   "payment_bypass": {
    "title": "Nothing to pay",
    "message": "Payments are switched off in this test, so there is nothing to pay.",
@@ -695,8 +700,8 @@
    "action": "go:reach"
   },
   "provider_paused": {
-   "title": "Service paused",
-   "message": "This service is paused for a short time. Please try again later.",
+   "title": "Verification paused",
+   "message": "Verification is temporarily unavailable. Please try again later.",
    "action": "wait"
   },
   "provider_response_invalid": {
@@ -890,6 +895,11 @@
    "message": "Complete Vision, Stats and Chemistry before this step.",
    "action": "go:dashboard"
   },
+  "simulated_clock_disabled": {
+   "title": "Not available",
+   "message": "Test time controls are switched off here.",
+   "action": "back"
+  },
   "simulation_disabled": {
    "title": "Not available yet",
    "message": "This verification step is not switched on yet. Please check back soon.",
@@ -1056,6 +1066,11 @@
   "week_not_started": {
    "title": "Week not open yet",
    "message": "The matching week has not started. We will let you know when it opens.",
+   "action": "wait"
+  },
+  "uidai_unavailable": {
+   "title": "Aadhaar not verified yet",
+   "message": "Aadhaar could not be verified right now. This can happen in test mode or when UIDAI is busy. Please try again later.",
    "action": "wait"
   }
  }

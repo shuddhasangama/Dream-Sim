@@ -4,6 +4,7 @@ Dependencies are supplied at registration so this module never imports app.py
 or creates a second Flask application (including under Gunicorn).
 """
 import math
+import time
 
 from flask import Blueprint, g, jsonify, request
 import clock as clock_module
@@ -231,6 +232,13 @@ def register_api(app, *, current_user, reach_locked, reach_state, reach_actions,
         api.add_url_rule("/reach/" + action, endpoint="reach_" + action.replace("-", "_"),
                          view_func=action_view(action), methods=["POST"])
 
+    # speed-verify: Server-Timing on every API answer (total server time only; no personal data),
+    # so slow endpoints show up in the browser, the app's network log and load tests.
+    @app.before_request
+    def api_timing_start():
+        if request.path.startswith('/api/v1'):
+            g.api_timing_start = time.perf_counter()
+
     @app.after_request
     def api_response(response):
         # App-level hook includes routing 404/405 and the existing incident handler.
@@ -257,6 +265,9 @@ def register_api(app, *, current_user, reach_locked, reach_state, reach_actions,
             body = {"data": payload, "error": None}
         response.set_data(app.json.dumps(body))
         response.content_type = "application/json"
+        started = g.get('api_timing_start')
+        if started is not None:
+            response.headers["Server-Timing"] = "app;dur=%.1f" % ((time.perf_counter() - started) * 1000)
         # Member data is never cached; only the public catalog lists opt in (static_lists.py).
         cacheable = g.get("cacheable") if response.status_code == 200 else None
         response.headers["Cache-Control"] = cacheable or "no-store"
