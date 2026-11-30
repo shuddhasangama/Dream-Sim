@@ -18,19 +18,24 @@ import payments
 
 
 class FeeTableTests(unittest.TestCase):
-    def test_the_four_price_points_match_the_mockup(self):
-        self.assertEqual(payments.FEES[payments.AVAILABILITY]["amount_inr"], 499)
-        self.assertEqual(payments.FEES[payments.AGREEMENT]["amount_inr"], 1499)
-        self.assertEqual(payments.FEES[payments.STAGE_GATE]["amount_inr"], 2999)
-        self.assertEqual(payments.FEES[payments.GURU]["amount_inr"], 4999)
+    def test_every_fee_amount_comes_from_the_one_price_list(self):
+        # prd-pricing (behaviour replaced): the mock-up's 499/1,499/2,999/4,999 table is gone;
+        # each purpose now reads its amount from billing_catalog.
+        self.assertEqual(payments.fee(payments.AVAILABILITY)["amount_inr"], billing_catalog.PRODUCTS["date_mechanics"]["amount"] // 100)
+        self.assertEqual(payments.fee(payments.AGREEMENT)["amount_inr"], 999)
+        self.assertEqual(payments.fee(payments.STAGE_GATE)["amount_inr"], 1999)
+        self.assertEqual(payments.fee(payments.GURU)["amount_inr"], 199)
+        self.assertEqual(payments.fee(payments.CANCELLATION)["amount_inr"], billing_catalog.LATE_CANCELLATION // 100)
+        self.assertTrue(all("amount_inr" not in row for row in payments.FEES.values()))
 
     def test_only_guru_recurs(self):
         recurring = [p for p in payments.PURPOSES if payments.FEES[p]["recurring"]]
         self.assertEqual(recurring, [payments.GURU])
 
     def test_amounts_render_with_thousands_separators(self):
-        self.assertEqual(payments.amount_label(payments.AGREEMENT), "₹1,499")
-        self.assertEqual(payments.amount_label(payments.AVAILABILITY), "₹499")
+        # prd-pricing: amounts come from billing_catalog (₹999 date mechanics, ₹1,999 engagement + marriage).
+        self.assertEqual(payments.amount_label(payments.AGREEMENT), "₹999")
+        self.assertEqual(payments.amount_label(payments.STAGE_GATE), "₹1,999")
 
     def test_an_unknown_purpose_raises_rather_than_charging_zero(self):
         with self.assertRaises(ValueError):
@@ -133,7 +138,7 @@ class RowTests(unittest.TestCase):
 
     def test_the_amount_is_taken_from_the_table_not_the_caller(self):
         row = payments.payment_row("u1", payments.STAGE_GATE, "pair-1", "t")
-        self.assertEqual(row["amount_inr"], 2999)
+        self.assertEqual(row["amount_inr"], billing_catalog.PRODUCTS["engagement_marriage"]["amount"] // 100)   # prd-pricing
 
     def test_a_new_row_starts_unpaid(self):
         self.assertEqual(payments.payment_row("u1", payments.GURU, "week-1", "t")["status"],
@@ -147,7 +152,7 @@ class RowTests(unittest.TestCase):
 class CheckoutViewTests(unittest.TestCase):
     def test_an_unpaid_checkout_offers_the_amount(self):
         view = payments.checkout_view(payments.AGREEMENT, "plan-1", paid=False)
-        self.assertEqual(view["cta"], "Pay ₹1,499")
+        self.assertEqual(view["cta"], "Pay ₹999")   # prd-pricing: the catalogue's date-mechanics price
         self.assertEqual(view["period"], "one-off")
 
     def test_a_paid_checkout_does_not_offer_to_charge_again(self):

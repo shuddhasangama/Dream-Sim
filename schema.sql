@@ -242,7 +242,10 @@ CREATE TABLE IF NOT EXISTS "Exit" (
     feedback_b_raw       TEXT,
     guru_synthesis_for_a TEXT,
     guru_synthesis_for_b TEXT,
-    cooloff_ends         TEXT
+    cooloff_ends         TEXT,
+    partner_deadline     TEXT,
+    reason_a             TEXT,
+    reason_b             TEXT
 );
 
 --  Dating stage (docs/dating-stage-spec.md 10) 
@@ -815,7 +818,8 @@ CREATE TABLE IF NOT EXISTS "AuthSession" (
     created_at BIGINT NOT NULL,
     access_expires_at BIGINT NOT NULL,
     expires_at BIGINT NOT NULL,
-    revoked_at BIGINT
+    revoked_at BIGINT,
+    device_hash TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_authsession_user ON "AuthSession" (user_id);
 CREATE TABLE IF NOT EXISTS "AuthRefresh" (
@@ -997,11 +1001,18 @@ CREATE TABLE IF NOT EXISTS "BillingPurchase" (
     refund_id TEXT,
     paid_until BIGINT,
     cancel_requested INTEGER NOT NULL DEFAULT 0,
+    idempotency_key TEXT,
+    last_outcome TEXT,
+    last_error_code TEXT,
+    subscription_status TEXT,
+    refund_reason TEXT,
+    refund_actor TEXT,
     created_at BIGINT NOT NULL,
     updated_at BIGINT NOT NULL,
     expires_at BIGINT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_billing_owner ON "BillingPurchase" (user_id, product, scope_id, mode);
+CREATE INDEX IF NOT EXISTS idx_billing_idempotency ON "BillingPurchase" (user_id, idempotency_key);
 CREATE TABLE IF NOT EXISTS "BillingEvent" (
     id TEXT PRIMARY KEY,
     purchase_id TEXT NOT NULL REFERENCES "BillingPurchase"(id),
@@ -1163,6 +1174,43 @@ CREATE TABLE IF NOT EXISTS "ProblemReport" (
 CREATE INDEX IF NOT EXISTS idx_problem_report_created ON "ProblemReport" (created_at);
 CREATE INDEX IF NOT EXISTS idx_problem_report_user ON "ProblemReport" (user_id, created_at);
 
+-- guru-batch C: private date-prep checklist ticks (one row per member and current date).
+CREATE TABLE IF NOT EXISTS "GuruChecklist" (
+    id          TEXT PRIMARY KEY,
+    user_id     TEXT NOT NULL,
+    scope_id    TEXT NOT NULL,
+    ticks_json  TEXT NOT NULL,
+    updated_at  BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_guru_checklist_user ON "GuruChecklist" (user_id);
+
+-- guru-batch F: private reply ratings; a reference to the reply only, never its text.
+CREATE TABLE IF NOT EXISTS "GuruFeedback" (
+    id          TEXT PRIMARY KEY,
+    user_id     TEXT NOT NULL,
+    topic       TEXT NOT NULL,
+    mode        TEXT NOT NULL CHECK (mode IN ('ai','guided')),
+    message_at  TEXT NOT NULL,
+    rating      TEXT NOT NULL CHECK (rating IN ('up','down')),
+    reason      TEXT,
+    created_at  BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_guru_feedback_user ON "GuruFeedback" (user_id);
+
+-- payments-verify B6: the owner's "Reset this step" for a verification step stuck as
+-- outcome unknown / uncertain / stalled. Who, when, why; never automatic.
+CREATE TABLE IF NOT EXISTS "VerificationReset" (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES "User"(id),
+    step TEXT NOT NULL,
+    provider TEXT NOT NULL,
+    previous_state TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    actor TEXT NOT NULL,
+    created_at BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_verification_reset_user ON "VerificationReset" (user_id);
+
 CREATE TABLE IF NOT EXISTS "SecurityEvent" (
     id          TEXT PRIMARY KEY,
     user_id     TEXT NOT NULL,
@@ -1215,13 +1263,18 @@ CREATE TABLE IF NOT EXISTS "LivenessSession" (
  digilocker_session_id TEXT NOT NULL, protected_input TEXT, protected_session TEXT, protected_result TEXT,
  fetch_count INTEGER NOT NULL DEFAULT 0, next_fetch_at TEXT NOT NULL,
  consent_version TEXT NOT NULL, consent_at TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
- capture_until TEXT NOT NULL, expires_at TEXT NOT NULL
+ capture_until TEXT NOT NULL, expires_at TEXT NOT NULL,
+ retry_count INTEGER NOT NULL DEFAULT 0,
+ retry_window_start TEXT,
+ protected_history TEXT
 );
 
 CREATE TABLE IF NOT EXISTS "SignzyGuard" (
  id TEXT PRIMARY KEY, environment TEXT NOT NULL, operation TEXT NOT NULL,
  error_code TEXT NOT NULL, paused_until INTEGER NOT NULL DEFAULT 0,
- active INTEGER NOT NULL DEFAULT 1, updated_at INTEGER NOT NULL, resume_reason TEXT
+ active INTEGER NOT NULL DEFAULT 1, updated_at INTEGER NOT NULL, resume_reason TEXT,
+ recheck_count INTEGER NOT NULL DEFAULT 0,
+ last_recheck_at INTEGER
 );
 
 -- Observed member activity from authenticated requests, using real UTC time.

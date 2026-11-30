@@ -62,6 +62,14 @@ def agreement(conn,uid,lid,kind,body,clock):
             gate=db.fetch_one(conn,'StageGate',pair_id=lid)
             if not gate or gate['status']!='open' or not (gate['confirm_a'] and gate['confirm_b']):
                 raise ApiError('gate_not_ready','Both partners must confirm the open gate first.',409)
+            # payments-verify (owner decision): Rs 999 each; the entry agreement opens only
+            # when BOTH members have paid (the development bypass still applies).
+            import billing_service
+            other=active['user_b'] if active['user_a']==uid else active['user_a']
+            if not billing_service.fee_satisfied(conn,uid,'relationship_entry',lid):
+                raise ApiError('payment_required','Pay your relationship entry share to continue.',402)
+            if not billing_service.fee_satisfied(conn,other,'relationship_entry',lid):
+                raise ApiError('partner_payment_pending','This opens once your match has paid their share too.',409)
         state=agreement_state(conn,uid,lid,kind)
         if 'document_sha256' in body and body['document_sha256']!=ceremony.freeze_document(state,ceremony.clauses_for(kind))['document_sha256']:
             raise ApiError('agreement_changed','Refresh and read the agreement again before signing.',409)

@@ -12,6 +12,7 @@ from flask import Flask, g
 from api_contract import ApiError
 import digilocker_signup as service
 import digilocker_api
+import db
 
 class DigiLockerSignupTests(unittest.TestCase):
     def setUp(self):
@@ -111,19 +112,20 @@ class DigiLockerSignupTests(unittest.TestCase):
             self.assertEqual(opener.return_value.open.call_count,1)
         self.assertEqual(service.view(self.conn,'u1')['session']['state'],'outcome_unknown')
     def test_unconfirmed_attempt_cooldown_and_no_repeat_vendor_call(self):
+        # payments-verify B4 (owner decision) replaces the 30-minute cooldown after a consent the
+        # member CANCELLED at DigiLocker (202): "Try again" is offered at once. Still true: the same
+        # link is never retrieved twice (no repeat vendor call) and the daily link limit applies.
         sid=self.create(); call=self.provider({},202)
         service.complete(self.conn,'u1',sid,{'consent_completed':True})
         result=service.view(self.conn,'u1')['session']
-        self.assertEqual(result['state'],'not_confirmed'); self.assertTrue(result['cooling_down'])
+        self.assertEqual(result['state'],'not_confirmed'); self.assertFalse(result['cooling_down'])
+        self.assertTrue(result['can_restart'])
         self.assertNotIn('consent_url',result)
         with self.assertRaises(ApiError): service.complete(self.conn,'u1',sid,{'consent_completed':True})
-        with self.assertRaises(ApiError): service.create(self.conn,'u1',{**self.body,'request_id':str(uuid.uuid4())})
         self.assertEqual(call.call_count,1)
-        later=service.now()+timedelta(minutes=31)
-        with patch.object(service,'now',return_value=later):
-            with self.assertRaises(ApiError): service.complete(self.conn,'u1',sid,{'consent_completed':True})
-            self.assertTrue(service.view(self.conn,'u1')['session']['can_restart'])
-            self.body['request_id']=str(uuid.uuid4()); self.create()
+        self.body['request_id']=str(uuid.uuid4()); fresh=self.create()
+        self.assertEqual(db.fetch_one(self.conn,'DigiLockerSession',id=fresh)['state'],'awaiting_consent')
+        with self.assertRaises(ApiError): service.complete(self.conn,'u1',sid,{'consent_completed':True})
         self.assertEqual(call.call_count,1)
     def test_invalid_identity_not_approved(self):
         sid=self.create()
@@ -163,6 +165,11 @@ class DigiLockerSignupTests(unittest.TestCase):
         saved=json.loads(self.conn.execute("SELECT stats_json FROM User WHERE id='u1'").fetchone()[0])
         self.assertEqual(saved['age'],reread.json['session']['identity']['age'])
         self.assertEqual(saved['identity_session_id'],sid)
+        # payments-verify B3: the app gets the age (verified from Aadhaar), never the full date of birth.
+        self.assertNotIn('dob',reread.json['session']['identity'])
+        self.assertNotIn('1990-01-01',reread.get_data(as_text=True))
+        self.assertEqual(reread.json['session']['identity']['age_source'],'aadhaar')
+        self.assertEqual(reread.json['attempts_left'],service.DAILY_LINK_LIMIT-1)
     def test_disabled_and_account_independent_scope(self):
         self.assertTrue(service.view(self.conn,'ordinary_user')['enabled'])
         with patch.dict(os.environ,{'DHASHU_DIGILOCKER_ENABLED':'0'}):

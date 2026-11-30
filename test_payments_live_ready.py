@@ -45,7 +45,10 @@ class StartupCheckTests(unittest.TestCase):
     def test_production_needs_live_keys_and_refuses_test_keys(self):
         self.assertIsNone(billing_catalog.startup_check(LIVE_ENV))
         self.assertIsNone(billing_catalog.startup_check({**LIVE_ENV, 'DHASHU_BILLING_MODE': 'disabled'}))
-        self.assertIsNone(billing_catalog.startup_check({**LIVE_ENV, 'RAILWAY_ENVIRONMENT_NAME': 'staging', 'RAZORPAY_KEY_ID': 'rzp_test_x'}))
+        # payments-verify: a TEST key in live mode is now refused in EVERY environment (was: staging allowed it).
+        with self.assertRaises(RuntimeError) as staging:
+            billing_catalog.startup_check({**LIVE_ENV, 'RAILWAY_ENVIRONMENT_NAME': 'staging', 'RAZORPAY_KEY_ID': 'rzp_test_x'})
+        self.assertIn('TEST', str(staging.exception))
         for broken, word in (({'RAZORPAY_KEY_ID': 'rzp_test_x'}, 'TEST'), ({'RAZORPAY_KEY_ID': ''}, 'RAZORPAY_KEY_ID'),
                              ({'RAZORPAY_KEY_SECRET': ''}, 'RAZORPAY_KEY_SECRET'), ({'RAZORPAY_WEBHOOK_SECRET': 'short'}, 'RAZORPAY_WEBHOOK_SECRET'),
                              ({'DHASHU_BILLING_MODE': 'sandbox'}, 'sandbox')):

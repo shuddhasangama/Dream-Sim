@@ -21,10 +21,10 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
-# ── the fee table ─────────────────────────────────────────────────────────
-# Amounts are the mock-up's, in whole rupees. Stored in paise nowhere yet —
-# there is no gateway to be precise for. When one arrives, convert here and
-# nowhere else.
+# ── the fee labels (prd-pricing) ──────────────────────────────────────────
+# prd-pricing (owner decision): billing_catalog.py is the ONLY price source. This
+# module keeps the historical purpose names, labels and scoping notes; every amount
+# below is READ from billing_catalog (PURPOSE_PRODUCT), never written here.
 
 AVAILABILITY = "availability"
 AGREEMENT = "agreement"
@@ -32,46 +32,23 @@ STAGE_GATE = "stage_gate"
 GURU = "guru"
 CANCELLATION = "cancellation"
 
+# Which catalogue product prices each historical purpose. The date agreement is part of
+# the date-mechanics payment; the stage checkpoint is Engagement + Marriage.
+PURPOSE_PRODUCT = {AVAILABILITY: "date_mechanics", AGREEMENT: "date_mechanics",
+                   STAGE_GATE: "engagement_marriage", GURU: "guru"}
+
 FEES = {
-    AVAILABILITY: {
-        "amount_inr": 499,
-        "label": "Weekend availability",
-        "blurb": "Unlocks the calendar so your weekend slots go to the person you locked in.",
-        "recurring": False,
-    },
-    AGREEMENT: {
-        "amount_inr": 1499,
-        "label": "Agreement of understanding",
-        "blurb": "Drafts the terms for this date and puts them in front of both of you to sign.",
-        "recurring": False,
-    },
-    STAGE_GATE: {
-        "amount_inr": 2999,
-        "label": "Stage checkpoint",
-        "blurb": "The conversation that moves you both to the next stage, and the record of it.",
-        "recurring": False,
-    },
-    GURU: {
-        "amount_inr": 4999,
-        "label": "Guru",
-        "blurb": "The four pillars, the weekly report, and mediation when you want it.",
-        "recurring": True,
-    },
-    # 2026-09-04, user's rule: a free cancellation is an invitation to
-    # change your mind at everyone else's expense, and dates are set on
-    # Thursday for the weekend. This is a PENALTY, not a service — it is
-    # charged after the fact to whoever cancelled inside the 24h window,
-    # never as a gate in front of something.
-    #
-    # THE AMOUNT IS A PLACEHOLDER. 999 sits deliberately between the
-    # availability fee and the agreement fee: enough to be felt, less than
-    # the cost of the date itself. Set it where you want it.
-    CANCELLATION: {
-        "amount_inr": 999,
-        "label": "Late cancellation",
-        "blurb": "Charged when a confirmed date is cancelled inside 24 hours of the slot.",
-        "recurring": False,
-    },
+    AVAILABILITY: {"label": "Date mechanics",
+                   "blurb": "Opens date planning for this date once you have both paid.", "recurring": False},
+    AGREEMENT: {"label": "Date mechanics",
+                "blurb": "The date agreement is part of the date-mechanics payment.", "recurring": False},
+    STAGE_GATE: {"label": "Engagement + Marriage",
+                 "blurb": "The conversation that moves you both to the next stage, and the record of it.", "recurring": False},
+    GURU: {"label": "Guru", "blurb": "Guru chat and guidance. Renews monthly; cancel anytime.", "recurring": True},
+    # 2026-09-04, user's rule: a PENALTY charged after the fact to whoever cancels a
+    # confirmed date inside 24 hours, never a gate. Amount: billing_catalog.LATE_CANCELLATION.
+    CANCELLATION: {"label": "Late cancellation",
+                   "blurb": "Charged when a confirmed date is cancelled inside 24 hours of the slot.", "recurring": False},
 }
 PURPOSES = tuple(FEES)
 
@@ -82,9 +59,12 @@ STATUSES = (PENDING, PAID, FAILED)
 
 
 def fee(purpose: str) -> dict[str, Any]:
+    """Label, blurb and the amount in whole rupees, read from billing_catalog."""
     if purpose not in FEES:
         raise ValueError(f"Unknown purpose {purpose!r}; expected one of {PURPOSES}")
-    return FEES[purpose]
+    import billing_catalog
+    paise = billing_catalog.LATE_CANCELLATION if purpose == CANCELLATION else billing_catalog.amount(PURPOSE_PRODUCT[purpose])
+    return {**FEES[purpose], "amount_inr": paise // 100}
 
 
 def amount_label(purpose: str) -> str:

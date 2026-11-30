@@ -156,8 +156,7 @@ for (const width of WIDTHS) {
       await page.goto('/?passwordFlow=1');
       await openCodeSignIn(page);
       await page.getByRole('button', {name: 'Send recovery code'}).click();
-      await page.getByLabel('Verification code').fill(PREVIEW_CODE);
-      await page.getByRole('button', {name: 'Sign in', exact: true}).click();
+      await page.getByLabel('Verification code').fill(PREVIEW_CODE);   // forms A2: submits itself at 6 digits
       await expect(page.getByRole('heading', {name: 'Set your password'})).toBeVisible();
       await expect(page.locator('#password-form input[name=password]')).toHaveAttribute('autocomplete', 'new-password');
       await page.locator('#password-form input[name=password]').fill('a new long passphrase');
@@ -270,10 +269,25 @@ for (const width of WIDTHS) {
     await shot(page, `80-exit-intro`, width);
     await page.locator('#exit-start').click();
     await sheet(page).getByRole('button', {name: 'End relationship'}).click();
+    // feat-exit (behaviour replaced): one-sided. Starting is the starter's acknowledgement; the partner
+    // has 72 hours to respond and cannot block it; then the 14-day cool-off starts on its own.
     await expect(page.getByRole('heading', {name: 'Ending your relationship'})).toBeVisible();
-    await page.getByRole('button', {name: 'I acknowledge the exit interview'}).click();
-    await page.getByLabel(/What would you like us to know/).fill('Private note for the team.');
-    await page.getByRole('button', {name: 'Send feedback'}).click();
+    await expect(page.getByRole('button', {name: 'I acknowledge the exit interview'})).toHaveCount(0);
+    await expect(page.locator('.exit-steps')).toContainText('3 days to respond');
+    await page.evaluate(() => { globalThis.__exitWindowPassed = true; });          // the partner's 72 hours pass
+    await page.evaluate(async () => {                                              // re-read the exit, as the app does on open
+      const {Session} = await import('/src/session.js');
+      const {previewTransport} = await import('/src/preview.js');
+      const screen = await import('/src/screens/exit.js');
+      const send = previewTransport();
+      await send('/api/v1/auth/password/login', 'POST', {destination: '+919876543210', password: 'x'});
+      const session = new Session(send, {read: async () => null, write: async () => {}, clear: async () => {}}, undefined, {cookieAuth: true});
+      await send('/api/v1/couples/couple-preview/exits', 'POST', {stage: 'relationship'});
+      const root = document.querySelector('main.container');
+      let data = await screen.load(session, {coupleId: 'couple-preview', exitId: 'couple-preview:exit', stage: 'relationship'});
+      const paint = () => { root.innerHTML = screen.render({data, safe: (v) => String(v ?? '').replace(/[&<>"']/g, ''), busy: false}); screen.bind(root, {session, data, params: data.params, patch: (n) => { data = n; paint(); }, refreshJourney: async () => {}, navigateTo: () => {}, run: async (fn) => { await fn(); paint(); }}); };
+      paint();
+    });
     await expect(page.locator('.exit-steps')).toContainText('Ends');
     await page.getByRole('button', {name: 'Return to matching'}).click();
     await expect(page.getByRole('alert')).toContainText('Cool-off in progress');   // the rule, in catalogue words

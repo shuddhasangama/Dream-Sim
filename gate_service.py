@@ -66,7 +66,9 @@ def state(conn,uid,lid,clock):
         'partner_answered':[k for k,v in answers[other].items() if v], 'report':report,
         'analysis':analysis,'reflection':reflection,
         'may_confirm':report['complete'] and reflection['may_commit'],
-        'my_prerequisites':mine,'partner_prerequisites_met':prerequisites(other)['met']}
+        'my_prerequisites':mine,'partner_prerequisites_met':prerequisites(other)['met'],
+        # payments-verify: relationship entry, Rs 999 each; the agreement opens when both have paid.
+        'payment':__import__('pay_service').status(conn,uid,'relationship_entry',lid)}
 
 
 def action(conn,uid,lid,action,body,clock,today):

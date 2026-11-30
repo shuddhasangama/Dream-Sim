@@ -1,6 +1,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
-const labels={overview:'Overview',users:'Users',sessions:'Sessions',checks:'Verification & errors',marketing:'Marketing',audit:'Access audit',activities:'Activity review',markets:'City readiness',waitlist:'Waitlist invites',problems:'Problem reports'};
+const labels={overview:'Overview',users:'Users',sessions:'Sessions',checks:'Verification & errors',marketing:'Marketing',audit:'Access audit',activities:'Activity review',markets:'City readiness',waitlist:'Waitlist invites',problems:'Problem reports',guru:'Guru',signzy:'Signzy pauses',payments:'Payments',resets:'Verification resets'};
+let payFilter={};
 let section='overview',page=1,query='',csrf='',busy=false,serial=0,cohort='',cohortLabel='',checkFilter=null,detailId=null,canViewUsers=false;
 function el(tag,text,cls){const node=document.createElement(tag);if(text!==undefined)node.textContent=text;if(cls)node.className=cls;return node;}
 function date(value){if(value===null||value===undefined||value==='')return '—';let d;if(typeof value==='number'||/^\d{10}(\.\d+)?$/.test(String(value)))d=new Date(Number(value)*1000);else d=new Date(value);if(Number.isNaN(d.valueOf()))return String(value);return new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',dateStyle:'medium',timeStyle:'short'}).format(d)+' IST';}
@@ -29,8 +30,63 @@ function renderWaitlist(data){const root=$('report');
  table('',data.invites.map(i=>({contact:i.contact,city:i.city,status:i.status,created_at:i.created_at,expires_at:i.expires_at,sent_at:i.sent_at,used_at:i.used_at})));
  for(const invite of data.invites.filter(i=>i.status==='pending')){const b=el('button',`Mark ${invite.contact} as sent`,'quiet');b.addEventListener('click',async()=>{b.disabled=true;try{await api('/api/waitlist/invites/sent',{method:'POST',body:JSON.stringify({invite_id:invite.invite_id})});await load();}catch(error){fail(error,b);}});root.append(b);}
  $('updated').textContent='Updated '+date(data.generated_at);$('pagination').hidden=true;}
+// guru-batch Part 5: "Test Guru AI" sends one fixed prompt with the server's own key and shows only the outcome.
+function renderGuru(data){const root=$('report');
+ root.append(el('p',`AI replies: ${data.ai_configured?'configured':'not configured'}${data.model?' · model '+data.model:''}`));
+ const button=el('button','Test Guru AI');const out=el('div',undefined,'card');out.hidden=true;
+ button.addEventListener('click',async()=>{button.disabled=true;out.hidden=false;out.replaceChildren(el('p','Testing…'));
+  try{const r=await api('/api/guru/test-ai',{method:'POST',body:'{}'});out.replaceChildren(el('h2',`Result: ${r.result}`),el('p',`Configured: ${r.configured?'yes':'no'} · Model: ${r.model||'not set'} · Latency: ${r.latency_ms===null?'—':r.latency_ms+' ms'}`));
+   if(r.detail)out.append(el('p',r.detail));if(r.reply)out.append(el('blockquote',r.reply));}
+  catch(error){out.replaceChildren(el('p',error.message));}finally{button.disabled=false;}});
+ root.append(button,out);table('Reply ratings (counts only, no text)',data.rows||[]);
+ $('updated').textContent='Updated '+date(data.generated_at);$('pagination').hidden=true;}
+// speed-verify add-on 5: Signzy pauses — error code, when it paused, how it resumes and the last automatic re-check.
+function renderSignzy(data){const root=$('report');const rows=data.rows||[];
+ root.append(el('p',`Authentication pauses re-check themselves after ${(data.backoff_minutes||[]).join(', ')} minutes (then hourly) and resume when the provider accepts the credentials. Billing and credit pauses need a manual resume.`));
+ if(!rows.length)root.append(el('p','No provider pauses recorded.'));
+ for(const r of rows){const card=el('div',undefined,'card');card.append(el('h2',`${r.active?'Paused':'Not paused'} · ${r.error_code}`),
+   el('p',`${r.environment} · ${r.operation==='*'?'all checks':r.operation} · paused ${date(r.paused_at)} · resume: ${r.resume}`),
+   el('p',`Re-checks: ${r.recheck_count} · last ${r.last_recheck_at?date(r.last_recheck_at):'—'}${r.active&&r.next_recheck_at?' · next '+date(r.next_recheck_at):''}`));
+  if(r.resume_reason)card.append(el('p','Resolved: '+r.resume_reason));root.append(card);}
+ $('updated').textContent='Updated '+date(data.generated_at);$('pagination').hidden=true;}
+// payments-verify A5: Admin › Payments — filters, refund with a reason (owner only, audited).
+function rupees(minor){return '₹'+(Number(minor||0)/100).toLocaleString('en-IN');}
+function renderPayments(data){const root=$('report');
+ root.append(el('p',data.test_mode?`Billing mode: ${data.mode} · Test payments (no real money moves).`:`Billing mode: ${data.mode}.`));
+ const form=el('form',undefined,'card filters');
+ for(const [key,options] of [['status',['','paid','refunded','pending','failed','cancelled','not_completed']],['product',['','verification','date_mechanics','relationship_entry','engagement_marriage','guru']],['mode',['','test','live','sandbox','live_pilot']]]){
+  const label=el('label',human(key));const select=el('select');select.name=key;for(const o of options){const opt=el('option',o?human(o):'All');opt.value=o;opt.selected=(payFilter[key]||'')===o;select.append(opt);}label.append(select);form.append(label);}
+ const apply=el('button','Filter');form.append(apply);form.addEventListener('submit',e=>{e.preventDefault();payFilter={};for(const s of form.querySelectorAll('select'))if(s.value)payFilter[s.name]=s.value;load();});root.append(form);
+ const abuse=Object.entries(data.abuse_24h||{}).filter(([,v])=>v.events);
+ root.append(el('p',abuse.length?'Last 24 hours: '+abuse.map(([k,v])=>`${human(k)} ${v.events} (${v.members} member${v.members===1?'':'s'})`).join(' · '):'Last 24 hours: no suspicious payment activity.'));
+ const totals=Object.entries(data.paid_totals||{});if(totals.length)root.append(el('p','Paid: '+totals.map(([k,v])=>human(k)+' '+rupees(v)).join(' · ')));
+ if(!(data.payments||[]).length){root.append(el('p','No payments to show.','empty'));}
+ for(const p of data.payments||[]){const card=el('div',undefined,'card');
+  card.append(el('h2',`${human(p.product)} · ${rupees(p.amount)}${p.test_payment?' · Test':''}`),el('p',`Member ${p.member} · ${p.status.replaceAll('_',' ')} · ${date(p.created_at)}${p.paid_until?' · paid until '+date(p.paid_until):''}${p.subscription_status?' · subscription '+p.subscription_status:''}`));
+  if(p.refund_reason)card.append(el('p','Refund reason: '+p.refund_reason));
+  if(p.can_refund){const reason=el('input');reason.placeholder='Reason for the refund';reason.maxLength=300;reason.setAttribute('aria-label','Reason for the refund');const b=el('button','Refund in full');
+   b.addEventListener('click',async()=>{if(reason.value.trim().length<5){fail(new Error('Give a reason of at least 5 characters.'));return;}if(!confirm(`Refund ${rupees(p.amount)} in full? The step it unlocked closes again.`))return;b.disabled=true;
+    try{await api('/api/payments/refund',{method:'POST',body:JSON.stringify({purchase_id:p.id,reason:reason.value.trim()})});await load();}catch(error){fail(error,b);}});card.append(reason,b);}
+  root.append(card);}
+ $('updated').textContent='Updated '+date(data.generated_at);$('pagination').hidden=true;}
+// payments-verify B6: "Reset this step" for verification stuck as outcome unknown / stalled.
+function renderResets(data){const root=$('report');
+ root.append(el('p','Check with the provider first that no result was produced and no charge completed. A reset only lets the member start this step again; nothing is sent to the provider.'));
+ if(!(data.rows||[]).length)root.append(el('p','No verification steps are stuck.','empty'));
+ for(const r of data.rows||[]){const card=el('div',undefined,'card');card.append(el('h2',`${r.label} · ${r.state}`),el('p',`Member ${r.user_id} · ${r.provider} · stuck ${r.age_hours===null?'—':r.age_hours+' h'}`));
+  const check=el('label','I checked with the provider: no result and no completed charge');const box=el('input');box.type='checkbox';check.prepend(box);
+  const reason=el('input');reason.placeholder='Reason (what the provider said)';reason.maxLength=300;reason.setAttribute('aria-label','Reason');const b=el('button','Reset this step');
+  b.addEventListener('click',async()=>{if(!box.checked||reason.value.trim().length<10){fail(new Error('Confirm the provider check and give a reason of at least 10 characters.'));return;}b.disabled=true;
+   try{await api('/api/verification/reset',{method:'POST',body:JSON.stringify({user_id:r.user_id,step:r.step,reason:reason.value.trim(),provider_checked:true})});await load();}catch(error){fail(error,b);}});
+  card.append(check,reason,b);root.append(card);}
+ table('Recent resets',(data.history||[]).map(h=>({user_id:h.user_id,step:h.step,previous_state:h.previous_state,reason:h.reason,by:h.actor,created_at:h.created_at})));
+ $('updated').textContent='Updated '+date(data.generated_at);$('pagination').hidden=true;}
 function render(data){const root=$('report');root.replaceChildren();
+ if(section==='signzy'){renderSignzy(data);return;}
+ if(section==='payments'){renderPayments(data);return;}
+ if(section==='resets'){renderResets(data);return;}
  if(section==='waitlist'&&data.invites){renderWaitlist(data);return;}
+ if(section==='guru'){renderGuru(data);return;}
  if(data.markets){
    root.append(el('p','Enable dates only after verification, payments, restaurant operations and support are ready. Pausing stops new allocations; existing dates continue.'));
    for(const item of data.markets){const card=el('form',undefined,'card');card.append(el('h2',item.name));
@@ -51,7 +107,7 @@ function render(data){const root=$('report');root.replaceChildren();
  if(data.metrics){const cards=el('div',undefined,'cards');for(const m of data.metrics){const c=el('div',undefined,'card');const number=el(m.filter&&m.value!==null?'button':'p',m.value===null?'Not recorded':Number(m.value).toLocaleString('en-IN'),'metric');if(number.tagName==='BUTTON'){number.type='button';number.setAttribute('aria-label','View '+m.label);number.addEventListener('click',()=>openCohort(m.filter,m.label));}c.append(el('p',m.label,'metric-label'),number,el('p',m.note,'note'));cards.append(c);}root.append(cards);}
  if(data.groups)table('Journey stages',data.groups);if(data.funnel)table('Recorded signup milestones',data.funnel);
  if(cohort||data.account||checkFilter){const back=el('button',data.account?'← Back to list':checkFilter?'← Back to verification counts':'← Back to overview','quiet');back.addEventListener('click',()=>{if(data.account){detailId=null;$('page-title').textContent=cohortLabel||labels[section];load();}else select(checkFilter?'checks':'overview');});root.prepend(back);}if(data.account)table('Account',data.account);if(data.account&&data.can_lock)lockControls(root,data.account[0]);if(data.lock_history&&data.lock_history.length)table('Lock history',data.lock_history);if(data.checks)table('Recent verification records',data.checks);
- if(data.rows)table('',data.rows);if(data.pauses)table('Active provider pauses',data.pauses);if(data.errors)table('Recent application errors',data.errors);
+ if(data.rows)table('',data.rows);if(data.stuck_by_step)table('Where members are in verification',data.stuck_by_step);if(data.stuck)table('Members still verifying (blocked first)',data.stuck.map(m=>({user:m.user_id,step:m.step,state:m.state,blocked_by:m.blocker||'—',waiting_days:m.days??'—'})));if(data.pauses)table('Active provider pauses',data.pauses);if(data.errors)table('Recent application errors',data.errors);
  if(data.cities)table('Registrations by city',data.cities);if(data.payments)table('Captured payments by mode',data.payments);
  if(data.unavailable)table('Integrations still needed',data.unavailable.map(x=>({metric:x,status:'Not connected'})));
  const notes=el('div',undefined,'notes');for(const note of data.notes||[])notes.append(el('p',note));root.append(notes);
@@ -62,7 +118,7 @@ async function detail(user_id){detailId=user_id;$('page-title').textContent='Use
 async function api(path,opts={}){const response=await fetch(path,{credentials:'same-origin',...opts,headers:{'Content-Type':'application/json',...(opts.method?{'X-CSRF-Token':csrf}:{}),...opts.headers}});let data;try{data=await response.json();}catch{data={error:'The dashboard service could not return this report.'};}if(!response.ok){if(response.status===401&&path!=='/api/login')showLogin();throw new Error(data.error||'Request failed.');}return data;}
 function showLogin(){$('workspace').hidden=true;$('login').hidden=false;$('report').replaceChildren();csrf='';}
 async function load(){const requestId=++serial;busy=true;$('refresh').disabled=true;$('report-error').hidden=true;$('report').setAttribute('aria-busy','true');
- try{const data=detailId?await api('/api/user-summary',{method:'POST',body:JSON.stringify({user_id:detailId})}):checkFilter?await api('/api/check-records?'+new URLSearchParams({...checkFilter,page})):section==='users'&&query?await api('/api/search/users',{method:'POST',body:JSON.stringify({q:query,page})}):await api('/api/reports/'+section+'?page='+page+(cohort?'&filter='+encodeURIComponent(cohort):''));if(requestId===serial)render(data);}
+ try{const data=detailId?await api('/api/user-summary',{method:'POST',body:JSON.stringify({user_id:detailId})}):checkFilter?await api('/api/check-records?'+new URLSearchParams({...checkFilter,page})):section==='users'&&query?await api('/api/search/users',{method:'POST',body:JSON.stringify({q:query,page})}):await api('/api/reports/'+section+'?page='+page+(cohort?'&filter='+encodeURIComponent(cohort):'')+(section==='payments'?'&'+new URLSearchParams(payFilter):''));if(requestId===serial)render(data);}
  catch(error){if(requestId===serial){$('report-error').textContent=error.message;$('report-error').hidden=false;$('report').replaceChildren();$('pagination').hidden=true;}}
  finally{if(requestId===serial){busy=false;$('refresh').disabled=false;$('report').setAttribute('aria-busy','false');}}
 }

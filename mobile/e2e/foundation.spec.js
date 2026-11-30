@@ -43,11 +43,9 @@ test('phone layout, wrong code, dashboard, and sign out without external calls',
   await openCodeSignIn(page);   // a code sign-in, so a wrong code can be tried
   await expect(page.getByRole('button',{name:'Send recovery code'})).toBeEnabled();
   await page.getByRole('button',{name:'Send recovery code'}).click();
-  await page.getByLabel('Verification code').fill('000000');
-  await page.getByRole('button',{name:'Sign in',exact:true}).click();
+  await page.getByLabel('Verification code').fill('000000');   // forms A2: a complete code submits itself
   await expect(page.locator('#notice')).toContainText('Preview code');
   await page.getByLabel('Verification code').fill('123456');
-  await page.getByRole('button',{name:'Sign in',exact:true}).click();
   await expect(page.getByRole('heading',{name:'Hi, Preview'})).toBeVisible();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
   await page.screenshot({path:'test-results/dashboard.png',fullPage:true});
@@ -65,8 +63,9 @@ test('phone layout, wrong code, dashboard, and sign out without external calls',
   await page.getByRole('button',{name:'Sign out'}).click();
   await page.getByRole('alertdialog').getByRole('button',{name:'Sign out'}).click();   // ui-ux 8: confirm sheet
   await expect(page.getByLabel('Phone number')).toBeVisible();
-  // Nothing about the member on the device: only the non-personal welcome-seen flag (ui-ux 2).
-  expect(await page.evaluate(()=>Object.keys(localStorage).filter(k=>k!=='dhashu.welcomeSeen'))).toEqual([]);
+  // Nothing about the member on the device: only non-personal UI flags (welcome slides seen,
+  // Guru intro seen, Guru tip hidden today). The Guru badge fingerprint is cleared at sign-out.
+  expect(await page.evaluate(()=>Object.keys(localStorage).filter(k=>!['dhashu.welcomeSeen','dhashu.guruIntroSeen','dhashu.guruTipHidden'].includes(k)))).toEqual([]);
   expect(errors).toEqual([]);expect(external).toEqual([]);
 });
 

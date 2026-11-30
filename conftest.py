@@ -28,6 +28,10 @@ import pytest
 # their own fixture; startup tests clear these values in child processes.
 os.environ.setdefault("SECRET_KEY", "local-test-only-secret-key-at-least-32-characters")
 os.environ["AUTH_ENABLED"] = "1"
+# speed-verify: the REACH pool cache is per process; every test gets a fresh database with the
+# same member ids, so the suite runs uncached (exactly the previous behaviour). test_speed_server.py
+# switches it on to test the cache itself.
+os.environ.setdefault("DHASHU_REACH_CACHE_SECONDS", "0")
 os.environ["AUTH_PUBLIC_ORIGIN"] = "https://localhost"
 # MSG91 is the primary OTP provider (auth_delivery.configured); synthetic,
 # non-credential placeholders so secure startup passes. Nothing is ever sent:
@@ -103,3 +107,15 @@ def _no_otp_response_padding(monkeypatch):
     accounts. The suite turns the padding off for speed; test_sec_session.py
     turns it back on to test it."""
     monkeypatch.setenv('DHASHU_OTP_MIN_RESPONSE_MS', '0')
+
+
+@pytest.fixture(autouse=True)
+def _fresh_read_budgets():
+    """security Part 4: the in-memory read counters (rate_budgets.READS) start empty for every
+    test, as they do for every new server process; write counters live in each test's database."""
+    try:
+        import rate_budgets
+        rate_budgets.reset()
+    except Exception:   # noqa: BLE001 - a test that never imports the app
+        pass
+    yield

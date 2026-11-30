@@ -555,6 +555,9 @@ def inject_globals():
         "session_user": user,
         "brand_name": brand.NAME,
         "support_email": brand.SUPPORT_EMAIL,
+        # payments-verify A6: Terms/Privacy link slots, shown only when configured.
+        "terms_url": os.environ.get("DHASHU_TERMS_URL", "") if os.environ.get("DHASHU_TERMS_URL", "").startswith("https://") else "",
+        "privacy_url": os.environ.get("DHASHU_PRIVACY_URL", "") if os.environ.get("DHASHU_PRIVACY_URL", "").startswith("https://") else "",
         "bottom_tabs": _bottom_tabs(reached, request.endpoint) if user else [],
         "session_user_name": own_display_name(user["user_id"], user["gender"]) if user else None,
         "week_number": get_week_number(),
@@ -1047,12 +1050,31 @@ def reach_pool(user: dict) -> tuple[list[dict], bool]:
 def _reach_everyone(user: dict) -> list[dict]:
     """Everyone REACH could ever count for this member, before the visibility rule."""
     import account_deletion   # feat-delete: a member who asked to be deleted is never shown
-    hidden = account_deletion.hidden_ids(get_db())
-    everyone = [u for u in load_pool() if u.get("gender") and u.get("city") and u.get("visions") and u.get("journey_state") in ("onboarding", "dating") and u["user_id"] not in hidden]
+    hidden = account_deletion.hidden_ids(get_db())   # always fresh: never served from the cache below
+    return [u for u in _reach_candidates(user) if u["user_id"] not in hidden]
+
+
+def _reach_candidates(user: dict) -> list[dict]:
+    """speed-verify: the expensive part (every member, then the discovery rules), kept a few
+    seconds per member in reach_cache (same result, see reach_cache.py). The discovery
+    rules use one batched lookup instead of ~7 queries per candidate (N+1)."""
+    import reach_cache
+    key = reach_cache.fingerprint(user)
+    cached = reach_cache.get(user["user_id"], key)
+    if cached is not None:
+        return list(cached)
+    everyone = [u for u in load_pool() if u.get("gender") and u.get("city") and u.get("visions") and u.get("journey_state") in ("onboarding", "dating")]
     if __import__("discovery").enabled():
         import discovery
-        everyone=[u for u in everyone if discovery.market(get_db(),u["city"])["discovery"] and not discovery.excluded(get_db(),user["user_id"],u["user_id"])]
-    return everyone
+        markets = {}
+        def market_open(city):
+            if city not in markets:
+                markets[city] = discovery.market(get_db(), city)["discovery"]
+            return markets[city]
+        excluded = discovery.excluded_ids(get_db(), user["user_id"])
+        everyone = [u for u in everyone if market_open(u["city"]) and u["user_id"] not in excluded]
+    reach_cache.put(user["user_id"], key, everyone)
+    return list(everyone)
 
 
 def zero_reason(user: dict, pool: list[dict], counts: dict, counting_unverified: bool, filters: list[dict]) -> dict | None:
@@ -4967,6 +4989,8 @@ auth.register_auth(app, get_db)
 local_harness.register(app, get_db)
 import billing_api
 billing_api.register_web(app, get_db, current_user)
+import pay_api
+pay_api.register_web(app, get_db)
 import waitlist_api
 waitlist_api.register(app, get_db)
 import signzy_digilocker_callback
@@ -4979,6 +5003,8 @@ restaurant_web.register(app, get_db, current_user, login_required)
 
 # sec-peruser: per-member write limits (abuse_guard), registered after sign-in.
 abuse_guard.register_member_limits(app, current_user=current_user, get_db=get_db)
+import rate_budgets   # security Part 4: per-route budgets (member id or trusted client IP)
+rate_budgets.register(app, current_user=current_user, get_db=get_db)
 
 register_api(
     app, current_user=current_user, reach_locked=reach_locked,

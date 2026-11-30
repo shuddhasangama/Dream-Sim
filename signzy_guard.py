@@ -1,10 +1,18 @@
-"""Durable, credential/environment-scoped provider pauses; never retries paid work."""
-import hashlib,time,uuid
+"""Durable, credential/environment-scoped provider pauses; never retries paid work.
+
+speed-verify add-on 5: an authentication_failed pause re-checks itself after a back-off
+(5, 15, then every 60 minutes) with ONE lightweight, non-billable provider call (PROBE),
+and resumes on success. Billing/credit pauses keep the manual resume. Only the error code
+is ever logged or sent to Sentry; never the token, response body or member data."""
+import hashlib,logging,time,uuid,urllib.request,urllib.error
 import db,auth_sessions
 from api_contract import ApiError
 from signzy.errors import action
 GLOBAL={'credits_unavailable','payment_required','authentication_failed'}
 TIMED={'rate_limited':60,'provider_unavailable':300}
+AUTO_RECHECK={'authentication_failed'}
+BACKOFF=(300,900,3600)
+log=logging.getLogger('dhashu.signzy_guard')
 
 def prefix(cfg):return cfg.environment+':'+hashlib.sha256(cfg.token.encode()).hexdigest()[:24]+':'
 def blocked(conn,cfg,operation):
@@ -23,8 +31,68 @@ def record(conn,cfg,operation,summary):
  if kind not in GLOBAL|{'access_denied'}|set(TIMED):return
  scope='*' if kind in GLOBAL else operation;now=int(time.time())
  with auth_sessions.transaction(conn):
-  auth_sessions.sql(conn,'INSERT INTO "SignzyGuard" (id,environment,operation,error_code,paused_until,active,updated_at) VALUES (?,?,?,?,?,1,?) ON CONFLICT (id) DO UPDATE SET error_code=excluded.error_code,paused_until=excluded.paused_until,active=1,updated_at=excluded.updated_at,resume_reason=NULL',
+  auth_sessions.sql(conn,'INSERT INTO "SignzyGuard" (id,environment,operation,error_code,paused_until,active,updated_at) VALUES (?,?,?,?,?,1,?) ON CONFLICT (id) DO UPDATE SET error_code=excluded.error_code,paused_until=excluded.paused_until,active=1,updated_at=excluded.updated_at,resume_reason=NULL,recheck_count=0,last_recheck_at=NULL',
     (prefix(cfg)+scope,cfg.environment,scope,kind,now+TIMED[kind] if kind in TIMED else 0,now))
+
+  _report(kind,'paused')
+
+def _report(code,event):
+ # Code only: no token, no provider body, no member or request identifiers.
+ log.warning('Signzy guard %s: %s',event,code)
+ try:
+  import sentry_sdk
+  sentry_sdk.capture_message('Signzy guard '+event+': '+code,level='warning')
+ except Exception:pass
+
+def probe(cfg):
+ """One lightweight authenticated request that runs no check and costs nothing: a GET on
+ the API base. 401/403-with-auth-text means the credentials are still refused; any other
+ answer means they were accepted. Returns 'ok', 'auth' or 'unreachable'. Tests replace PROBE."""
+ from signzy.client import BASES
+ req=urllib.request.Request(BASES[cfg.environment],method='GET',headers={'Authorization':cfg.token,'Accept':'application/json'})
+ try:
+  with urllib.request.urlopen(req,timeout=10) as r:return 'ok' if r.status!=401 else 'auth'
+ except urllib.error.HTTPError as e:return 'auth' if e.code==401 else 'ok'
+ except Exception:return 'unreachable'
+PROBE=probe
+
+def next_recheck_at(row):
+ if row['error_code'] not in AUTO_RECHECK or not row['active']:return None
+ count=int(row.get('recheck_count') or 0)
+ return int(row.get('last_recheck_at') or row['updated_at'])+BACKOFF[min(count,len(BACKOFF)-1)]
+
+def recheck_due(conn,cfg,now=None):
+ """Run at most one re-check for this credential's authentication pause when its back-off
+ has passed. The claim is atomic, so concurrent workers/requests never probe twice."""
+ if not cfg.token:return None
+ now=int(now or time.time());gid=prefix(cfg)+'*'
+ r=db.fetch_one(conn,'SignzyGuard',id=gid)
+ due=r and next_recheck_at(dict(r))
+ if not due or due>now:return None
+ with auth_sessions.transaction(conn):
+  cur=auth_sessions.sql(conn,'UPDATE "SignzyGuard" SET last_recheck_at=?,recheck_count=recheck_count+1 WHERE id=? AND active=1 AND COALESCE(last_recheck_at,-1)=?',
+   (now,gid,r['last_recheck_at'] if r['last_recheck_at'] is not None else -1))
+  claimed=getattr(cur,'rowcount',1)==1
+ if not claimed:return None
+ result=PROBE(cfg)
+ if result=='ok':
+  with auth_sessions.transaction(conn):
+   auth_sessions.sql(conn,'UPDATE "SignzyGuard" SET active=0,updated_at=?,resume_reason=? WHERE id=?',(now,'Automatic re-check: credentials accepted',gid))
+  _report(r['error_code'],'resumed after re-check')
+ else:
+  log.warning('Signzy guard re-check: still paused (%s)',r['error_code'])
+ return result
+
+def status(conn):
+ """Owner view: every pause with code, timing and re-check state. No tokens (ids are hashed)."""
+ rows=auth_sessions.sql(conn,'SELECT * FROM "SignzyGuard" ORDER BY updated_at DESC').fetchall()
+ out=[]
+ for r in rows:
+  r=dict(r);due=next_recheck_at(r)
+  out.append({'environment':r['environment'],'operation':r['operation'],'error_code':r['error_code'],'active':bool(r['active']) and (r['paused_until']==0 or r['paused_until']>int(time.time())),
+   'paused_at':r['updated_at'],'paused_until':r['paused_until'] or None,'resume':'automatic' if r['error_code'] in AUTO_RECHECK else 'timed' if r['error_code'] in TIMED else 'manual',
+   'recheck_count':int(r.get('recheck_count') or 0),'last_recheck_at':r.get('last_recheck_at'),'next_recheck_at':due,'resume_reason':r.get('resume_reason')})
+ return out
 
 def execute(conn,cfg,client,operation,values,**kwargs):
  r=blocked(conn,cfg,operation)

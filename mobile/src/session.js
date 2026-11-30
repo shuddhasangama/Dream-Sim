@@ -272,7 +272,10 @@ export class Session {
     for (let attempt = 0; ; attempt++) {
       try { return await this.authed(path, 'GET'); }
       catch (e) {
-        const retryable = (e?.status === 0 && (e.code === 'network' || e.code === 'timeout')) || [502, 503, 504].includes(e?.status);
+        // speed-verify: a 503 that names a configuration state (auth_unavailable, guru_disabled…)
+        // answers the same every time; retrying it only made screens wait 2.3 s for nothing.
+        const busy503 = e?.status === 503 && (!e.code || ['service_busy', 'maintenance', 'not_ready'].includes(e.code));
+        const retryable = (e?.status === 0 && (e.code === 'network' || e.code === 'timeout')) || [502, 504].includes(e?.status) || busy503;
         if (!retryable || attempt >= this.getRetryMs.length) throw e;
         await this.sleep(this.getRetryMs[attempt]);
       }

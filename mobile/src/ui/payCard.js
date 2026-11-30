@@ -1,0 +1,43 @@
+// payments-verify: the one pay card every paid step shows (Verification, Plan your date,
+// Enter relationship, Engaged/Married, Guru). Price and wording come from the server.
+// One action: open the pay screen. The card never unlocks anything by itself.
+import {money} from '../payments.js';
+
+export function policyLinks(links, safe) {
+  if (!links) return '';
+  const items = [`<a href="#" data-policy="refund">Refund &amp; cancellation policy</a>`];
+  if (links.terms) items.push(`<a href="${safe(links.terms)}" target="_blank" rel="noopener">Terms</a>`);
+  if (links.privacy) items.push(`<a href="${safe(links.privacy)}" target="_blank" rel="noopener">Privacy</a>`);
+  return `<p class="pay-links hint">${items.join(' · ')}</p>`;
+}
+
+export function testLabel(offer, safe) {
+  return offer?.test_payment ? `<span class="pay-chip" role="note">${safe('Test payment')}</span>` : '';
+}
+
+const STATUS = {
+  paid: ['done', '✓ Paid'], already_paid: ['done', '✓ Paid'], waiting_for_match: ['wait', 'Waiting for your match'],
+  pending: ['wait', 'Confirming payment'], failed: ['attention', 'Payment did not go through'], cancelled: ['wait', 'Payment cancelled'],
+};
+
+export function render(offer, safe, {id = 'pay-card', title, busy = false} = {}) {
+  if (!offer || offer.state === 'not_required') return '';
+  const price = money(offer.amount, offer.currency) + (offer.recurring ? ' / month' : '');
+  const [tone, label] = STATUS[offer.state] || [];
+  const unavailable = offer.state === 'unavailable';
+  const action = ['paid', 'already_paid', 'pending'].includes(offer.state) || unavailable ? '' :
+    `<button type="button" class="primary pay-open" data-pay="${safe(offer.product)}" ${busy ? 'disabled' : ''}>${offer.state === 'waiting_for_match' ? 'See payment' : offer.state === 'failed' || offer.state === 'cancelled' ? 'Try again' : 'Pay ' + safe(price)}</button>`;
+  const partner = offer.both_pay && offer.state === 'not_paid' && offer.partner_paid ? '<p class="hint" role="status">Your match has paid their share. Pay yours to open this step.</p>' : '';
+  return `<section class="card pay-card" id="${safe(id)}" aria-labelledby="${safe(id)}-title">
+    <div class="pay-card-head"><h2 id="${safe(id)}-title">${safe(title || offer.label)}</h2>${testLabel(offer, safe)}</div>
+    ${label ? `<p class="pay-state is-${tone}" role="status">${safe(label)}</p>` : ''}
+    <p class="pay-price">${safe(price)}${offer.both_pay ? ' <span class="hint">each</span>' : ''}</p>
+    <p>${safe(unavailable ? 'Payments are not open yet. We will show this here as soon as it opens.' : offer.unlocks)}</p>
+    ${partner}${action}${policyLinks(offer.links, safe)}</section>`;
+}
+
+// open(product): navigate to the pay screen; openPolicy(): the refund policy page.
+export function bind(root, {open, openPolicy}) {
+  root.querySelectorAll?.('.pay-open').forEach((b) => b.addEventListener('click', () => open(b.dataset.pay)));
+  root.querySelectorAll?.('[data-policy="refund"]').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); openPolicy?.(); }));
+}

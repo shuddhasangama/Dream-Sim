@@ -2,11 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { render, load, bind, processing, canAutoRefresh } from '../src/screens/verification.js';
 const safe = v=>String(v??'').replaceAll('<','&lt;').replaceAll('>','&gt;');
-test('verification labels sandbox and separates unavailable from mismatch',()=>{
+test('verification shows no developer text and explains an unavailable check plainly',()=>{
+  // payments-verify B2 (behaviour replaced): "Sandbox testing" was developer text; the unified
+  // status label plus a plain sentence replaces the "Check unavailable" badge.
   const html=render({safe,data:{enabled:true,environment:'preproduction',checks:{pan_simple:'Name and DOB'},
     consent_text:'Consent',results:[{operation:'individual_search',environment:'preproduction',state:'unavailable',message:'<private>'}]}});
-  assert.match(html,/Sandbox testing/);
-  assert.match(html,/Check unavailable/);
+  assert.doesNotMatch(html,/Sandbox|Overall account approval is separate/);
+  assert.match(html,/This check could not run right now/);
+  assert.match(html,/In progress ⏳/);
   assert.ok(!html.includes('<private>'));
   assert.match(html,/Verification checklist/);
   assert.doesNotMatch(html,/bgv-form|name="address"/);
@@ -23,14 +26,17 @@ test('verification reads only own status and binds with root/context signature',
 
 test('compact checklist uses received identity, flags age difference and never invents clearance',()=>{
   const html=render({safe,data:{enabled:true,environment:'preproduction',bundle:{declared_age:34,consented:true,pan_state:'not_shared'},digilocker:{session:{state:'complete',identity:{name:'<private>',age:42,dob:'1984-01-01',document_address:'<address>'}}},results:[{operation:'fir_result',environment:'preproduction',state:'needs_review',message:'Review needed'}]}});
-  assert.match(html,/Review age/);assert.match(html,/profile says 34/);assert.match(html,/PAN required:/);
+  // payments-verify B2/B3 (labels replaced): one status set; age shown as "Age · Verified from Aadhaar", never the DOB.
+  assert.match(html,/Needs attention ⚠/);assert.match(html,/profile says 34/);assert.match(html,/PAN required:/);
+  assert.match(html,/42 · Verified from Aadhaar/);assert.doesNotMatch(html,/1984-01-01/);
   assert.doesNotMatch(html,/<private>|<address>|None found|Live face match/);
-  assert.match(html,/Setup needed/);assert.match(html,/View document details/);
+  assert.match(html,/To do/);assert.match(html,/View document details/);
 });
 
 test('exact zero results show Verified and historical employer shows History found',()=>{
   const html=render({safe,data:{enabled:true,environment:'preproduction',bundle:{consented:true,employer_declared:true},results:[{operation:'current_employer',environment:'preproduction',state:'history_available',message:'Last recorded employer: Synthetic Ltd (2021 to 2022). Current employment is not established.'},{operation:'individual_result',environment:'preproduction',state:'verified',message:'Verified: completed exact search returned zero cases.'},{operation:'fir_result',environment:'preproduction',state:'verified',message:'Verified: completed exact search returned zero cases.'}]}});
-  assert.match(html,/History found/);assert.match(html,/Last recorded employer/);assert.equal((html.match(/bgv-badge good">Verified/g)||[]).length,2);
+  // payments-verify B2 (labels replaced): "History found" becomes a plain sentence; verified checks show Done ✓.
+  assert.match(html,/We found an earlier employment record/);assert.match(html,/Last recorded employer/);const checklist=html.slice(html.indexOf('aria-label="Verification checklist"'));assert.equal((checklist.slice(0,checklist.indexOf('</section>')).match(/bgv-badge good">Done ✓/g)||[]).length,2);
   assert.doesNotMatch(html,/Final BGV review is pending/);
 });
 
@@ -76,4 +82,28 @@ test('live face unlocks avatar while court work continues, in order',()=>{
  const locked=render({safe,data:{...base,face:{operation:'liveness_secure',state:'not_started'}}});
  assert.match(locked,/Complete live face verification first/);
  assert.doesNotMatch(locked,/id="avatar-generate"/);
+});
+
+test('payments-verify B1: one stepper, five steps in order, one status each, locked until the previous step',()=>{
+  const html=render({safe,data:{enabled:true,payment:{required:true,can_begin:false,flow:'checkout',state:'not_paid',amount:199900,currency:'INR',label:'Verification',unlocks:'Opens DigiLocker',test_payment:true,links:{refund_policy:'/refund-policy'}},results:[]}});
+  const names=[...html.matchAll(/class="verify-step-name">([^<]+)</g)].map(m=>m[1].trim());
+  assert.deepEqual(names,['Payment','DigiLocker (Aadhaar + PAN)','Live face check','Avatar','Background checks']);
+  assert.equal((html.match(/Locked 🔒/g)||[]).length>=4,true);
+  assert.match(html,/Test payment/);assert.match(html,/Pay ₹1,999/);
+  assert.doesNotMatch(html,/(\d)\. \./);                     // no "4. 4." double numbering
+  assert.doesNotMatch(html,/[3-6]\. (Live face|Your avatar|Background|Final)/);
+});
+test('payments-verify B2: PAN pending and an uncertain outcome get plain sentences',()=>{
+  const html=render({safe,data:{enabled:true,bundle:{consented:true,pan_state:'pending'},digilocker:{session:{state:'complete',identity:{name:'T',age:30}}},results:[{operation:'fir_result',state:'outcome_unknown',message:'x'}]}});
+  assert.match(html,/fetching your PAN from DigiLocker/);
+  assert.match(html,/double-checking this with our partner. You don't need to do anything/);
+});
+test('payments-verify B4: back from DigiLocker retrieves once, only for an open link',async()=>{
+  const {retrieveOnReturn}=await import('../src/screens/verification.js');
+  const calls=[];const session={post:async(p,b)=>{calls.push([p,b]);return {};}};
+  assert.equal(await retrieveOnReturn(session,{session:{id:'s1',state:'awaiting_consent',consent_url:'https://api.digitallocker.gov.in/x'}}),true);
+  assert.deepEqual(calls,[['/api/v1/verification/digilocker/sessions/s1/complete',{consent_completed:true}]]);
+  assert.equal(await retrieveOnReturn(session,{session:{id:'s1',state:'complete'}}),false);
+  assert.equal(await retrieveOnReturn(session,{session:{id:'s1',state:'awaiting_consent'}}),false);   // already retrieved once
+  assert.equal(calls.length,1);
 });

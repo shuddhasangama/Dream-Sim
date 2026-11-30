@@ -7,6 +7,7 @@ export const ROUTES = {
   home: 'dashboard', dashboard: 'dashboard', reach: 'reach', week: 'week', guru: 'guru',
   verify: 'verify', verification: 'verify', settings: 'settings',
   vision: 'vision', stats: 'stats', chemistry: 'chemistry',
+  plan: 'plan',   // forms C14: a date reminder opens the date plan
 };
 const CODE = /^[A-Za-z0-9-]{5,20}$/;
 
@@ -20,6 +21,15 @@ export function parse(url) {
   const [first, second] = parts;
   if (!first) return {kind: 'screen', key: 'dashboard'};
   if (first.toLowerCase() === 'invite') return second && CODE.test(second) ? {kind: 'invite', code: second.toUpperCase()} : null;
+  // payments-verify: dhashu://pay/return?purchase=<id> (back from the hosted checkout) and
+  // dhashu://verify/digilocker (back from DigiLocker). Only the fixed shapes are accepted;
+  // the purchase id is a 32-hex value, and nothing in the link is trusted as a result.
+  if (first.toLowerCase() === 'pay') {
+    if (second !== 'return') return null;
+    const purchase = u.searchParams.get('purchase') || '';
+    return {kind: 'pay-return', purchase: /^[a-f0-9]{32}$/.test(purchase) ? purchase : null};
+  }
+  if (['verify', 'verification'].includes(first.toLowerCase()) && second === 'digilocker') return {kind: 'digilocker-return'};
   const key = ROUTES[first.toLowerCase()];
   return key ? {kind: 'screen', key} : null;
 }
@@ -31,6 +41,7 @@ export function parse(url) {
 //   signed in  + invite  -> nothing to redeem: tell the member ('already-member')
 export function decide(route, signedIn) {
   if (!route) return 'ignore';
+  if (route.kind === 'pay-return' || route.kind === 'digilocker-return') return signedIn ? 'return' : 'defer';
   if (route.kind === 'invite') return signedIn ? 'already-member' : 'signup';
   return signedIn ? 'open' : 'defer';
 }

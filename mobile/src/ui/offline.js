@@ -12,7 +12,7 @@ export function isOfflineError(e) {
 export function createLastGood() {
   const store = new Map();
   return {
-    remember(key, data) { if (key && data) store.set(key, data); },
+    remember(key, data) { if (!key) return; if (data) store.set(key, data); else store.delete(key); },
     get(key) { return store.get(key) || null; },
     has(key) { return store.has(key); },
     clear() { store.clear(); },     // sign-out: nothing from this member survives

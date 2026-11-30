@@ -10,7 +10,7 @@ export function previewTransport() {
   let workPreferences={categories:[],include_undisclosed:true,verified_only:false,max_age_days:0};
   let workIgnored=false;
   let exitState=null;
-  let notificationPrefs={matches:true,dates:true,partner:true,verification:true,news:false}, reportsSent=0;
+  let notificationPrefs={matches:true,dates:true,partner:true,verification:true,guru_billing:true,news:false}, reportsSent=0;
 
   let reach = {
     counts: { mutual_open: 1, fits_user_filters: 6, no_realistic_matches: false },
@@ -327,6 +327,29 @@ export function previewTransport() {
       if(extra?.['If-None-Match']===etag)return {status:304,data:null,headers:{ETag:etag}};
       return {...ok(lists[name]),headers:{ETag:etag}};
     }
+    // payments-verify: preview payments (no gateway). window.__payPreview[product] sets the state a
+    // test wants to see; an order opens nothing real. Prices mirror billing_catalog.py.
+    if(path.startsWith('/api/v1/payments/')){
+      const prices={verification:199900,date_mechanics:99900,relationship_entry:99900,engagement_marriage:199900,guru:19900};
+      const labels={verification:'Verification',date_mechanics:'Date mechanics',relationship_entry:'Relationship entry',engagement_marriage:'Engagement + Marriage',guru:'Guru'};
+      const store=globalThis.__payPreview||(globalThis.__payPreview={});
+      const offer=(product,extra={})=>({product,label:labels[product],amount:prices[product],currency:'INR',recurring:product==='guru',period:product==='guru'?'month':null,
+        both_pay:['date_mechanics','relationship_entry','engagement_marriage'].includes(product),test_payment:true,mode:'test',
+        unlocks:'Preview only: opens this step once confirmed.',links:{refund_policy:'/refund-policy'},state:store[product]||'not_paid',purchase_id:'a'.repeat(32),partner_paid:false,...extra});
+      const m=path.match(/^\/api\/v1\/payments\/offer\/([a-z_]+)/);
+      if(m&&method==='GET')return prices[m[1]]?ok(offer(m[1])):err('Unknown product.',400);
+      if(path==='/api/v1/payments/orders'&&method==='POST'){
+        if(!prices[body?.product])return err('Unknown product.',400);
+        if(['paid','already_paid'].includes(store[body.product]))return ok(offer(body.product,{state:'already_paid'}));
+        return ok(offer(body.product,{state:'checkout',checkout_path:'/pay/checkout/preview-token-'+'b'.repeat(24),checkout:{key:'rzp_test_preview'}}));
+      }
+      if(/\/refresh$|\/outcome$/.test(path)){const product=Object.keys(store).find(k=>store[k])||'verification';return ok(offer(product));}
+      if(path==='/api/v1/payments/history')return ok({payments:(globalThis.__payHistory||[]),guru:globalThis.__guruAccess||{required:false,state:'open',locked:false},links:{refund_policy:'/refund-policy'}});
+      if(path.startsWith('/api/v1/payments/receipts/'))return ok({receipt_number:'DS-AAAAAAAAAA',label:'Verification',amount:199900,currency:'INR',paid_at:1796000000,status:'paid',status_label:'Paid',payment_reference:'pay_preview',test_payment:true,tax_invoice:false,note:'Payment receipt. Not a tax invoice.',links:{refund_policy:'/refund-policy'}});
+      if(path==='/api/v1/payments/guru/cancel'){globalThis.__guruAccess={...(globalThis.__guruAccess||{}),state:'cancelled_active',cancel_requested:true};return ok(globalThis.__guruAccess);}
+      if(path==='/api/v1/payments/guru')return ok(globalThis.__guruAccess||{required:false,state:'open',locked:false});
+      return err('Not found.',404);
+    }
     if(path==='/api/v1/verification/payment')return ok({required:false,enabled:false,can_begin:true});
     if (path === '/api/v1/profile/avatar') {if(method==='DELETE')avatarPreview={...avatarPreview,state:'deleted',can_capture:false,options:[],avatar:{}};return ok(avatarPreview);}
     if (path === '/api/v1/profile/avatar/selfie') {if(!avatarPreview.can_capture)return err('One run only.',409);avatarPreview={...avatarPreview,state:'draft',can_generate:true};return ok(avatarPreview);}
@@ -350,11 +373,15 @@ export function previewTransport() {
     // e2e-flow A.3: relationship exit (same shapes and order rules as relationship_service.py).
     if (active && path.includes('/exits')) {
       const now = Math.floor(Date.now() / 1000);
-      if (method === 'POST' && path.endsWith('/exits')) exitState = exitState || {id: 'couple-preview:exit', status: 'interview', stage_at_exit: body?.stage || 'relationship', cooloff_ends: null, my_feedback: null, my_interview_complete: false, my_reentry_complete: false};
+      // feat-exit: the starter's view of a one-sided exit. globalThis.__exitWindowPassed ends the
+      // partner's 72-hour window (what real time does), which starts the 14-day cool-off.
+      if (method === 'POST' && path.endsWith('/exits')) exitState = exitState || {id: 'couple-preview:exit', status: 'interview', stage_at_exit: body?.stage || 'relationship', cooloff_ends: null,
+        my_feedback: null, my_interview_complete: true, my_reentry_complete: false, started_by_me: true, input_open: true, partner_hours: 72,
+        partner_deadline: new Date((now + 72 * 3600) * 1000).toISOString(), my_reason: body?.reason || null, my_reason_label: body?.reason ? 'The timing is not right for me' : null, reasons: []};
       else if (!exitState) return err('Exit not found.', 404);
-      else if (path.endsWith('/interview')) exitState = {...exitState, my_interview_complete: true, status: 'feedback', cooloff_ends: now + 30 * 86400};
-      else if (path.endsWith('/feedback')) { if (!exitState.my_interview_complete) return {status: 409, data: {data: null, error: {code: 'exit_state', message: 'Both interview acknowledgements are required first.'}}}; exitState = {...exitState, my_feedback: body?.declined ? '' : String(body?.text || '')}; }
+      else if (path.endsWith('/feedback')) { if (exitState.status !== 'feedback') return {status: 409, data: {data: null, error: {code: 'exit_state', message: 'Both interview acknowledgements are required first.'}}}; exitState = {...exitState, my_feedback: body?.declined ? '' : String(body?.text || '')}; }
       else if (path.endsWith('/reentry')) return {status: 409, data: {data: null, error: {code: 'cooloff_active', message: 'Wait until the recorded cool-off ends.'}}};
+      if (globalThis.__exitWindowPassed && ['interview', 'feedback'].includes(exitState.status)) exitState = {...exitState, status: 'cooloff', input_open: false, cooloff_ends: new Date((now + 14 * 86400) * 1000).toISOString().slice(0, 10)};
       return ok(exitState);
     }
     if (path.endsWith('/auth/logout') || path.endsWith('/auth/logout-all')) { active=false; return ok({logged_out:true}); }

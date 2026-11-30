@@ -151,3 +151,8 @@ def register(api,get_db):
   import liveness_secure_service as hosted
   uid=actor();body=json_object(required={'session_id'})
   hosted.queue_get(get_db(),uid,body['session_id']);return jsonify(hosted.view(get_db(),uid))
+ @api.post('/profile/liveness/retry')
+ def hosted_face_retry():
+  # payments-verify B5: after "did not match", up to 3 new captures per day, tips first.
+  import liveness_secure_service as hosted
+  uid=actor();hosted.retry(get_db(),uid,json_object(required={'consent','consent_version','tips_read'}));return jsonify(hosted.view(get_db(),uid))

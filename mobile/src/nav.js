@@ -19,7 +19,7 @@ export const SURFACE_LABELS = {
   boundaries: 'Boundaries', debrief: 'Debrief', ceremony: 'Ceremony', identity: 'Identity check',
   after_date: 'After the date', expectations: 'Expectations', escalations: 'Sharing',
   next_level: 'Next level', gate: 'Relationship gate', vibes: 'Vibes', road: 'ROAD',
-  settings: 'Settings', report: 'Report a problem', exit: 'End the relationship',
+  settings: 'Settings', report: 'Report a problem', exit: 'End the relationship', pay: 'Payment', payments: 'Payments',
 };
 // round3-fixes-spec.md §2: the standalone Stats screen/tab is gone — the
 // Dashboard shows and edits stats inline, and REACH links into the same
@@ -71,6 +71,7 @@ export function createNav(onChange) {
   return {
     get current() { return stack[stack.length - 1]; },
     get depth() { return stack.length; },
+    peekBelow() { return stack[stack.length - 2] || null; },   // the screen Back returns to
     push(key, params) {
       stack.push(params ? { key, params } : { key });
       onChange();
@@ -98,12 +99,42 @@ export async function wireHardwareBack(native, nav, onExitAttempt) {
   });
 }
 
-// Inputs must not be obscured by the on-screen keyboard (§1). A short delay
-// lets the keyboard's own show animation finish before we scroll.
-export function wireKeyboardScroll() {
-  document.addEventListener('focusin', (e) => {
-    if (e.target.matches('input,textarea,select')) {
-      setTimeout(() => e.target.scrollIntoView({ block: 'center', behavior: 'smooth' }), 300);
-    }
+// Inputs must not be obscured by the on-screen keyboard (§1), and (speed-verify Part C)
+// neither must the form's main button: when the field and its button fit above the
+// keyboard together, both are shown; otherwise the field is centred. While the keyboard is
+// open the floating tab bar steps aside (body.keyboard-open) so it never covers a button.
+// bug-safearea: what to bring into view when the keyboard opens. The field and its form's
+// main button when both fit between the sticky header and the keyboard; otherwise the field.
+export function keyboardTarget(field, viewportHeight, headerHeight = 0) {
+  const form = field.closest?.('form');
+  const button = form ? [...form.querySelectorAll('button[type="submit"], button.primary')].pop() : null;
+  if (!button) return {el: field, block: 'center'};
+  const f = field.getBoundingClientRect(), b = button.getBoundingClientRect();
+  return b.bottom - f.top + 32 <= viewportHeight - headerHeight ? {el: button, block: 'end'} : {el: field, block: 'center'};
+}
+// Keyboard open? Compare with the tallest height seen: on Android the WebView itself shrinks
+// (adjustResize), so window.innerHeight shrinks with the keyboard and cannot be the reference.
+export function keyboardOpen(visibleHeight, tallest) { return tallest > 0 && visibleHeight < tallest * 0.75; }
+export function wireKeyboardScroll(win = globalThis) {
+  const doc = win.document, vv = win.visualViewport;
+  let tallest = win.innerHeight || 0;
+  const visible = () => (vv ? vv.height : win.innerHeight);
+  const header = () => doc.querySelector('.brandbar')?.getBoundingClientRect?.().height || 0;
+  const reveal = () => {
+    const field = doc.activeElement;
+    if (!field?.matches?.('input,textarea,select')) return;
+    const {el, block} = keyboardTarget(field, visible(), header());
+    el.scrollIntoView({block, behavior: win.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'});
+  };
+  const update = () => {
+    const focused = doc.activeElement?.matches?.('input,textarea,select');
+    if (!focused) tallest = Math.max(win.innerHeight || 0, visible());   // learn the full height while no field is focused
+    doc.body.classList.toggle('keyboard-open', !!focused && keyboardOpen(visible(), tallest));
+  };
+  doc.addEventListener('focusin', (e) => {
+    if (e.target.matches('input,textarea,select')) setTimeout(() => { update(); reveal(); }, 300);   // after the keyboard's own animation
   });
+  doc.addEventListener('focusout', () => setTimeout(update, 50));
+  vv?.addEventListener('resize', () => { update(); reveal(); });
+  win.addEventListener?.('resize', () => { update(); reveal(); });
 }

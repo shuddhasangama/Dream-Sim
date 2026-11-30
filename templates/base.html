@@ -93,7 +93,7 @@
       {% endfor %}
     </nav>
     {% endif %}
-    <footer class="support-footer"><p class="hint">Need help? Write to <a href="mailto:{{ support_email }}">{{ support_email }}</a></p></footer>
+    <footer class="support-footer"><p class="hint">Need help? Write to <a href="mailto:{{ support_email }}">{{ support_email }}</a> · <a href="/refund-policy">Refund &amp; cancellation policy</a>{% if terms_url %} · <a href="{{ terms_url }}">Terms</a>{% endif %}{% if privacy_url %} · <a href="{{ privacy_url }}">Privacy</a>{% endif %}</p></footer>
   </div>
 </body>
 </html>

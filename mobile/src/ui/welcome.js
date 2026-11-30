@@ -18,27 +18,36 @@ export function markSeen(store) {
   try { store?.setItem(SEEN_FLAG, '1'); } catch { /* storage blocked */ }
 }
 
-export function render(index, safe) {
-  const i = Math.max(0, Math.min(SLIDES.length - 1, index | 0));
-  const s = SLIDES[i], last = i === SLIDES.length - 1;
-  return `<main class="welcome" aria-roledescription="carousel" aria-label="How DhaShu works">
-    <div class="welcome-top"><span class="eyebrow">HOW DHASHU WORKS</span><button type="button" id="welcome-skip" class="text-button">Skip</button></div>
-    <section class="welcome-slide" aria-roledescription="slide" aria-label="${i + 1} of ${SLIDES.length}">
+// Shared slide component (welcome slides, and the Guru intro reuses it).
+export function renderSlides({slides, index, safe, label, eyebrow, prefix, tag = 'main', extraClass = '', doneLabel = 'Get started'}) {
+  const i = Math.max(0, Math.min(slides.length - 1, index | 0));
+  const s = slides[i], last = i === slides.length - 1;
+  return `<${tag} class="welcome ${extraClass}" aria-roledescription="carousel" aria-label="${safe(label)}">
+    <div class="welcome-top"><span class="eyebrow">${safe(eyebrow)}</span><button type="button" id="${prefix}-skip" class="text-button">Skip</button></div>
+    <section class="welcome-slide" aria-roledescription="slide" aria-label="${i + 1} of ${slides.length}">
       <svg class="welcome-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${s.icon}</svg>
-      <h1 id="welcome-title" tabindex="-1">${safe(s.title)}</h1>
+      <h1 id="${prefix}-title" tabindex="-1">${safe(s.title)}</h1>
       <p>${safe(s.body)}</p>
     </section>
-    <div class="welcome-dots" aria-hidden="true">${SLIDES.map((_, n) => `<span class="${n === i ? 'is-active' : ''}"></span>`).join('')}</div>
-    <p class="sr-only" role="status">Slide ${i + 1} of ${SLIDES.length}</p>
+    <div class="welcome-dots" aria-hidden="true">${slides.map((_, n) => `<span class="${n === i ? 'is-active' : ''}"></span>`).join('')}</div>
+    <p class="sr-only" role="status">Slide ${i + 1} of ${slides.length}</p>
     <div class="welcome-actions">
-      ${i > 0 ? '<button type="button" id="welcome-prev" class="secondary">Back</button>' : ''}
-      <button type="button" id="welcome-next" class="primary">${last ? 'Get started' : 'Next'}</button>
+      ${i > 0 ? `<button type="button" id="${prefix}-prev" class="secondary">Back</button>` : ''}
+      <button type="button" id="${prefix}-next" class="primary">${last ? safe(doneLabel) : 'Next'}</button>
     </div>
-  </main>`;
+  </${tag}>`;
+}
+
+export function bindSlides(root, {prefix, count, index, onIndex, onDone}) {
+  root.querySelector(`#${prefix}-skip`)?.addEventListener('click', onDone);
+  root.querySelector(`#${prefix}-prev`)?.addEventListener('click', () => onIndex(index - 1));
+  root.querySelector(`#${prefix}-next`)?.addEventListener('click', () => (index >= count - 1 ? onDone() : onIndex(index + 1)));
+}
+
+export function render(index, safe) {
+  return renderSlides({slides: SLIDES, index, safe, label: 'How DhaShu works', eyebrow: 'HOW DHASHU WORKS', prefix: 'welcome'});
 }
 
 export function bind(root, {index, onIndex, onDone}) {
-  root.querySelector('#welcome-skip')?.addEventListener('click', onDone);
-  root.querySelector('#welcome-prev')?.addEventListener('click', () => onIndex(index - 1));
-  root.querySelector('#welcome-next')?.addEventListener('click', () => (index >= SLIDES.length - 1 ? onDone() : onIndex(index + 1)));
+  bindSlides(root, {prefix: 'welcome', count: SLIDES.length, index, onIndex, onDone});
 }

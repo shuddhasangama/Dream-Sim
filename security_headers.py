@@ -7,9 +7,9 @@ Content-Security-Policy:
 - API/JSON responses: "default-src 'none'; frame-ancestors 'none'" (enforced).
 - HTML pages: a strict policy with a per-request script nonce (templates use
   nonce="{{ csp_nonce() }}" on their inline scripts) and only the external
-  hosts the pages use (Razorpay checkout, Google Fonts). DHASHU_CSP_MODE:
-  report-only (default: sent as Content-Security-Policy-Report-Only, so a
-  missed inline script cannot break a live page) | enforce | off.
+  hosts the pages use (Razorpay checkout). DHASHU_CSP_MODE: enforce (default
+  since the security batch: every template's inline script carries the nonce) |
+  report-only | off. DHASHU_CSP_REPORT_URI (optional, https) adds report-uri.
 DHASHU_HSTS_SECONDS (default 31536000; 0 disables).
 """
 import os
@@ -28,7 +28,9 @@ def nonce():
 
 
 def html_policy(script_nonce):
-    return '; '.join([
+    report = os.environ.get('DHASHU_CSP_REPORT_URI', '')
+    extra = ['report-uri ' + report] if report.startswith('https://') and ' ' not in report and ';' not in report else []
+    return '; '.join(extra + [
         "default-src 'self'",
         f"script-src 'self' 'nonce-{script_nonce}' https://checkout.razorpay.com",
         "style-src 'self' 'unsafe-inline'",
@@ -60,7 +62,7 @@ def register(app):
         hsts = os.environ.get('DHASHU_HSTS_SECONDS', '31536000')
         if _https() and hsts.isdigit() and int(hsts) > 0:
             headers.setdefault('Strict-Transport-Security', f'max-age={int(hsts)}; includeSubDomains')
-        mode = os.environ.get('DHASHU_CSP_MODE', 'report-only')
+        mode = os.environ.get('DHASHU_CSP_MODE', 'enforce')
         if response.mimetype == 'text/html' and mode in ('enforce', 'report-only'):
             name = 'Content-Security-Policy' if mode == 'enforce' else 'Content-Security-Policy-Report-Only'
             headers.setdefault(name, html_policy(nonce()))

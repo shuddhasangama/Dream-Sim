@@ -64,6 +64,31 @@ def update(conn, sid, **values):
     values['updated_at'] = now().isoformat()
     auth_sessions.sql(conn, 'UPDATE "DigiLockerSession" SET ' + ','.join('"'+k+'"=?' for k in values) + ' WHERE id=?', (*values.values(), sid))
 
+# speed-verify Part B: a temporary provider failure ("Transaction failed at UIDAI", provider
+# down, a consent cancelled at DigiLocker) is no longer a dead end: once the cooldown has
+# passed the member may start a new link (the daily link limit and provider pause still apply).
+RETRY_AFTER_COOLDOWN = {'uidai_unavailable', 'provider_unavailable', 'provider_error', 'invalid_input'}
+
+def retry_after_cooldown(row):
+    if row['state'] == 'reset':
+        return True          # payments-verify B6: the owner reset a stuck step
+    if cooling(row):
+        return False
+    if row['state'] == 'not_confirmed':
+        return True
+    if row['state'] == 'unavailable' and row.get('protected_result'):
+        issue = Protection().open(row['protected_result']).get('provider_issue', {}) or {}
+        return issue.get('error_code') in RETRY_AFTER_COOLDOWN
+    return False
+
+# payments-verify B4 (owner decision): 5 DigiLocker links per member per rolling 24 hours.
+# This is OUR limit (here, per member). Signzy's own limits are per account/API key and are
+# set by Signzy; they are documented in dev-reports/payments-verify/report.md.
+DAILY_LINK_LIMIT = 5
+
+def links_today(previous):
+    return sum(datetime.fromisoformat(r['created_at']) > now()-timedelta(days=1) for r in previous)
+
 def view(conn, uid):
     try:
         cfg = configuration(uid)
@@ -74,6 +99,8 @@ def view(conn, uid):
               'session':None, 'overall_approval':False}
     result['provider_issue']=signzy_guard.public_pause(conn,cfg,'digilocker_create_url')
     latest = [r for r in rows(conn, uid) if r['environment'] == cfg.environment]
+    result['daily_link_limit']=DAILY_LINK_LIMIT
+    result['attempts_left']=max(0,DAILY_LINK_LIMIT-links_today(latest))
     if latest:
         row = latest[0]
         state = row['state']
@@ -95,7 +122,7 @@ def view(conn, uid):
         item['portrait_download_state']=photo.get('download_state','not_started')
         item['cooldown_until']=row.get('cooldown_until')
         item['cooling_down']=cooling(row)
-        item['can_restart']=state=='not_confirmed' and not cooling(row)
+        item['can_restart']=retry_after_cooldown(row)
         item['can_request_photo']=state=='complete' and not cooling(row) and (row['consent_version']!=BUNDLE_VERSION or not row.get('protected_photo'))
         if state!='complete' and row.get('protected_result'):
             issue=Protection().open(row['protected_result']).get('provider_issue',{})
@@ -127,13 +154,13 @@ def create(conn, uid, body):
         previous = [r for r in rows(conn, uid) if r['environment'] == cfg.environment]
         if any(cooling(r) for r in previous):
             raise ApiError('cooldown_active','Wait until your DigiLocker cooldown ends before starting a new session.',429)
-        if sum(datetime.fromisoformat(r['created_at']) > now()-timedelta(days=1) for r in previous) >= 3:
-            raise ApiError('rate_limited', 'Daily consent-link limit reached. Please contact support.', 429)
+        if links_today(previous) >= DAILY_LINK_LIMIT:
+            raise ApiError('rate_limited', 'Daily consent-link limit reached. Please try again tomorrow.', 429)
         if previous:
             last = previous[0]
             old_completed=last['state']=='complete' and (last['consent_version']!=BUNDLE_VERSION or not last.get('protected_photo'))
-            retry_after_cooldown=last['state']=='not_confirmed' and not cooling(last)
-            if not old_completed and not retry_after_cooldown and (last['state'] in ('creating','retrieving','outcome_unknown','complete') or now() < datetime.fromisoformat(last['expires_at'])):
+            may_retry=retry_after_cooldown(last)
+            if not old_completed and not may_retry and (last['state'] in ('creating','retrieving','outcome_unknown','complete') or now() < datetime.fromisoformat(last['expires_at'])):
                 raise ApiError('session_exists', 'Resume your existing DigiLocker session or contact support.', 409)
         signzy_guard.require_available(conn,cfg,'digilocker_create_url')
         stamp = now()
@@ -249,7 +276,11 @@ def complete(conn, uid, sid, body):
         found=reference(evidence[0]['provider_response']['json'])
         if found: photo=protection.seal({**found,'consent_version':row['consent_version'],'received_at':now().isoformat()})
     with auth_sessions.transaction(conn):
-        update(conn, sid, state=state, protected_result=protected,protected_photo=photo)
+        # payments-verify B4: a consent the member cancelled at DigiLocker (202, nothing
+        # retrieved) is not a failed check: no cooldown, so "Try again" works at once. The
+        # daily link limit (DAILY_LINK_LIMIT) still applies.
+        extra={'cooldown_until':None} if state=='not_confirmed' else {}
+        update(conn, sid, state=state, protected_result=protected,protected_photo=photo,**extra)
         if state=='complete':
             import verified_identity
             verified_identity.apply(conn,uid,sid,identity,cfg.environment)

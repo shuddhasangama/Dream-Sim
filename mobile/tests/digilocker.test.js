@@ -2,10 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {render,bind} from '../src/digilocker.js';
 const safe=v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;');
-test('DigiLocker requires explicit consent and explains sandbox',()=>{
-  const html=render({enabled:true,environment:'preproduction',consent_text:'Consent',session:null},safe);
-  assert.match(html,/checkbox/); assert.match(html,/required/); assert.match(html,/Sandbox test/);
-  assert.equal(render({enabled:false},safe),'');
+test('DigiLocker requires explicit consent and shows no developer text',()=>{
+  // payments-verify B2 (behaviour replaced): the "Sandbox test" line was developer text and is gone.
+  const html=render({enabled:true,environment:'preproduction',consent_text:'Consent',session:null,attempts_left:5,daily_link_limit:5},safe);
+  assert.match(html,/checkbox/); assert.match(html,/required/); assert.doesNotMatch(html,/Sandbox/);
+  // speed-verify Part B (behaviour replaced): a disabled service explains itself instead of leaving the step blank.
+  const off=render({enabled:false},safe); assert.match(off,/not open yet/); assert.doesNotMatch(off,/digilocker-start|digilocker-complete/);
 });
 test('consent completion triggers retrieval, pending never displays identity approval',async()=>{
   const handlers={}; const calls=[];
@@ -26,8 +28,19 @@ test('identity is escaped and document address is distinguished from current res
 });
 test('unconfirmed attempt shows cooldown and hides paid actions',()=>{
   const html=render({enabled:true,session:{state:'not_confirmed',cooling_down:true,cooldown_until:'2026-11-03T12:00:00Z',can_restart:false}},safe);
-  assert.match(html,/attempt unsuccessful/); assert.match(html,/Cooldown ends/);
+  // payments-verify B4 (wording replaced): a cancel says so plainly; a cooldown, when one applies, still shows its end time.
+  assert.match(html,/cancelled or not finished/); assert.match(html,/Cooldown ends/);
   assert.doesNotMatch(html,/id="digilocker-start"|id="digilocker-complete"/);
   const refreshed=render({enabled:true,consent_text:'Consent',session:{state:'not_confirmed',cooling_down:false,can_restart:true}},safe);
   assert.match(refreshed,/id="digilocker-start"/); assert.doesNotMatch(refreshed,/id="digilocker-complete"/);
+});
+
+test('payments-verify B4: a cancel offers Try again at once and shows the tries left today',()=>{
+  const html=render({enabled:true,consent_text:'Consent',attempts_left:3,daily_link_limit:5,session:{state:'not_confirmed',cooling_down:false,can_restart:true}},safe);
+  assert.match(html,/Try again/); assert.match(html,/3 of 5 DigiLocker tries left today/);
+  assert.match(html,/does not mean your identity failed/);
+});
+test('payments-verify B3: identity shows Age · Verified from Aadhaar, never the date of birth',()=>{
+  const html=render({enabled:true,session:{state:'complete',identity:{name:'Test',age:31,dob:'1995-01-01',document_address:'Addr'}}},safe);
+  assert.match(html,/31 · Verified from Aadhaar/); assert.doesNotMatch(html,/1995-01-01|Date of birth/);
 });

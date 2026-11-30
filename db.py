@@ -42,6 +42,7 @@ TABLES = {
     "DigiLockerSession",
     "WaitlistEntry", "WaitlistMarket", "WaitlistAudit", "WaitlistInvite",
     "NotificationPreference", "ProblemReport",
+    "GuruChecklist", "GuruFeedback", "VerificationReset",
     "BgvEvidence",
     "BgvRequest",
     "ProviderJob",
@@ -318,6 +319,19 @@ def acquire() -> Any:
     return conn
 
 
+def _end_open_transaction(conn: Any) -> None:
+    """speed-verify: a request that only read (or failed) leaves its transaction open, and
+    psycopg_pool then logs "rolling back returned connection" on every return. Roll back
+    here first, quietly. Never commit: uncommitted work is always discarded, as before; the
+    pool's own reset (RESET ALL) still runs on return."""
+    try:
+        from psycopg.pq import TransactionStatus
+        if conn.info.transaction_status in (TransactionStatus.INTRANS, TransactionStatus.INERROR):
+            conn.rollback()
+    except Exception:            # noqa: BLE001 — the pool still checks and discards a broken connection
+        pass
+
+
 def release(conn: Any) -> None:
     """Give a connection back (pooled) or close it (not pooled). Never raises."""
     if conn is None:
@@ -328,6 +342,7 @@ def release(conn: Any) -> None:
         pool = None
     try:
         if pool is not None:
+            _end_open_transaction(conn)
             pool.putconn(conn)
         else:
             conn.close()
@@ -657,6 +672,8 @@ def insert_row(conn: Any, table: str, row: dict[str, Any]) -> Any:
     otherwise the primary-key id.
     """
     _check_table(table)
+    import reach_cache
+    reach_cache.table_written(table)   # speed-verify: a write the REACH pool depends on clears that cache
     import member_crypto
     row = member_crypto.seal_row(table, row)   # sec-enc: encrypt member fields when enabled
 
@@ -773,6 +790,8 @@ def fetch_one(
 def delete_row(conn: Any, table: str, row_id: str) -> None:
     """Delete one row from `table` by id. No-op if it doesn't exist."""
     _check_table(table)
+    import reach_cache
+    reach_cache.table_written(table)
 
     table_name = _table_name(conn, table)
     placeholder = _placeholder(conn)

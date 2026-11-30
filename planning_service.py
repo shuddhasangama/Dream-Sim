@@ -150,10 +150,15 @@ def availability(conn, uid, lid, chosen):
     date_preferences.require(conn, uid, 'plan a date')
     async_rehearsal.require_intro_complete(conn, uid)
     with transition(conn, uid, lid=lid):
-        pair(conn, uid, lid)
+        active = pair(conn, uid, lid)
         if current_plan(conn, lid):
             raise ApiError('state_conflict', 'Availability is frozen for the current date.', 409)
+        # payments-verify (owner decision): date planning opens only when BOTH members have
+        # paid their own date-mechanics share for this date.
         require_paid(conn, uid, payments.AVAILABILITY, availability_scope(conn,lid))
+        other = active['user_b'] if active['user_a'] == uid else active['user_a']
+        if not paid(conn, other, payments.AVAILABILITY, availability_scope(conn,lid)):
+            raise ApiError('partner_payment_pending', 'Date planning opens once your match has paid their share too.', 409)
         if set(slots(conn, lid, uid)) == set(parsed):
             return
         sql(conn, 'DELETE FROM "Availability" WHERE lockin_id=? AND user_id=?', (lid, uid))

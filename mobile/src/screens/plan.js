@@ -18,6 +18,8 @@ export function render(ctx) {
       ${data.cuisine ? `<div class="stat-row"><span>Cuisine</span><strong>${safe(data.cuisine)}</strong></div>` : ''}
       ${data.budget_estimate ? `<div class="stat-row"><span>Budget</span><strong>${safe(data.budget_estimate)}</strong></div>` : ''}
       <div class="stat-row"><span>Bill split</span><strong>${safe(data.bill_split)}</strong></div>
+      ${data.status === 'confirmed' ? `<div class="date-actions"><button type="button" class="secondary" id="date-add-calendar">Add to calendar</button>${data.venue ? '<button type="button" class="secondary" id="date-directions">Directions</button>' : ''}</div>
+      <p class="hint" id="date-action-note" role="status"></p>` : ''}
     </section>
     <section class="card guidance">
       <div class="stat-row"><span>You signed</span><strong>${data.my_signed ? 'Yes' : 'Not yet'}</strong></div>
@@ -29,6 +31,18 @@ export function render(ctx) {
 
 export function bind(root, ctx) {
   bindRestaurant(root, ctx);
+  // forms C12/C13: the phone's own calendar and maps. Only what the app already shows (time, venue).
+  const note = root.querySelector('#date-action-note');
+  const place = {venue: ctx.data?.venue, address: ctx.data?.restaurant?.selected?.address};
+  root.querySelector('#date-add-calendar')?.addEventListener('click', async () => {
+    try { const how = await ctx.realLife.addToCalendar({...ctx.data, address: place.address}, {platform: ctx.platform}); if (note) note.textContent = how === 'shared' ? 'Choose your calendar app to save the date.' : 'Calendar file downloaded.'; }
+    catch { if (note) note.textContent = 'The calendar could not be opened. Try again.'; }
+  });
+  root.querySelector('#date-directions')?.addEventListener('click', () => {
+    const url = ctx.realLife.mapsUrl(place, ctx.platform === 'ios' ? 'ios' : 'web');   // Android: the https link opens Google Maps
+    if (!url) return;
+    if (ctx.platform === 'ios') location.href = url; else (ctx.payments?.browser?.open({url}) || Promise.reject()).catch(() => window.open(url, '_blank', 'noopener'));
+  });
   const { navigateTo } = ctx;
   root.querySelector('#to-ceremony')?.addEventListener('click', () => navigateTo('ceremony', { planId: ctx.data.id }));
 }

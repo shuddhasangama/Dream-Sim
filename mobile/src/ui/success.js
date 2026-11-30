@@ -5,6 +5,7 @@ export const MOMENTS = {
   signup_submitted: {title: 'Profile submitted', body: 'Thank you. Your identity and background checks are next. We will show your progress on the Verification step.', action: 'See verification', nav: 'verify', haptic: 'medium'},
   verified: {title: 'You are verified', body: 'Your checks are complete. Your weekly matches can now start.', action: 'Go to Home', nav: 'dashboard', haptic: 'medium'},
   lock_in: {title: 'It is a match', body: 'You both said yes. Choose your date preferences and a shared time next.', action: 'Plan your date', nav: 'week', haptic: 'medium'},
+  back_to_matching: {title: 'Welcome back', body: 'Your cool-off has ended and you are back in matching. Go gently; your next matches arrive with the weekly round.', action: 'Go to Home', nav: 'dashboard', haptic: 'medium'},
   date_confirmed: {title: 'Your date is confirmed', body: 'You will both see the time and place in Week. Enjoy getting to know each other.', action: 'See your date', nav: 'week', haptic: 'medium'},
 };
 

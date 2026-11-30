@@ -152,8 +152,31 @@ def bearer_session():
     return local_harness.bearer_session()
 
 
-def failure(message, status=400, code='validation_error'):
-    return jsonify(error=message, code=code), status
+def failure(message, status=400, code='validation_error', retry_after=None):
+    response = jsonify(error=message, code=code)
+    response.status_code = status
+    if retry_after:
+        response.headers['Retry-After'] = str(int(retry_after))   # security 4.2: the real wait, not a guess
+    return response, status
+
+
+# security Part 3: an app install sends X-DhaShu-Device (a random id made on the phone, no
+# hardware identifiers). It adds a per-device budget next to the per-number and per-IP ones.
+DEVICE_ID = re.compile(r'[A-Za-z0-9-]{16,64}')
+
+
+def device_id():
+    value = request.headers.get('X-DhaShu-Device', '')
+    return value if DEVICE_ID.fullmatch(value) else None
+
+
+# OTP send budgets (count, seconds): the per-number steps make a growing back-off
+# (1 a minute, then 3 in 10 minutes, then 4 an hour, then the daily cap).
+SEND_BUDGETS = {'send-contact': (1, 60), 'send-contact-10m': (3, 600), 'send-contact-1h': (4, 3600)}
+SEND_IP_DAY = 200
+SEND_DEVICE_HOUR = 10
+CHECK_CONTACT_DAY = 10      # wrong-code guesses per number per day, across every code sent
+CHECK_DEVICE = (30, 600)
 
 
 def start_challenge(conn, channel, destination, kind, signup=False):
@@ -171,11 +194,17 @@ def start_challenge(conn, channel, destination, kind, signup=False):
     visitor = client_ip.client_ip(request)
     client_ip.note_identity(visitor, 'number:' + destination)   # sec-ip safety net: many numbers behind one key
     if not sessions.throttle(conn, [key('send-ip:' + visitor)], 20, 600):
-        return None, failure('Please wait before requesting another code.', 429, 'rate_limited')
-    if not sessions.throttle(conn, [key('send-contact:' + channel + ':' + destination)], 1, 60):
-        return None, failure('Please wait before requesting another code.', 429, 'rate_limited')
+        return None, failure('Please wait before requesting another code.', 429, 'rate_limited', 600)
+    if not sessions.throttle(conn, [key('send-ip-day:' + visitor)], SEND_IP_DAY, 86400):
+        return None, failure('Too many codes were requested from this network today. Try again tomorrow.', 429, 'rate_limited', 86400)
+    device = device_id()
+    if device and not sessions.throttle(conn, [key('send-device:' + device)], SEND_DEVICE_HOUR, 3600):
+        return None, failure('Please wait before requesting another code.', 429, 'rate_limited', 3600)
+    for name, (count, seconds) in SEND_BUDGETS.items():
+        if not sessions.throttle(conn, [key(name + ':' + channel + ':' + destination)], count, seconds):
+            return None, failure('Please wait before requesting another code.', 429, 'rate_limited', seconds)
     if not sessions.throttle(conn, [key('send-contact-day:' + channel + ':' + destination)], otp_policy.per_number_day(), 86400):
-        return None, failure('Daily code limit reached for this number. Try again tomorrow.', 429, 'rate_limited')
+        return None, failure('Daily code limit reached for this number. Try again tomorrow.', 429, 'rate_limited', 86400)
     matches = [dict(row) for row in db.fetch_all(conn, 'Account')
                if normalize(channel, row.get(channel), stored=True) == destination]
     # Canonical duplicates fail closed instead of guessing the account owner.
@@ -209,6 +238,9 @@ def verify_challenge(conn, challenge, code, kind):
         return None
     if not sessions.throttle(conn, [key('check-ip:' + (client_ip.client_ip(request)))], 30, 600):
         return None
+    device = device_id()
+    if device and not sessions.throttle(conn, [key('check-device:' + device)], *CHECK_DEVICE):
+        return None
     with sessions.transaction(conn):
         row = sessions.sql(conn, '''UPDATE "AuthChallenge" SET attempts = attempts + 1
             WHERE id = ? AND kind = ? AND consumed_at IS NULL AND attempts < 5 AND expires_at > ?
@@ -216,6 +248,9 @@ def verify_challenge(conn, challenge, code, kind):
     if not row or row['channel'] != 'phone' or not row['provider_sid']:
         return None
     row = dict(row)
+    # security 3.1: at most CHECK_CONTACT_DAY guesses per number per day, across all its codes.
+    if not sessions.throttle(conn, [key('check-contact:' + row['destination'])], CHECK_CONTACT_DAY, 86400):
+        return None
     try:
         approved = auth_delivery.check(row['provider_sid'], code)
     except auth_delivery.DeliveryUnavailable:
@@ -346,7 +381,7 @@ def register_auth(app, get_db):
             if response.status_code == 401:
                 response.headers['WWW-Authenticate'] = 'Bearer realm="DhaShu API"'
             elif response.status_code == 429:
-                response.headers['Retry-After'] = '600'
+                response.headers.setdefault('Retry-After', '600')   # security 4.2: keep a route's own real wait
         return response
 
     @app.context_processor

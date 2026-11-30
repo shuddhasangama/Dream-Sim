@@ -72,6 +72,19 @@ def issue(conn, user_id, kind='mobile'):
         return issue_in_transaction(conn, user_id, kind)
 
 
+def request_device_hash():
+    """security 3.3: the hash of this request's X-DhaShu-Device (a random install id), or None."""
+    try:
+        from flask import has_request_context, request
+        if not has_request_context():
+            return None
+        import re as _re
+        value = request.headers.get('X-DhaShu-Device', '')
+        return digest('device:' + value) if _re.fullmatch(r'[A-Za-z0-9-]{16,64}', value) else None
+    except Exception:   # noqa: BLE001
+        return None
+
+
 def issue_in_transaction(conn, user_id, kind='mobile', tester=False, harness=False):
     if tester and harness:
         raise ValueError('A session is either a tester or a local harness session')
@@ -84,10 +97,17 @@ def issue_in_transaction(conn, user_id, kind='mobile', tester=False, harness=Fal
     sid, access = prefix + uuid.uuid4().hex, secrets.token_urlsafe(32)
     access_seconds = ACCESS_SECONDS if kind == 'mobile' else WEB_SECONDS
     expires = timestamp + (SESSION_SECONDS if kind == 'mobile' else WEB_SECONDS)
+    device = request_device_hash()
+    if device and not harness and not tester:
+        # security 3.3: a sign-in from a phone this member has never used before is noted for
+        # them (Settings › Security) and raises a security_event alert. Codes only.
+        known = sql(conn, 'SELECT device_hash FROM "AuthSession" WHERE user_id = ? AND device_hash IS NOT NULL', (user_id,)).fetchall()
+        if known and device not in {r['device_hash'] for r in known}:
+            record_security_event(conn, user_id, 'new_device_sign_in')
     sql(conn, '''INSERT INTO "AuthSession"
-        (id, user_id, access_hash, kind, created_at, access_expires_at, expires_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?)''',
-        (sid, user_id, digest(access), kind, timestamp, timestamp + access_seconds, expires))
+        (id, user_id, access_hash, kind, created_at, access_expires_at, expires_at, device_hash)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)''',
+        (sid, user_id, digest(access), kind, timestamp, timestamp + access_seconds, expires, device))
     result = {'access_token': access, 'token_type': 'Bearer', 'expires_in': access_seconds,
               'session_id': sid, 'user_id': user_id}
     if kind == 'mobile':
@@ -147,6 +167,12 @@ def refresh(conn, token, harness=False):
         timestamp = now()
         if not session or not session_allowed(session, harness) or session['revoked_at'] is not None or session['expires_at'] <= timestamp:
             return None
+        # security 3.3: a session started on one phone refreshes only from that phone.
+        bound = dict(session).get('device_hash')
+        if bound:
+            if request_device_hash() != bound:
+                record_security_event(conn, session['user_id'], 'refresh_wrong_device')
+                return None
         account = (sql(conn, 'SELECT id FROM "User" WHERE id = ?', (session['user_id'],)).fetchone() if harness else
                    sql(conn, 'SELECT id FROM "Account" WHERE user_id = ? AND auth_enabled = 1 AND locked_at IS NULL', (session['user_id'],)).fetchone())
         if not account:

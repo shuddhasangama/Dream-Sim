@@ -29,10 +29,15 @@ PUBLIC = {
     'auth_verify': 'OTP verification',
     'auth_refresh': 'refresh-token rotation',
     'auth_tester': 'tester sign-in, operator allow-list only',
-    'auth_password_login': 'password sign-in (rate limited)',
+    'auth_password_login': 'password sign-in (rate limited, 15-minute lock after 5 failures)',
+    'auth_password_rules': 'the password rules for the app strength meter, no data',
     'invite_landing': 'invite link landing page, shows the code only, no lookup',
     'delete_account_info': 'how to delete an account (store listings), no data',
     'static': 'static files',
+    'pay_checkout': 'hosted Razorpay checkout: a signed, 30-minute token for ONE purchase of ONE member; no card data reaches us',
+    'pay_verify': 'checkout signature check for the token purchase only (HMAC + payment fetch, rate limited)',
+    'pay_outcome': 'closed / failed attempt for the token purchase only; never grants',
+    'refund_policy': 'public Refund & cancellation policy page, no data',
 }
 SERVER_TO_SERVER = {
     '/billing/webhooks/razorpay': 'Razorpay webhook, raw-body HMAC',
@@ -48,7 +53,9 @@ RETIRED = {
 }
 ADMIN_PUBLIC = {'/healthz', '/', '/robots.txt', '/api/login', '/static/<path:filename>'}
 ADMIN_OWNER = {'/api/reports/markets', '/api/markets/readiness', '/api/reports/activities', '/api/activities/review',
-               '/api/members/lock', '/api/members/unlock', '/api/reports/deletions', '/api/reports/problems'}
+               '/api/members/lock', '/api/members/unlock', '/api/reports/deletions', '/api/reports/problems',
+               '/api/reports/guru', '/api/reports/signzy', '/api/guru/test-ai',
+               '/api/reports/payments', '/api/payments/refund', '/api/reports/resets', '/api/verification/reset'}
 
 
 def member_class(rule):
@@ -57,7 +64,7 @@ def member_class(rule):
     if rule.rule in SERVER_TO_SERVER:
         return 'server-to-server', SERVER_TO_SERVER[rule.rule]
     if rule.endpoint == 'signzy_digilocker_callback':
-        return 'server-to-server', 'sandbox acknowledgement only'
+        return 'server-to-server', 'GET: return-to-app page after DigiLocker (reads nothing); POST: sandbox acknowledgement only'
     if rule.rule == '/pool' or rule.rule.startswith(DISABLED_WITH_SIGN_IN):
         return 'disabled-with-sign-in', '404 when secure sign-in is on'
     if rule.rule.startswith('/api/v1/'):

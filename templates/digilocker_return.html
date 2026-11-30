@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer">
+<title>DhaShu · Back to the app</title>
+<link rel="stylesheet" href="/static/pay.css">
+</head>
+<body class="pay-page">
+<main class="pay-shell">
+  <p class="pay-brand">DhaShu</p>
+  <section class="pay-card" id="return" data-link="{{ app_link }}">
+    <h1>Back to DhaShu</h1>
+    <p class="pay-status" role="status">Taking you back to the app to check your DigiLocker result…</p>
+    <a class="pay-button" id="return-open" href="{{ app_link }}">Open DhaShu</a>
+    <p class="pay-hint">If the app does not open, close this page and open DhaShu yourself. Your Verification screen updates on its own.</p>
+  </section>
+</main>
+<script src="/static/return-to-app.js" nonce="{{ csp_nonce() }}"></script>
+</body></html>

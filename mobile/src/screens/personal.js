@@ -3,6 +3,8 @@
 export function render({data,safe,statsOnly=false}) {
  if(!data) return '<p>Loading profile…</p>';
  const h=data.health||{}, p=data.openness||{};
+ // A single stored value (older profiles) or a list: never let the screen crash on either.
+ data={...data,ethnicity:Array.isArray(data.ethnicity)?data.ethnicity:data.ethnicity?[data.ethnicity]:[]};
  const options=(name,selected)=>(Object.entries(data.categories||{}).map(([k,v])=>`<label class="checkbox-row"><input type="checkbox" name="${name}" value="${k}" ${selected.includes(k)?'checked':''}> ${safe(v)}</label>`).join(''));
  return `${statsOnly?'':'<h1>Your Bio</h1>'}<form id="personal-form"><details><summary><strong>Ethnicity / cultural background</strong> · ${safe((data.ethnicity||[]).join(", ")||"Optional")}</summary><p>Optional, up to two. Separate from nationality; shown on your match profile.</p>
  ${(data.ethnicity_options||[]).map(v=>`<label class="checkbox-row"><input type="checkbox" name="ethnicity" value="${safe(v)}" ${(data.ethnicity||[]).includes(v)?'checked':''}> ${safe(v)}</label>`).join('')}

@@ -21,8 +21,8 @@ export async function signInMember(page, {phone = MEMBER_PHONE, password = MEMBE
 export async function signUpWithCode(page, {phone = MEMBER_PHONE, code = PREVIEW_CODE} = {}) {
   await page.getByLabel('Phone number', {exact: true}).fill(phone);
   await page.getByRole('button', {name: 'Send SMS code'}).click();
+  // forms A2 (behaviour replaced): a complete 6-digit code submits itself; no "Sign in" tap.
   await page.getByLabel('Verification code').fill(code);
-  await page.getByRole('button', {name: 'Sign in', exact: true}).click();
 }
 
 // Existing member signing in with a one-time code instead of the password

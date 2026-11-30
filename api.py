@@ -4,6 +4,7 @@ Dependencies are supplied at registration so this module never imports app.py
 or creates a second Flask application (including under Gunicorn).
 """
 import math
+import time
 
 from flask import Blueprint, g, jsonify, request
 import clock as clock_module
@@ -43,6 +44,8 @@ def register_api(app, *, current_user, reach_locked, reach_state, reach_actions,
         bgv_app_api.register(api, evolution['get_db'])
         import digilocker_api
         digilocker_api.register(api, evolution['get_db'])
+        import pay_api   # payments-verify: the app's Razorpay flow for every paid step
+        pay_api.register(api, evolution['get_db'])
         import guru_navigator
         guru_navigator.register(api, evolution['get_db'], journey_state)
         import account_deletion   # feat-delete: delete with a grace period
@@ -125,6 +128,12 @@ def register_api(app, *, current_user, reach_locked, reach_state, reach_actions,
             pending = account_deletion.scheduled(evolution['get_db'](), g.api_user['user_id']) if evolution else None
             if pending:
                 state = {**state, 'account_deletion': {'due_at': pending['due_at']}}
+            if evolution and state.get('user', {}).get('journey_state') in ('exiting', 'cooloff'):
+                # feat-exit: the member's own exit (either side), so Home can show the next step.
+                import relationship_service
+                current = relationship_service.exit_for_member(evolution['get_db'](), g.api_user['user_id'])
+                if current:
+                    state = {**state, 'exit': current}
             import billing_catalog
             if billing_catalog.payment_bypass():   # the app shows "Test mode: payments off"
                 state = {**state, 'payment_bypass': True}
@@ -231,6 +240,13 @@ def register_api(app, *, current_user, reach_locked, reach_state, reach_actions,
         api.add_url_rule("/reach/" + action, endpoint="reach_" + action.replace("-", "_"),
                          view_func=action_view(action), methods=["POST"])
 
+    # speed-verify: Server-Timing on every API answer (total server time only; no personal data),
+    # so slow endpoints show up in the browser, the app's network log and load tests.
+    @app.before_request
+    def api_timing_start():
+        if request.path.startswith('/api/v1'):
+            g.api_timing_start = time.perf_counter()
+
     @app.after_request
     def api_response(response):
         # App-level hook includes routing 404/405 and the existing incident handler.
@@ -257,6 +273,9 @@ def register_api(app, *, current_user, reach_locked, reach_state, reach_actions,
             body = {"data": payload, "error": None}
         response.set_data(app.json.dumps(body))
         response.content_type = "application/json"
+        started = g.get('api_timing_start')
+        if started is not None:
+            response.headers["Server-Timing"] = "app;dur=%.1f" % ((time.perf_counter() - started) * 1000)
         # Member data is never cached; only the public catalog lists opt in (static_lists.py).
         cacheable = g.get("cacheable") if response.status_code == 200 else None
         response.headers["Cache-Control"] = cacheable or "no-store"

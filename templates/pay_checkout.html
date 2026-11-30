@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer">
+<title>DhaShu · Secure payment</title>
+<link rel="stylesheet" href="/static/pay.css">
+</head>
+<body class="pay-page">
+<main class="pay-shell" id="pay" data-token="{{ token }}"{% if offer %} data-purchase="{{ offer.purchase_id or '' }}" data-already="{{ '1' if already else '' }}"{% endif %}>
+  <p class="pay-brand">DhaShu</p>
+  {% if error %}
+    <section class="pay-card" role="alert"><h1>Payment link expired</h1><p>{{ error }}</p>
+      <a class="pay-button" href="dhashu://home">Back to DhaShu</a></section>
+  {% else %}
+    <section class="pay-card" id="pay-card">
+      {% if offer.test_payment %}<p class="pay-test" role="note">Test payment · no real money moves</p>{% endif %}
+      <h1>{{ offer.label }}</h1>
+      <p class="pay-amount">₹{{ '{:,}'.format((offer.amount or 0) // 100) }}{% if offer.recurring %}<span> / month</span>{% endif %}</p>
+      <p class="pay-unlocks">{{ offer.unlocks }}</p>
+      {% if offer.recurring %}<p class="pay-hint">Renews every month until you cancel. Cancel anytime in DhaShu › Settings › Payments.</p>{% endif %}
+      <p class="pay-status" id="pay-status" role="status" aria-live="polite">{% if already %}Already paid. Nothing more to pay.{% else %}Opening secure checkout…{% endif %}</p>
+      <button class="pay-button" id="pay-open" type="button" {% if already %}hidden{% endif %}>Pay securely</button>
+      <a class="pay-button pay-secondary" id="pay-back" href="dhashu://pay/return?purchase={{ offer.purchase_id or '' }}">Back to DhaShu</a>
+      <p class="pay-hint">UPI, cards and netbanking are handled by Razorpay. DhaShu never sees or stores your card, UPI or bank details.</p>
+    </section>
+    <script type="application/json" id="pay-options" nonce="{{ csp_nonce() }}">{{ (options or {}) | tojson }}</script>
+  {% endif %}
+  <p class="pay-links"><a href="{{ links.refund_policy }}">Refund &amp; cancellation policy</a>{% if links.terms %} · <a href="{{ links.terms }}">Terms</a>{% endif %}{% if links.privacy %} · <a href="{{ links.privacy }}">Privacy</a>{% endif %}</p>
+</main>
+{% if not error %}
+<script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+<script src="/static/pay-checkout.js" nonce="{{ csp_nonce() }}"></script>
+{% endif %}
+</body></html>

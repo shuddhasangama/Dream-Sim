@@ -14,7 +14,7 @@ export const SIGNUP_STEPS = ['Vision', 'Stats', 'Chemistry', 'Verification'];
 // Initial persistence still uses the existing protected profile APIs.
 export function createSignup({session, run, safe, finish, getBusy=()=>false, later=()=>{}}) {
   let step = 0, data = null, dirty = false, error = '', draft = [];
-  let visionDraft = null, modern=false, reachData=null, showingReach=false, pausedNote='';
+  let visionDraft = null, modern=false, reachData=null, showingReach=false, pausedNote='', submitRetryAt=0;
   const key = () => SIGNUP_STEPS[step].toLowerCase();
   async function load() {
     data = step===3 ? await verification.load(session) : step===1&&modern?{...await session.get('/api/v1/signup/state/lite'),options:await session.catalog('signup-options')}:await session.get(`/api/v1/profile/${key()}`);
@@ -36,6 +36,20 @@ export function createSignup({session, run, safe, finish, getBusy=()=>false, lat
     // ui-ux 5: hardware back on signup steps (0 = first step, nothing to go back to).
     currentStep() { return showingReach ? 1 : step; },
     async begin() { showingReach=false;reachData=null;step=0;data=null;visionDraft=null;const status=await session.get('/api/v1/signup/state/lite');modern=!!status.modern;if(modern)step=status.next_step;await load(); },
+    // speed-verify Part B: the automatic signup -> Home handoff. On the Verification step the
+    // poller asks the server (which re-checks every requirement itself) whether the member is
+    // admitted. Once identity is confirmed it submits the signup the member already filled in,
+    // exactly as "Check approval and continue" does; nothing is decided on the device.
+    async handoff(now = Date.now()) {
+      if(showingReach||step!==3)return 'stay';
+      const st=await session.get('/api/v1/signup/state/lite');
+      if(st.admitted)return 'home';
+      if(st.modern&&st.next_step>=3&&st.identity_confirmed&&!st.submitted&&now>=submitRetryAt){
+        submitRetryAt=now+60000;   // a refused submit (e.g. payment not confirmed yet) is retried once a minute at most
+        try{const after=await session.post('/api/v1/signup/complete',{});if(after?.admitted)return 'home';}catch(error){if(error?.status===401)throw error;}
+      }
+      return 'stay';
+    },
     async refreshStatus() {
       if(showingReach||step!==3||!verification.canAutoRefresh(data)||document.activeElement?.closest?.('form')||document.querySelector('#avatar-consent:checked'))return false;
       const folds=[...document.querySelectorAll('.verification-fold[open]')].map(e=>e.id);

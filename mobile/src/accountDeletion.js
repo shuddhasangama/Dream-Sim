@@ -17,9 +17,9 @@ export function renderConfirm(state, safe) {
     <p>You can cancel by signing in within ${safe(days)} days.</p>
     ${state?._error ? `<p role="alert" class="warn">${safe(state._error)}</p>` : ''}
     ${state?.challenge_id
-      ? `<form id="delete-code-form"><label>Code sent to your phone<input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" required></label>
+      ? `<form id="delete-code-form" data-autofocus><label>Code sent to your phone<input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" required></label>
          <button class="secondary" type="submit">Delete my account</button></form>`
-      : `<form id="delete-password-form"><label>Your password<input name="password" type="password" autocomplete="current-password" maxlength="128" required></label>
+      : `<form id="delete-password-form" data-autofocus><label>Your password<input name="password" type="password" autocomplete="current-password" maxlength="128" required></label>
          <button class="secondary" type="submit">Delete my account</button></form>
          <button type="button" id="delete-use-code" class="text-button">Use a code instead</button>`}
     <button type="button" id="delete-back" class="primary">Keep my account</button>

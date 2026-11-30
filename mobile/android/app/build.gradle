@@ -31,8 +31,11 @@ android {
             if (System.getenv('CM_KEYSTORE_PATH')) {
                 signingConfig signingConfigs.release
             }
-            minifyEnabled false
-            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            // forms D16: R8 shrinking for release (Capacitor and its plugins ship consumer rules;
+            // proguard-rules.pro keeps every Capacitor plugin class and the JS bridge).
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
 }

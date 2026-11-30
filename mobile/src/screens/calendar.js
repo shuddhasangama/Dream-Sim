@@ -1,4 +1,5 @@
 import { slotPicker } from './slotPicker.js';
+import * as payCard from '../ui/payCard.js';
 // Date calendar (§2.4). Structured {day, meal_slot} objects throughout, per
 // the spec's explicit instruction — never the old web app's "day|meal" form
 // string. Every option list (valid_slots, alignment.options.*) comes from
@@ -13,6 +14,9 @@ export function render(ctx) {
   const booking = data.booking;
 
   const preferencesOnly = ctx.preferencesOnly || data.preferences_reviewed === false;
+  // payments-verify: date planning opens only when BOTH members have paid their date share.
+  const offer = payment?.offer;
+  const payLocked = !!offer && !['paid', 'not_required'].includes(offer.state);
   const neighbourhoods = data.date_neighbourhoods;
   return `<section class="intro"><span class="eyebrow">CALENDAR</span><h1>${preferencesOnly?"Date preferences":"Confirm Date"}</h1><p>${preferencesOnly?"Review your neighbourhoods, budget, diet and cuisines before choosing availability.":"Set preferences, select slots, then confirm an overlap."}</p></section>
 
@@ -37,19 +41,21 @@ export function render(ctx) {
       ${booking.snapshot ? `<p>${booking.snapshot.neighbourhoods.map(p => safe(p.name)).join(', ')} · ${booking.snapshot.cuisines.map(safe).join(', ')} · ${booking.snapshot.budget_bands.map(safe).join(', ')}</p>` : ''}
       <p class="hint">This saves your date preferences. It does not reserve a table or collect a restaurant deposit.</p></section>` : ''}
 
+    ${payLocked ? payCard.render(offer, safe, {id: 'date-pay', title: 'Plan your date'}) : ''}
     ${preferencesOnly ? `<p class="hint">Preferences saved here carry into your date calendar. You can edit them until the date is confirmed.</p>${data.preferences_reviewed ? '<button id="choose-availability" class="primary" type="button">Next: choose availability →</button>' : ''}` : `<section class="card">
       <h2>${my_slots.length ? '✓ Your availability saved' : 'Your weekend availability'}</h2>
       <p class="hint">${data.partner_submitted ? 'Your match has submitted theirs too.' : "Waiting on your match to submit theirs."}</p>
       <form id="availability-form">
-        ${slotPicker(valid_slots, my_slots, safe, !data.editable)}
-        <button class="secondary" type="submit" ${!data.editable?'disabled':''}>Save availability</button>
+        ${payLocked ? `<p class="hint" role="status">${offer.state === 'waiting_for_match' ? 'You have paid. Choosing times opens as soon as your match pays their share.' : 'Choosing times opens once you have both paid for this date.'}</p>` : ''}
+        ${slotPicker(valid_slots, my_slots, safe, !data.editable || payLocked)}
+        <button class="secondary" type="submit" ${!data.editable || payLocked ? 'disabled' : ''}>Save availability</button>
       </form>
     </section>
 
     ${data.current_plan_id ? `<section class="card guidance"><p>A time is already set.</p><button id="view-plan" class="primary" type="button">View date plan <span aria-hidden="true">→</span></button></section>`
       : data.editable && overlap.length ? `<section class="card"><h2>You're both free</h2>${overlap.map((s) => `<div class="slot"><span>${safe(s.day)} · ${safe(MEAL_LABELS[s.meal_slot] || s.meal_slot)}</span><button class="primary confirm-slot" data-day="${safe(s.day)}" data-meal="${safe(s.meal_slot)}" type="button" ${booking && !booking.ready ? 'disabled' : ''} style="width:auto;margin:0;">Confirm</button></div>`).join('')}</section>`
       : `<section class="card"><p class="hint">No overlap yet — once you've both submitted availability, matching times show up here.</p></section>`}
-    ${payment && payment.enforced && !payment.satisfied ? `<p class="warn">This is a beta simulation — no real payment is charged.</p>` : ''}`} `;
+    `} `;
 }
 
 function asArray(v) { return Array.isArray(v) ? v : v ? [v] : []; }
@@ -58,6 +64,7 @@ export function bind(root, ctx) {
   const { session, run, patch, navigateTo } = ctx;
   const lockInId = encodeURIComponent(ctx.data.lock_in_id);
   root.querySelector('#choose-availability')?.addEventListener('click',()=>navigateTo('calendar'));
+  payCard.bind(root, {open: () => navigateTo('pay', {product: 'date_mechanics', reference: ctx.data.lock_in_id, returnTo: 'calendar'}), openPolicy: () => ctx.payments?.openPolicy?.()});
   const dateAreas=root.querySelectorAll('[name="date_neighbourhood"]');
   const limitDateAreas=()=>{const count=[...dateAreas].filter(i=>i.checked).length;dateAreas.forEach(i=>{i.disabled=!ctx.data.editable||!i.checked&&count>=3;});};
   dateAreas.forEach(i=>i.addEventListener('change',limitDateAreas));limitDateAreas();

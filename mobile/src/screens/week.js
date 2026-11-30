@@ -1,3 +1,4 @@
+import { avatarMarkup } from '../ui/avatar.js';
 import { heightLabel } from '../heightUnits.js';
 import {render as matchChecks} from '../matchChecks.js';
 import { pairContext } from './pairContext.js';
@@ -303,7 +304,7 @@ function matchSlot(m, safe, rehearsal = false, myActivities = {}) {
   return `<div class="candidate-card" data-match="${safe(m.id)}" style="margin-top:0;">
     <div class="muted">${rehearsal ? 'Stays open during this test journey' : `Window closes ${safe(m.window_closes_at)}`}</div>
     ${c ? `<div class="candidate-name">${safe(c.display_name)}</div><div class="muted">${safe(c.city)}</div>
-    ${c.photo ? `<img class="profile-portrait" src="${safe(c.photo)}" alt="Profile portrait">${c.avatar?'<p class="hint">AI avatar · Verification pending</p>':''}` : ''}
+    ${c.photo ? `<img class="profile-portrait" src="${safe(c.photo)}" alt="Profile portrait">${c.avatar?'<p class="hint">AI avatar · Verification pending</p>':''}` : avatarMarkup({name: c.display_name, size: 'lg', alt: 'Profile picture'}, safe)}
     ${matchChecks(c.verification_summary,safe)}
     ${c.employment_category?`<p>Employment category: ${safe(c.employment_category)} <small>Self-declared</small></p>`:''}
     <div class="match-panels">

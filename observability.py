@@ -32,11 +32,46 @@ PHONE = re.compile(r'(?<![\w+])(?:\+\d{1,3}[\s-]?\d[\d\s-]{6,12}\d|[6-9]\d{4}[\s
 log = logging.getLogger('dhashu.request')
 
 
+# security Part 5.4: also tokens, one-time codes, signatures, keys, Aadhaar and card numbers.
+BEARER = re.compile(r'(?i)\b(bearer)\s+[A-Za-z0-9._~+/=-]{16,}')
+OTP = re.compile(r'(?i)\b(otp|code|pin|passcode)\b(\W{0,4})\d{4,8}\b')
+HEX_SECRET = re.compile(r'\b[a-fA-F0-9]{40,128}\b')                    # HMAC signatures, token digests
+PROVIDER_KEY = re.compile(r'\b(?:rzp_(?:live|test)_[A-Za-z0-9]{6,}|sk-[A-Za-z0-9_-]{16,}|whsec_[A-Za-z0-9]{16,})')
+SECRET_FIELD = re.compile(r"""(?i)\b(password|secret|token|refresh_token|access_token|signature|api_key)\b(["']?\s*[:=]\s*["']?)[^\s"',}]{6,}""")
+AADHAAR = re.compile(r'(?<!\d)[2-9]\d{3}[\s-]?\d{4}[\s-]?\d{4}(?!\d)')
+CARD = re.compile(r'(?<!\d)(?:\d[ -]?){13,19}(?!\d)')
+
+
+def _luhn(digits):
+    total, flip = 0, False
+    for ch in reversed(digits):
+        d = int(ch) * (2 if flip else 1)
+        total += d - 9 if d > 9 else d
+        flip = not flip
+    return total % 10 == 0
+
+
+def _card(match):
+    raw = match.group(0)
+    digits = re.sub(r'\D', '', raw)
+    spaced = ' ' in raw.strip() or '-' in raw
+    return '[card]' if 13 <= len(digits) <= 19 and _luhn(digits) and (spaced or len(digits) in (15, 16)) else raw
+
+
 def mask(text):
-    """Mask emails and phone numbers in free text (logs, error messages)."""
+    """Mask personal and secret values in free text (logs, error messages): emails, phone
+    numbers, bearer tokens, one-time codes, signatures/digests, provider keys, secret-looking
+    fields, Aadhaar-shaped numbers and card numbers (Luhn-checked)."""
     if not isinstance(text, str):
         return text
-    return PHONE.sub('[phone]', EMAIL.sub('[email]', text))
+    text = BEARER.sub(r'\1 [token]', text)
+    text = SECRET_FIELD.sub(r'\1\2[redacted]', text)
+    text = PROVIDER_KEY.sub('[key]', text)
+    text = HEX_SECRET.sub('[hash]', text)
+    text = OTP.sub(r'\1\2[otp]', text)
+    text = CARD.sub(_card, text)
+    text = PHONE.sub('[phone]', EMAIL.sub('[email]', text))
+    return AADHAAR.sub('[aadhaar]', text)
 
 
 def current_request_id():
