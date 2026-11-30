@@ -680,7 +680,7 @@ test('Vision: four pillars only, additive Add Detail, and Declare a Change gated
 
   // §7.1: the explanatory copy, and no Relocation/Career anywhere.
   // 451efb5 (2026-11-23): curated Vision — only Intimacy carries detail now.
-  await expect(page.getByText('Emotional intimacy is required. Physical intimacy is optional.')).toBeVisible();
+  await expect(page.getByText('Emotional intimacy is required on Family, Together and Travel together, and optional on Custom.',{exact:false})).toBeVisible();
   await expect(page.getByText(/Relocation|Career/)).toHaveCount(0);
 
   // Owner decision (2026-11-25): Add detail / Declare a change only for items that
@@ -724,8 +724,10 @@ test('Vision: four pillars only, additive Add Detail, and Declare a Change gated
   await expect(page.getByText('Saved.')).toBeVisible();
   await expect(page.locator('.chips').getByText('Intimacy · Emotional, Physical')).toBeVisible();
 
-  // Emotional intimacy is required: it can never be offered for removal.
+  // Owner decision 2026-11-28: this preview member is on the Custom plan, where Emotional
+  // intimacy is optional, so it is offered for removal (on Family, Together and Travel
+  // together it stays "Required": mobile/tests/visionEmotionalCustom.test.js).
   await page.locator('[data-vision-panel=change]').evaluate(el=>el.open=true);
-  await expect(page.getByLabel('Required: Emotional')).toBeDisabled();
-  await expect(page.getByLabel('Remove Emotional')).toHaveCount(0);
+  await expect(page.getByLabel('Remove Emotional')).toBeEnabled();
+  await expect(page.getByLabel('Required: Emotional')).toHaveCount(0);
 });

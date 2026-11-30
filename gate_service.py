@@ -36,7 +36,7 @@ def state(conn,uid,lid,clock):
         # Signup and seeded profiles can have a valid Vision without an edit-history row.
         # Read the actual saved preferences; never manufacture an audit event.
         saved=db.load_json_field(user['vision_json'],[])
-        if saved and vision.validate_pillars(vision._as_pillars(saved))['ok']:
+        if saved and vision.validate_pillars(vision._as_pillars(saved),vision.emotional_required(db.load_json_field(user['stats_json'],{})))['ok']:
             result['vision_met']=True
             result['met']=not result['stats_missing'] and not result['chemistry_missing']
         return result

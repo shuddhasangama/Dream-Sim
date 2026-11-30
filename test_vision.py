@@ -80,12 +80,19 @@ class ValidatePillarsTests(unittest.TestCase):
         self.assertTrue(validate_pillars({"Intimacy": ["Emotional", "Physical"], "Travel together": []})["ok"])
 
     def test_physical_only_is_not_valid_for_new_edits(self):
+        # Owner decision 2026-11-28: required on Family, Together and Travel together ...
         self.assertFalse(validate_pillars({"Intimacy":["Physical"],"Travel together":[]})["ok"])
+        # ... and optional on Custom.
+        self.assertTrue(validate_pillars({"Intimacy":["Physical"],"Travel together":[]}, emotional_required=False)["ok"])
 
     def test_intimacy_is_mandatory(self):
         result = validate_pillars({"Travel together": []})
         self.assertFalse(result["ok"])
         self.assertIn("Emotional intimacy is required", result["error"])
+        # Custom may leave Intimacy out, but not keep it empty, and still needs another pillar.
+        self.assertTrue(validate_pillars({"Travel together": []}, emotional_required=False)["ok"])
+        self.assertFalse(validate_pillars({"Intimacy": [], "Travel together": []}, emotional_required=False)["ok"])
+        self.assertFalse(validate_pillars({"Intimacy": ["Physical"]}, emotional_required=False)["ok"])
 
     def test_at_least_two_pillars_overall(self):
         result = validate_pillars({"Intimacy": ["Emotional"]})

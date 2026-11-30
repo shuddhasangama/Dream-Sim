@@ -70,7 +70,8 @@ export function render(ctx) {
       ${changeable.map((g) => `<fieldset class="change-options" data-pillar="${safe(g.key)}" ${g.key === changeable[0].key ? '' : 'hidden'}>
         ${(pillar_options[g.key] || []).map((o) => {
           const held = stanceOf(g).includes(o);
-          return `<label class="checkbox-row"><input type="checkbox" name="${held ? 'remove' : 'add'}" value="${safe(o)}" ${rc_open&&!(held&&o==='Emotional') ? '' : 'disabled'}> ${held&&o==='Emotional'?'Required:':held ? 'Remove' : 'Add'} ${safe(o)}</label>`;
+          const locked = held && o === 'Emotional' && data.template_key !== 'custom';   // optional on Custom (2026-11-28)
+          return `<label class="checkbox-row"><input type="checkbox" name="${held ? 'remove' : 'add'}" value="${safe(o)}" ${rc_open&&!locked ? '' : 'disabled'}> ${locked?'Required:':held ? 'Remove' : 'Add'} ${safe(o)}</label>`;
         }).join('')}</fieldset>`).join('')}
       <label class="checkbox-row"><input type="checkbox" name="disclosed_to_partner" required ${rc_open ? '' : 'disabled'}> I've disclosed this to my match</label>
       <button class="secondary" type="submit" ${rc_open ? '' : 'disabled'}>Declare change</button>

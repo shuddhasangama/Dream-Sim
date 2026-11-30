@@ -118,7 +118,12 @@ def _as_vision_json(pillars: dict[str, list[str]]) -> list[dict[str, Any]]:
             for key in VISION_ELEMENT_KEYS if key in pillars]
 
 
-def validate_pillars(pillars: dict[str, list[str]]) -> dict[str, Any]:
+def emotional_required(stats: dict[str, Any] | None) -> bool:
+    """Owner decision 2026-11-28: Emotional intimacy is optional on the Custom plan only."""
+    return (stats or {}).get("vision_template") != "custom"
+
+
+def validate_pillars(pillars: dict[str, list[str]], emotional_required: bool = True) -> dict[str, Any]:
     """round3-fixes-spec.md §7.1's five rules, checked against a FULL
     resulting vision state — used by both add_detail() and
     declare_change() so a mutation is only ever accepted if what it
@@ -129,8 +134,10 @@ def validate_pillars(pillars: dict[str, list[str]]) -> dict[str, Any]:
         return {"ok": False, "error": "Unknown pillar."}
     if any(k not in INTIMACY_KINDS for k in intimacy):
         return {"ok": False, "error": "Unknown intimacy kind."}
-    if "Emotional" not in intimacy:
+    if emotional_required and "Emotional" not in intimacy:
         return {"ok": False, "error": "Emotional intimacy is required. Physical intimacy is optional."}
+    if not emotional_required and "Intimacy" in pillars and not intimacy:
+        return {"ok": False, "error": "Choose Emotional or Physical intimacy, or leave Intimacy out."}
 
     selected_others = []
     for key in OTHER_VISION_KEYS:
@@ -171,7 +178,8 @@ def rc_open(clock: clock_module.SimulationClock) -> bool:
     return False
 
 
-def add_detail(vision_json: list[dict[str, Any]], pillar: str, sub_selection: str | None = None) -> dict[str, Any]:
+def add_detail(vision_json: list[dict[str, Any]], pillar: str, sub_selection: str | None = None,
+               *, emotional_required: bool = True) -> dict[str, Any]:
     """round3-fixes-spec.md §7.2: "Add Detail captures a pillar or
     sub-selection not present in the original Vision... It is not a
     general edit affordance and must not allow removals." Adding a
@@ -195,7 +203,7 @@ def add_detail(vision_json: list[dict[str, Any]], pillar: str, sub_selection: st
     new_pillars = dict(pillars)
     new_pillars[pillar] = existing + [sub_selection] if sub_selection is not None else existing
 
-    check = validate_pillars(new_pillars)
+    check = validate_pillars(new_pillars, emotional_required)
     if not check["ok"]:
         return check
     return {"ok": True, "error": None, "vision_json": _as_vision_json(new_pillars),
@@ -206,6 +214,7 @@ def declare_change(
     vision_json: list[dict[str, Any]], pillar: str,
     add: list[str] | None = None, remove: list[str] | None = None,
     *, disclosed_to_partner: bool = False, clock: clock_module.SimulationClock | None = None,
+    emotional_required: bool = True,
 ) -> dict[str, Any]:
     """round3-fixes-spec.md §7.3: within an EXISTING pillar, add and/or
     remove sub-selections. Never a brand-new pillar (add_detail()'s job).
@@ -241,12 +250,12 @@ def declare_change(
     new_pillars = dict(pillars)
     if after:
         new_pillars[pillar] = after
-    elif pillar == "Intimacy":
+    elif pillar == "Intimacy" and emotional_required:
         new_pillars[pillar] = after  # stays present, empty — validate_pillars() refuses this
     else:
-        del new_pillars[pillar]  # nothing left under this pillar; it is no longer selected
+        del new_pillars[pillar]  # nothing left under this pillar (Custom may drop Intimacy)
 
-    check = validate_pillars(new_pillars)
+    check = validate_pillars(new_pillars, emotional_required)
     if not check["ok"]:
         return check
     return {"ok": True, "error": None, "vision_json": _as_vision_json(new_pillars),

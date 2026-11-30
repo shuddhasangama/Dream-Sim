@@ -198,7 +198,8 @@ def add_vision_detail(conn,uid,body,clock):
             return old
         row=db.fetch_one(conn,'User',id=uid)
         vision_json=db.load_json_field(row['vision_json'],[])
-        result=vision.add_detail(vision_json,pillar,sub_selection)
+        result=vision.add_detail(vision_json,pillar,sub_selection,
+            emotional_required=vision.emotional_required(db.load_json_field(row['stats_json'],{})))
         if not result['ok']:
             raise ApiError('validation_error',result['error'])
         stats=db.load_json_field(row['stats_json'],{})
@@ -258,7 +259,8 @@ def declare_vision_change(conn,uid,body,clock):
         row=db.fetch_one(conn,'User',id=uid)
         vision_json=db.load_json_field(row['vision_json'],[])
         result=vision.declare_change(vision_json,pillar,add,remove,
-            disclosed_to_partner=body.get('disclosed_to_partner') is True,clock=clock)
+            disclosed_to_partner=body.get('disclosed_to_partner') is True,clock=clock,
+            emotional_required=vision.emotional_required(db.load_json_field(row['stats_json'],{})))
         if not result['ok']:
             code='disclosure_required' if 'disclosed' in result['error'] else (
                 'change_window_closed' if 'Reality Check' in result['error'] else 'validation_error')

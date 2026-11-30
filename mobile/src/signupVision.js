@@ -6,8 +6,12 @@ const PILLARS=['Intimacy','Kids','Cohabitate','Travel together'];
 const LABELS={'Travel together':'Travel','Chores split':'Chores','Expenses sharing':'Expenses'};
 const ICONS={grow:'<path d="m3 11 9-8 9 8M5 10v11h14V10M9 21v-8h6v8"/>',two:'<path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8Z"/>',explore:'<path d="m22 2-7 20-4-9-9-4 20-7ZM11 13 22 2"/>',custom:'<path d="M3 6h18M3 18h18"/><circle cx="8" cy="6" r="3"/><circle cx="16" cy="18" r="3"/>'};
 export const empty=()=>({plan:null,pillars:{Intimacy:['Emotional']},kids_intent:'undecided',focus:'Intimacy',custom_pillars:[]});
+// Owner decision 2026-11-28: Emotional intimacy is required on Family, Together and Travel
+// together, and optional on Custom; a set without it can only be Custom.
+export function emotionalOptional(draft){return draft?.plan==='custom';}
 export function inferPlan(pillars,custom=[]){
  if(custom.length)return 'custom';
+ if(!(pillars.Intimacy||[]).includes('Emotional'))return 'custom';
  const keys=Object.keys(pillars).sort().join('|');
  if(keys===[...PILLARS].sort().join('|'))return 'grow';
  if(keys===['Intimacy','Cohabitate','Travel together'].sort().join('|'))return 'two';
@@ -31,15 +35,16 @@ export function render({data,safe}){
  return `<section class="card signup-vision"><h1>Your Together plan</h1><p class="hint">Choose a starting point. Make it yours.</p>
  <div class="signup-plans" role="group" aria-label="Together Plan">${PLANS.map(([key,name])=>`<button type="button" data-signup-plan="${key}" aria-pressed="${draft.plan===key}" ${available?'':'disabled'}><svg class="plan-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">${ICONS[key]}</svg><span>${name}</span><span class="plan-selection" aria-hidden="true">${draft.plan===key?"●":"○"}</span></button>`).join('')}</div>
  ${available?`<form id="signup-vision-form"><h2 class="pillars-heading">Your pillars</h2><p class="hint">Your plan includes these pillars. Adjust the optional ones.</p><div class="signup-focus-grid">${PILLARS.map(key=>{
-  const included=Object.hasOwn(draft.pillars,key),detailed=key==='Intimacy';
+  const included=Object.hasOwn(draft.pillars,key),detailed=key==='Intimacy',optional=emotionalOptional(draft);
   return `<div class="signup-pillar-tile ${focus===key?'is-focused':''}"><div class="signup-pillar-heading">
    ${detailed?`<button type="button" class="signup-focus-title" data-signup-focus="${safe(key)}" aria-expanded="${focus===key}" aria-controls="signup-pillar-detail">${safe(LABELS[key]||key)}</button>`:`<span>${safe(LABELS[key]||key)}</span>`}
-   ${key==='Intimacy'?'':`<label class="signup-switch"><input type="checkbox" role="switch" data-signup-pillar="${safe(key)}" aria-label="Include ${safe(LABELS[key]||key)}" ${included?'checked':''}><span aria-hidden="true"></span></label>`}
-   </div><small>${key==='Intimacy'?'Required':included?'Included':'Optional'}</small></div>`;
+   ${key==='Intimacy'&&!optional?'':`<label class="signup-switch"><input type="checkbox" role="switch" data-signup-pillar="${safe(key)}" aria-label="Include ${safe(LABELS[key]||key)}" ${included?'checked':''}><span aria-hidden="true"></span></label>`}
+   </div><small>${key==='Intimacy'&&!optional?'Required':included?'Included':'Optional'}</small></div>`;
  }).join('')}</div>
  <section id="signup-pillar-detail" aria-label="${safe(focus)} choices"><h2>${focus==='Intimacy'?'Closeness that matters':'Sharing a home'}</h2>
- ${!active?'<p class="hint">Switch on Cohabitate to choose your priorities.</p>':''}
- <div class="signup-focus-choices">${(data.signup_pillar_options?.[focus]||[]).map(value=>`<label><input type="checkbox" data-signup-choice="${safe(focus)}" value="${safe(value)}" ${value==='Emotional'||active&&draft.pillars[focus].includes(value)?'checked':''} ${value==='Emotional'||!active?'disabled':''}><span>${safe(LABELS[value]||value)}</span></label>`).join('')}</div></section></form>`:'<p role="alert">The updated signup is not available on this server yet.</p>'}
+ ${!active?`<p class="hint">Switch on ${focus==='Intimacy'?'Intimacy':'Cohabitate'} to choose your priorities.</p>`:''}
+ ${focus==='Intimacy'&&emotionalOptional(draft)?'<p class="hint">On the Custom plan, Emotional intimacy is optional.</p>':''}
+ <div class="signup-focus-choices">${(data.signup_pillar_options?.[focus]||[]).map(value=>`<label><input type="checkbox" data-signup-choice="${safe(focus)}" value="${safe(value)}" ${(value==='Emotional'&&!emotionalOptional(draft))||active&&draft.pillars[focus].includes(value)?'checked':''} ${(value==='Emotional'&&!emotionalOptional(draft))||!active?'disabled':''}><span>${safe(LABELS[value]||value)}</span></label>`).join('')}</div></section></form>`:'<p role="alert">The updated signup is not available on this server yet.</p>'}
  ${draft.plan==='custom'?ownPillars(draft,safe):''}
  ${data?._error?`<p class="warn" role="alert">${safe(data._error)}</p>`:''}</section>`;
 }
@@ -66,18 +71,19 @@ export function bind(root,{data,run,patch}){
  root.querySelectorAll('[data-signup-focus]').forEach(button=>button.addEventListener('click',()=>update({...structuredClone(data._signupVision||empty()),focus:button.dataset.signupFocus})));
  root.querySelectorAll('[data-signup-pillar]').forEach(input=>input.addEventListener('change',()=>{
   const next=structuredClone(data._signupVision||empty()),key=input.dataset.signupPillar;
-  if(input.checked)next.pillars[key]=[];else delete next.pillars[key];
+  if(input.checked)next.pillars[key]=key==='Intimacy'?['Emotional']:[];else delete next.pillars[key];
   next.focus='Intimacy';update(align(next));
  }));
  root.querySelectorAll('[data-signup-choice]').forEach(input=>input.addEventListener('change',()=>{
   const next=structuredClone(data._signupVision||empty()),key=input.dataset.signupChoice;
   next.pillars[key]=[...root.querySelectorAll('[data-signup-choice]')].filter(el=>el.dataset.signupChoice===key&&el.checked).map(el=>el.value);
+  if(key==='Intimacy'&&!next.pillars[key].length&&emotionalOptional(next))delete next.pillars[key];   // Custom: Intimacy left out
   update(align(next));
  }));
 }
 export async function save(session,data){
  const draft=data._signupVision;
- if(draft?.pillars?.Intimacy&&!draft.pillars.Intimacy.includes('Emotional'))draft.pillars.Intimacy.unshift('Emotional');
+ if(!emotionalOptional(draft)&&draft?.pillars?.Intimacy&&!draft.pillars.Intimacy.includes('Emotional'))draft.pillars.Intimacy.unshift('Emotional');
  if(!draft?.plan)throw Error('Choose your Together Plan to continue.');
  const result=await session.put('/api/v1/profile/vision/template',{schema_version:2,template:draft.plan,pillars:draft.pillars,kids_intent:draft.kids_intent,...(draft.plan==='custom'?{custom_pillars:draft.custom_pillars||[]}:{})});
  const saved=Object.fromEntries((result.goals||[]).map(g=>[g.key,g.stance||[]]));

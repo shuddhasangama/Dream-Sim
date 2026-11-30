@@ -1,4 +1,3 @@
-import {healthForm} from '../../../static/health-reach.js';
 // REACH — design_handoff_app_ui_pulse/README.md ("Pulse", option 1a):
 // the same GET /api/v1/reach shape and the same set of mutations
 // (ignore/set-range/show-all) reach.js has always used, now presented as
@@ -89,12 +88,6 @@ function chipUnits(data) {
     ...sliders.map(sliderUnit),
     ...choiceGroups.map((g) => (g.kind === 'paired' ? pairedUnit(...g.options) : singleUnit(g.filter))),
   ];
-}
-
-function workVerificationForm(data,safe){
- if(!data)return '';
- const p=data.preferences||{};
- return `<details class="card reach-work"><summary>Employment &amp; verification filters</summary>${data.ignored?'<p class="hint">Currently ignored by “Any for everything”. Save below to apply these choices.</p>':''}<form id="reach-work-verification"><fieldset><legend>Employment category · self-declared</legend><p class="hint">Leave all unchecked for Any category.</p>${(data.categories||[]).map(c=>`<label class="checkbox-row"><input type="checkbox" name="categories" value="${safe(c)}" ${(p.categories||[]).includes(c)?'checked':''}> ${safe(c)}</label>`).join('')}<label class="checkbox-row"><input type="checkbox" name="include_undisclosed" ${p.include_undisclosed!==false?'checked':''}> Include people who have not declared a category</label></fieldset><label class="checkbox-row"><input type="checkbox" name="verified_only" ${p.verified_only?'checked':''}> Verified checks only</label><p class="hint">Requires shared, verified Court, FIR and current employment checks. History found and self-declarations do not qualify. This option may exclude self-employed people without current-employer proof.</p><label>Checks completed<select name="max_age_days" ${p.verified_only?'':'disabled'}><option value="0" ${!p.max_age_days?'selected':''}>Any time</option><option value="90" ${p.max_age_days===90?'selected':''}>Within the last 90 days</option><option value="180" ${p.max_age_days===180?'selected':''}>Within the last 180 days</option></select></label><button type="submit" class="primary">Save employment &amp; verification filters</button></form></details>`;
 }
 
 export function render(ctx) {
@@ -207,11 +200,6 @@ function pairedSheetBody([a, b], safe) {
 
 export function bind(root, ctx) {
   const { session, run, patch, data } = ctx;
-  root.querySelector('#health-reach-form')?.addEventListener('submit',e=>{
-    e.preventDefault(); const f=new FormData(e.target);
-    run(async()=>{try { patch(await session.post('/api/v1/reach/health',{mode:f.get('mode'),categories:f.getAll('categories'),include_undisclosed:f.has('include_undisclosed')})); }
-    catch(err){root.querySelector('#health-reach-error').textContent=err.message;}});
-  });
   const units = chipUnits(data);
   const unitByKey = new Map(units.map((u) => [u.chipKey, u]));
 
@@ -246,14 +234,6 @@ export function bind(root, ctx) {
       patch(held ? await session.post('/api/v1/reach/ignore', { filter: held.name, ignore: true }) : data);
     }
   })));
-
-  const work=root.querySelector('#reach-work-verification');
-  work?.elements.verified_only.addEventListener('change',()=>{work.elements.max_age_days.disabled=!work.elements.verified_only.checked;if(!work.elements.verified_only.checked)work.elements.max_age_days.value='0';});
-  work?.addEventListener('submit',event=>{
-    event.preventDefault();
-    const body={categories:Array.from(work.querySelectorAll('[name=categories]:checked')).map(c=>c.value),include_undisclosed:work.elements.include_undisclosed.checked,verified_only:work.elements.verified_only.checked,max_age_days:work.elements.verified_only.checked?Number(work.elements.max_age_days.value):0};
-    run(async()=>patch(await session.post('/api/v1/reach/work-verification',body)));
-  });
 
   root.querySelector('#show-all')?.addEventListener('click', (e) => run(async () => {
     patch(await session.post('/api/v1/reach/show-all', { ignore: e.target.dataset.ignore === 'true' }));

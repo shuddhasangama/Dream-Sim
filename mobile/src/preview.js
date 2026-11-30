@@ -235,7 +235,7 @@ export function previewTransport() {
   // Mirrors vision_plans.DETAIL_OPTIONS: only items with detail can be added to or changed.
   const DETAIL_OPTIONS = {Intimacy:['Emotional','Physical'],Kids:[],Cohabitate:[],'Travel together':[]};
   const visionElementKeys = ['Intimacy', 'Kids', 'Cohabitate', 'Travel together'];
-  const VISION_EXPLANATION = 'Emotional intimacy is required. Physical intimacy is optional. Other pillars have no detailed choices in this release.';
+  const VISION_EXPLANATION = 'Emotional intimacy is required on Family, Together and Travel together, and optional on Custom. Physical intimacy is optional. Other pillars have no detailed choices in this release.';
   let visionEntries = [];
   let visionChanges = [];
   const visionRcOpen = () => { const c = week.clock; return (c.day === 'Sun' && c.hour >= 21) || (c.day === 'Mon' && c.hour < 11); };
@@ -247,12 +247,13 @@ export function previewTransport() {
   let personalProfile={health:{},openness:{},categories:{"mobility": "Mobility disability / wheelchair use", "physical": "Other physical disability", "sensory": "Sensory disability", "non_visible": "Non-visible disability", "diabetes": "Diabetes", "cancer": "Cancer / cancer history", "trauma": "Trauma / mental health history", "other": "Other health or accessibility needs"},ethnicity:[],ethnicity_options:["South Asian","East Asian","Mixed","Other"],photo:null};
   let customPillars = [];
   const visionRead = () => ({ custom_pillars: customPillars, max_custom_pillars: 4, goals: visionGoals, presets: templates, signup_presets:signupPlans, signup_pillar_options:signupOptions, schema_version:visionSchemaVersion, template_key:selectedTemplate, template_label:templates.find(t=>t.key===selectedTemplate).label, kids_intent:kidsIntent, element_keys: visionElementKeys, pillar_options: DETAIL_OPTIONS, detail_explanation: VISION_EXPLANATION, rc_open: visionRcOpen(), entries: visionEntries, changes: visionChanges });
-  function visionValidate(map) {
-    if (!(map.Intimacy || []).includes('Emotional')) return 'Emotional intimacy is required.';
+  function visionValidate(map, template = selectedTemplate) {
+    if (template !== 'custom' && !(map.Intimacy || []).includes('Emotional')) return 'Emotional intimacy is required.';
+    if (template === 'custom' && 'Intimacy' in map && !map.Intimacy.length) return 'Choose Emotional or Physical intimacy, or leave Intimacy out.';
     const others = [];
     for (const k of ['Kids', 'Cohabitate', 'Travel together']) {
       if (!(k in map)) continue;
-      if (k === 'Kids' && map[k].includes('Naturally') && !map.Intimacy.includes('Physical')) return 'Having kids naturally needs Physical intimacy selected too. Add it, or choose surrogacy or adoption instead.';
+      if (k === 'Kids' && map[k].includes('Naturally') && !(map.Intimacy || []).includes('Physical')) return 'Having kids naturally needs Physical intimacy selected too. Add it, or choose surrogacy or adoption instead.';
       others.push(k);
     }
     return others.length ? null : 'Pick at least one more pillar alongside Intimacy — Travel together, Kids, or Cohabitate.';
@@ -456,7 +457,7 @@ export function previewTransport() {
         if(inferPlan(map,body.custom_pillars||[])!==body.template)return err('Your Together plan must match your selected pillars.',400);
         if(Object.entries(map).some(([k,values])=>!signupOptions[k]||!Array.isArray(values)||values.some(v=>!signupOptions[k].includes(v))))return err('Choose listed options only.',400);
       }
-      const bad=visionValidate(map);if(bad)return err(bad,400);
+      const bad=visionValidate(map,item.key);if(bad)return err(bad,400);
       visionSchemaVersion=modern?2:1;selectedTemplate=item.key;customPillars=modern&&item.key==='custom'?[...(body.custom_pillars||[])]:[];kidsIntent=modern?('Kids' in map?'want':item.key==='two'?'no':'undecided'):item.choices?item.kids_intent:body.kids_intent;visionCommit(map);return ok(visionRead());
     }
     if (path.endsWith('/profile/vision') && method === 'GET') return ok(visionRead());
@@ -495,7 +496,7 @@ export function previewTransport() {
       if (!add.length && !remove.length) return err('Nothing to change.', 400);
       const before = [...map[pillar]];
       const after = [...new Set([...before, ...add])].filter((x) => !remove.includes(x)).sort();
-      if (after.length) map[pillar] = after; else if (pillar === 'Intimacy') map[pillar] = []; else delete map[pillar];
+      if (after.length) map[pillar] = after; else if (pillar === 'Intimacy' && selectedTemplate !== 'custom') map[pillar] = []; else delete map[pillar];
       const bad = visionValidate(map);
       if (bad) return err(bad, 400);
       visionCommit(map);

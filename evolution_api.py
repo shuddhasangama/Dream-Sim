@@ -87,7 +87,7 @@ def register(api,get_db,get_clock,stats_situation,milestones,reach_locked=None):
             kids_intent=g.api_user['stats'].get('kids_intent','undecided'),
             custom_pillars=g.api_user['stats'].get('vision_custom_pillars',[]),max_custom_pillars=vision_plans.MAX_CUSTOM_PILLARS,
             pillar_options={k:list(v) for k,v in vision_plans.DETAIL_OPTIONS.items()},
-            detail_explanation='Emotional intimacy is required. Physical intimacy is optional. Other pillars have no detailed choices in this release.',
+            detail_explanation='Emotional intimacy is required on Family, Together and Travel together, and optional on Custom. Physical intimacy is optional. Other pillars have no detailed choices in this release.',
             rc_open=vision.rc_open(get_clock()),
             entries=db.fetch_all(get_db(),'VisionEntry',user_id=uid()),changes=db.fetch_all(get_db(),'VisionChange',user_id=uid()))
 
@@ -220,7 +220,7 @@ def register(api,get_db,get_clock,stats_situation,milestones,reach_locked=None):
             if custom and not (modern and body['template']=='custom'):
                 raise ApiError('validation_error','Pillars of your own belong to the Custom plan.')
             if modern:
-                vision_plans.validate(pillars)
+                vision_plans.validate(pillars, body['template'])
                 expected='custom' if custom else vision_plans.plan_for(pillars)
                 if expected!=body['template']:raise ApiError('validation_error','Your Together plan must match your selected pillars.')
             if type(pillars) is not dict or any(type(v) is not list or any(type(x) is not str for x in v) for v in pillars.values()):
@@ -229,7 +229,7 @@ def register(api,get_db,get_clock,stats_situation,milestones,reach_locked=None):
                 raise ApiError('validation_error','Travel must be true or false.')
             if not modern and item['key'] in ('grow','two') and body.get('travel',False):
                 pillars={**pillars,'Travel together':[]}
-            result=vision.validate_pillars(pillars)
+            result=vision.validate_pillars(pillars, emotional_required=item['key']!='custom')
             if not result['ok']: raise ApiError('validation_error',result['error'])
             intent=vision_plans.intent_for(pillars) if modern else item['kids_intent'] if item['choices'] is not None else body.get('kids_intent','undecided')
             if intent not in ('want','open','no','undecided') or (intent=='no' and 'Kids' in pillars) or (intent=='want' and 'Kids' not in pillars):

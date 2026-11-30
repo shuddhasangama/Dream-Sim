@@ -39,3 +39,21 @@ test('answer 8: Settings shows the support email',async({page})=>{
  await signIn(page);await page.locator('#profile-settings').click();
  await expect(page.locator('.support-line a')).toHaveAttribute('href','mailto:hello@dhashu.com');
 });
+
+test('owner decision 28 Nov: Custom plan can skip Emotional intimacy',async({page})=>{
+ await page.goto('/');await page.getByRole('button',{name:'Sign up',exact:true}).click();await signUpWithCode(page);
+ await page.getByRole('button',{name:'Customise your plan',exact:true}).click();
+ await expect(page.getByText('On the Custom plan, Emotional intimacy is optional.')).toBeVisible();
+ await page.locator('[data-signup-pillar="Kids"]').check();
+ await page.locator('[data-signup-choice="Intimacy"][value="Physical"]').check();
+ await page.locator('[data-signup-choice="Intimacy"][value="Emotional"]').uncheck();
+ await expect(page.locator('[data-signup-plan="custom"]')).toHaveAttribute('aria-pressed','true');
+ await page.getByRole('button',{name:'Continue to Stats'}).click();
+ await expect(page.getByRole('heading',{name:'Step 2 of 4 · Stats'})).toBeVisible();
+});
+test('Family keeps Emotional intimacy required',async({page})=>{
+ await page.goto('/');await page.getByRole('button',{name:'Sign up',exact:true}).click();await signUpWithCode(page);
+ await page.getByRole('button',{name:'Family',exact:true}).click();
+ await expect(page.locator('[data-signup-choice="Intimacy"][value="Emotional"]')).toBeChecked();
+ await expect(page.locator('[data-signup-choice="Intimacy"][value="Emotional"]')).toBeDisabled();
+});

@@ -109,6 +109,7 @@
 {% endif %}
 <div class="card own-pillars">
   <div class="section-label">Your own pillars</div>
+  {% if own_pillars_open %}<p class="hint vision-custom-emotional">On the Custom plan, Emotional intimacy is optional: you can remove it under "Declare a change".</p>{% endif %}
   {% if own_pillars %}<ul>{% for p in own_pillars %}<li>{{ p }}</li>{% endfor %}</ul>{% else %}<p class="hint">None yet.</p>{% endif %}
   {% if own_pillars_open %}
   <form method="post" action="{{ url_for('vision_own_pillars') }}">
