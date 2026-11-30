@@ -48,10 +48,14 @@ export function editableFieldsForm(data, safe, formId) {
   const declared = open.filter((r) => r.group !== 'verified' && !MULTI_STATS.includes(r.key));
   if (!open.length) return '<div class="hint">Nothing is editable right now. These open again after the date.</div>';
   const err = (key) => (data._fieldErrors?.[key] ? `<span class="warn field-error" role="alert" data-error-for="${safe(key)}">${safe(data._fieldErrors[key])}</span>` : '');
-  const cell = (r) => `<label class="field-cell" ${r.key==='children_count'?'data-children-count':''} ${r.key==='children_count'&&rows.find(x=>x.key==='has_children')?.value!=='Yes'?'hidden':''}>
+  // bug-children: "Number of children" only after "Yes". Hidden AND disabled otherwise, so
+  // it is never submitted; a field with an error is never hidden.
+  const childrenHidden = rows.find((x) => x.key === 'has_children')?.value !== 'Yes' && !data._fieldErrors?.children_count;
+  const off = (r) => (r.key === 'children_count' && childrenHidden ? 'disabled' : '');
+  const cell = (r) => `<label class="field-cell" ${r.key==='children_count'?'data-children-count':''} ${r.key==='children_count'&&childrenHidden?'hidden':''}>
       <span class="field-label">${safe(label(r.key))}</span>
-      ${options[r.key] ? `<select name="${safe(r.key)}"><option value="">Not set</option>${options[r.key].map((o) => `<option value="${safe(o)}" ${String(r.value) === o ? 'selected' : ''}>${safe(o)}</option>`).join('')}</select>`
-        : `<input type="number" inputmode="numeric" name="${safe(r.key)}" value="${r.value ?? ''}" min="${ranges[r.key]?.[0] ?? ''}" max="${ranges[r.key]?.[1] ?? ''}" placeholder="${safe(STAT_UNITS[r.key] || '')}">${r.key === 'height_cm' ? ftInInputs(r.value, safe) : ''}`}
+      ${options[r.key] ? `<select name="${safe(r.key)}" ${off(r)}><option value="">Not set</option>${options[r.key].map((o) => `<option value="${safe(o)}" ${String(r.value) === o ? 'selected' : ''}>${safe(o)}</option>`).join('')}</select>`
+        : `<input type="number" inputmode="numeric" name="${safe(r.key)}" ${off(r)} value="${r.value ?? ''}" min="${ranges[r.key]?.[0] ?? ''}" max="${ranges[r.key]?.[1] ?? ''}" placeholder="${safe(STAT_UNITS[r.key] || '')}">${r.key === 'height_cm' ? ftInInputs(r.value, safe) : ''}`}
       ${ranges[r.key]?`<small class="hint">${r.key === 'height_cm' ? safe(rangeText(ranges[r.key][0], ranges[r.key][1])) : `${ranges[r.key][0]}–${ranges[r.key][1]} ${safe(STAT_UNITS[r.key]||'')}`}</small>`:''}
       ${err(r.key)}
     </label>`;
@@ -76,9 +80,40 @@ export function editableFieldsForm(data, safe, formId) {
         ${err(r.key)}
       </div>`;
     }).join('')}
-${data._fieldErrors?`<p role="alert" class="warn">Please correct ${Object.keys(data._fieldErrors).map(k=>safe(label(k))).join(', ')} above.</p>`:''}
+    ${formStatus(data, safe)}
     <button class="btn-save" type="submit">Save changes</button>
   </form>`;
+}
+
+// bug-reach: the outcome of a save sits right above the Save button (not higher up the
+// screen): what to correct, a server refusal, or "Saved." once the server confirmed it.
+export function formStatus(data, safe) {
+  if (data._fieldErrors) return `<p role="alert" class="warn form-status" data-form-status>Please correct ${Object.keys(data._fieldErrors).map((k) => safe(label(k))).join(', ')}: see the message next to each field.</p>`;
+  if (data._error) return `<p role="alert" class="warn form-status" data-form-status>${safe(data._error)}</p>`;
+  if (data._saved) return '<p role="status" class="save-note form-status" data-form-status>Saved.</p>';
+  return '';
+}
+
+// Wires one rendered stats form: the "Number of children" switch follows "Already has
+// children" live, and after a failed save the first error is scrolled to and focused.
+export function bindStatsForm(form) {
+  if (!form) return;
+  const children = form.querySelector('[data-children-count]');
+  const answer = form.querySelector('[name="has_children"]');
+  answer?.addEventListener('change', () => {
+    const yes = answer.value === 'Yes';
+    if (!children) return;
+    children.hidden = !yes;
+    const input = children.querySelector('input,select');
+    if (input) { input.disabled = !yes; if (!yes) input.value = ''; }
+  });
+  const firstField = form.querySelector('[data-error-for]');
+  const target = firstField ? firstField.closest('label,.multi-field') : form.querySelector('[data-form-status][role="alert"]');
+  if (target) {
+    target.scrollIntoView?.({block: 'center'});
+    const control = firstField ? target.querySelector('input:not([type=hidden]),select') : form.querySelector('.btn-save');
+    control?.focus?.({preventScroll: true});
+  }
 }
 
 // Read-only Stats display: verified fields together under one shared

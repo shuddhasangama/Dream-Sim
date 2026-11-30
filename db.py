@@ -40,7 +40,7 @@ TABLES = {
     "AvatarJob", "FaceImageLease", "FaceMatchJob", "LivenessSession",
     "BgvPolicy", "BgvMarketPolicy", "BgvProviderCoverage", "BgvCase", "BgvCaseCheck", "BgvAttempt", "BgvReview",
     "DigiLockerSession",
-    "WaitlistEntry", "WaitlistMarket", "WaitlistAudit",
+    "WaitlistEntry", "WaitlistMarket", "WaitlistAudit", "WaitlistInvite",
     "BgvEvidence",
     "BgvRequest",
     "ProviderJob",

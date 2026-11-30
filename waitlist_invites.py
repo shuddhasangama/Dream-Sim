@@ -1,0 +1,263 @@
+"""prd-waitlist: single-use, expiring invite codes for waitlist entries.
+
+- One code per waitlist entry and city (market). The code is shown once to the owner (and
+  optionally sent by SMS); only its keyed hash is stored (WAITLIST_HASH_KEY, same as the
+  waitlist contact hashes). A new invite for the same entry retires the older ones.
+- Codes expire after DHASHU_WAITLIST_INVITE_DAYS (default 30, 1-365) and can be used once.
+- Status for the owner: pending (made, not sent), sent, used, expired, revoked.
+- Sending is OFF unless DHASHU_WAITLIST_INVITES_SEND=1 and MSG91 has an invite template
+  (MSG91_AUTH_KEY + MSG91_INVITE_TEMPLATE_ID). The phone number is typed by the owner at
+  send time and never stored. Otherwise the owner copies the link. (No email provider.)
+- Redemption: a signed-in new member redeems the code; the account is linked to the
+  waitlist entry (WaitlistEntry.user_id, status accepted). Every failure answers the same
+  way, and nothing here ever says whether a contact is on the waitlist. The public check
+  and redeem routes are rate limited (abuse_guard + auth_sessions.throttle on hashes).
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import secrets
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
+
+import auth_sessions
+import db
+import waitlist_service as service
+from api_contract import ApiError
+
+ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'   # no 0/O, 1/I/L: easy to read out and type
+CODE_LENGTH = 10
+INVALID = 'This invite code is not valid or has expired.'
+DAY = 86400
+
+
+def invite_days() -> int:
+    try:
+        value = int(os.getenv('DHASHU_WAITLIST_INVITE_DAYS', '30'))
+    except ValueError:
+        return 30
+    return min(max(value, 1), 365)
+
+
+def sending_enabled() -> bool:
+    return (os.getenv('DHASHU_WAITLIST_INVITES_SEND') == '1'
+            and bool(os.getenv('MSG91_AUTH_KEY', '').strip())
+            and bool(re.fullmatch(r'[a-fA-F0-9]{24}', os.getenv('MSG91_INVITE_TEMPLATE_ID', ''))))
+
+
+def normalize(code) -> str | None:
+    if not isinstance(code, str):
+        return None
+    value = re.sub(r'[\s-]', '', code).upper()
+    return value if len(value) == CODE_LENGTH and all(c in ALPHABET for c in value) else None
+
+
+def code_hash(code: str) -> str:
+    return service.digest('invite:' + code)
+
+
+def new_code() -> str:
+    return ''.join(secrets.choice(ALPHABET) for _ in range(CODE_LENGTH))
+
+
+def pretty(code: str) -> str:
+    return code[:5] + '-' + code[5:]
+
+
+def link(code: str) -> str:
+    origin = os.getenv('AUTH_PUBLIC_ORIGIN', '').rstrip('/') or 'https://localhost'
+    return origin + '/invite/' + pretty(code)
+
+
+def status_of(row, now=None) -> str:
+    now = int(time.time()) if now is None else now
+    if row['status'] in ('used', 'revoked'):
+        return row['status']
+    if row['expires_at'] <= now:
+        return 'expired'
+    return row['status']   # pending | sent
+
+
+def _audit(conn, target, action, actor):
+    auth_sessions.sql(conn, 'INSERT INTO "WaitlistAudit" (id,target_id,action,actor,created_at) VALUES (?,?,?,?,?)',
+                      (str(uuid.uuid4()), target, action, actor, service.stamp()))
+
+
+def masked_contact(entry) -> str:
+    """For the owner's list only: 'pr•••@gmail.com'. Never the full contact."""
+    try:
+        email = json.loads(service.cipher().decrypt(entry['protected_data'].encode()))['email']
+    except Exception:   # noqa: BLE001 - an unreadable entry is shown without a contact
+        return '—'
+    name, _, domain = email.partition('@')
+    return name[:2] + '•••@' + domain
+
+
+def create(conn, entry_id: str, actor: str, *, now=None) -> dict:
+    """A new single-use code for one waitlist entry. Returns the code ONCE."""
+    now = int(time.time()) if now is None else now
+    if not isinstance(actor, str) or not actor.strip():
+        raise ValueError('Operator required.')
+    with auth_sessions.transaction(conn):
+        entry = db.fetch_one(conn, 'WaitlistEntry', id=entry_id)
+        if not entry:
+            raise LookupError('Waitlist entry not found.')
+        if entry['status'] in ('accepted', 'withdrawn') or entry['user_id']:
+            raise ValueError('This person has already joined or withdrawn.')
+        # Older live codes for this entry stop working.
+        old = auth_sessions.sql(conn, '''SELECT id FROM "WaitlistInvite" WHERE entry_id = ? AND status IN ('pending','sent')''',
+                                (entry_id,)).fetchall()
+        for row in old:
+            auth_sessions.sql(conn, '''UPDATE "WaitlistInvite" SET status = 'revoked' WHERE id = ?''', (row['id'],))
+            _audit(conn, row['id'], 'invite:revoked', actor)
+        code = new_code()
+        invite_id = str(uuid.uuid4())
+        expires = now + invite_days() * DAY
+        auth_sessions.sql(conn, '''INSERT INTO "WaitlistInvite"
+            (id, code_hash, entry_id, market_id, status, created_by, created_at, expires_at)
+            VALUES (?, ?, ?, ?, 'pending', ?, ?, ?)''',
+                          (invite_id, code_hash(code), entry_id, entry['market_id'], actor, now, expires))
+        if entry['status'] != 'invited':
+            auth_sessions.sql(conn, '''UPDATE "WaitlistEntry" SET status = 'invited' WHERE id = ?''', (entry_id,))
+        _audit(conn, invite_id, 'invite:create', actor)
+    return {'invite_id': invite_id, 'code': pretty(code), 'link': link(code), 'expires_at': expires,
+            'status': 'pending', 'can_send': sending_enabled()}
+
+
+def send_sms(phone: str, code: str) -> None:
+    """MSG91 Flow (transactional template) with the code and link as variables."""
+    import resilience
+    body = json.dumps({'template_id': os.environ['MSG91_INVITE_TEMPLATE_ID'], 'short_url': '0',
+                       'recipients': [{'mobiles': phone, 'code': pretty(code), 'link': link(code)}]}).encode()
+    request = urllib.request.Request('https://control.msg91.com/api/v5/flow', data=body, method='POST',
+                                     headers={'authkey': os.environ['MSG91_AUTH_KEY'].strip(),
+                                              'Content-Type': 'application/json', 'Accept': 'application/json'})
+    try:
+        with resilience.call('msg91', urllib.request.urlopen, request, timeout=10) as response:
+            result = json.loads(response.read(4096) or b'{}')
+    except (urllib.error.URLError, OSError, ValueError, resilience.CircuitOpen):
+        raise ApiError('invite_send_failed', 'The SMS could not be sent. Copy the link instead.', 502) from None
+    if result.get('type') != 'success':
+        raise ApiError('invite_send_failed', 'The SMS could not be sent. Copy the link instead.', 502)
+
+
+def create_and_send(conn, entry_id: str, actor: str, phone: str | None = None, *, now=None) -> dict:
+    """Create a code; when a phone is given and sending is on, text it. The phone is
+    used for this one send and never stored or logged."""
+    if phone is not None:
+        mobile = re.sub(r'[\s-]', '', phone)
+        if not re.fullmatch(r'\+91[6-9]\d{9}', mobile):
+            raise ValueError('Enter an Indian mobile number as +91XXXXXXXXXX.')
+        if not sending_enabled():
+            raise ValueError('Sending is switched off. Copy the link instead.')
+    result = create(conn, entry_id, actor, now=now)
+    if phone is not None:
+        send_sms(mobile.lstrip('+'), normalize(result['code']))
+        with auth_sessions.transaction(conn):
+            auth_sessions.sql(conn, '''UPDATE "WaitlistInvite" SET status = 'sent', sent_at = ? WHERE id = ? AND status = 'pending' ''',
+                              (int(time.time()) if now is None else now, result['invite_id']))
+            _audit(conn, result['invite_id'], 'invite:sent_sms', actor)
+        result['status'] = 'sent'
+    return result
+
+
+def mark_sent(conn, invite_id: str, actor: str) -> None:
+    """The owner shared the link themselves (copied it)."""
+    with auth_sessions.transaction(conn):
+        row = db.fetch_one(conn, 'WaitlistInvite', id=invite_id)
+        if not row:
+            raise LookupError('Invite not found.')
+        if status_of(row) != 'pending':
+            raise ValueError('Only a pending invite can be marked as sent.')
+        auth_sessions.sql(conn, '''UPDATE "WaitlistInvite" SET status = 'sent', sent_at = ? WHERE id = ?''', (int(time.time()), invite_id))
+        _audit(conn, invite_id, 'invite:sent_manual', actor)
+
+
+def listing(conn, *, now=None) -> list[dict]:
+    rows = auth_sessions.sql(conn, '''SELECT i.*, e.protected_data, e.status AS entry_status FROM "WaitlistInvite" i
+        JOIN "WaitlistEntry" e ON e.id = i.entry_id ORDER BY i.created_at DESC LIMIT 500''').fetchall()
+    cities = {m['id']: m.get('city', m['id']) for m in service.markets()}
+    return [{'invite_id': r['id'], 'entry_id': r['entry_id'], 'city': cities.get(r['market_id'], r['market_id']),
+             'contact': masked_contact(r), 'status': status_of(r, now), 'created_at': r['created_at'],
+             'expires_at': r['expires_at'], 'sent_at': r['sent_at'], 'used_at': r['used_at']} for r in rows]
+
+
+def waiting_entries(conn) -> list[dict]:
+    rows = auth_sessions.sql(conn, '''SELECT id, market_id, status, protected_data, created_at FROM "WaitlistEntry"
+        WHERE user_id IS NULL AND status IN ('waiting','invited','invitation_expired') ORDER BY created_at LIMIT 500''').fetchall()
+    cities = {m['id']: m.get('city', m['id']) for m in service.markets()}
+    return [{'entry_id': r['id'], 'city': cities.get(r['market_id'], r['market_id']), 'status': r['status'],
+             'contact': masked_contact(r), 'created_at': r['created_at']} for r in rows]
+
+
+def _live(conn, code):
+    value = normalize(code)
+    if not value:
+        return None
+    row = auth_sessions.sql(conn, 'SELECT * FROM "WaitlistInvite" WHERE code_hash = ?', (code_hash(value),)).fetchone()
+    return row if row and status_of(row) in ('pending', 'sent') else None
+
+
+def check(conn, code) -> dict:
+    """Public: is this code usable, and for which city. Says nothing about any contact."""
+    row = _live(conn, code)
+    if not row:
+        raise ApiError('invite_invalid', INVALID, 404)
+    city = next((m.get('city', m['id']) for m in service.markets() if m['id'] == row['market_id']), None)
+    return {'valid': True, 'city': city, 'expires_at': row['expires_at']}
+
+
+def redeem(conn, code, user_id: str, *, now=None) -> dict:
+    """Link a signed-in member to the waitlist entry; the code is used up."""
+    now = int(time.time()) if now is None else now
+    with auth_sessions.transaction(conn):
+        row = _live(conn, code)
+        if not row:
+            raise ApiError('invite_invalid', INVALID, 404)
+        if auth_sessions.sql(conn, 'SELECT 1 FROM "WaitlistEntry" WHERE user_id = ?', (user_id,)).fetchone():
+            raise ApiError('invite_invalid', INVALID, 404)   # one waitlist entry per account
+        changed = auth_sessions.sql(conn, '''UPDATE "WaitlistInvite" SET status = 'used', used_at = ?, used_by = ?
+            WHERE id = ? AND status IN ('pending','sent')''', (now, user_id, row['id'])).rowcount
+        if changed != 1:
+            raise ApiError('invite_invalid', INVALID, 404)
+        auth_sessions.sql(conn, '''UPDATE "WaitlistEntry" SET user_id = ?, status = 'accepted' WHERE id = ? AND user_id IS NULL''',
+                          (user_id, row['entry_id']))
+        _audit(conn, row['id'], 'invite:used', 'member')
+    city = next((m.get('city', m['id']) for m in service.markets() if m['id'] == row['market_id']), None)
+    return {'linked': True, 'city': city}
+
+
+def register(api, get_db):
+    """Member API: POST /api/v1/invites/check (public) and /api/v1/invites/redeem (signed in)."""
+    from flask import g, jsonify, request
+
+    import abuse_guard
+
+    def limited(scope, limit, window):
+        key = abuse_guard.client_key()
+        if not auth_sessions.throttle(get_db(), ['invite:' + scope + ':' + key], limit, window):
+            abuse_guard.event('rate_limited', scope='invite_' + scope)
+            raise ApiError('rate_limited', 'Too many attempts. Please wait and try again.', 429)
+
+    def body_code():
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict) or set(body) != {'code'} or not isinstance(body['code'], str) or len(body['code']) > 40:
+            raise ApiError('validation_error', 'Enter your invite code.', 400)
+        return body['code']
+
+    @api.post('/invites/check')
+    def invite_check():
+        limited('check', 10, 600)
+        return jsonify(check(get_db(), body_code()))
+
+    @api.post('/invites/redeem')
+    def invite_redeem():
+        limited('redeem', 10, 600)
+        if not auth_sessions.throttle(get_db(), ['invite:redeem-user:' + service.digest('user:' + g.api_user['user_id'])], 5, 3600):
+            raise ApiError('rate_limited', 'Too many attempts. Please wait and try again.', 429)
+        return jsonify(redeem(get_db(), body_code(), g.api_user['user_id']))

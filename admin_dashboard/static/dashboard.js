@@ -1,17 +1,36 @@
 'use strict';
 const $ = id => document.getElementById(id);
-const labels={overview:'Overview',users:'Users',sessions:'Sessions',checks:'Verification & errors',marketing:'Marketing',audit:'Access audit',activities:'Activity review',markets:'City readiness'};
+const labels={overview:'Overview',users:'Users',sessions:'Sessions',checks:'Verification & errors',marketing:'Marketing',audit:'Access audit',activities:'Activity review',markets:'City readiness',waitlist:'Waitlist invites'};
 let section='overview',page=1,query='',csrf='',busy=false,serial=0,cohort='',cohortLabel='',checkFilter=null,detailId=null,canViewUsers=false;
 function el(tag,text,cls){const node=document.createElement(tag);if(text!==undefined)node.textContent=text;if(cls)node.className=cls;return node;}
 function date(value){if(value===null||value===undefined||value==='')return '—';let d;if(typeof value==='number'||/^\d{10}(\.\d+)?$/.test(String(value)))d=new Date(Number(value)*1000);else d=new Date(value);if(Number.isNaN(d.valueOf()))return String(value);return new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',dateStyle:'medium',timeStyle:'short'}).format(d)+' IST';}
 function human(key){const names={user_id:'Account',bgv_status:'Verification',auth_enabled:'Login enabled',verified_phone:'Phone verified',last_seen_at:'Last active',created_at:'Created',signup_flow:'Signup flow',account_last_active_at:'Account last active'};return names[key]||key.replaceAll('_',' ').replace(/^./,c=>c.toUpperCase());}
-const timeFields=new Set(['created_at','updated_at','occurred_at','signed_in_at','access_expires_at','expires_at','revoked_at','last_seen_at','account_last_active_at','paused_until']);
+const timeFields=new Set(['sent_at','used_at','created_at','updated_at','occurred_at','signed_in_at','access_expires_at','expires_at','revoked_at','last_seen_at','account_last_active_at','paused_until']);
 function table(title,rows){const root=$('report');if(title)root.append(el('h2',title));if(!rows.length){root.append(el('p','No records to show.','empty'));return;}
  const wrap=el('div',undefined,'table-wrap'),t=el('table'),thead=el('thead'),tr=el('tr'),keys=Object.keys(rows[0]);for(const k of keys)tr.append(el('th',human(k)));thead.append(tr);t.append(thead);const body=el('tbody');
  for(const row of rows){const r=el('tr');for(const k of keys){const td=el('td'),v=row[k];td.dataset.field=k;let text=v===null||v===undefined?(timeFields.has(k)?'—':'Not recorded'):timeFields.has(k)?(k==='paused_until'&&v===0?'Manual resume required':date(v)):typeof v==='boolean'?(v?'Yes':'No'):String(v);
  if(section==='checks'&&k==='checks'){const b=el('button',text,'quiet');b.addEventListener('click',()=>{checkFilter={operation:row.operation,environment:row.environment,state:row.state};page=1;$('page-title').textContent=row.operation+' · '+row.state;load();});td.append(b);}else if(section==='marketing'&&canViewUsers&&['registrations','users'].includes(k)){const b=el('button',text,'quiet');b.addEventListener('click',()=>openCohort(k==='registrations'?'city:'+row.city:'payment:'+row.mode,k==='registrations'?row.city+' registrations':row.mode+' payments'));td.append(b);}else if(section==='overview'&&k==='accounts'&&v!==null){const filter=row.stage!==undefined?'stage:'+row.stage:{'Vision saved':'vision','Stats saved':'stats','Signup submitted':'submitted'}[row.milestone];if(filter){const b=el('button',text,'quiet');b.addEventListener('click',()=>openCohort(filter,row.stage||row.milestone));td.append(b);}else td.textContent=text;}else if(canViewUsers&&k==='user_id'){const b=el('button',text,'quiet');b.addEventListener('click',()=>detail(text));td.append(b);}else if(k==='status'||k==='state'||k==='bgv_status'){const cls=['verified','matched','Access valid'].includes(text)?'good':['pending','queued','Refresh available'].includes(text)?'warn':'';td.append(el('span',text,'status '+cls));}else td.textContent=text;r.append(td);}body.append(r);}t.append(body);wrap.append(t);root.append(wrap);
 }
+function fail(error,button){$('report-error').hidden=false;$('report-error').textContent=error.message;if(button)button.disabled=false;}
+// prd-waitlist: create an invite (link shown once), optionally text it, and follow its status.
+function renderWaitlist(data){const root=$('report');
+ root.append(el('p',`Invite codes are single-use and expire after ${data.invite_days} days. The link is shown once; only a hash is kept.`+(data.can_send?' SMS sending is on (MSG91).':' SMS sending is off: copy the link and share it yourself.'),'muted'));
+ root.append(el('h2','People waiting'));
+ if(!data.entries.length)root.append(el('p','No one is waiting.','empty'));
+ for(const entry of data.entries){const card=el('form',undefined,'card');card.append(el('p',`${entry.contact} · ${entry.city} · ${entry.status}`));
+  let phone=null;if(data.can_send){const label=el('label','Mobile number to text (optional, not stored)');phone=el('input');phone.type='tel';phone.maxLength=16;phone.placeholder='+91XXXXXXXXXX';label.append(phone);card.append(label);}
+  const button=el('button',data.can_send?'Create invite (and text it)':'Create invite link');const out=el('p','');out.setAttribute('role','status');
+  card.append(button,out);card.addEventListener('submit',async e=>{e.preventDefault();button.disabled=true;
+   try{const body={entry_id:entry.entry_id};if(phone&&phone.value.trim())body.phone=phone.value.trim();const made=await api('/api/waitlist/invites',{method:'POST',body:JSON.stringify(body)});
+    out.textContent=`Code ${made.code} · ${made.link} · ${made.status==='sent'?'Text sent.':'Copy this link now; it is not shown again.'}`;
+    const copy=el('button','Copy link','quiet');copy.type='button';copy.addEventListener('click',()=>navigator.clipboard?.writeText(made.link));card.append(copy);}
+   catch(error){fail(error,button);}});root.append(card);}
+ root.append(el('h2','Invites'));
+ table('',data.invites.map(i=>({contact:i.contact,city:i.city,status:i.status,created_at:i.created_at,expires_at:i.expires_at,sent_at:i.sent_at,used_at:i.used_at})));
+ for(const invite of data.invites.filter(i=>i.status==='pending')){const b=el('button',`Mark ${invite.contact} as sent`,'quiet');b.addEventListener('click',async()=>{b.disabled=true;try{await api('/api/waitlist/invites/sent',{method:'POST',body:JSON.stringify({invite_id:invite.invite_id})});await load();}catch(error){fail(error,b);}});root.append(b);}
+ $('updated').textContent='Updated '+date(data.generated_at);$('pagination').hidden=true;}
 function render(data){const root=$('report');root.replaceChildren();
+ if(section==='waitlist'&&data.invites){renderWaitlist(data);return;}
  if(data.markets){
    root.append(el('p','Enable dates only after verification, payments, restaurant operations and support are ready. Pausing stops new allocations; existing dates continue.'));
    for(const item of data.markets){const card=el('form',undefined,'card');card.append(el('h2',item.name));

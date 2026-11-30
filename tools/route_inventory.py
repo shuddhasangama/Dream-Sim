@@ -22,12 +22,15 @@ DOC = ROOT / 'docs' / 'ROUTE_INVENTORY.md'
 PUBLIC = {
     'api_v1.health': 'liveness, no data',
     'api_v1.ready': 'readiness, no data',
+    'api_v1.invite_check': 'invite code check (rate limited; says nothing about any contact)',
+    'api_v1.catalog': 'shared public lists (cities, choices), ETag-cached, no member data',
     'auth_request': 'OTP request (rate limited, identical answers)',
     'auth_signup_request': 'signup OTP request (rate limited)',
     'auth_verify': 'OTP verification',
     'auth_refresh': 'refresh-token rotation',
     'auth_tester': 'tester sign-in, operator allow-list only',
     'auth_password_login': 'password sign-in (rate limited)',
+    'invite_landing': 'invite link landing page, shows the code only, no lookup',
     'delete_account_info': 'how to delete an account (store listings), no data',
     'static': 'static files',
 }

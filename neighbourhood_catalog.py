@@ -1,11 +1,19 @@
 """Curated UI choices, independent of launch activation and booking providers."""
+import functools
 import json
 from pathlib import Path
 import launch_cities
 from api_contract import ApiError
 
 def catalogue():
-    return json.loads(Path(__file__).with_name('launch_neighbourhoods.json').read_text(encoding='utf8'))
+    path = Path(__file__).with_name('launch_neighbourhoods.json')
+    return json.loads(json.dumps(_load(str(path), path.stat().st_mtime_ns)))   # a private copy per caller
+
+
+@functools.lru_cache(maxsize=4)
+def _load(path, _mtime):
+    # perf-static: parsed once per file version (the mtime is part of the key).
+    return json.loads(Path(path).read_text(encoding='utf8'))
 
 def choices(city):
     market = launch_cities.find(city)

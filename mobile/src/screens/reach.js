@@ -17,7 +17,7 @@
 //     Kids-style paired choice only — the two kinds that ever had a real
 //     picker) opens a bottom sheet with that SAME picker markup, just
 //     moved off the main screen per the spec's own instruction.
-import { editableFieldsForm, changedFields, fieldErrorsFromServer, fieldsEqual, withSubmittedValues } from '../statsFields.js';
+import { editableFieldsForm, changedFields, fieldErrorsFromServer, fieldsEqual, withSubmittedValues, bindStatsForm } from '../statsFields.js';
 
 // Position of a value along a min..max track, as a percentage clamped to
 // the track (round4-fixes-spec.md §3: 38 on the 21–80 age track is 28.8%).
@@ -98,10 +98,11 @@ export function render(ctx) {
   const fit = counts?.fits_user_filters ?? 0;
   const units = chipUnits(data);
 
+  const zero=data.zero_reason;   // bug-zero: the server's own reason for a zero, with one-tap fixes
   const status=ctx.onboarding ? (ctx.signupStep<3?'Setup incomplete':'Verification not complete') : data.counting_unverified?'Explore before verification':mutual===0?'No matches with current filters':'Potential matches right now';
   const guidance=ctx.onboarding ? (ctx.signupStep<3?'Finish your profile to continue. You can explore potential compatibility here first.':'Complete any outstanding verification steps. If a check is pending, your progress is saved while it finishes.') : mutual===0?'Review your filters or return as more people join. A zero here does not mean your signup failed.':'These profiles fit your preferences. A date requires mutual interest and confirmation.';
   return `<section class="reach-review-heading"><span class="p-eyebrow">REACH</span><p class="reach-status">${safe(status)}</p><div class="reach-count">${safe(mutual)}</div><h1>Potential matches right now</h1><p>${safe(fit)} fit your filters · ${data.counting_unverified?'Includes unverified profiles':'Verified profiles only'}</p></section>
-    <p class="reach-guidance" role="status">${safe(guidance)}</p>
+    ${zero&&!ctx.onboarding?`<section class="card zero-reason" role="status" data-zero-reason="${safe(zero.code)}"><p>${safe(zero.message)}</p><div class="zero-fixes">${(zero.fixes||[]).map(f=>`<button type="button" class="secondary" data-zero-fix="${safe(f.action)}" data-zero-filter="${safe(f.filter||'')}">${safe(f.label)}</button>`).join('')}</div></section>`:`<p class="reach-guidance" role="status">${safe(guidance)}</p>`}
     <p class="hint">REACH shows potential compatibility, not a reserved date. New Wednesday–Sunday entrants join matching next week.</p>
     <p class="hint reach-stats-only">REACH filters use your Stats only.</p>
     ${data.discovery?`<section class="card"><h2>Available to explore</h2><p>${safe(data.discovery.message)}</p>${data.discovery.profiles.map(p=>`<div class="stat-row"><strong>${safe(p.age)} years · ${safe(p.city)}</strong><span>${safe(p.verification)}</span><p>${p.pillars.map(safe).join(' · ')}</p></div>`).join('')||`<p>${safe(data.discovery.empty_message)}</p>`}<p class="hint">Private preview only. No identity documents or background-check details are shared. After verification, use Week to express interest.</p></section>`:''}
@@ -117,10 +118,8 @@ export function render(ctx) {
       <div class="hint">A filter only appears once you've told us the matching stat — add it here without leaving REACH.</div>
       ${(data.locked_levers || []).length ? `<ul class="locked-levers">${data.locked_levers.map((l) => `<li>${safe(l.label)} <span class="hint">— add ${safe(l.needs)} to filter on it</span></li>`).join('')}</ul>` : ''}
       ${data._stats ? `${editableFieldsForm(data._stats, safe, 'inline-stats-form')}
-        <button id="cancel-stats-edit" class="secondary" type="button" style="margin-top:8px;">Cancel</button>
-        ${data._stats._saved ? '<p class="save-note">Saved.</p>' : ''}
-        ${data._stats._error ? `<p class="warn">${safe(data._stats._error)}</p>` : ''}`
-        : '<button id="edit-stats-toggle" class="p-outline-cta" type="button">Edit your stats</button>'}
+        <button id="cancel-stats-edit" class="secondary" type="button" style="margin-top:8px;">Cancel</button>`
+        : `${data._statsSaved ? '<p class="save-note" role="status">Saved. REACH is updated.</p>' : ''}<button id="edit-stats-toggle" class="p-outline-cta" type="button">Edit your stats</button>`}
     </div>
 
     ${sheetKey ? renderSheet(sheetKey, units, safe) : ''}
@@ -240,13 +239,20 @@ export function bind(root, ctx) {
   }));
 
   root.querySelector('#edit-stats-toggle')?.addEventListener('click', () => run(async () => {
-    patch({ ...data, _stats: await session.get('/api/v1/profile/stats') });
+    patch({ ...data, _statsSaved: false, _stats: await session.get('/api/v1/profile/stats') });
   }));
   root.querySelector('#cancel-stats-edit')?.addEventListener('click', () => run(async () => patch({ ...data, _stats: null })));
-  const children=root.querySelector('[data-children-count]');
-  root.querySelector('[name="has_children"]')?.addEventListener('change',e=>{if(children)children.hidden=e.target.value!=='Yes';});
-  const firstError=root.querySelector('[data-error-for]');
-  if(firstError){firstError.closest('label')?.querySelector('input,select')?.focus();firstError.scrollIntoView?.({block:'center'});}
+  bindStatsForm(root.querySelector('#inline-stats-form'));   // bug-reach / bug-children
+  root.querySelectorAll('[data-zero-fix]').forEach((btn) => btn.addEventListener('click', () => {   // bug-zero one-tap fixes
+    const action = btn.dataset.zeroFix;
+    if (action === 'finish_verification') { ctx.navigateTo?.('verify'); return; }
+    if (action === 'complete_profile') { ctx.navigateTo?.('stats'); return; }
+    run(async () => {
+      const filter = btn.dataset.zeroFilter;
+      const unit = filter ? chipUnits(data).find((u) => u.chipKey.split('|').includes(filter)) : null;
+      sheetKey = unit ? unit.chipKey : (chipUnits(data)[0]?.chipKey || null);
+    });
+  }));
   root.querySelector('#inline-stats-form')?.addEventListener('submit', (e) => {
     e.preventDefault();
     run(async () => {
@@ -284,7 +290,8 @@ export function bind(root, ctx) {
         patch({ ...data, _stats: { ...withSubmittedValues(confirmed, fields), _saved: false, _error: "That didn't actually save — the server's own copy doesn't match. Try again, or reload to see what's really there." } });
         return;
       }
-      patch({ ...(await session.get('/api/v1/reach')), _stats: null });
+      // Confirmed by the server: refresh REACH's counts and keep the editor open with "Saved."
+      patch({ ...(await session.get('/api/v1/reach')), _stats: null, _statsSaved: true });   // only after the server's read-back matched
     });
   });
 

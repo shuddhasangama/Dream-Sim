@@ -28,8 +28,13 @@ PRODUCTION_MARKERS = ('RAILWAY_ENVIRONMENT', 'RAILWAY_PROJECT_ID', 'RAILWAY_SERV
 REMOVE = ('DATABASE_URL', 'TEST_DATABASE_URL', 'ADMIN_REPORT_DATABASE_URL', 'TWILIO_ACCOUNT_SID', 'TWILIO_AUTH_TOKEN',
           'TWILIO_VERIFY_SERVICE_SID', 'MSG91_AUTH_KEY', 'OPENAI_API_KEY', 'RAZORPAY_KEY_ID', 'RAZORPAY_KEY_SECRET',
           'SIGNZY_API_KEY', 'SIGNZY_ENV', 'SIGNZY_PRODUCTION_ENABLED', 'SENTRY_DSN')
-MEMBERS = {'test_owner': 'female', 'test_partner': 'male', 'test_stranger': 'female'}
-PHONES = {'test_owner': '+919876500011', 'test_partner': '+919876500012', 'test_stranger': '+919876500013'}
+MEMBERS = {'test_owner': 'female', 'test_partner': 'male', 'test_stranger': 'female',
+           # A second compatible pair in another city (Ramya tasks journey): it only ever
+           # matches itself, so the Bangalore pair still sees exactly one match.
+           'test_r_owner': 'female', 'test_r_partner': 'male'}
+PHONES = {'test_owner': '+919876500011', 'test_partner': '+919876500012', 'test_stranger': '+919876500013',
+          'test_r_owner': '+919876500014', 'test_r_partner': '+919876500015'}
+CITIES = {'test_r_owner': ('Mumbai', 'bandra-west'), 'test_r_partner': ('Mumbai', 'bandra-west')}
 
 
 def prepare_environment(tmp):
@@ -44,6 +49,9 @@ def prepare_environment(tmp):
         'DHASHU_BILLING_MODE': 'sandbox',   # only so /billing renders; its API is stubbed in the browser test
         'SECRET_KEY': 'e2e-local-only-secret-key-not-for-any-deployment-0001',
         'DHASHU_DB_POOL': '0', 'DHASHU_SCHEMA_INIT': 'once',
+        # prd-waitlist: throwaway local keys so the invite journey can run (never deployed).
+        'DHASHU_WAITLIST_ENABLED': '1', 'WAITLIST_HASH_KEY': 'e2e-local-only-waitlist-hash-key-0001',
+        'WAITLIST_ENCRYPTION_KEY': 'ZTJlLWxvY2FsLW9ubHktd2FpdGxpc3Qta2V5LTAwMDE=',
     })
     return Path(tmp) / 'e2e.db'
 
@@ -55,6 +63,7 @@ def seed(db_path):
     conn = db.get_connection(db_path)
     db.init_db(conn)
     for uid, gender in MEMBERS.items():
+        city, neighbourhood = CITIES.get(uid, ('Bangalore', 'indiranagar'))
         data = sections()
         stats = onboarding.validate_stats(data['stats'])['stats']
         stats.update(age=30, height_cm=170, profession=onboarding.STAT_OPTIONS['profession'][0],
@@ -62,12 +71,13 @@ def seed(db_path):
                      marital_history=onboarding.STAT_OPTIONS['marital_history'][0],
                      languages=[onboarding.STAT_OPTIONS['languages'][0]],
                      # Client answer 3: date preferences are needed before accepting a match.
-                     diet=stats.get('diet') or 'Vegetarian', neighbourhoods=['indiranagar'],
+                     diet=stats.get('diet') or 'Vegetarian', neighbourhoods=[neighbourhood],
                      cuisine=stats.get('cuisine') or ['South Indian'],
                      budget=stats.get('budget') or [onboarding.STAT_OPTIONS['budget'][1]])
-        row = onboarding.build_user_row(uid, 'Bangalore', gender, stats, onboarding.build_visions(**data['vision']),
+        row = onboarding.build_user_row(uid, city, gender, stats, onboarding.build_visions(**data['vision']),
                                         data['activities'], journey_state='dating', bgv_status='verified')
-        row['preferences_json'] = db.json_field({'fixed': {'dealbreakers': []}, 'adjustable': {'distance_km': [0, 5000]}})
+        reach_km = 30 if uid in CITIES else 5000   # mutual matching: the Mumbai pair never reaches Bangalore
+        row['preferences_json'] = db.json_field({'fixed': {'dealbreakers': []}, 'adjustable': {'distance_km': [0, reach_km]}})
         db.insert_row(conn, 'User', row)
         # A sign-in account like a real member's (the date-day face simulation is only
         # offered to members with one). Synthetic numbers; no SMS is ever sent.
@@ -103,6 +113,39 @@ def main(argv=None):
                            green_flags=list(guru_dating.GREEN_FLAGS[:2]),
                            chemistry_keys=[*chemistry.MANDATORY_KEYS, *chemistry.INTIMACY_MANDATORY_KEYS])
         member_app.app.add_url_rule('/__e2e/constants', 'e2e_constants', e2e_constants)
+
+        def e2e_waitlist_invite():
+            # Test server only: one synthetic waitlist entry and its invite code (what the
+            # owner's admin view would create). Returns the code once, like the admin view.
+            import uuid as _uuid
+            import waitlist_invites
+            import waitlist_service
+            conn = db.get_connection()
+            try:
+                email = 'e2e-' + _uuid.uuid4().hex[:8] + '@example.invalid'
+                waitlist_service.submit(conn, {'email': email, 'market_id': 'IN-BLR', 'gender': 'A woman', 'age_band': '30–34',
+                                               'neighbourhoods': [], 'consent': True, 'consent_version': waitlist_service.CONSENT_VERSION})
+                entry = conn.execute('SELECT id FROM "WaitlistEntry" WHERE contact_hash = ?', (waitlist_service.digest('email:' + email),)).fetchone()['id']
+                return jsonify(waitlist_invites.create(conn, entry, 'e2e-owner'))
+            finally:
+                conn.close()
+
+        def e2e_signup():
+            # Test server only: exactly what an approved sign-up OTP creates (self_signup
+            # .create_account) plus a mobile session, since this server has no SMS.
+            import random
+            import auth_sessions
+            import self_signup
+            conn = db.get_connection()
+            try:
+                with auth_sessions.transaction(conn):
+                    account = self_signup.create_account(conn, '+9198765%05d' % random.randint(20000, 99999))
+                    tokens = auth_sessions.issue_in_transaction(conn, account['user_id'], 'mobile', harness=True)
+                return jsonify({**tokens, 'user_id': account['user_id']})
+            finally:
+                conn.close()
+        member_app.app.add_url_rule('/__e2e/waitlist-invite', 'e2e_waitlist_invite', e2e_waitlist_invite, methods=['POST'])
+        member_app.app.add_url_rule('/__e2e/signup', 'e2e_signup', e2e_signup, methods=['POST'])
         from waitress import serve
         print(f'E2E backend on http://127.0.0.1:{args.port} (temporary SQLite, seeded {", ".join(MEMBERS)})', flush=True)
         serve(member_app.app, host='127.0.0.1', port=args.port, threads=4, _quiet=True)

@@ -308,9 +308,21 @@ export function previewTransport() {
   const err = (message, status) => ({status, data:{error:{message},data:null}});
 
   let avatarPreview={enabled:true,state:'not_started',can_capture:true,can_generate:false,consent_version:'selfie-avatar-v1',consent_text:'Preview only: send only the latest selfie for two avatars. No real provider call in local preview.',options:[],selected:null,avatar:{},message:'Capture your latest selfie. Two choices, one run.'};
-  return async (path, method, body) => {
+  return async (path, method, body, _token, extra) => {
     if (path === '/api/v1/profile/face-match' || path === '/api/v1/profile/liveness') return ok({enabled:true,state:'not_started',reference_ready:false,selfie_ready:false,can_request:false,liveness:'not_checked',consent_text:'Compare the original selfie with Aadhaar using Signzy.',consent_version:'selfie-aadhaar-face-match-v1',message:'Face comparison has not been requested.'});
-    if(path==='/api/v1/signup/state')return ok({modern:false,version:3,next_step:0});
+    if(path==='/api/v1/invites/check'||path==='/api/v1/invites/redeem'){   // prd-waitlist: one synthetic preview code
+      const code=String(body?.code||'').replace(/[\s-]/g,'').toUpperCase();
+      return code==='ABCDE23456'?ok(path.endsWith('check')?{valid:true,city:'Bengaluru',expires_at:4102444800}:{linked:true,city:'Bengaluru'}):{status:404,data:{data:null,error:{code:'invite_invalid',message:'This invite code is not valid or has expired.'}}};
+    }
+    if(path==='/api/v1/signup/state'||path==='/api/v1/signup/state/lite')return ok({modern:false,version:3,next_step:0});
+    if(path.startsWith('/api/v1/catalog/')){   // perf-static: public lists, ETag-revalidated like the server
+      const lists={'signup-options':{cities:[{code:'BLR',name:'Bangalore',aliases:['Bengaluru'],enabled:true}],fields:{},ranges:{height_cm:[140,210]},neighbourhoods_by_city:{},health:{}},
+        'profile-choices':{chemistry_buckets:[],activity_options:[],min_activities:4},'booking-markets':{enabled:false,markets:[]}};
+      const name=path.slice('/api/v1/catalog/'.length);if(!lists[name])return err('Unknown list.',404);
+      const etag='"preview-'+name+'-1"';
+      if(extra?.['If-None-Match']===etag)return {status:304,data:null,headers:{ETag:etag}};
+      return {...ok(lists[name]),headers:{ETag:etag}};
+    }
     if(path==='/api/v1/verification/payment')return ok({required:false,enabled:false,can_begin:true});
     if (path === '/api/v1/profile/avatar') {if(method==='DELETE')avatarPreview={...avatarPreview,state:'deleted',can_capture:false,options:[],avatar:{}};return ok(avatarPreview);}
     if (path === '/api/v1/profile/avatar/selfie') {if(!avatarPreview.can_capture)return err('One run only.',409);avatarPreview={...avatarPreview,state:'draft',can_generate:true};return ok(avatarPreview);}
@@ -321,6 +333,8 @@ export function previewTransport() {
     if (path === '/api/v1/verification/digilocker') return ok({enabled:false});
     if (path === '/api/v1/verification') return ok({enabled:false,checks:{},results:[],overall_approval:'Verification is unavailable in local preview.'});
     if ((path.endsWith('/auth/request')||path.endsWith('/auth/signup/request'))) return ok({challenge_id:'local-preview'},202);
+    // Refresh-token rotation, like the server: a signed-in preview member gets new tokens.
+    if (path.endsWith('/auth/refresh')) return active ? ok({access_token:'preview-access',refresh_token:'preview-refresh',expires_in:900}) : {status:401,data:{data:null,error:{code:'authentication_required',message:'Sign in to continue.'}}};
     if (path.endsWith('/auth/verify')) {
       if (body.code !== '123456') return {status:401,data:{error:{message:'Preview code is 123456.'},data:null}};
       active=true;
@@ -454,7 +468,7 @@ export function previewTransport() {
       if(!modern&&['grow','two'].includes(item.key)&&body.travel)map['Travel together']=[];
       if(modern){
         if((body.custom_pillars||[]).length&&body.template!=='custom')return err('Pillars of your own belong to the Custom plan.',400);
-        if(inferPlan(map,body.custom_pillars||[])!==body.template)return err('Your Together plan must match your selected pillars.',400);
+        if(body.template!=='custom'&&inferPlan(map,body.custom_pillars||[])!==body.template)return err('Your Together plan must match your selected pillars.',400);
         if(Object.entries(map).some(([k,values])=>!signupOptions[k]||!Array.isArray(values)||values.some(v=>!signupOptions[k].includes(v))))return err('Choose listed options only.',400);
       }
       const bad=visionValidate(map,item.key);if(bad)return err(bad,400);

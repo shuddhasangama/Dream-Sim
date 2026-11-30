@@ -88,10 +88,12 @@
     <div class="section-label">Numbers</div>
     <div class="hint">Fill one in and you can filter matches on it.</div>
     <div class="field-grid">
+      {% set has_kids = submitted.get('has_children') or saved.get('has_children') %}
       {% for key, label, unit, low, high, placeholder in optional_numeric_stats %}
-      <label class="field-cell">
+      {% set kids_off = key == 'children_count' and has_kids != 'Yes' %}
+      <label class="field-cell" {% if key == 'children_count' %}data-children-count{% endif %} {% if kids_off %}hidden{% endif %}>
         <span class="field-label">{{ label }} <span class="field-unit">{{ unit }}</span></span>
-        <input class="field-input" type="number" inputmode="numeric" name="{{ key }}"
+        <input class="field-input" type="number" inputmode="numeric" name="{{ key }}" {% if kids_off %}disabled{% endif %}
                min="{{ low }}" max="{{ high }}" placeholder="{{ placeholder }}"
                value="{{ submitted.get(key) or saved.get(key) or '' }}">
               {% if key == 'height_cm' %}{% set fi = (submitted.get(key) or saved.get(key))|ft_in %}<span class="height-ftin"><input class="field-input" type="number" inputmode="numeric" name="height_ft" min="4" max="7" placeholder="ft" aria-label="Height, feet" value="{{ submitted.get('height_ft') or fi[0] }}">
@@ -201,4 +203,5 @@
     apply();
   });
 </script>
+<script src="{{ url_for('static', filename='stats-form.js') }}" nonce="{{ csp_nonce() }}" defer></script>
 {% endblock %}

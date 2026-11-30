@@ -18,8 +18,17 @@ export function inferPlan(pillars,custom=[]){
  if(keys===['Intimacy','Travel together'].sort().join('|'))return 'explore';
  return 'custom';
 }
+// bug-vision: a plan the member chose as Custom stays Custom (their own pillars and the
+// optional Emotional box must not vanish because a toggle happens to match a named plan).
+export const OTHER_PILLARS=['Kids','Cohabitate','Travel together'];
+export function missingForPlan(draft){
+ if(!draft?.plan)return 'Choose your Together Plan to continue.';
+ if(!OTHER_PILLARS.some(k=>Object.hasOwn(draft.pillars||{},k)))return 'Add at least one pillar: Kids, Cohabitate or Travel.';
+ if(draft.plan!=='custom'&&!(draft.pillars?.Intimacy||[]).includes('Emotional'))return 'Emotional intimacy is required on this plan.';
+ return null;
+}
 function align(next){
- next.plan=inferPlan(next.pillars,next.custom_pillars||[]);
+ next.plan=next.plan==='custom'?'custom':inferPlan(next.pillars,next.custom_pillars||[]);
  next.kids_intent='Kids' in next.pillars?'want':next.plan==='two'?'no':'undecided';
  return next;
 }
@@ -44,6 +53,7 @@ export function render({data,safe}){
  <section id="signup-pillar-detail" aria-label="${safe(focus)} choices"><h2>${focus==='Intimacy'?'Closeness that matters':'Sharing a home'}</h2>
  ${!active?`<p class="hint">Switch on ${focus==='Intimacy'?'Intimacy':'Cohabitate'} to choose your priorities.</p>`:''}
  ${focus==='Intimacy'&&emotionalOptional(draft)?'<p class="hint">On the Custom plan, Emotional intimacy is optional.</p>':''}
+ ${draft.plan==='custom'&&!OTHER_PILLARS.some(k=>Object.hasOwn(draft.pillars,k))?'<p class="hint" data-vision-needs>Switch on at least one of Kids, Cohabitate or Travel to continue.</p>':''}
  <div class="signup-focus-choices">${(data.signup_pillar_options?.[focus]||[]).map(value=>`<label><input type="checkbox" data-signup-choice="${safe(focus)}" value="${safe(value)}" ${(value==='Emotional'&&!emotionalOptional(draft))||active&&draft.pillars[focus].includes(value)?'checked':''} ${(value==='Emotional'&&!emotionalOptional(draft))||!active?'disabled':''}><span>${safe(LABELS[value]||value)}</span></label>`).join('')}</div></section></form>`:'<p role="alert">The updated signup is not available on this server yet.</p>'}
  ${draft.plan==='custom'?ownPillars(draft,safe):''}
  ${data?._error?`<p class="warn" role="alert">${safe(data._error)}</p>`:''}</section>`;
@@ -84,7 +94,8 @@ export function bind(root,{data,run,patch}){
 export async function save(session,data){
  const draft=data._signupVision;
  if(!emotionalOptional(draft)&&draft?.pillars?.Intimacy&&!draft.pillars.Intimacy.includes('Emotional'))draft.pillars.Intimacy.unshift('Emotional');
- if(!draft?.plan)throw Error('Choose your Together Plan to continue.');
+ const missing=missingForPlan(draft);   // bug-vision: say exactly what is missing; never ask for anything hidden
+ if(missing)throw Error(missing);
  const result=await session.put('/api/v1/profile/vision/template',{schema_version:2,template:draft.plan,pillars:draft.pillars,kids_intent:draft.kids_intent,...(draft.plan==='custom'?{custom_pillars:draft.custom_pillars||[]}:{})});
  const saved=Object.fromEntries((result.goals||[]).map(g=>[g.key,g.stance||[]]));
  if(result.schema_version!==2||result.template_key!==draft.plan||Object.keys(saved).length!==Object.keys(draft.pillars).length||Object.entries(draft.pillars).some(([key,values])=>!saved[key]||values.length!==saved[key].length||values.some(v=>!saved[key].includes(v))))throw Error('Could not confirm your saved plan. Please try again.');

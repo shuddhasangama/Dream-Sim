@@ -31,8 +31,8 @@ def html_policy(script_nonce):
     return '; '.join([
         "default-src 'self'",
         f"script-src 'self' 'nonce-{script_nonce}' https://checkout.razorpay.com",
-        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-        "font-src 'self' https://fonts.gstatic.com",
+        "style-src 'self' 'unsafe-inline'",
+        "font-src 'self'",   # vis-fonts: bundled locally, no external font requests
         "img-src 'self' data:",
         "connect-src 'self' https://*.razorpay.com",
         "frame-src https://api.razorpay.com https://checkout.razorpay.com",

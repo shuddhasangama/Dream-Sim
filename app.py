@@ -1039,14 +1039,58 @@ def reach_pool(user: dict) -> tuple[list[dict], bool]:
     the headline, the per-filter deltas, the whatif — is computed from
     the one list this returns, so they cannot disagree with each other.
     """
+    everyone = _reach_everyone(user)
+    import reach_access   # client answer 5: one visibility rule (verified see only verified)
+    return [u for u in everyone if reach_access.visible(user, u)], user["bgv_status"] != "verified"
+
+
+def _reach_everyone(user: dict) -> list[dict]:
+    """Everyone REACH could ever count for this member, before the visibility rule."""
     import account_deletion   # feat-delete: a member who asked to be deleted is never shown
     hidden = account_deletion.hidden_ids(get_db())
     everyone = [u for u in load_pool() if u.get("gender") and u.get("city") and u.get("visions") and u.get("journey_state") in ("onboarding", "dating") and u["user_id"] not in hidden]
     if __import__("discovery").enabled():
         import discovery
         everyone=[u for u in everyone if discovery.market(get_db(),u["city"])["discovery"] and not discovery.excluded(get_db(),user["user_id"],u["user_id"])]
-    import reach_access   # client answer 5: one visibility rule (verified see only verified)
-    return [u for u in everyone if reach_access.visible(user, u)], user["bgv_status"] != "verified"
+    return everyone
+
+
+def zero_reason(user: dict, pool: list[dict], counts: dict, counting_unverified: bool, filters: list[dict]) -> dict | None:
+    """bug-zero: why REACH shows no potential matches, in plain words, from the same data
+    the numbers come from, with one-tap fixes. None when there are matches. No number
+    here is estimated: every count is a real count of the pool."""
+    if (counts or {}).get("mutual_open", 0) > 0:
+        return None
+    fixes = []
+    if counting_unverified:
+        fixes_tail = [{"action": "finish_verification", "label": "Finish verification"}]
+    else:
+        fixes_tail = []
+    missing = [name for name, key in (("gender", "gender"), ("city", "city"), ("Vision", "visions")) if not user.get(key)]
+    if missing:
+        return {"code": "profile_incomplete", "missing": missing,
+                "message": "Your profile is missing " + ", ".join(missing) + ", so REACH cannot count anyone for you yet.",
+                "fixes": [{"action": "complete_profile", "label": "Complete your profile"}] + fixes_tail}
+    others = [u for u in pool if u["user_id"] != user["user_id"]]
+    city = user.get("city")
+    if not others or not any(u.get("city") == city for u in others):
+        if not counting_unverified:
+            waiting = [u for u in _reach_everyone(user) if u["user_id"] != user["user_id"] and u.get("bgv_status") != "verified"
+                       and u.get("city") == city]
+            if waiting:
+                return {"code": "others_not_verified",
+                        "message": f"You are verified, so REACH counts only verified members. People in {city} are still finishing verification.",
+                        "fixes": [{"action": "open_filters", "filter": "distance_km", "label": "Widen your distance"}]}
+        return {"code": "no_one_in_city",
+                "message": f"No one else in {city} is on DhaShu yet." if not others else f"No one else in {city} yet; people elsewhere are outside your distance.",
+                "fixes": [{"action": "open_filters", "filter": "distance_km", "label": "Widen your distance"}] + fixes_tail}
+    loosen = max((f for f in (filters or []) if not f.get("ignored") and (f.get("delta_if_ignored") or 0) > 0),
+                 key=lambda f: f["delta_if_ignored"], default=None)
+    fix = ({"action": "open_filters", "filter": loosen["name"], "label": "Loosen " + str(loosen.get("label", loosen["name"])).lower(),
+            "adds": loosen["delta_if_ignored"]} if loosen else {"action": "open_filters", "label": "Review your filters"})
+    return {"code": "filters_too_narrow",
+            "message": "There are people here, but none fit your filters and theirs at the same time.",
+            "fixes": [fix] + fixes_tail}
 
 
 def _ignored_summary(user: dict, filters: list[dict]) -> dict:
@@ -1092,6 +1136,7 @@ def reach():
     choices = [f for f in filters if f["control"] == "choice"]
     return render_template(
         "reach.html", counts=counts, deltas=deltas,
+        zero_reason=zero_reason(user, pool, counts, counting_unverified, filters),   # bug-zero
         health_filter=__import__("profile_choices").reach_health(user),
         locked_levers=locked_lever_view(user),
         basic_sliders=[s for s in sliders if s["basic"]],
@@ -1173,10 +1218,12 @@ def _reach_state(user_id: str) -> dict:
     fresh = load_user(user_id)
     pool, counting_unverified = reach_pool(fresh)
     filters = filter_view(fresh, pool)
+    counts = matching.reciprocity_counts(fresh, pool)
     return {
+        "zero_reason": zero_reason(fresh, pool, counts, counting_unverified, filters),   # bug-zero
         "health_filter": profile_choices.reach_health(fresh),
         "work_verification_filter": match_checks.reach(fresh),
-        "counts": matching.reciprocity_counts(fresh, pool),
+        "counts": counts,
         "deltas": [d for d in matching.whatif_deltas(fresh, pool)
                    if d["lever"] not in _SLIDER_KEYS],
         "filters": filters,
@@ -4866,6 +4913,16 @@ def delete_account_info():
     return render_template("delete_account_info.html", grace_days=account_deletion.grace_days(),
                            retention_days=account_deletion.retention_days(),
                            deleted_retention_days=account_deletion.deleted_retention_days(),
+                           support_email=brand.SUPPORT_EMAIL)
+
+
+@app.get("/invite/<code>")
+def invite_landing(code):
+    """prd-waitlist: the link in an invite. Public, no lookup: it only shows the code and
+    how to use it in the app (the app checks and redeems it, rate limited)."""
+    import waitlist_invites
+    value = waitlist_invites.normalize(code)
+    return render_template("invite.html", code=waitlist_invites.pretty(value) if value else None,
                            support_email=brand.SUPPORT_EMAIL)
 
 

@@ -114,6 +114,7 @@ def save_stats(conn,uid,body):
             if db.fetch_all(conn,'DigiLockerSession',user_id=uid) or db.fetch_all(conn,'BgvRequest',user_id=uid):raise ApiError('market_locked','Your verification has started for this city. Contact support to change it.',409)
             user['active_bgv_case_id']=None
         for field in FIELDS:stats.pop(field,None)
+        if clean.get('has_children')!='Yes':stats.pop('children_count',None)   # bug-children: No clears a stale count
         stats.update(clean,declared_age=age,declared_gender=body['gender'],health_shared=shared,city=city['name'],gender=body['gender'],signup_stats_saved=True,age=identity['age'] if identity else age,age_band=onboarding.age_band_for(identity['age'] if identity else age))
         user['stats_json']=json.dumps(stats,ensure_ascii=False)
         import matching   # client answer 5: REACH filters follow the Stats just given (only ever adds)
@@ -175,6 +176,12 @@ def register(api,get_db):
     def signup_state():
         reconcile(get_db(),actor())
         return jsonify(state(get_db(),actor()))
+    @api.get('/signup/state/lite')
+    def signup_state_lite():
+        # perf-static: the same state without the shared lists, which the app reads once
+        # from GET /api/v1/catalog/signup-options (ETag-cached) instead of on every call.
+        reconcile(get_db(),actor())
+        return jsonify({k:v for k,v in state(get_db(),actor()).items() if k!='options'})
     @api.put('/signup/stats')
     def signup_stats():
         body=json_object(required={'gender','city','fields','health'},optional={'age','name','dob'})

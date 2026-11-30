@@ -29,7 +29,7 @@
           <label class="bucket-pick" title="{{ label }}">
             <input type="radio" name="act__{{ activity }}" value="{{ bucket_id }}"
                    {% if chosen.get(activity) == bucket_id %}checked{% endif %}>
-            <span class="bucket-glyph b-{{ bucket_id }}">{{ glyph }}</span>
+            <span class="bucket-glyph b-{{ bucket_id }}"><span class="bucket-icon" aria-hidden="true">{{ glyph }}</span> {{ label }}</span>
           </label>
           {% endfor %}
         </span>

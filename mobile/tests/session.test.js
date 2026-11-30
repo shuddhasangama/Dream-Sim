@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import {Session} from '../src/session.js';
 const token=n=>({access_token:'access-'+n,refresh_token:'refresh-'+n,expires_in:900});
 const ok=data=>({status:200,data:{data,error:null}});
-function setup(send,now=()=>0) {
+function setup(send,now=()=>0,opts={}) {
   let value=null;
   const vault={read:async()=>value,write:async v=>{value=v;},clear:async()=>{value=null;}};
-  return {session:new Session(send,vault,now),vault};
+  return {session:new Session(send,vault,now,{sleep:async()=>{},...opts}),vault};
 }
 test('OTP verifies, persists only refresh, and authenticated reads use bearer',async()=>{
   const calls=[];const {session,vault}=setup(async(...args)=>{calls.push(args);return ok(args[0].endsWith('verify')?token(1):{challenge_id:'one'});});
@@ -22,22 +22,29 @@ test('simultaneous expired reads rotate refresh once',async()=>{
   await session.accept(token(1),0);time=901000;
   await Promise.all([session.get('/api/v1/me'),session.get('/api/v1/profile')]);assert.equal(count,1);
 });
-test('lost rotation response erases persistent credential and never retries',async()=>{
-  let calls=0;const {session,vault}=setup(async()=>{calls++;throw Error('offline');});
-  await session.accept(token(1),0);await assert.rejects(session.refresh());
-  assert.equal(await vault.read(),null);assert.equal(session.tokens,null);assert.equal(calls,1);
+// feat-session: a bad network keeps the saved login (the server accepts a retry of a
+// just-rotated refresh token within its grace window), retries with backoff, and only a
+// real refusal clears it.
+test('offline refresh keeps the saved login, retries with backoff and reports reconnecting',async()=>{
+  let calls=0;const states=[],waits=[];
+  const {session,vault}=setup(async()=>{calls++;throw Error('offline');},()=>0,{sleep:async ms=>{waits.push(ms);},onState:s=>states.push(s)});
+  await session.accept(token(1),0);
+  await assert.rejects(session.refresh(),e=>e.status===0&&e.code==='reconnecting');
+  assert.equal(await vault.read(),'refresh-1');assert.equal(session.tokens.refresh_token,'refresh-1');
+  assert.equal(calls,4);assert.deepEqual(waits,[1000,2000,4000]);assert.deepEqual(states,['reconnecting']);
 });
-test('restart consumes persisted refresh before sending it',async()=>{
-  const {session,vault}=setup(async()=>{assert.equal(await vault.read(),null);return ok(token(2));});
+test('restart keeps the persisted refresh until the rotation arrives',async()=>{
+  const {session,vault}=setup(async()=>{assert.equal(await vault.read(),'refresh-1');return ok(token(2));});
   await vault.write('refresh-1');assert.equal(await session.restore(),true);assert.equal(await vault.read(),'refresh-2');
 });
 test('logout clears device credentials even when server is offline',async()=>{
   const {session,vault}=setup(async()=>{throw Error('offline');});await session.accept(token(1),0);
   assert.equal(await session.logout(),false);assert.equal(await vault.read(),null);assert.equal(session.tokens,null);
 });
-test('revoked access fails closed without replaying protected request',async()=>{
-  let calls=0;const {session,vault}=setup(async()=>{calls++;return {status:401,data:{error:{message:'Revoked'}}};});
-  await session.accept(token(1),0);await assert.rejects(session.get('/api/v1/profile'));assert.equal(calls,1);assert.equal(await vault.read(),null);
+test('revoked access fails closed: one refresh is tried and refused, the request is not replayed',async()=>{
+  const calls=[];const {session,vault}=setup(async(path)=>{calls.push(path);return {status:401,data:{error:{message:'Revoked',code:'authentication_required'}}};});
+  await session.accept(token(1),0);await assert.rejects(session.get('/api/v1/profile'),e=>e.status===401);
+  assert.deepEqual(calls,['/api/v1/profile','/api/v1/auth/refresh']);assert.equal(await vault.read(),null);assert.equal(session.tokens,null);
 });
 test('reject foreign URLs and malformed server responses',async()=>{
   const {session}=setup(async()=>({status:200,data:'<html>'}));
@@ -86,4 +93,57 @@ test('password login and reset replace credentials; recovery uses only the phone
  assert.equal(calls[1][3],'access-1');assert.equal(await vault.read(),'refresh-2');
  await session.recoveryCode('+919999999999');assert.equal(calls[2][0],'/api/v1/auth/request');assert.deepEqual(calls[2][2],{channel:'phone',destination:'+919999999999'});
  assert.equal(JSON.stringify(await vault.read()).includes('password'),false);
+});
+
+const fail=(status,code,message='x')=>({status,data:{error:{message,code}}});
+test('timeout and 5xx during refresh keep the session; the retry then succeeds',async()=>{
+  for(const failure of [()=>{throw Error('timeout');},()=>fail(503,'busy'),()=>fail(502,''),()=>fail(429,'rate_limited')]){
+    let n=0;const {session,vault}=setup(async(path)=>{if(path.endsWith('refresh')){n++;return n<3?failure():ok(token(2));}return ok({ok:true});},()=>0);
+    await session.accept(token(1),0);await session.refresh();
+    assert.equal(await vault.read(),'refresh-2');assert.equal(session.tokens.access_token,'access-2');
+  }
+});
+test('a real refusal signs out: 401, locked account (403 account_locked) and revoked session',async()=>{
+  for(const response of [fail(401,'authentication_required'),fail(403,'account_locked'),fail(403,'session_revoked'),fail(401,'')]){
+    let n=0;const {session,vault}=setup(async()=>{n++;return response;});
+    await session.accept(token(1),0);
+    await assert.rejects(session.refresh(),e=>e.status===401);
+    assert.equal(n,1);assert.equal(await vault.read(),null);assert.equal(session.tokens,null);
+  }
+});
+test('a panel-level 403 or app_session_required never signs out',async()=>{
+  const {session,vault}=setup(async()=>fail(401,'app_session_required','App only'));
+  await session.accept(token(1),0);
+  await assert.rejects(session.get('/api/v1/profile/avatar'),e=>e.status===403&&e.sessionKept);
+  assert.equal(await vault.read(),'refresh-1');
+  const other=setup(async()=>fail(403,'forbidden'));await other.session.accept(token(1),0);
+  await assert.rejects(other.session.get('/api/v1/x'),e=>e.status===403);assert.equal(await other.vault.read(),'refresh-1');
+});
+test('an expired access token is refreshed and the original request retried once',async()=>{
+  const calls=[];let first=true;const {session}=setup(async(path,method,body,access)=>{calls.push([path,access]);
+    if(path.endsWith('refresh'))return ok(token(2));
+    if(first){first=false;return fail(401,'authentication_required');}
+    return ok({user_id:'owner'});});
+  await session.accept(token(1),0);assert.deepEqual(await session.get('/api/v1/me'),{user_id:'owner'});
+  assert.deepEqual(calls.map(c=>c[0]),['/api/v1/me','/api/v1/auth/refresh','/api/v1/me']);assert.equal(calls[2][1],'access-2');
+});
+test('offline at start-up keeps the member signed in; resume stays signed in on a bad network',async()=>{
+  const {session,vault}=setup(async()=>{throw Error('offline');});
+  await vault.write('refresh-1');assert.equal(await session.restore(),true);assert.equal(await vault.read(),'refresh-1');
+  assert.equal(await session.resume(),true);
+  await assert.rejects(session.get('/api/v1/me'),e=>e.status===0);assert.equal(await vault.read(),'refresh-1');
+});
+
+test('the reconnecting banner clears on the next good answer, even without a refresh',async()=>{
+  let offline=false;const states=[];
+  const send=async path=>{if(path.endsWith('/auth/verify'))return ok(token(1));if(offline){if(path.endsWith('/auth/refresh'))throw new Error('offline');return {status:401,data:{data:null,error:{code:'authentication_required'}}};}return ok({me:1});};
+  const {session}=setup(send,()=>0,{onState:s=>states.push(s)});
+  await session.verify('challenge','123456');
+  offline=true;
+  await assert.rejects(session.get('/api/v1/me'),/Reconnecting/);
+  assert.equal(session.state,'reconnecting');
+  offline=false;
+  assert.deepEqual(await session.get('/api/v1/me'),{me:1});
+  assert.equal(session.state,'online');
+  assert.deepEqual(states,['reconnecting','online']);
 });

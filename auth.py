@@ -326,7 +326,8 @@ def register_auth(app, get_db):
         if request.path.startswith('/api/v1/auth/'):
             if request.content_length and request.content_length > 4096:
                 return failure('Request body is too large.', 413, 'validation_error')
-        is_mobile_auth = request.path.startswith('/api/v1/auth/')
+        # prd-waitlist: the public invite check reads no cookie and changes nothing, like /auth/.
+        is_mobile_auth = request.path.startswith('/api/v1/auth/') or request.path == '/api/v1/invites/check'
         if request.method not in ('GET', 'HEAD', 'OPTIONS') and not is_mobile_auth:
             bearer = request.path.startswith('/api/v1/') and request.headers.get('Authorization') is not None
             if bearer:
@@ -337,7 +338,8 @@ def register_auth(app, get_db):
 
     @app.after_request
     def auth_headers(response):
-        if enabled() and (request.path == '/signin' or request.path.startswith('/api/v1/') or session.get('auth_token')):
+        if enabled() and (request.path == '/signin' or request.path.startswith('/api/v1/') or session.get('auth_token')) \
+                and not g.get('cacheable'):   # perf-static: only the public catalog lists opt out
             response.headers['Cache-Control'] = 'no-store'
             response.headers['Referrer-Policy'] = 'same-origin'
         if enabled() and request.path.startswith('/api/v1/'):

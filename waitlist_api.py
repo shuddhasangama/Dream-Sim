@@ -24,7 +24,14 @@ def register(app,get_db):
         if request.method=='OPTIONS': return reply({},204)
         try:
             service.configured()
-            if request.method=='GET': return reply(service.public_config(get_db()))
+            if request.method=='GET':
+                # perf-static: the public market list changes rarely; the ETag changes with it.
+                import static_lists
+                config=service.public_config(get_db()); tag=static_lists.etag_for(config)
+                result=reply({},304) if static_lists.matches(tag) else reply(config)
+                if result.status_code==304: result.set_data(b'')
+                result.headers['ETag']=tag; result.headers['Cache-Control']=static_lists.CACHE_CONTROL
+                return result
             request.max_content_length=16000
             if not request.is_json: return reply({'error':'JSON required'},415)
             # Never trust a caller-supplied forwarding header for rate limits.

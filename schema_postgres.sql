@@ -1121,6 +1121,22 @@ CREATE TABLE IF NOT EXISTS "MemberLockEvent" (
 );
 CREATE INDEX IF NOT EXISTS idx_member_lock_event_user ON "MemberLockEvent" (user_id, created_at);
 
+-- prd-waitlist: single-use invite codes (hash only), one live code per waitlist entry.
+CREATE TABLE IF NOT EXISTS "WaitlistInvite" (
+    id          TEXT PRIMARY KEY,
+    code_hash   TEXT NOT NULL UNIQUE,
+    entry_id    TEXT NOT NULL REFERENCES "WaitlistEntry"(id),
+    market_id   TEXT NOT NULL,
+    status      TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','sent','used','revoked')),
+    created_by  TEXT NOT NULL,
+    created_at  BIGINT NOT NULL,
+    expires_at  BIGINT NOT NULL,
+    sent_at     BIGINT,
+    used_at     BIGINT,
+    used_by     TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_waitlist_invite_entry ON "WaitlistInvite" (entry_id, status);
+
 CREATE TABLE IF NOT EXISTS "SecurityEvent" (
     id          TEXT PRIMARY KEY,
     user_id     TEXT NOT NULL,

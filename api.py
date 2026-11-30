@@ -49,6 +49,10 @@ def register_api(app, *, current_user, reach_locked, reach_state, reach_actions,
         account_deletion.register(api, evolution['get_db'])
         import date_preferences   # client answer 3
         date_preferences.register(api, evolution['get_db'])
+        import static_lists   # perf-static: public lists with ETag + Cache-Control
+        static_lists.register(api, evolution['get_db'])
+        import waitlist_invites   # prd-waitlist: invite code check (public) and redeem
+        waitlist_invites.register(api, evolution['get_db'])
         import background_prompt   # ethnicity-restore fallback (DHASHU_ETHNICITY_PROMPT)
         background_prompt.register(api, evolution['get_db'])
     if planning is not None:
@@ -69,8 +73,8 @@ def register_api(app, *, current_user, reach_locked, reach_state, reach_actions,
 
     @api.before_request
     def authenticate():
-        if request.endpoint in ("api_v1.health", "api_v1.ready"):
-            return None
+        if request.endpoint in ("api_v1.health", "api_v1.ready", "api_v1.catalog", "api_v1.invite_check"):
+            return None   # catalog: shared public lists only (static_lists.py)
         g.api_user = current_user()
         if g.api_user is None:
             return failure("authentication_required", "Sign in to continue.", 401)
@@ -234,6 +238,8 @@ def register_api(app, *, current_user, reach_locked, reach_state, reach_actions,
             methods = getattr(request.routing_exception, "valid_methods", None)
             if methods:
                 response.headers["Allow"] = ", ".join(sorted(methods))
+        if response.status_code == 304:
+            return response   # perf-static: an empty Not Modified keeps its ETag/Cache-Control
         payload = response.get_json(silent=True) or {}
         if response.status_code >= 400:
             codes = {400: "validation_error", 401: "authentication_required",
@@ -249,7 +255,12 @@ def register_api(app, *, current_user, reach_locked, reach_state, reach_actions,
             body = {"data": payload, "error": None}
         response.set_data(app.json.dumps(body))
         response.content_type = "application/json"
-        response.headers["Cache-Control"] = "no-store"
+        # Member data is never cached; only the public catalog lists opt in (static_lists.py).
+        cacheable = g.get("cacheable") if response.status_code == 200 else None
+        response.headers["Cache-Control"] = cacheable or "no-store"
+        if cacheable:
+            import static_lists
+            response.headers["ETag"] = static_lists.etag_for(payload)
         return response
 
     app.register_blueprint(api)

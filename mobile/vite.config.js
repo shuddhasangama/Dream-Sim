@@ -1,5 +1,7 @@
 import {defineConfig, loadEnv} from 'vite';
 import {buildApiOrigin, LOCAL_BACKEND, LOCAL_BACKEND_MODE, LOCAL_PROXY_PATHS} from './src/apiConfig.js';
+import {fileURLToPath} from 'node:url';
+import {applyAndroid, pinningPlan} from './certPinning.js';
 
 // sec-logs: only VITE_* variables reach client code. The two legacy DHASHU_* build
 // settings are passed through BY NAME below, so no other DHASHU_* value from the build
@@ -14,6 +16,8 @@ export default defineConfig(({command, mode}) => {
   // missing or unsafe for this mode — see apiConfig.js. Release builds need
   // VITE_API_BASE_URL (codemagic.yaml); nothing is guessed.
   const apiOrigin = buildApiOrigin({command, mode, baseUrl: loadEnv(mode, process.cwd(), ENV_PREFIXES).VITE_API_BASE_URL});
+  // cq-applock: certificate pinning, OFF unless VITE_PINNED_SPKI is set (certPinning.js).
+  const pinning = pinningPlan({env: loadEnv(mode, process.cwd(), ENV_PREFIXES), release: mode === 'production', apiOrigin});
   const legacy = loadEnv(mode, process.cwd(), 'DHASHU_');
   const passthrough = Object.fromEntries(PASSTHROUGH.map(name => ['import.meta.env.' + name, JSON.stringify(legacy[name] ?? '')]));
   return {
@@ -36,6 +40,10 @@ export default defineConfig(({command, mode}) => {
       ? {proxy: Object.fromEntries(LOCAL_PROXY_PATHS.map(path => [path, {target: LOCAL_BACKEND, changeOrigin: false}]))}
       : undefined,
     plugins: [{
+      name: 'cert-pinning',
+      apply: 'build',
+      buildStart() { applyAndroid(pinning, fileURLToPath(new URL('./android', import.meta.url))); },
+    }, {
       name: 'api-origin-csp',
       transformIndexHtml: {
         order: 'pre',

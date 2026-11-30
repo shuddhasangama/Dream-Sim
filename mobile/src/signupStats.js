@@ -41,7 +41,7 @@ export function bind(root,{session,run,patch,data,safe=String,onSaved}){
   }
   const health={disclosure:input.get('health_disclosure'),categories:input.getAll('health_category'),note:input.get('health_note')||'',consent:input.has('health_consent')};
   const body={age:Number(input.get('age')),gender:input.get('gender'),city:input.get('city'),fields,health};
-  run(async()=>{try{const next=await session.put('/api/v1/signup/stats',body);const confirmed=await session.get('/api/v1/signup/state');if(confirmed.next_step<2)throw Error('Could not confirm your saved Stats.');patch({...next,_saved:true});if(onSaved)await onSaved();}
+  run(async()=>{try{const next=await session.put('/api/v1/signup/stats',body);const confirmed=await session.get('/api/v1/signup/state/lite');if(confirmed.next_step<2)throw Error('Could not confirm your saved Stats.');patch({...next,_saved:true});if(onSaved)await onSaved();}
    catch(error){patch({...data,values:{...data.values,...fields,age:body.age,gender:body.gender,city:body.city,health},_saved:false,_error:error.message});}});
  });
 }

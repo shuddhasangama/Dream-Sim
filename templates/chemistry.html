@@ -32,14 +32,15 @@
     <div class="activity-table">
       {% for activity in activities %}
       <div class="activity-row">
-        <span class="activity-name">{{ activity }}</span>
+        {% set picked = remembered.fields.get('act__' + activity, chosen.get(activity)) if remembered.fields else chosen.get(activity) %}
+        <span class="activity-name">{{ activity }} <span class="activity-answer">· {{ bucket_labels.get(picked, 'Choose your answer') }}</span></span>
         <span class="activity-buckets">
           {% for bucket_id, glyph, label in buckets %}
           <label class="bucket-pick" title="{{ label }}">
             <input type="radio" name="act__{{ activity }}" value="{{ bucket_id }}"
                    {# 2026-09-09: a rejected sort used to lose all twelve. #}
                    {% if remembered.fields.get('act__' + activity, chosen.get(activity)) == bucket_id %}checked{% endif %}>
-            <span class="bucket-glyph b-{{ bucket_id }}">{{ glyph }}</span>
+            <span class="bucket-glyph b-{{ bucket_id }}"><span class="bucket-icon" aria-hidden="true">{{ glyph }}</span> {{ label }}</span>
           </label>
           {% endfor %}
         </span>
@@ -47,13 +48,14 @@
       {% endfor %}
       {% for activity in custom_activities %}
       <div class="activity-row activity-custom">
-        <span class="activity-name">{{ activity }} <span class="hint">(your own)</span></span>
+        {% set picked = remembered.fields.get('act__' + activity, chosen.get(activity)) if remembered.fields else chosen.get(activity) %}
+        <span class="activity-name">{{ activity }} <span class="hint">(your own)</span> <span class="activity-answer">· {{ bucket_labels.get(picked, 'Choose your answer') }}</span></span>
         <span class="activity-buckets">
           {% for bucket_id, glyph, label in buckets %}
           <label class="bucket-pick" title="{{ label }}">
             <input type="radio" name="act__{{ activity }}" value="{{ bucket_id }}"
                    {% if remembered.fields.get('act__' + activity, chosen.get(activity)) == bucket_id %}checked{% endif %}>
-            <span class="bucket-glyph b-{{ bucket_id }}">{{ glyph }}</span>
+            <span class="bucket-glyph b-{{ bucket_id }}"><span class="bucket-icon" aria-hidden="true">{{ glyph }}</span> {{ label }}</span>
           </label>
           {% endfor %}
         </span>

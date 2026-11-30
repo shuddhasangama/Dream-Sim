@@ -15,6 +15,18 @@ import db
 ACCESS_SECONDS = 15 * 60
 WEB_SECONDS = 12 * 60 * 60
 REFRESH_SECONDS = 7 * 24 * 60 * 60
+
+
+def refresh_grace_seconds():
+    """feat-session: how long a just-rotated refresh token may be presented again because
+    the client never received the rotation (network drop after the server answered).
+    DHASHU_REFRESH_GRACE_SECONDS, 0-300. Default 0 = strict reuse detection (any replay,
+    even an immediate or concurrent one, revokes the family); opt in only after weighing that
+    a stolen token replayed within the window, before its successor is used, is not caught."""
+    try:
+        return max(0, min(300, int(os.environ.get('DHASHU_REFRESH_GRACE_SECONDS', '0'))))
+    except ValueError:
+        return 0
 SESSION_SECONDS = 30 * 24 * 60 * 60
 
 
@@ -139,20 +151,40 @@ def refresh(conn, token, harness=False):
                    sql(conn, 'SELECT id FROM "Account" WHERE user_id = ? AND auth_enabled = 1 AND locked_at IS NULL', (session['user_id'],)).fetchone())
         if not account:
             return None
+        graced = False
         if old['consumed_at'] is not None:
-            # sec-session: a refresh token used twice means it was copied. Revoke EVERY
-            # session of this member (the thief may already hold a newer token) and
-            # record a security event; the member signs in again.
-            sql(conn, 'UPDATE "AuthSession" SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL',
-                (timestamp, session['user_id']))
-            record_security_event(conn, session['user_id'], 'refresh_token_reuse', 'all sessions revoked')
-            return None
+            # feat-session: a lost rotation response. The client presents the token it
+            # still holds again, shortly after the server consumed it, and the token it
+            # was rotated into has never been used. Rotate once more from that successor
+            # (which is retired), so a dropped network never signs the member out.
+            successors = sql(conn, 'SELECT id FROM "AuthRefresh" WHERE session_id = ? AND consumed_at IS NULL',
+                             (session['id'],)).fetchall()
+            # Only the most recently rotated token qualifies: if anything in this session was
+            # consumed after it, its successor has been used, so this is a copy.
+            used_later = sql(conn, 'SELECT 1 FROM "AuthRefresh" WHERE session_id = ? AND id <> ? AND consumed_at >= ?',
+                             (session['id'], token_hash, old['consumed_at'])).fetchone()
+            graced = (refresh_grace_seconds() > 0 and 0 <= timestamp - old['consumed_at'] <= refresh_grace_seconds() and len(successors) == 1
+                      and not used_later and session['kind'] == 'mobile' and not harness)   # dev harness: strict
+            if graced:
+                token_hash = successors[0]['id']
+            else:
+                # sec-session: a refresh token used twice means it was copied. Revoke EVERY
+                # session of this member (the thief may already hold a newer token) and
+                # record a security event; the member signs in again.
+                sql(conn, 'UPDATE "AuthSession" SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL',
+                    (timestamp, session['user_id']))
+                record_security_event(conn, session['user_id'], 'refresh_token_reuse', 'all sessions revoked')
+                return None
+            old = sql(conn, 'SELECT * FROM "AuthRefresh" WHERE id = ?', (token_hash,)).fetchone()
         if old['expires_at'] <= timestamp or session['kind'] != 'mobile':
             return None
         access, next_refresh = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
         access_expiry = min(timestamp + ACCESS_SECONDS, session['expires_at'])
         refresh_expiry = min(timestamp + REFRESH_SECONDS, session['expires_at'])
-        sql(conn, 'UPDATE "AuthRefresh" SET consumed_at = ? WHERE id = ?', (timestamp, token_hash))
+        # A successor retired by a lost-response retry is back-dated past the grace window:
+        # the member never received it, so presenting it later can only be a copy.
+        retired_at = timestamp - refresh_grace_seconds() - 1 if graced else timestamp
+        sql(conn, 'UPDATE "AuthRefresh" SET consumed_at = ? WHERE id = ?', (retired_at, token_hash))
         sql(conn, 'UPDATE "AuthSession" SET access_hash = ?, access_expires_at = ? WHERE id = ?',
             (digest(access), access_expiry, session['id']))
         sql(conn, 'INSERT INTO "AuthRefresh" (id, session_id, expires_at) VALUES (?, ?, ?)',

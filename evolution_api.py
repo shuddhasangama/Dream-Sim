@@ -221,7 +221,7 @@ def register(api,get_db,get_clock,stats_situation,milestones,reach_locked=None):
                 raise ApiError('validation_error','Pillars of your own belong to the Custom plan.')
             if modern:
                 vision_plans.validate(pillars, body['template'])
-                expected='custom' if custom else vision_plans.plan_for(pillars)
+                expected='custom' if custom or body['template']=='custom' else vision_plans.plan_for(pillars)
                 if expected!=body['template']:raise ApiError('validation_error','Your Together plan must match your selected pillars.')
             if type(pillars) is not dict or any(type(v) is not list or any(type(x) is not str for x in v) for v in pillars.values()):
                 raise ApiError('validation_error','Provide your selected pillars and their choices.')
@@ -231,7 +231,7 @@ def register(api,get_db,get_clock,stats_situation,milestones,reach_locked=None):
                 pillars={**pillars,'Travel together':[]}
             result=vision.validate_pillars(pillars, emotional_required=item['key']!='custom')
             if not result['ok']: raise ApiError('validation_error',result['error'])
-            intent=vision_plans.intent_for(pillars) if modern else item['kids_intent'] if item['choices'] is not None else body.get('kids_intent','undecided')
+            intent=vision_plans.intent_for(pillars, body['template']) if modern else item['kids_intent'] if item['choices'] is not None else body.get('kids_intent','undecided')
             if intent not in ('want','open','no','undecided') or (intent=='no' and 'Kids' in pillars) or (intent=='want' and 'Kids' not in pillars):
                 raise ApiError('validation_error','Children intention must agree with your Kids pillar.')
             stats=db.load_json_field(row['stats_json'],{})

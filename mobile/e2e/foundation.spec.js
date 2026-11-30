@@ -430,11 +430,11 @@ test('Stats: verified group and self-declared fields, existing children, editabl
   // the Kids pillar in Vision.
   const sel = form.locator('[data-group="declared"] select[name="has_children"]');
   await expect(sel.locator('option')).toHaveText(['Not set','No','Yes']);
-  await form.locator('input[name="children_count"]').fill('2');
-  await form.getByRole('button',{name:'Save changes'}).click();
-  await expect(page.locator('[data-error-for="children_count"]')).toContainText('only applies if you already have children');
-
+  // bug-children (Ramya tasks): the count only appears after "Yes"; before that it is
+  // hidden and cannot be filled (the server still refuses a count without "Yes").
+  await expect(form.locator('input[name="children_count"]')).toBeHidden();
   await sel.selectOption('Yes');
+  await form.locator('input[name="children_count"]').fill('2');
   await form.getByRole('button',{name:'Save changes'}).click();
   await expect(page.getByText('Saved.')).toBeVisible();
 
@@ -493,6 +493,7 @@ test('Stats are editable inline from REACH without leaving the screen (round3-fi
   // REACH screen itself once persistence is confirmed.
   await expect(page.getByRole('button',{name:'Edit your stats'})).toBeVisible();
   await expect(page.locator('.reach-review-heading')).toBeVisible();   // REACH screen (056139e header)
+  await expect(page.getByText('Saved. REACH is updated.')).toBeVisible();   // bug-reach: confirmed by the server
 });
 
 test('ROAD: reachable at Relationship entry (now behind the avatar sheet), routine/obligations/sharing, shared flag never defaulted (road-fixes-clock-spec.md §1)',async({page})=>{

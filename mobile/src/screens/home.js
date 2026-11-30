@@ -141,7 +141,8 @@ function ringTiles(key, ctx) {
     if (f.error) return { blocked: f.error };
     if (!f.data) return { blocked: 'This isn’t available right now.' };
     const { answered, total } = chemistryProgress(f.data);
-    const tiles = (f.data.activity_options || []).slice(0, 4).map((a) => ({ key: a, value: f.data.activities?.[a] || 'Not answered' }));
+    const words = Object.fromEntries((f.data.buckets || []).map((b) => [b[0], b[2]]));   // bug-chem: words, not ids
+    const tiles = (f.data.activity_options || []).slice(0, 4).map((a) => ({ key: a, value: f.data.activities?.[a] ? (words[f.data.activities[a]] || f.data.activities[a]) : 'Not answered' }));
     return { tiles, summary: 'Interests & openness' };
   }
   // stats
@@ -245,8 +246,7 @@ function renderStatsEditor(ctx) {
   const { editableFieldsForm } = ctx.statsFields;
   return `${editableFieldsForm({...dashboardStats,rows:(dashboardStats.rows||[]).filter(r=>r.key!=='ethnicity')}, safe, 'dashboard-stats-form')}
     ${personalData?personal.render({...ctx,data:personalData,statsOnly:true}):''}
-    ${dashboardStats._saved ? '<p class="save-note">Saved.</p>' : ''}
-    ${dashboardStats._error ? `<p class="warn">${safe(dashboardStats._error)}</p>` : ''}`;
+    ${dashboardStats._error && !(dashboardStats.rows || []).some((r) => r.editable) ? `<p class="warn">${safe(dashboardStats._error)}</p>` : ''}`;
 }
 
 function renderFoldBody(key, ctx) {
@@ -300,7 +300,8 @@ export function bind(root, ctx) {
 
 function bindStatsEditor(root, ctx) {
   const { session, run, dashboardStats } = ctx;
-  const { changedFields, fieldErrorsFromServer, fieldsEqual, withSubmittedValues } = ctx.statsFields;
+  const { changedFields, fieldErrorsFromServer, fieldsEqual, withSubmittedValues, bindStatsForm } = ctx.statsFields;
+  bindStatsForm?.(root.querySelector('#dashboard-stats-form'));   // bug-reach / bug-children: same rules as REACH
   root.querySelector('#dashboard-stats-form')?.addEventListener('submit', (e) => {
     e.preventDefault();
     run(async () => {

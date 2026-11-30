@@ -47,18 +47,21 @@
     <div class="hint">Nothing is editable right now. These open again after the date.</div>
     {% endif %}
     <div class="field-grid">
+      {% set has_kids = (remembered.fields.get('has_children') if remembered.fields else none) or ((open_rows|selectattr('key','equalto','has_children')|map(attribute='value')|first) if open_rows else none) %}
       {% for row in open_rows if row.key not in multi %}
-      <label class="field-cell">
+      {% set kids_off = row.key == 'children_count' and has_kids != 'Yes' %}
+      {% set shown = remembered.fields.get(row.key, row.value) if remembered.fields else row.value %}
+      <label class="field-cell" {% if row.key == 'children_count' %}data-children-count{% endif %} {% if kids_off %}hidden{% endif %}>
         <span class="field-label">{{ labels[row.key] }}</span>
         {% if row.key in options %}
-        <select name="{{ row.key }}">
+        <select name="{{ row.key }}" {% if kids_off %}disabled{% endif %}>
           <option value="">Not set</option>
           {% for option in options[row.key] %}
-          <option value="{{ option }}" {% if row.value|string == option %}selected{% endif %}>{{ option }}</option>
+          <option value="{{ option }}" {% if shown|string == option %}selected{% endif %}>{{ option }}</option>
           {% endfor %}
         </select>
         {% else %}
-        <input type="number" inputmode="numeric" name="{{ row.key }}" value="{{ row.value or '' }}"
+        <input type="number" inputmode="numeric" name="{{ row.key }}" value="{{ shown or '' }}" {% if kids_off %}disabled{% endif %}
                min="{{ ranges[row.key][0] }}" max="{{ ranges[row.key][1] }}"
                placeholder="{{ units[row.key] }}">
         {% if row.key == 'height_cm' %}{% set row_value = row.value %}
@@ -97,6 +100,7 @@
     </div>
     {% endfor %}
     {% if open_rows %}
+    {% if remembered.error %}<p role="alert" class="warn form-status" data-form-status>{{ remembered.error }}</p>{% endif %}
     <div class="action-row">
       <button type="submit" class="btn-save">Save changes</button>
     </div>
@@ -104,6 +108,7 @@
   </div>
 </form>
 
+<script src="{{ url_for('static', filename='stats-form.js') }}" nonce="{{ csp_nonce() }}" defer></script>
 <script nonce="{{ csp_nonce() }}">
   // Progressive enhancement only — the cap is enforced in
   // stats_edit.coerce(), which refuses the save with a message. This

@@ -12,7 +12,7 @@ import billing_catalog
 import db
 from . import reports, security
 
-SECTIONS = {'overview','users','sessions','checks','marketing','audit','activities','markets'}
+SECTIONS = {'overview','users','sessions','checks','marketing','audit','activities','markets','waitlist'}
 PERMISSIONS = {'owner':SECTIONS,'support':{'overview','users','sessions','checks'},'marketing':{'marketing'}}
 
 def create_app():
@@ -242,6 +242,59 @@ def create_app():
         with auth_sessions.transaction(get_db()):
             security.audit(get_db(), g.admin['admin_id'], 'deleted_contact_lookup', 'deletions')
         return jsonify(found=bool(rows), records=rows, generated_at=int(time.time()))
+
+    # prd-waitlist: owner only, every view and change audited. Codes are shown once.
+    @app.get('/api/reports/waitlist')
+    def waitlist_invites_report():
+        if g.admin['role'] != 'owner':
+            return jsonify(error='Owner access required.'), 403
+        import waitlist_invites
+        with auth_sessions.transaction(get_db()):
+            security.audit(get_db(), g.admin['admin_id'], 'report_view', 'waitlist')
+        return jsonify(entries=waitlist_invites.waiting_entries(get_db()), invites=waitlist_invites.listing(get_db()),
+                       can_send=waitlist_invites.sending_enabled(), invite_days=waitlist_invites.invite_days(),
+                       generated_at=int(time.time()))
+
+    @app.post('/api/waitlist/invites')
+    def waitlist_invite_create():
+        if g.admin['role'] != 'owner':
+            return jsonify(error='Owner access required.'), 403
+        import waitlist_invites
+        from api_contract import ApiError
+        body = request.get_json(silent=True)
+        if (type(body) is not dict or 'entry_id' not in body or set(body) - {'entry_id', 'phone'}
+                or not isinstance(body['entry_id'], str) or not 1 <= len(body['entry_id']) <= 64
+                or ('phone' in body and not isinstance(body['phone'], str))):
+            return jsonify(error='Choose a waitlist entry.'), 400
+        try:
+            result = waitlist_invites.create_and_send(get_db(), body['entry_id'], g.admin['admin_id'], body.get('phone') or None)
+        except LookupError as exc:
+            return jsonify(error=str(exc)), 404
+        except ValueError as exc:
+            return jsonify(error=str(exc)), 400
+        except ApiError as exc:
+            return jsonify(error=exc.message), exc.status
+        with auth_sessions.transaction(get_db()):
+            security.audit(get_db(), g.admin['admin_id'], 'waitlist_invite_' + result['status'], 'waitlist')
+        return jsonify(result)
+
+    @app.post('/api/waitlist/invites/sent')
+    def waitlist_invite_mark_sent():
+        if g.admin['role'] != 'owner':
+            return jsonify(error='Owner access required.'), 403
+        import waitlist_invites
+        body = request.get_json(silent=True)
+        if type(body) is not dict or set(body) != {'invite_id'} or not isinstance(body['invite_id'], str):
+            return jsonify(error='Choose an invite.'), 400
+        try:
+            waitlist_invites.mark_sent(get_db(), body['invite_id'], g.admin['admin_id'])
+        except LookupError as exc:
+            return jsonify(error=str(exc)), 404
+        except ValueError as exc:
+            return jsonify(error=str(exc)), 400
+        with auth_sessions.transaction(get_db()):
+            security.audit(get_db(), g.admin['admin_id'], 'waitlist_invite_marked_sent', 'waitlist')
+        return jsonify(ok=True)
 
     @app.post('/api/members/lock')
     def member_lock_route():

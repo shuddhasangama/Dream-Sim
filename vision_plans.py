@@ -54,7 +54,10 @@ def plan_for(pillars):
     return next((key for key, selected in SETS.items() if set(pillars) == selected), 'custom')
 
 
-def intent_for(pillars):
+def intent_for(pillars, template=None):
+    # A Custom plan without Kids is "undecided", never read as Together's "no children".
+    if template == 'custom':
+        return 'want' if 'Kids' in pillars else 'undecided'
     return 'want' if 'Kids' in pillars else 'no' if plan_for(pillars) == 'two' else 'undecided'
 
 

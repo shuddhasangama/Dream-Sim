@@ -16,7 +16,7 @@ export function createSignup({session, run, safe, finish, getBusy=()=>false}) {
   let visionDraft = null, modern=false, reachData=null, showingReach=false;
   const key = () => SIGNUP_STEPS[step].toLowerCase();
   async function load() {
-    data = step===3 ? await verification.load(session) : step===1&&modern?await session.get('/api/v1/signup/state'):await session.get(`/api/v1/profile/${key()}`);
+    data = step===3 ? await verification.load(session) : step===1&&modern?{...await session.get('/api/v1/signup/state/lite'),options:await session.catalog('signup-options')}:await session.get(`/api/v1/profile/${key()}`);
     if(step===0){
       if(modern&&!visionDraft&&data.schema_version===2&&Array.isArray(data.goals)&&data.goals.length)visionDraft={plan:data.template_key,pillars:Object.fromEntries(data.goals.map(g=>[g.key,g.stance||[]])),focus:'Intimacy',kids_intent:data.kids_intent};
       data={...data,_signupVision:visionDraft||vision.empty()};
@@ -32,7 +32,7 @@ export function createSignup({session, run, safe, finish, getBusy=()=>false}) {
     }};
   }
   return {
-    async begin() { showingReach=false;reachData=null;step=0;data=null;visionDraft=null;const status=await session.get('/api/v1/signup/state');modern=!!status.modern;if(modern)step=status.next_step;await load(); },
+    async begin() { showingReach=false;reachData=null;step=0;data=null;visionDraft=null;const status=await session.get('/api/v1/signup/state/lite');modern=!!status.modern;if(modern)step=status.next_step;await load(); },
     async refreshStatus() {
       if(showingReach||step!==3||!verification.canAutoRefresh(data)||document.activeElement?.closest?.('form')||document.querySelector('#avatar-consent:checked'))return false;
       const folds=[...document.querySelectorAll('.verification-fold[open]')].map(e=>e.id);
@@ -51,8 +51,7 @@ export function createSignup({session, run, safe, finish, getBusy=()=>false}) {
         : `<section class="card"><h1>Your Stats</h1><p>Tell us about yourself. Save your details to continue.</p>
           ${editableFieldsForm(data, safe, 'signup-stats')}
           ${(data.rows || []).filter(r=>!r.editable).map(r=>`<p class="hint">${safe(r.key.replaceAll('_',' '))}: ${safe(r.value)} · locked by your current journey</p>`).join('')}
-          ${data._saved ? '<p class="save-note">Saved.</p>' : ''}
-          ${data._error ? `<p class="warn">${safe(data._error)}</p>` : ''}</section>`;
+          </section>`;   // bug-reach: "Saved." and errors show by the Save button (editableFieldsForm)
       return `<section class="card signup-intro" data-signup-step="${step}"><span class="eyebrow">CREATE YOUR PROFILE</span>
         <h2>Step ${step + 1} of 4 · ${SIGNUP_STEPS[step]}</h2>
         <p>Choose what matters to you, then complete your details and verification.</p>
