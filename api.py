@@ -20,6 +20,8 @@ def register_api(app, *, current_user, reach_locked, reach_state, reach_actions,
         enrollment_api.register(api, **enrollment)
         import discovery
         discovery.register(api,enrollment['get_db'],get_clock)
+        import provider_jobs
+        provider_jobs.register(api,enrollment['get_db'])
         import self_signup
         self_signup.register(api,enrollment['get_db'])
     if relationship is not None:
@@ -43,6 +45,16 @@ def register_api(app, *, current_user, reach_locked, reach_state, reach_actions,
         digilocker_api.register(api, evolution['get_db'])
         import guru_navigator
         guru_navigator.register(api, evolution['get_db'], journey_state)
+        import account_deletion   # feat-delete: delete with a grace period
+        account_deletion.register(api, evolution['get_db'])
+        import date_preferences   # client answer 3
+        date_preferences.register(api, evolution['get_db'])
+        import static_lists   # perf-static: public lists with ETag + Cache-Control
+        static_lists.register(api, evolution['get_db'])
+        import waitlist_invites   # prd-waitlist: invite code check (public) and redeem
+        waitlist_invites.register(api, evolution['get_db'])
+        import background_prompt   # ethnicity-restore fallback (DHASHU_ETHNICITY_PROMPT)
+        background_prompt.register(api, evolution['get_db'])
     if planning is not None:
         import planning_api
         planning_api.register(api, **planning)
@@ -61,8 +73,8 @@ def register_api(app, *, current_user, reach_locked, reach_state, reach_actions,
 
     @api.before_request
     def authenticate():
-        if request.endpoint == "api_v1.health":
-            return None
+        if request.endpoint in ("api_v1.health", "api_v1.ready", "api_v1.catalog", "api_v1.invite_check"):
+            return None   # catalog: shared public lists only (static_lists.py)
         g.api_user = current_user()
         if g.api_user is None:
             return failure("authentication_required", "Sign in to continue.", 401)
@@ -73,6 +85,15 @@ def register_api(app, *, current_user, reach_locked, reach_state, reach_actions,
     def health():
         # Liveness only: no database initialization or simulation mutations.
         return jsonify(status="ok", api_version="v1")
+
+    @api.get("/ready")
+    def ready():
+        # mon-health: readiness = can this process reach the database quickly?
+        # Separate connection, never the request pool's hot path; no details leak.
+        import health_checks
+        ok = health_checks.database_ready()
+        return (jsonify(status="ready", api_version="v1") if ok
+                else (jsonify(error="Service not ready.", code="not_ready"), 503))
 
     @api.get("/me")
     def me():
@@ -94,7 +115,18 @@ def register_api(app, *, current_user, reach_locked, reach_state, reach_actions,
         @api.get('/dashboard')
         @api.get('/journey/status')
         def journey_status():
-            return jsonify(journey_state(g.api_user))
+            import background_prompt
+            state = journey_state(g.api_user)
+            if background_prompt.enabled():
+                state = {**state, 'background_prompt': background_prompt.should_show(g.api_user)}
+            import account_deletion
+            pending = account_deletion.scheduled(evolution['get_db'](), g.api_user['user_id']) if evolution else None
+            if pending:
+                state = {**state, 'account_deletion': {'due_at': pending['due_at']}}
+            import billing_catalog
+            if billing_catalog.payment_bypass():   # the app shows "Test mode: payments off"
+                state = {**state, 'payment_bypass': True}
+            return jsonify(state)
 
         @api.get('/guidance')
         def guidance():
@@ -206,6 +238,8 @@ def register_api(app, *, current_user, reach_locked, reach_state, reach_actions,
             methods = getattr(request.routing_exception, "valid_methods", None)
             if methods:
                 response.headers["Allow"] = ", ".join(sorted(methods))
+        if response.status_code == 304:
+            return response   # perf-static: an empty Not Modified keeps its ETag/Cache-Control
         payload = response.get_json(silent=True) or {}
         if response.status_code >= 400:
             codes = {400: "validation_error", 401: "authentication_required",
@@ -215,13 +249,18 @@ def register_api(app, *, current_user, reach_locked, reach_state, reach_actions,
             body = {"data": None, "error": {
                 "code": payload.get("code", codes.get(response.status_code, "internal_error")),
                 "message": payload.get("error", "Request failed."),
-                "detail": payload.get("detail"), "reference": payload.get("reference"),
+                "detail": payload.get("detail"), "reference": payload.get("reference") or g.get("request_id"),
             }}
         else:
             body = {"data": payload, "error": None}
         response.set_data(app.json.dumps(body))
         response.content_type = "application/json"
-        response.headers["Cache-Control"] = "no-store"
+        # Member data is never cached; only the public catalog lists opt in (static_lists.py).
+        cacheable = g.get("cacheable") if response.status_code == 200 else None
+        response.headers["Cache-Control"] = cacheable or "no-store"
+        if cacheable:
+            import static_lists
+            response.headers["ETag"] = static_lists.etag_for(payload)
         return response
 
     app.register_blueprint(api)

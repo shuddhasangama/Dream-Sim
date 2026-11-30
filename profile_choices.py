@@ -1,17 +1,16 @@
 """Explicit profile choices. No diagnosis, ethnicity filtering or inferred health state."""
-import base64
-import io
 import json
-from PIL import Image, ImageOps, UnidentifiedImageError
 import db
 import vision
 from api_contract import ApiError
 
+# Client answer 1 (2026-11-27): Family = all 4 pillars; Together = all except Kids;
+# Travel together = Emotional intimacy + Travel; Custom = the member defines their own.
 TEMPLATES = [
- {'key':'grow','label':'Family Together','description':'Build a shared life with children in the picture.','choices':{'Intimacy':['Emotional','Physical'],'Kids':['Naturally'],'Cohabitate':['Chores split','Expenses sharing']},'kids_intent':'want'},
- {'key':'two','label':'Two Together','description':'Build a shared life without having children.','choices':{'Intimacy':['Emotional','Physical'],'Cohabitate':['Chores split','Expenses sharing']},'kids_intent':'no'},
- {'key':'explore','label':'Travel Together','description':'Connection and travel; children and cohabitation remain undecided.','choices':{'Intimacy':['Emotional'],'Travel together':[]},'kids_intent':'undecided'},
- {'key':'custom','label':'Custom Together','description':'Choose your own pillars and preferences.','choices':None,'kids_intent':'undecided'},
+ {'key':'grow','label':'Family','description':'Build a shared life with children in the picture.','choices':{'Intimacy':['Emotional','Physical'],'Kids':['Naturally'],'Cohabitate':['Chores split','Expenses sharing'],'Travel together':[]},'kids_intent':'want'},
+ {'key':'two','label':'Together','description':'Build a shared life without having children.','choices':{'Intimacy':['Emotional','Physical'],'Cohabitate':['Chores split','Expenses sharing'],'Travel together':[]},'kids_intent':'no'},
+ {'key':'explore','label':'Travel together','description':'Connection and travel; children and cohabitation remain undecided.','choices':{'Intimacy':['Emotional'],'Travel together':[]},'kids_intent':'undecided'},
+ {'key':'custom','label':'Custom','description':'Choose your own pillars and preferences.','choices':None,'kids_intent':'undecided'},
 ]
 HEALTH = {'mobility':'Mobility disability / wheelchair use','physical':'Other physical disability','sensory':'Sensory disability','non_visible':'Non-visible disability','diabetes':'Diabetes','cancer':'Cancer / cancer history','trauma':'Trauma / mental health history','other':'Other health or accessibility needs'}
 # Keep legacy categories readable; never infer a narrower category for saved users.
@@ -24,6 +23,8 @@ HEALTH.update({'hearing':'Hearing / communication needs','vision':'Vision-relate
 def template_label(stats, goals):
     if stats.get('vision_schema_version')==2:
         import vision_plans
+        if stats.get('vision_template')=='custom':   # bug-vision: a chosen Custom plan stays Custom
+            return vision_plans.LABELS['custom']
         return vision_plans.LABELS[vision_plans.plan_for({g['key']:g.get('stance') or [] for g in goals})]
     key=stats.get('vision_template','custom')
     item=next((t for t in TEMPLATES if t['key']==key),TEMPLATES[-1])
@@ -41,7 +42,7 @@ def template_label(stats, goals):
               and intent=='undecided')
     else:
         fits=True
-    return item['label'] if fits else 'Custom Together'
+    return item['label'] if fits else 'Custom'
 
 
 HEALTH_GROUPS = {'sensory': {'hearing','vision'}, 'non_visible': {'neurodivergence','mental_health'},
@@ -79,23 +80,6 @@ def validate(body):
     if not body['share_health'] and (cats or note.strip()):
         raise ApiError('validation_error','Consent to share these details, or clear them before saving.')
     return {'consent':body['share_health'],'categories':cats,'note':note.strip()}, {'mode':mode,'categories':accepted if mode=='specific' else [],'include_undisclosed':body['include_undisclosed']}
-
-def photo(data):
-    if data is None: return None
-    if type(data) is not str or len(data)>2800000 or not data.startswith(('data:image/jpeg;base64,','data:image/png;base64,','data:image/webp;base64,')):
-        raise ApiError('validation_error','Choose a JPEG, PNG or WebP photo up to 2 MB.')
-    try:
-        raw=base64.b64decode(data.split(',',1)[1],validate=True)
-        if len(raw)>2000000: raise ValueError()
-        with Image.open(io.BytesIO(raw)) as src:
-            if src.width*src.height>20000000 or min(src.size)<160: raise ValueError()
-            im=ImageOps.exif_transpose(src).convert('RGB')
-            # Strip metadata and standardise dimensions. Client lets the user choose crop.
-            im=ImageOps.fit(im,(480,600))
-            out=io.BytesIO(); im.save(out,format='JPEG',quality=85)
-        return 'data:image/jpeg;base64,'+base64.b64encode(out.getvalue()).decode()
-    except (ValueError, OSError, UnidentifiedImageError, Image.DecompressionBombError):
-        raise ApiError('validation_error','Photo could not be read. Use a clear image between 160 pixels and 20 megapixels.')
 
 def public_profile(conn, user):
     stats=user['stats']; shared=stats.get('health_shared',{})

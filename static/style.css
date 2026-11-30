@@ -1,3 +1,7 @@
+/* vis-fonts: DM Sans (labels, fields, buttons) and Newsreader (titles), bundled locally (OFL, static/fonts). */
+@font-face{font-family:'DM Sans';font-style:normal;font-weight:100 1000;font-display:swap;src:url('fonts/dmsans-variable.ttf') format('truetype')}
+@font-face{font-family:'Newsreader';font-style:normal;font-weight:200 800;font-display:swap;src:url('fonts/newsreader-variable.ttf') format('truetype')}
+@font-face{font-family:'IBM Plex Mono';font-style:normal;font-weight:500;font-display:swap;src:url('fonts/ibm-plex-mono-500.ttf') format('truetype')}
 /* DhaShu — the mock-up's design system, applied to the app.
 
    2026-09-10, user's rule: "I want the Design system to be consistent
@@ -22,7 +26,13 @@
      Travel      lilac
 */
 
+/* vis-colours: the four brand colours, defined once. Contrast (WCAG AA, 4.5:1 for text): charcoal on warm white 15.4, charcoal on clay 12.4, terracotta on warm white 5.6, warm white on terracotta 5.6, terracotta on clay 4.5. */
 :root {
+  --brand-warm-white:#FCFBF9;
+  --brand-charcoal:#25211F;
+  --brand-terracotta:#9E4F35;
+  --brand-clay:#F3DFD5;
+
   /* ── ground ─────────────────────────────────────────────────────── */
   --bg: #141020;              /* was #0C0912 */
   --card: #1C1730;            /* was #14101C */
@@ -65,8 +75,9 @@
      width range, so it can do the display AND the interface without a
      second family — which is why the mock-up reads as one thing.
      Plex Mono stays for anything that lines up in columns. */
-  --font-display: 'Bricolage Grotesque', 'Sora', system-ui, sans-serif;
-  --font-eyebrow: 'Bricolage Grotesque', 'Sora', system-ui, sans-serif;
+  --font-display: 'DM Sans', system-ui, sans-serif;
+  --font-eyebrow: 'DM Sans', system-ui, sans-serif;
+  --font-title: 'Newsreader', Georgia, serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, 'Courier New', monospace;
 
   --radius: 18px;             /* the mock-up's cards are a touch softer */
@@ -1078,11 +1089,14 @@ select:focus {
 .bucket-pick { cursor: pointer; }
 .bucket-pick input { position: absolute; opacity: 0; width: 0; height: 0; }
 .bucket-glyph {
-  display: inline-flex; align-items: center; justify-content: center;
-  width: 30px; height: 30px; border-radius: 8px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  min-height: 44px; padding: 6px 10px; border-radius: 8px;
   border: 1px solid var(--border); background: var(--card);
-  color: var(--muted); font-size: 14px;
+  color: var(--text-2); font-size: 13px; white-space: nowrap;
 }
+.bucket-icon { font-size: 12px; }
+.activity-buckets { display: flex; flex-wrap: wrap; gap: 6px; }
+.activity-answer { color: var(--muted); font-weight: 400; font-size: 13px; }
 .bucket-pick input:checked + .b-good { background: var(--mint); border-color: var(--mint); color: var(--bg); }
 .bucket-pick input:checked + .b-improve { background: var(--gold); border-color: var(--gold); color: var(--bg); }
 .bucket-pick input:checked + .b-maybe { background: var(--teal); border-color: var(--teal); color: var(--bg); }
@@ -1924,3 +1938,10 @@ body { -webkit-overflow-scrolling: touch; overscroll-behavior-y: none; }
   /* The top nav is redundant once the tabs are there. */
   .topnav { display: none; }
 }
+
+/* vis-fonts: titles in Newsreader; labels, fields and buttons in DM Sans. */
+h1, h2, h3 { font-family: var(--font-title); }
+label, input, select, textarea, button, .btn, .btn-secondary { font-family: var(--font-display); }
+
+/* bug-children: a hidden field stays hidden even where the cell sets its own display. */
+.field-cell[hidden], [data-children-count][hidden] { display: none !important; }

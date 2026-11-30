@@ -17,10 +17,15 @@ class ProfileChoicesTests(WeekApiTests):
             self.assertEqual(set(mapped['Intimacy']),{'Emotional','Physical'})
             self.assertIn('Travel together',mapped)
             self.assertEqual(choices.template_label(json.loads(row['stats_json']),goals),
-                             'Family Together' if key=='grow' else 'Two Together')
-        self.assertNotIn('Travel together',choices.TEMPLATES[1]['choices'])
+                             'Family' if key=='grow' else 'Together')
+        # Client answer 1: Family = all four pillars; Together = all except Kids.
+        self.assertEqual(set(choices.TEMPLATES[0]['choices']),{'Intimacy','Kids','Cohabitate','Travel together'})
+        self.assertEqual(set(choices.TEMPLATES[1]['choices']),{'Intimacy','Cohabitate','Travel together'})
+        self.assertEqual(set(choices.TEMPLATES[2]['choices']),{'Intimacy','Travel together'})
+        self.assertEqual(choices.TEMPLATES[2]['choices']['Intimacy'],['Emotional'])
+        self.assertEqual([t['label'] for t in choices.TEMPLATES],['Family','Together','Travel together','Custom'])
         self.assertEqual(choices.template_label({'vision_template':'two','kids_intent':'no'},
-                          [{'key':'Intimacy','stance':['Emotional']}]),'Custom Together')
+                          [{'key':'Intimacy','stance':['Emotional']}]),'Custom')
 
     def test_focus_plan_roundtrip_and_server_alignment(self):
         import vision_plans
@@ -74,17 +79,17 @@ class ProfileChoicesTests(WeekApiTests):
         body=self.personal();body['ethnicity']=['invalid']
         self.assertEqual(self.request('/profile/personal',method='PUT',body=body).status_code,400)
 
-    def test_photo_sanitized_owned_and_removable(self):
+    def test_portrait_upload_is_retired_but_saved_portraits_still_show(self):
+        # Owner decision 2026-11-25: the AI avatar replaces the uploaded portrait.
         out=io.BytesIO();Image.new('RGB',(800,800),'red').save(out,'PNG')
         encoded='data:image/png;base64,'+base64.b64encode(out.getvalue()).decode()
-        r=self.request('/profile/photo',method='PUT',body={'photo':encoded})
-        self.assertEqual(r.status_code,200,r.json)
-        data=r.json['data']['photo'];img=Image.open(io.BytesIO(base64.b64decode(data.split(',')[1])))
-        self.assertEqual(img.size,(480,600));self.assertFalse(img.getexif())
-        self.assertIsNone(self.request('/profile/personal',uid='partner').json['data']['photo'])
-        self.assertEqual(self.request('/profile/photo',method='PUT',body={'photo':'data:text/html;base64,AAA'}).status_code,400)
-        self.assertEqual(self.request('/profile/photo',method='PUT',body={'photo':None}).status_code,200)
+        self.assertEqual(self.request('/profile/photo',method='PUT',body={'photo':encoded}).status_code,404)
+        self.assertEqual(self.request('/profile/photo',method='PUT',body={'photo':None}).status_code,404)
         self.assertIsNone(db.fetch_one(self.conn,'ProfilePhoto',id='owner'))
+        # a portrait saved before the retirement is still shown (no data is dropped)
+        db.insert_row(self.conn,'ProfilePhoto',{'id':'owner','data_url':'data:image/jpeg;base64,AAAA'});self.conn.commit()
+        self.assertEqual(self.request('/profile/personal').json['data']['photo'],'data:image/jpeg;base64,AAAA')
+        self.assertIsNone(self.request('/profile/personal',uid='partner').json['data']['photo'])
 
     def test_health_matching_unknown_and_multiple_conditions(self):
         a={'preferences':{'health_openness':{'mode':'specific','categories':['diabetes'],'include_undisclosed':False}}}

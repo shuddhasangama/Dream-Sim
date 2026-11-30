@@ -24,6 +24,7 @@ from flask import Flask, abort, g, jsonify, redirect, render_template, request, 
 
 import auth
 import auth_sessions
+import local_harness
 import bgv
 import brand
 import cadence
@@ -114,10 +115,33 @@ VISION_STANCE_OPTIONS = {
 }
 
 app = Flask(__name__)
-app.secret_key = os.environ.get("SECRET_KEY") or "dream-sim-local-play-test-only"
-# SECRET_KEY must be set in Railway. The fallback exists so `python app.py`
-# still runs locally; it signs session cookies and is public in this repo,
-# so anything deployed without the environment variable is forgeable.
+# c-scale-budget: registered first so it runs last (after the API envelope).
+import compression
+compression.register(app)
+# mon-sentry: request id first, one JSON log line per request, Sentry only with SENTRY_DSN.
+import observability
+observability.register(app)
+# sec-headers: security headers + CSP (HTML report-only by default).
+import security_headers
+security_headers.register(app)
+# c-api-abuse: method allow-list, body limits, JSON-only writes, CORS lock, enumeration
+# detection; rate limits only with DHASHU_ABUSE_LIMITS=1. Before sign-in checks.
+import abuse_guard
+abuse_guard.register(app)
+# sec-ip: warn when running on Railway without a trusted-proxy mode (docs/CLIENT_IP.md).
+import client_ip
+client_ip.startup_check()
+# dec-pay: refuse unsafe billing settings in production (live keys required; no test keys).
+import billing_catalog
+billing_catalog.startup_check()
+if billing_catalog.startup_notice():
+    print(billing_catalog.startup_notice(), flush=True)
+    __import__("logging").getLogger("dhashu.billing").warning(billing_catalog.startup_notice())
+# c-security-suite: strip secret-bearing keys from any API JSON response (second layer).
+import response_trim
+response_trim.register(app)
+import security_config
+app.secret_key = security_config.require_secret_key()
 
 
 # ── simulation-wide state: the current clock (week + day + hour) ──────────
@@ -199,8 +223,10 @@ def slot_datetime(week: int, day: str, meal_slot: str) -> str:
 
 def get_db():
     if "db" not in g:
-        g.db = db.get_connection()
-        db.init_db(g.db)
+        g.db = db.acquire()   # pooled for PostgreSQL (perf-pool)
+        # Schema DDL is not per request any more: once per process per database
+        # (DHASHU_SCHEMA_INIT, see db.ensure_schema).
+        db.ensure_schema(g.db)
     return g.db
 
 
@@ -225,7 +251,16 @@ def _handle(status: int, exc: BaseException | None, log_it: bool):
     detail = errors.describe(request, _current_user_id(), exc, status)
     if log_it:
         errors.log(detail)
-        errors.record(db.get_connection, detail)
+        errors.record(db.acquire, detail, release=db.release)
+        if exc is not None and status >= 500:
+            # mon-sentry: the app handles every exception itself, so report 5xx explicitly
+            # (no-op unless SENTRY_DSN is set; observability.scrub removes personal data).
+            try:
+                import sentry_sdk
+                if sentry_sdk.get_client().is_active():
+                    sentry_sdk.capture_exception(exc)
+            except Exception:   # noqa: BLE001
+                pass
 
     copy = errors.copy_for(status)
     # An API caller gets JSON with the same reference, so a failing fetch
@@ -257,6 +292,40 @@ def _error_404(exc):
     return _handle(404, exc, log_it=False)
 
 
+def _busy_exceptions():
+    """c-resilience: errors that mean "the database is overloaded right now"."""
+    found = []
+    try:
+        from psycopg_pool import PoolTimeout
+        found.append(PoolTimeout)
+        from psycopg import errors as pg_errors
+        found += [pg_errors.QueryCanceled, pg_errors.LockNotAvailable]
+    except ImportError:
+        pass
+    return found
+
+
+def _service_busy(exc):
+    # Logged only: writing the incident to the database would wait on the very
+    # resource that is exhausted. The member gets a clear, retryable 503.
+    errors.log(errors.describe(request, _current_user_id(), exc, 503))
+    if request.path.startswith('/api/'):
+        response = jsonify(error='The service is busy. Please try again in a moment.', code='service_busy')
+        response.status_code = 503
+    else:
+        # Static page: no template or session lookups, which could need the
+        # database that is busy.
+        response = app.make_response(('<!doctype html><title>Busy</title><h1>We are busy right now</h1>'
+                                      '<p>Please try again in a moment.</p>', 503))
+        response.headers['Content-Type'] = 'text/html; charset=utf-8'
+    response.headers['Retry-After'] = '2'
+    return response
+
+
+for _busy in _busy_exceptions():
+    app.register_error_handler(_busy, _service_busy)
+
+
 @app.errorhandler(Exception)
 def _error_unhandled(exc):
     """Everything that is not a deliberate abort(). This is the one the
@@ -274,7 +343,7 @@ def _error_unhandled(exc):
 def close_db(_exception=None):
     conn = g.pop("db", None)
     if conn is not None:
-        conn.close()
+        db.release(conn)   # back to the pool (rolled back + reset), or closed
 
 
 # ── cosmetic display names (not part of the data model — generate_users.py
@@ -357,6 +426,9 @@ def named_for(viewer_id: str, other: dict | None, masked: str = MASKED_NAME) -> 
     unchanged: this hides a name, not a person."""
     if other is None:
         return None
+    import account_deletion   # feat-delete: neutral for a member who asked to be deleted
+    if other.get("user_id") in account_deletion.hidden_ids(get_db()):
+        return {"user_id": other["user_id"], "name": "No longer available", "unavailable": True}
     shown = with_view_fields(other)
     if NAMES_BEFORE_MEETING or _have_met(viewer_id, other["user_id"]):
         import verified_identity
@@ -402,6 +474,11 @@ def current_user() -> dict | None:
     if auth.enabled():
         active = auth.resolve(get_db)
         return load_user(active["user_id"]) if active else None
+    # Local harness only (local_harness.py): a harness bearer token from the
+    # emulator. Inert unless DHASHU_LOCAL_HARNESS is active for this request.
+    handled, harness_user_id = local_harness.bearer_user_id(get_db)
+    if handled:
+        return load_user(harness_user_id) if harness_user_id else None
     user_id = session.get("user_id")
     return load_user(user_id) if user_id else None
 
@@ -477,13 +554,14 @@ def inject_globals():
     return {
         "session_user": user,
         "brand_name": brand.NAME,
+        "support_email": brand.SUPPORT_EMAIL,
         "bottom_tabs": _bottom_tabs(reached, request.endpoint) if user else [],
         "session_user_name": own_display_name(user["user_id"], user["gender"]) if user else None,
         "week_number": get_week_number(),
         "reach_locked": reach_locked(user) if user else False,
         "demo_enabled": demo.is_enabled(),
         "demo_clock": demo.clock_view(get_clock()) if demo.is_enabled() else None,
-        "payments_enabled": payments.is_enabled(),
+        "payment_bypass": billing_catalog.payment_bypass(),
         "needs_verification": bool(user) and user["bgv_status"] != "verified",
         "health_labels": __import__("profile_choices").HEALTH,
         "nav_links": disclosure.nav_for(reached, reach_locked=reach_locked(user) if user else False),
@@ -548,24 +626,6 @@ def _back_link() -> dict | None:
     return _link_to(parent)
 
 
-def _link_to_url(url: str, fallback_label: str = "Back") -> dict:
-    """A back link for a URL we were handed rather than an endpoint.
-
-    The payment screen is entered with ?next=, so the place to go back to
-    is whatever sent you there. Matching the URL to its endpoint lets the
-    link name that screen instead of saying "Back" at everyone; when the
-    match fails the destination is still right, only the label is generic.
-    """
-    try:
-        endpoint, _args = app.url_map.bind("localhost").match(url.split("?")[0])
-        named = _link_to(endpoint)
-        if named is not None:
-            return {"label": named["label"], "url": url}
-    except Exception:
-        pass
-    return {"label": fallback_label, "url": url}
-
-
 def _link_to(endpoint: str) -> dict | None:
     """Label and url for an endpoint, named as the surface names itself so
     the link reads as the screen you are going back to."""
@@ -580,6 +640,23 @@ def _link_to(endpoint: str) -> dict | None:
 def deterministic_couple_id(user_a_id: str, user_b_id: str) -> str:
     a, b = sorted([user_a_id, user_b_id])
     return f"couple_{a}_{b}"
+
+
+@app.template_filter("height")
+def height_filter(cm):
+    """Client answer 6: '170 cm (5′ 7″)'; empty when no height is set."""
+    import height_units
+    return height_units.label(cm)
+
+
+@app.template_filter("ft_in")
+def ft_in_filter(cm):
+    """(feet, inches) for prefilling the feet/inches inputs, or ('', '')."""
+    import height_units
+    try:
+        return height_units.cm_to_ft_in(int(cm))
+    except (TypeError, ValueError):
+        return ('', '')
 
 
 @app.template_filter("fmtval")
@@ -962,13 +1039,58 @@ def reach_pool(user: dict) -> tuple[list[dict], bool]:
     the headline, the per-filter deltas, the whatif — is computed from
     the one list this returns, so they cannot disagree with each other.
     """
-    everyone = [u for u in load_pool() if u.get("gender") and u.get("city") and u.get("visions") and u.get("journey_state") in ("onboarding", "dating")]
+    everyone = _reach_everyone(user)
+    import reach_access   # client answer 5: one visibility rule (verified see only verified)
+    return [u for u in everyone if reach_access.visible(user, u)], user["bgv_status"] != "verified"
+
+
+def _reach_everyone(user: dict) -> list[dict]:
+    """Everyone REACH could ever count for this member, before the visibility rule."""
+    import account_deletion   # feat-delete: a member who asked to be deleted is never shown
+    hidden = account_deletion.hidden_ids(get_db())
+    everyone = [u for u in load_pool() if u.get("gender") and u.get("city") and u.get("visions") and u.get("journey_state") in ("onboarding", "dating") and u["user_id"] not in hidden]
     if __import__("discovery").enabled():
         import discovery
         everyone=[u for u in everyone if discovery.market(get_db(),u["city"])["discovery"] and not discovery.excluded(get_db(),user["user_id"],u["user_id"])]
-    if user["bgv_status"] == "verified":
-        return [u for u in everyone if u["bgv_status"] == "verified"], False
-    return everyone, True
+    return everyone
+
+
+def zero_reason(user: dict, pool: list[dict], counts: dict, counting_unverified: bool, filters: list[dict]) -> dict | None:
+    """bug-zero: why REACH shows no potential matches, in plain words, from the same data
+    the numbers come from, with one-tap fixes. None when there are matches. No number
+    here is estimated: every count is a real count of the pool."""
+    if (counts or {}).get("mutual_open", 0) > 0:
+        return None
+    fixes = []
+    if counting_unverified:
+        fixes_tail = [{"action": "finish_verification", "label": "Finish verification"}]
+    else:
+        fixes_tail = []
+    missing = [name for name, key in (("gender", "gender"), ("city", "city"), ("Vision", "visions")) if not user.get(key)]
+    if missing:
+        return {"code": "profile_incomplete", "missing": missing,
+                "message": "Your profile is missing " + ", ".join(missing) + ", so REACH cannot count anyone for you yet.",
+                "fixes": [{"action": "complete_profile", "label": "Complete your profile"}] + fixes_tail}
+    others = [u for u in pool if u["user_id"] != user["user_id"]]
+    city = user.get("city")
+    if not others or not any(u.get("city") == city for u in others):
+        if not counting_unverified:
+            waiting = [u for u in _reach_everyone(user) if u["user_id"] != user["user_id"] and u.get("bgv_status") != "verified"
+                       and u.get("city") == city]
+            if waiting:
+                return {"code": "others_not_verified",
+                        "message": f"You are verified, so REACH counts only verified members. People in {city} are still finishing verification.",
+                        "fixes": [{"action": "open_filters", "filter": "distance_km", "label": "Widen your distance"}]}
+        return {"code": "no_one_in_city",
+                "message": f"No one else in {city} is on DhaShu yet." if not others else f"No one else in {city} yet; people elsewhere are outside your distance.",
+                "fixes": [{"action": "open_filters", "filter": "distance_km", "label": "Widen your distance"}] + fixes_tail}
+    loosen = max((f for f in (filters or []) if not f.get("ignored") and (f.get("delta_if_ignored") or 0) > 0),
+                 key=lambda f: f["delta_if_ignored"], default=None)
+    fix = ({"action": "open_filters", "filter": loosen["name"], "label": "Loosen " + str(loosen.get("label", loosen["name"])).lower(),
+            "adds": loosen["delta_if_ignored"]} if loosen else {"action": "open_filters", "label": "Review your filters"})
+    return {"code": "filters_too_narrow",
+            "message": "There are people here, but none fit your filters and theirs at the same time.",
+            "fixes": [fix] + fixes_tail}
 
 
 def _ignored_summary(user: dict, filters: list[dict]) -> dict:
@@ -1014,6 +1136,7 @@ def reach():
     choices = [f for f in filters if f["control"] == "choice"]
     return render_template(
         "reach.html", counts=counts, deltas=deltas,
+        zero_reason=zero_reason(user, pool, counts, counting_unverified, filters),   # bug-zero
         health_filter=__import__("profile_choices").reach_health(user),
         locked_levers=locked_lever_view(user),
         basic_sliders=[s for s in sliders if s["basic"]],
@@ -1095,10 +1218,12 @@ def _reach_state(user_id: str) -> dict:
     fresh = load_user(user_id)
     pool, counting_unverified = reach_pool(fresh)
     filters = filter_view(fresh, pool)
+    counts = matching.reciprocity_counts(fresh, pool)
     return {
+        "zero_reason": zero_reason(fresh, pool, counts, counting_unverified, filters),   # bug-zero
         "health_filter": profile_choices.reach_health(fresh),
         "work_verification_filter": match_checks.reach(fresh),
-        "counts": matching.reciprocity_counts(fresh, pool),
+        "counts": counts,
         "deltas": [d for d in matching.whatif_deltas(fresh, pool)
                    if d["lever"] not in _SLIDER_KEYS],
         "filters": filters,
@@ -1122,7 +1247,7 @@ def reach_work_verification():
     from api_contract import ApiError
     from evolution_service import transaction
     user=current_user()
-    with transaction(get_db()):
+    with transaction(get_db(), user['user_id']):
         fresh=load_user(user['user_id'])
         if reach_locked(fresh):return jsonify(error='REACH preferences are frozen during match review and date planning/debrief.'),403
         try:value=match_checks.validate(request.get_json(silent=True))
@@ -1353,7 +1478,7 @@ def _prerequisites_for_user(user_id: str) -> dict:
     # "stats" into top-level user fields (matching.py's own established
     # shape) — vision.MANDATORY_STATS_FIELDS' "city" entry means put it
     # back for this one check, not that it's missing from the user.
-    stats = {**user["stats"], "city": user["city"]}
+    stats = {**user["stats"], "city": user["city"], "gender": user.get("gender")}
     vision_entries = db.fetch_all(get_db(), "VisionEntry", user_id=user_id)
     chemistry_entries = db.fetch_all(get_db(), "ChemistryEntry", user_id=user_id)
     return vision.prerequisites_met(vision_entries, stats, chemistry_entries)
@@ -1494,6 +1619,9 @@ def week_act():
         if exc.code == 'contact_verification_required':
             _remember_form("Confirm your email or phone before you say yes to someone.", endpoint='week')
             return redirect(url_for('verify_contact'))
+        if exc.code == 'date_preferences_required':        # client answer 3: prompt, then come back
+            session['date_prefs_prompt'] = {'message': exc.message, 'back': url_for('week')}
+            return redirect(url_for('date_preferences_view'))
         if exc.status == 400:
             abort(400)
         # Preserve existing web stale-action behaviour; APIs return precise errors.
@@ -1573,8 +1701,39 @@ def calendar_submit():
     try:
         planning_service.availability(get_db(), user['user_id'], active['id'], chosen)
     except ApiError as exc:
+        if exc.code == 'date_preferences_required':    # client answer 3: prompt, then come back
+            session['date_prefs_prompt'] = {'message': exc.message, 'back': url_for('calendar_view')}
+            return redirect(url_for('date_preferences_view'))
         abort(exc.status, description=exc.message)
     return redirect(url_for('calendar_view'))
+
+
+@app.route("/date-preferences", methods=["GET", "POST"])
+@login_required
+def date_preferences_view():
+    """Client answer 3: neighbourhood, diet, cuisine and budget. Optional at signup,
+    asked for here when a match is accepted or a date is planned."""
+    import date_preferences
+    user = current_user()
+    prompt = session.get('date_prefs_prompt') or {}
+    error = None
+    if request.method == 'POST':
+        body = {'neighbourhoods': request.form.getlist('neighbourhoods'), 'cuisine': request.form.getlist('cuisine'),
+                'budget': request.form.getlist('budget')}
+        if request.form.get('diet'):
+            body['diet'] = request.form.get('diet')
+        try:
+            state = date_preferences.save(get_db(), user['user_id'], body)
+        except ApiError as exc:
+            error = exc.message
+        else:
+            if not state['missing']:
+                session.pop('date_prefs_prompt', None)
+                session['date_prefs_saved'] = True
+                return redirect(auth.safe_next(prompt.get('back') or url_for('dashboard')))
+            error = 'Still needed: ' + ', '.join(state['labels'][g] for g in state['missing']) + '.'
+    return render_template('date_preferences.html', state=date_preferences.view(get_db(), user['user_id']),
+                           prompt=prompt.get('message'), error=error)
 
 @app.route("/calendar/confirm", methods=["POST"])
 @login_required
@@ -1591,7 +1750,7 @@ def calendar_confirm():
         if exc.code == 'alignment_required':
             return redirect(url_for('align_view'))
         if exc.code == 'payment_required':
-            return redirect(url_for('pay_view', purpose=payments.AVAILABILITY))
+            return _payment_required_response()
         abort(exc.status, description=exc.message)
     return redirect(url_for('plan_view'))
 
@@ -2312,6 +2471,14 @@ def stats_save():
     user=current_user()
     submitted={k:request.form.getlist(k) if k in onboarding.MULTI_VALUE_STATS else request.form.get(k)
                for k in stats_edit.ALL_FIELDS if k in request.form}
+    if 'height_cm' in request.form or 'height_ft' in request.form:   # client answer 6: cm or feet/inches
+        import height_units
+        low, high = onboarding.STAT_RANGES['height_cm']
+        cm, problem = height_units.from_form(request.form, low, high)
+        if problem:
+            _remember_form(problem, endpoint='stats_view')
+            return redirect(url_for('stats_view'))
+        submitted['height_cm'] = '' if cm is None else str(cm)
     result=evolution_service.save_stats(get_db(),user['user_id'],submitted,lambda:_stats_situation(user),get_clock())
     if result['errors'] or result['refused']:
         _remember_form(' '.join(result['errors'])+(' Held right now, so not changed: '+', '.join(result['refused']) if result['refused'] else ''),endpoint='stats_view')
@@ -2369,6 +2536,34 @@ def stats_reverify():
     return redirect(url_for("stats_view"))
 
 
+@app.route("/vision/own-pillars", methods=["POST"])
+@login_required
+def vision_own_pillars():
+    """Client answer 1: on the Custom plan, a member names up to four pillars of their own."""
+    import vision_plans
+    user = current_user()
+    with evolution_service.transaction(get_db(), user["user_id"]):
+        row = db.fetch_one(get_db(), "User", id=user["user_id"])
+        stats = db.load_json_field(row["stats_json"], {})
+        state = _stats_situation(user)
+        if stats.get("vision_template") != "custom":
+            _remember_form("Choose the Custom plan to add pillars of your own.", endpoint="vision_view")
+        elif state.get("keenness") or state.get("live_match") or state.get("in_relationship"):
+            _remember_form("Your current match or relationship holds this Vision.", endpoint="vision_view")
+        else:
+            own = [p for p in stats.get("vision_custom_pillars", []) if p not in request.form.getlist("remove")]
+            if (request.form.get("add") or "").strip():
+                own.append(request.form.get("add"))
+            try:
+                stats["vision_custom_pillars"] = vision_plans.validate_custom_pillars(own)
+            except ApiError as exc:
+                _remember_form(exc.message, endpoint="vision_view")
+            else:
+                row["stats_json"] = json.dumps(stats, ensure_ascii=False)
+                db.insert_row(get_db(), "User", row)
+    return redirect(url_for("vision_view"))
+
+
 @app.route("/vision")
 @login_required
 def vision_view():
@@ -2399,6 +2594,8 @@ def vision_view():
 
     return render_template(
         "vision.html",
+        own_pillars=(user.get("stats") or {}).get("vision_custom_pillars", []),
+        own_pillars_open=(user.get("stats") or {}).get("vision_template") == "custom",
         goals=goals,
         # The additive-detail half only means something once a couple is
         # working through ROAD together; before that it is six empty
@@ -2491,6 +2688,9 @@ def chemistry_view():
     return render_template(
         "chemistry.html",
         activities=onboarding.ACTIVITIES,
+        custom_activities=skills.get("custom_activities", []),
+        min_activities=onboarding.MIN_SORTED,
+        sorted_count=len(chosen),
         buckets=onboarding.BUCKETS,
         chosen=chosen,
         bucket_labels={b[0]: b[2] for b in onboarding.BUCKETS},
@@ -2503,8 +2703,19 @@ def chemistry_view():
 @app.route("/chemistry/activities", methods=["POST"])
 @login_required
 def chemistry_set_activities():
-    submitted={a:request.form.get('act__'+a) for a in onboarding.ACTIVITIES if request.form.get('act__'+a)}
-    try: evolution_service.save_activities(get_db(),current_user()['user_id'],submitted)
+    """Client answer 4: at least 4 activities, from the catalogue or the member's own.
+    Existing custom activities are kept (they used to be dropped by this form) and one
+    new custom activity can be added; the same validator as the app enforces the rules."""
+    uid=current_user()['user_id']
+    skills=db.load_json_field(db.fetch_one(get_db(),'User',id=uid).get('skills_json'),{}) or {}
+    custom=[x for x in skills.get('custom_activities',[]) if request.form.get('act__'+x)]
+    submitted={a:request.form.get('act__'+a) for a in [*onboarding.ACTIVITIES,*custom] if request.form.get('act__'+a)}
+    new_name=(request.form.get('new_activity') or '').strip()
+    if new_name:
+        custom.append(new_name)
+        submitted[new_name]=request.form.get('new_activity_bucket') or ''
+    keep_any=[x for x in skills.get('partner_any',[]) if x in submitted]
+    try: evolution_service.save_activities(get_db(),uid,submitted,custom,keep_any)
     except ApiError as exc: _remember_form(exc.message,endpoint='chemistry_view')
     return redirect(url_for('chemistry_view'))
 
@@ -3675,7 +3886,7 @@ def demo_advance():
     step = request.form.get("step", "day")
     if step in demo.STEP_HOURS:
         set_clock(demo.advance(get_clock(), step))
-    back = request.form.get("back") or request.referrer or url_for("dashboard")
+    back = auth.safe_next(request.form.get("back") or auth.local_referrer())
     return redirect(back)
 
 
@@ -3709,9 +3920,7 @@ def demo_partner():
 
 
 # ── Segment D: the four fees ───────────────────────────────────────────
-# No gateway. payments.simulate_gateway_callback() is where Razorpay's
-# webhook lands. The entitlement question is answered in exactly one
-# place — payments.has_paid() — so no screen invents its own rule.
+# Only the explicit waiver or verified Razorpay entitlements clear a gate.
 
 
 def _payment_scope(user: dict, purpose: str) -> str | None:
@@ -3732,71 +3941,25 @@ def _payment_scope(user: dict, purpose: str) -> str | None:
     return None
 
 
-def _has_paid(user_id: str, purpose: str, scope_id: str) -> bool:
-    import billing_catalog
-    if billing_catalog.pilot_user(user_id):
-        import billing_service
-        return billing_service.legacy_entitled(get_db(),user_id,purpose,scope_id)
-    rows = db.fetch_all(get_db(), "Payment", user_id=user_id)
-    return payments.has_paid(rows, user_id, purpose, scope_id)
+def _fee_satisfied(user_id: str, purpose: str, scope_id: str) -> bool:
+    import billing_service
+    return billing_service.fee_satisfied(get_db(), user_id, purpose, scope_id)
+
+
+def _payment_required_response():
+    if billing_catalog.mode() == 'disabled':
+        abort(403, description='Payment is required and checkout is unavailable.')
+    return redirect('/billing')
 
 
 def _require_payment(user: dict, purpose: str):
-    """Returns a redirect to the checkout when this is unpaid, or None to
-    let the caller carry on. Callers use it as an early return."""
-    if not payments.is_enabled():
-        return None
+    """Return a checkout response when a fee is due, or None when satisfied."""
     scope_id = _payment_scope(user, purpose)
     if scope_id is None:
+        abort(403, description='Payment scope is unavailable.')
+    if _fee_satisfied(user["user_id"], purpose, scope_id):
         return None
-    if _has_paid(user["user_id"], purpose, scope_id):
-        return None
-    return redirect(url_for("pay_view", purpose=purpose))
-
-
-@app.route("/pay/<purpose>")
-@login_required
-def pay_view(purpose):
-    import billing_catalog
-    if billing_catalog.pilot_user(current_user()['user_id']):
-        return redirect('/billing')
-    if purpose not in payments.PURPOSES:
-        abort(404)
-    user = current_user()
-    scope_id = _payment_scope(user, purpose)
-    if scope_id is None:
-        return redirect(url_for("week"))
-    paid = _has_paid(user["user_id"], purpose, scope_id)
-    return render_template(
-        "pay.html",
-        view=payments.checkout_view(purpose, scope_id, paid),
-        next_url=request.args.get("next") or url_for("week"),
-        # Entered with ?next= from whatever needed paying for, so that is
-        # the way back — not the Dashboard, and not a dead end.
-        back_to=_link_to_url(request.args.get("next") or url_for("week")),
-    )
-
-
-@app.route("/pay/<purpose>/confirm", methods=["POST"])
-@login_required
-def pay_confirm(purpose):
-    """The stub gateway. Writes a Payment row and marks it paid; no money
-    moves and the screen says so."""
-    import billing_catalog
-    if billing_catalog.pilot_user(current_user()['user_id']):
-        abort(403, 'Simulated payment confirmation is disabled during gateway testing.')
-    if purpose not in payments.PURPOSES:
-        abort(404)
-    user = current_user()
-    scope_id = _payment_scope(user, purpose)
-    if scope_id is None:
-        return redirect(url_for("week"))
-
-    row = payments.payment_row(user["user_id"], purpose, scope_id, str(get_clock()))
-    db.insert_row(get_db(), "Payment", payments.simulate_gateway_callback(row, succeeded=True))
-
-    nxt = request.form.get("next") or url_for("week")
-    return redirect(nxt)
+    return _payment_required_response()
 
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -3932,13 +4095,11 @@ def ceremony_view(kind):
     state = _ceremony_state(kind, scope_id)
     meta = ceremony.kind_meta(kind)
 
-    # The fee, if this kind carries one, uses the SAME scope helper the
-    # rest of payments.py uses — a ceremony must never be reachable by a
-    # route the checkout would have stopped.
+    # The ceremony uses the same server-side fee policy as its POST gate.
     fee_gate = None
-    if meta["fee"] and payments.is_enabled():
+    if meta["fee"]:
         fee_scope = _payment_scope(current_user(), meta["fee"])
-        if fee_scope is not None and not _has_paid(current_user()["user_id"], meta["fee"], fee_scope):
+        if fee_scope is None or not _fee_satisfied(current_user()["user_id"], meta["fee"], fee_scope):
             fee_gate = meta["fee"]
 
     ctx = _date_ceremony_context(scope_id) if kind == ceremony.DATE_AGREEMENT else {}
@@ -3958,7 +4119,7 @@ def ceremony_view(kind):
         clauses=ceremony.clauses_for(kind, ctx),
         complete=ceremony.is_complete(state),
         fee_gate=fee_gate,
-        fee_label=payments.amount_label(fee_gate) if fee_gate else None,
+        billing_available=billing_catalog.mode() != 'disabled',
         face_failed=request.args.get("face") == "failed",
         signatories=_ceremony_signatories(peers),
         waiting_on_partner=(
@@ -4743,7 +4904,67 @@ import gate_service
 import relationship_service
 import road_service
 
+# ── feat-delete: web account deletion + the public explanation page ──────
+
+@app.get("/delete-account")
+def delete_account_info():
+    """Public: how to delete an account (needed for the Apple and Google store listings)."""
+    import account_deletion
+    return render_template("delete_account_info.html", grace_days=account_deletion.grace_days(),
+                           retention_days=account_deletion.retention_days(),
+                           deleted_retention_days=account_deletion.deleted_retention_days(),
+                           support_email=brand.SUPPORT_EMAIL)
+
+
+@app.get("/invite/<code>")
+def invite_landing(code):
+    """prd-waitlist: the link in an invite. Public, no lookup: it only shows the code and
+    how to use it in the app (the app checks and redeems it, rate limited)."""
+    import waitlist_invites
+    value = waitlist_invites.normalize(code)
+    return render_template("invite.html", code=waitlist_invites.pretty(value) if value else None,
+                           support_email=brand.SUPPORT_EMAIL)
+
+
+def _due_date(epoch):
+    from datetime import datetime, timezone
+    return datetime.fromtimestamp(epoch, timezone.utc).strftime("%d %B %Y")
+
+
+@app.route("/account/delete", methods=["GET", "POST"])
+@login_required
+def account_delete():
+    import account_deletion
+    from api_contract import ApiError
+    uid = current_user()["user_id"]
+    state = account_deletion.scheduled(get_db(), uid)
+    ctx = {"grace_days": account_deletion.grace_days(), "scheduled": bool(state),
+           "due_date": _due_date(state["due_at"]) if state else None}
+    if request.method == "POST" and not state:
+        try:
+            account_deletion._confirmed(get_db(), uid, {"password": request.form.get("password", "")})
+            state = account_deletion.request_deletion(get_db(), uid)
+        except ApiError as exc:
+            return render_template("account_delete.html", **ctx, error=exc.message), exc.status
+        except LookupError:
+            return render_template("account_delete.html", **ctx, error="This profile has no sign-in account."), 404
+        session.clear()
+        return render_template("account_delete.html", grace_days=ctx["grace_days"], done=True, due_date=_due_date(state["due_at"]))
+    return render_template("account_delete.html", **ctx)
+
+
+@app.post("/account/delete/cancel")
+@login_required
+def account_delete_cancel():
+    import account_deletion
+    account_deletion.cancel_deletion(get_db(), current_user()["user_id"])
+    return redirect("/account/delete")
+
+
 auth.register_auth(app, get_db)
+# Refuses to boot if DHASHU_LOCAL_HARNESS=1 is combined with any production
+# marker; registers /api/v1/dev/* only when the local harness is active.
+local_harness.register(app, get_db)
 import billing_api
 billing_api.register_web(app, get_db, current_user)
 import waitlist_api
@@ -4755,6 +4976,9 @@ face_image_lease.register(app,get_db)
 import restaurant_service
 import restaurant_web
 restaurant_web.register(app, get_db, current_user, login_required)
+
+# sec-peruser: per-member write limits (abuse_guard), registered after sign-in.
+abuse_guard.register_member_limits(app, current_user=current_user, get_db=get_db)
 
 register_api(
     app, current_user=current_user, reach_locked=reach_locked,
@@ -4778,4 +5002,7 @@ register_api(
 
 
 if __name__ == "__main__":
-    app.run(port=5000, debug=True)
+    # Local development server only (Railway runs gunicorn via service_entrypoint.py).
+    # The Werkzeug debugger can execute code, so it is opt-in (dev-local.ps1 web sets
+    # DHASHU_FLASK_DEBUG=1) and the server binds to loopback only.
+    app.run(host="127.0.0.1", port=5000, debug=os.environ.get("DHASHU_FLASK_DEBUG", "0") == "1")

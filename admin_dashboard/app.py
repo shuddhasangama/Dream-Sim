@@ -1,4 +1,5 @@
 """Dedicated admin HTTP application. No member/admin route sharing or public signup."""
+import client_ip
 import hmac
 import os
 import time
@@ -7,13 +8,15 @@ from urllib.parse import urlsplit
 from flask import Flask, g, jsonify, render_template, request
 from werkzeug.exceptions import HTTPException
 import auth_sessions
+import billing_catalog
 import db
 from . import reports, security
 
-SECTIONS = {'overview','users','sessions','checks','marketing','audit','activities','markets'}
+SECTIONS = {'overview','users','sessions','checks','marketing','audit','activities','markets','waitlist'}
 PERMISSIONS = {'owner':SECTIONS,'support':{'overview','users','sessions','checks'},'marketing':{'marketing'}}
 
 def create_app():
+    billing_catalog.validate_bypass()   # same bypass rule as the member service
     app = Flask(__name__)
     app.config.update(MAX_CONTENT_LENGTH=8192)
     app.json.sort_keys=False
@@ -78,7 +81,7 @@ def create_app():
     def login():
         data=request.get_json(silent=True) or {}
         if type(data) is not dict:return jsonify(error='Invalid request.'),400
-        values,issue=security.login(get_db(),data.get('email',''),data.get('password',''),data.get('code',''),request.remote_addr or 'unknown')
+        values,issue=security.login(get_db(),data.get('email',''),data.get('password',''),data.get('code',''),client_ip.client_ip(request))
         if issue:return jsonify(error='Please wait before trying again.' if issue=='throttled' else 'Sign-in details or authenticator code were not accepted.'),429 if issue=='throttled' else 401
         response=jsonify(ok=True)
         response.set_cookie(cookie,values['token'],max_age=8*3600,secure=not local,httponly=True,samesite='Strict',path='/')
@@ -86,7 +89,7 @@ def create_app():
         return response
 
     @app.get('/api/session')
-    def session():return jsonify(email=g.admin['email'],role=g.admin['role'],sections=sorted(PERMISSIONS.get(g.admin['role'],set())),csrf=request.cookies.get(csrf_cookie,''),expires_at=g.admin['expires_at'],demo=local and os.getenv('ADMIN_LOCAL_DEMO')=='1')
+    def session():return jsonify(email=g.admin['email'],role=g.admin['role'],sections=sorted(PERMISSIONS.get(g.admin['role'],set())),csrf=request.cookies.get(csrf_cookie,''),expires_at=g.admin['expires_at'],demo=local and os.getenv('ADMIN_LOCAL_DEMO')=='1',payment_bypass=billing_catalog.payment_bypass())
 
     @app.post('/api/logout')
     def logout():
@@ -100,6 +103,7 @@ def create_app():
     @app.get('/api/reports/markets')
     def discovery_markets():
         if g.admin['role']!='owner':return jsonify(error='Owner access required.'),403
+        with auth_sessions.transaction(get_db()):security.audit(get_db(),g.admin['admin_id'],'report_view','markets')
         import discovery,launch_cities
         return jsonify(markets=[dict(name=c['name'],**discovery.market(get_db(),c['name'])) for c in launch_cities.CITIES],generated_at=int(time.time()))
 
@@ -119,6 +123,7 @@ def create_app():
     @app.get('/api/reports/activities')
     def activity_report():
         if g.admin['role']!='owner':return jsonify(error='Owner access required.'),403
+        with auth_sessions.transaction(get_db()):security.audit(get_db(),g.admin['admin_id'],'report_view','activities')
         import activity_catalog,onboarding
         return jsonify(suggestions=db.fetch_all(get_db(),'ActivitySuggestion'),activity_options=onboarding.ACTIVITIES,generated_at=int(time.time()))
 
@@ -189,7 +194,115 @@ def create_app():
         with auth_sessions.transaction(get_db()):security.audit(get_db(),g.admin['admin_id'],'user_summary_view','users')
         with reports.connection() as conn:value=reports.user_summary(conn,uid)
         if value is None:return jsonify(error='Account not found.'),404
-        return jsonify({**value,'generated_at':int(time.time()),'timezone':'Asia/Kolkata'})
+        return jsonify({**value,'can_lock':g.admin['role']=='owner','generated_at':int(time.time()),'timezone':'Asia/Kolkata'})
+
+    def member_lock_change(action):
+        # feat-lock: owner only, reason required, revokes sessions on lock, audited.
+        if g.admin['role'] != 'owner':
+            return jsonify(error='Owner access required.'), 403
+        import member_lock
+        body = request.get_json(silent=True)
+        if type(body) is not dict or set(body) != {'user_id', 'reason'} or not isinstance(body['user_id'], str) or not 1 <= len(body['user_id']) <= 128:
+            return jsonify(error='Provide the member and a reason.'), 400
+        try:
+            (member_lock.lock if action == 'lock' else member_lock.unlock)(get_db(), body['user_id'], g.admin['admin_id'], body['reason'])
+        except LookupError as exc:
+            return jsonify(error=str(exc)), 404
+        except ValueError as exc:
+            return jsonify(error=str(exc)), 400
+        with auth_sessions.transaction(get_db()):
+            security.audit(get_db(), g.admin['admin_id'], 'member_' + action, 'users')
+        return jsonify(ok=True, locked=action == 'lock')
+
+    @app.get('/api/reports/deletions')
+    def pending_deletions():
+        # feat-delete: owner only, audited; ids and dates only.
+        if g.admin['role'] != 'owner':
+            return jsonify(error='Owner access required.'), 403
+        rows = auth_sessions.sql(get_db(), '''SELECT user_id, deletion_requested_at, deletion_due_at FROM "Account"
+            WHERE deletion_due_at IS NOT NULL ORDER BY deletion_due_at''').fetchall()
+        with auth_sessions.transaction(get_db()):
+            security.audit(get_db(), g.admin['admin_id'], 'report_view', 'deletions')
+        return jsonify(rows=[{'user_id': r['user_id'], 'requested_at': r['deletion_requested_at'], 'due_at': r['deletion_due_at']} for r in rows],
+                       generated_at=int(time.time()))
+
+    @app.post('/api/deleted-contacts/lookup')
+    def deleted_contact_lookup():
+        # Client answer 7: owner only, audited. The contact is typed in and hashed; it is
+        # never stored, logged or echoed back. Answers only "left before, and how".
+        if g.admin['role'] != 'owner':
+            return jsonify(error='Owner access required.'), 403
+        body = request.get_json(silent=True)
+        if type(body) is not dict or set(body) != {'contact'} or not isinstance(body['contact'], str):
+            return jsonify(error='Provide one phone number or email.'), 400
+        import account_deletion
+        if not account_deletion.lookup_hashes(body['contact']):
+            return jsonify(error='Enter a full phone number (+91...) or email address.'), 400
+        rows = account_deletion.find_deleted_contact(get_db(), body['contact'])
+        with auth_sessions.transaction(get_db()):
+            security.audit(get_db(), g.admin['admin_id'], 'deleted_contact_lookup', 'deletions')
+        return jsonify(found=bool(rows), records=rows, generated_at=int(time.time()))
+
+    # prd-waitlist: owner only, every view and change audited. Codes are shown once.
+    @app.get('/api/reports/waitlist')
+    def waitlist_invites_report():
+        if g.admin['role'] != 'owner':
+            return jsonify(error='Owner access required.'), 403
+        import waitlist_invites
+        with auth_sessions.transaction(get_db()):
+            security.audit(get_db(), g.admin['admin_id'], 'report_view', 'waitlist')
+        return jsonify(entries=waitlist_invites.waiting_entries(get_db()), invites=waitlist_invites.listing(get_db()),
+                       can_send=waitlist_invites.sending_enabled(), invite_days=waitlist_invites.invite_days(),
+                       generated_at=int(time.time()))
+
+    @app.post('/api/waitlist/invites')
+    def waitlist_invite_create():
+        if g.admin['role'] != 'owner':
+            return jsonify(error='Owner access required.'), 403
+        import waitlist_invites
+        from api_contract import ApiError
+        body = request.get_json(silent=True)
+        if (type(body) is not dict or 'entry_id' not in body or set(body) - {'entry_id', 'phone'}
+                or not isinstance(body['entry_id'], str) or not 1 <= len(body['entry_id']) <= 64
+                or ('phone' in body and not isinstance(body['phone'], str))):
+            return jsonify(error='Choose a waitlist entry.'), 400
+        try:
+            result = waitlist_invites.create_and_send(get_db(), body['entry_id'], g.admin['admin_id'], body.get('phone') or None)
+        except LookupError as exc:
+            return jsonify(error=str(exc)), 404
+        except ValueError as exc:
+            return jsonify(error=str(exc)), 400
+        except ApiError as exc:
+            return jsonify(error=exc.message), exc.status
+        with auth_sessions.transaction(get_db()):
+            security.audit(get_db(), g.admin['admin_id'], 'waitlist_invite_' + result['status'], 'waitlist')
+        return jsonify(result)
+
+    @app.post('/api/waitlist/invites/sent')
+    def waitlist_invite_mark_sent():
+        if g.admin['role'] != 'owner':
+            return jsonify(error='Owner access required.'), 403
+        import waitlist_invites
+        body = request.get_json(silent=True)
+        if type(body) is not dict or set(body) != {'invite_id'} or not isinstance(body['invite_id'], str):
+            return jsonify(error='Choose an invite.'), 400
+        try:
+            waitlist_invites.mark_sent(get_db(), body['invite_id'], g.admin['admin_id'])
+        except LookupError as exc:
+            return jsonify(error=str(exc)), 404
+        except ValueError as exc:
+            return jsonify(error=str(exc)), 400
+        with auth_sessions.transaction(get_db()):
+            security.audit(get_db(), g.admin['admin_id'], 'waitlist_invite_marked_sent', 'waitlist')
+        return jsonify(ok=True)
+
+    @app.post('/api/members/lock')
+    def member_lock_route():
+        return member_lock_change('lock')
+
+    @app.post('/api/members/unlock')
+    def member_unlock_route():
+        return member_lock_change('unlock')
 
     @app.errorhandler(Exception)
     def error(_exception):

@@ -16,7 +16,15 @@ def latest(conn,uid):
     rows=db.fetch_all(conn,'BillingPurchase',user_id=uid,product='verification',mode='sandbox',provider=PROVIDER)
     return max(rows,key=lambda r:r['created_at']) if rows else None
 
+BYPASS={'required':False,'enabled':False,'can_begin':True,'state':'payment_bypass','payment_bypass':True,
+        'message':'Test mode: payments off. Nothing is charged.'}
+
+def refuse_bypass():
+    if catalog.payment_bypass():
+        raise ApiError('payment_bypass','Test mode: payments are off, so there is nothing to pay.',409)
+
 def view(conn,uid):
+    if catalog.payment_bypass():return dict(BYPASS)
     mode=catalog.mode()
     if mode=='disabled':return {'required':False,'enabled':False,'can_begin':True}
     if mode!='sandbox':return {'required':True,'enabled':False,'can_begin':False,'state':'unavailable','message':'Sandbox checkout is unavailable in this billing mode.'}
@@ -34,11 +42,12 @@ def require_paid(conn,uid):
         raise ApiError('verification_payment_required','Complete the test payment before beginning verification.',402)
 
 def start(conn,uid):
+    refuse_bypass()
     if catalog.mode()!='sandbox':raise ApiError('sandbox_only','This checkout is available only in Razorpay test mode.',409)
     gateway=Razorpay()
     if not gateway.key.startswith('rzp_test_'):raise ApiError('sandbox_only','A Razorpay test key is required.',503)
     now=int(time.time())
-    with billing.transaction(conn):
+    with billing.transaction(conn,uid):
         if billing.entitled(conn,uid,'verification',uid):return view(conn,uid)
         row=latest(conn,uid)
         if row and row['status'] not in ('expired','cancelled'):
@@ -60,20 +69,21 @@ def start(conn,uid):
             raise ApiError('provider_response_invalid','Checkout details do not match the saved purchase.',503)
         price['checkout_url']=link['short_url']
         if link.get('order_id'):price['order_id']=link['order_id']
-        with billing.transaction(conn):billing.update(conn,pid,provider_id=link['id'],status='pending',price_json=json.dumps(price))
+        with billing.transaction(conn,uid):billing.update(conn,pid,provider_id=link['id'],status='pending',price_json=json.dumps(price))
     except Exception:
-        with billing.transaction(conn):billing.update(conn,pid,status='outcome_unknown')
+        with billing.transaction(conn,uid):billing.update(conn,pid,status='outcome_unknown')
         raise
     return view(conn,uid)
 
 def complete(conn,uid):
+    refuse_bypass()
     if catalog.mode()!='sandbox':raise ApiError('sandbox_only','Only sandbox payments can be checked here.',409)
     row=latest(conn,uid)
     if not row:raise ApiError('not_found','No verification test payment found.',404)
     # Private tester rollout: failed/unavailable sandbox checkout must not block
     # BGV. Record access separately; never fabricate paid/captured evidence or
     # grant a billing entitlement. Live modes are rejected above.
-    with billing.transaction(conn):
+    with billing.transaction(conn,uid):
         current=billing.get(conn,row['id'],uid)
         price=json.loads(current['price_json'])
         price['sandbox_bgv_access']=True
@@ -83,6 +93,7 @@ def complete(conn,uid):
 
 
 def confirm_provider_payment(conn,uid):
+    refuse_bypass()
     if catalog.mode()!='sandbox':raise ApiError('sandbox_only','Only sandbox payments can be checked here.',409)
     row=latest(conn,uid)
     if not row:raise ApiError('not_found','No verification test payment found.',404)
@@ -94,7 +105,7 @@ def confirm_provider_payment(conn,uid):
     if (link.get('id'),link.get('reference_id'),link.get('amount'),link.get('currency'))!=(row['provider_id'],row['id'],100,'INR'):
         raise ApiError('payment_mismatch','Provider payment does not match this account checkout.',409)
     if link.get('status') in ('expired','cancelled'):
-        with billing.transaction(conn):billing.update(conn,row['id'],status=link['status'])
+        with billing.transaction(conn,uid):billing.update(conn,row['id'],status=link['status'])
     elif link.get('status')=='paid' and link.get('amount_paid')==100:
         payments=[p for p in link.get('payments',[]) if p.get('status')=='captured' and p.get('amount')==100]
         if len(payments)!=1:raise ApiError('payment_unconfirmed','A captured payment could not be confirmed.',409)
@@ -103,7 +114,7 @@ def confirm_provider_payment(conn,uid):
         payment=gateway.call('GET','payments/'+pid)
         if payment.get('id')!=pid or payment.get('order_id')!=link.get('order_id') or not link.get('order_id'):
             raise ApiError('payment_mismatch','Captured payment is not bound to this checkout.',409)
-        with billing.transaction(conn):
+        with billing.transaction(conn,uid):
             price=json.loads(row['price_json']);price['order_id']=link['order_id']
             billing.update(conn,row['id'],price_json=json.dumps(price))
             billing.apply_payment(conn,billing.get(conn,row['id'],uid),payment)

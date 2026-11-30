@@ -6,6 +6,7 @@ import expectations
 import onboarding
 import stats_edit
 import vision
+import vision_plans
 import profile_choices
 import json
 import async_rehearsal
@@ -62,7 +63,7 @@ def register(api,get_db,get_clock,stats_situation,milestones,reach_locked=None):
         fields=body['fields']
         if type(fields) is not list or not fields or any(not isinstance(k,str) or k not in stats_edit.VERIFIED for k in fields):
             raise ApiError('validation_error','Select verified fields only.')
-        with service.transaction(get_db()):
+        with service.transaction(get_db(), uid()):
             for field in set(fields):
                 key=stats_edit.bgv_field(field)
                 old=db.fetch_one(get_db(),'Verification',user_id=uid(),field=key)
@@ -84,8 +85,9 @@ def register(api,get_db,get_clock,stats_situation,milestones,reach_locked=None):
             template_key=g.api_user['stats'].get('vision_template','custom'),
             template_label=profile_choices.template_label(g.api_user['stats'],g.api_user['visions']),
             kids_intent=g.api_user['stats'].get('kids_intent','undecided'),
-            pillar_options={k:(list(v) if k=='Intimacy' else []) for k,v in vision_plans.OPTIONS.items()},
-            detail_explanation='Emotional intimacy is required. Physical intimacy is optional. Other pillars have no detailed choices in this release.',
+            custom_pillars=g.api_user['stats'].get('vision_custom_pillars',[]),max_custom_pillars=vision_plans.MAX_CUSTOM_PILLARS,
+            pillar_options={k:list(v) for k,v in vision_plans.DETAIL_OPTIONS.items()},
+            detail_explanation='Emotional intimacy is required on Family, Together and Travel together, and optional on Custom. Physical intimacy is optional. Other pillars have no detailed choices in this release.',
             rc_open=vision.rc_open(get_clock()),
             entries=db.fetch_all(get_db(),'VisionEntry',user_id=uid()),changes=db.fetch_all(get_db(),'VisionChange',user_id=uid()))
 
@@ -93,6 +95,7 @@ def register(api,get_db,get_clock,stats_situation,milestones,reach_locked=None):
     def vision_detail():
         body=json_object(required={'request_id','pillar'},optional={'sub_selection'})
         if g.api_user['stats'].get('vision_schema_version')==2 and body['pillar']=='Kids' and body.get('sub_selection') is not None:raise ApiError('validation_error','Kids is an option without sub-selections.')
+        if g.api_user['stats'].get('vision_schema_version')==2 and not vision_plans.has_detail(body['pillar']):raise ApiError('validation_error',str(body['pillar'])[:40]+' has no detailed choices to add.')
         return jsonify(service.add_vision_detail(get_db(),uid(),body,get_clock()))
 
     @api.post('/profile/vision/presets')
@@ -104,6 +107,7 @@ def register(api,get_db,get_clock,stats_situation,milestones,reach_locked=None):
     def vision_change():
         body=json_object(required={'request_id','pillar','disclosed_to_partner'},optional={'add','remove'})
         if g.api_user['stats'].get('vision_schema_version')==2 and body['pillar']=='Kids' and (body.get('add') or body.get('remove')):raise ApiError('validation_error','Kids is an option without sub-selections.')
+        if g.api_user['stats'].get('vision_schema_version')==2 and not vision_plans.has_detail(body['pillar']):raise ApiError('validation_error',str(body['pillar'])[:40]+' has no detailed choices to change.')
         return jsonify(service.declare_vision_change(get_db(),uid(),body,get_clock()))
 
     @api.get('/profile/chemistry')
@@ -120,6 +124,7 @@ def register(api,get_db,get_clock,stats_situation,milestones,reach_locked=None):
         # radio ever came back checked.
         skills=db.load_json_field(db.fetch_one(get_db(),'User',id=uid())['skills_json'],{})
         return jsonify(activities=skills.get('activities',{}), custom_activities=skills.get('custom_activities',[]), partner_any=skills.get('partner_any',[]), max_custom_activities=4,
+            min_activities=onboarding.MIN_SORTED,
             activity_options=__import__('activity_catalog').ordered(get_db()),activity_aliases=__import__('activity_catalog').aliases(get_db()),buckets=onboarding.BUCKETS,
             answers=answers,entry_keys=(*chemistry.MANDATORY_KEYS,*chemistry.INTIMACY_MANDATORY_KEYS),
             options={'physical_boundary':chemistry.PHYSICAL_BOUNDARY_OPTIONS,'intimacy_pace':chemistry.INTIMACY_PACE_OPTIONS,'health_openness':chemistry.HEALTH_OPENNESS_OPTIONS},
@@ -153,7 +158,7 @@ def register(api,get_db,get_clock,stats_situation,milestones,reach_locked=None):
         ethnic=body['ethnicity']
         if type(ethnic) is not list or len(ethnic)>2 or any(v not in onboarding.STAT_OPTIONS['ethnicity'] for v in ethnic):
             raise ApiError('validation_error','Choose up to two listed ethnicities.')
-        with service.transaction(get_db()):
+        with service.transaction(get_db(), uid()):
             row=db.fetch_one(get_db(),'User',id=uid())
             stats=db.load_json_field(row['stats_json'],{})
             stats.update(health_shared=shared,ethnicity=list(dict.fromkeys(ethnic)))
@@ -164,7 +169,7 @@ def register(api,get_db,get_clock,stats_situation,milestones,reach_locked=None):
     @api.post('/profile/bio/withdraw')
     def bio_withdraw():
         json_object()
-        with service.transaction(get_db()):
+        with service.transaction(get_db(), uid()):
             row=db.fetch_one(get_db(),'User',id=uid())
             stats=db.load_json_field(row['stats_json'],{})
             stats['health_shared']={'consent':False,'categories':[],'note':''}
@@ -179,7 +184,7 @@ def register(api,get_db,get_clock,stats_situation,milestones,reach_locked=None):
         ethnic=body['ethnicity']
         if type(ethnic) is not list or len(ethnic)>2 or any(type(v) is not str or v not in onboarding.STAT_OPTIONS['ethnicity'] for v in ethnic) or len(set(ethnic))!=len(ethnic):
             raise ApiError('validation_error','Choose up to two listed ethnicities.')
-        with service.transaction(get_db()):
+        with service.transaction(get_db(), uid()):
             row=db.fetch_one(get_db(),'User',id=uid())
             stats=db.load_json_field(row['stats_json'],{})
             preferences=db.load_json_field(row['preferences_json'],{})
@@ -193,47 +198,46 @@ def register(api,get_db,get_clock,stats_situation,milestones,reach_locked=None):
             db.insert_row(get_db(),'User',row)
         return personal_read()
 
-    @api.put('/profile/photo')
-    def photo_write():
-        data=profile_choices.photo(json_object(required={'photo'})['photo'])
-        with service.transaction(get_db()):
-            if data is None:
-                service.auth_sessions.sql(get_db(),'DELETE FROM "ProfilePhoto" WHERE id=?',(uid(),))
-            else:
-                db.insert_row(get_db(),'ProfilePhoto',{'id':uid(),'data_url':data})
-        return personal_read()
+    # PUT /profile/photo retired 2026-11-25 (owner decision: the AI avatar replaces the
+    # uploaded portrait). Portraits saved before stay readable (ProfilePhoto fallback).
 
     @api.put('/profile/vision/template')
     def vision_template_write():
-        body=json_object(required={'template'},optional={'pillars','kids_intent','travel','schema_version'})
+        body=json_object(required={'template'},optional={'pillars','kids_intent','travel','schema_version','custom_pillars'})
         import vision_plans
         version=body.get('schema_version',1)
         if type(version) is not int or version not in (1,2):raise ApiError('validation_error','Unsupported Vision version.')
         modern=version==2
         item=next((t for t in (vision_plans.PRESETS if modern else profile_choices.TEMPLATES) if t['key']==body['template']),None)
         if not item: raise ApiError('validation_error','Choose a listed Vision template.')
-        with service.transaction(get_db()):
+        with service.transaction(get_db(), uid()):
             state=stats_situation(g.api_user)
             if state.get('keenness') or state.get('live_match') or state.get('in_relationship'):
                 raise ApiError('profile_locked','Your current match or relationship holds this Vision. Use the disclosed-change flow or return after the match window.',409)
             row=db.fetch_one(get_db(),'User',id=uid())
             pillars=body.get('pillars') if modern else item['choices'] if item['choices'] is not None else body.get('pillars')
+            custom=vision_plans.validate_custom_pillars(body.get('custom_pillars'))   # client answer 1
+            if custom and not (modern and body['template']=='custom'):
+                raise ApiError('validation_error','Pillars of your own belong to the Custom plan.')
             if modern:
-                vision_plans.validate(pillars)
-                if vision_plans.plan_for(pillars)!=body['template']:raise ApiError('validation_error','Your Together plan must match your selected pillars.')
+                vision_plans.validate(pillars, body['template'])
+                expected='custom' if custom or body['template']=='custom' else vision_plans.plan_for(pillars)
+                if expected!=body['template']:raise ApiError('validation_error','Your Together plan must match your selected pillars.')
             if type(pillars) is not dict or any(type(v) is not list or any(type(x) is not str for x in v) for v in pillars.values()):
                 raise ApiError('validation_error','Provide your selected pillars and their choices.')
             if 'travel' in body and type(body['travel']) is not bool:
                 raise ApiError('validation_error','Travel must be true or false.')
             if not modern and item['key'] in ('grow','two') and body.get('travel',False):
                 pillars={**pillars,'Travel together':[]}
-            result=vision.validate_pillars(pillars)
+            result=vision.validate_pillars(pillars, emotional_required=item['key']!='custom')
             if not result['ok']: raise ApiError('validation_error',result['error'])
-            intent=vision_plans.intent_for(pillars) if modern else item['kids_intent'] if item['choices'] is not None else body.get('kids_intent','undecided')
+            intent=vision_plans.intent_for(pillars, body['template']) if modern else item['kids_intent'] if item['choices'] is not None else body.get('kids_intent','undecided')
             if intent not in ('want','open','no','undecided') or (intent=='no' and 'Kids' in pillars) or (intent=='want' and 'Kids' not in pillars):
                 raise ApiError('validation_error','Children intention must agree with your Kids pillar.')
             stats=db.load_json_field(row['stats_json'],{})
             stats.update(vision_template=item['key'],kids_intent=intent,vision_schema_version=version)
+            if custom: stats['vision_custom_pillars']=custom
+            else: stats.pop('vision_custom_pillars',None)
             row.update(stats_json=json.dumps(stats),vision_json=json.dumps(vision._as_vision_json(pillars)))
             db.insert_row(get_db(),'User',row)
         # g.api_user is a request snapshot; return fresh data after the mutation.

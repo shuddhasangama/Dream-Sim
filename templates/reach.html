@@ -3,18 +3,9 @@
 {% block content %}
 <div class="eyebrow">REACH · Reciprocity this week</div>
 <h1>See who opens up.</h1>
-<div id="health-reach"></div><p><a href="/bio">Edit your Bio</a></p>
-<script type="module">
-import {healthForm} from '/static/health-reach.js';
-const safe=v=>String(v).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;');
-document.querySelector('#health-reach').innerHTML=healthForm({{ health_filter|tojson }},safe);
-document.querySelector('#health-reach-form').addEventListener('submit',async e=>{
- e.preventDefault();const f=new FormData(e.target);
- try {const r=await fetch('/reach/health',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:f.get('mode'),categories:f.getAll('categories'),include_undisclosed:f.has('include_undisclosed')})});
- if(!r.ok) throw new Error('Could not save. Choose at least one category or No filter; REACH must be open.');location.reload();}
- catch(err){document.querySelector('#health-reach-error').textContent=err.message;}
-});
-</script>
+{# Client answer 5 (2026-11-27): REACH filters are Stats-only; the health and
+   work-verification filters were removed (saved answers are kept). #}
+<p class="hint reach-stats-only">REACH filters use your Stats only.</p>
 
 <div class="card reach-summary">
   <div>
@@ -33,9 +24,23 @@ document.querySelector('#health-reach-form').addEventListener('submit',async e=>
       Counting verified people only. These are the ones the weekly matcher can actually pair you with.
     {% endif %}
   </div>
-  <div class="micro" id="no-matches-note" {% if not counts.no_realistic_matches %}hidden{% endif %}>
+  <div class="micro" id="no-matches-note" {% if not counts.no_realistic_matches or zero_reason %}hidden{% endif %}>
     No realistic matches yet at your current filters — the one for you may not have signed up yet.
   </div>
+  {% if zero_reason %}
+  {# bug-zero: the real reason for a zero, from the server's own data, with one-tap fixes. #}
+  <div class="card zero-reason" role="status" data-zero-reason="{{ zero_reason.code }}">
+    <p>{{ zero_reason.message }}</p>
+    <div class="action-row">
+    {% for fix in zero_reason.fixes %}
+      {% if fix.action == 'complete_profile' %}<a class="btn-secondary" href="{{ url_for('stats_view') }}">{{ fix.label }}</a>
+      {% elif fix.action == 'finish_verification' %}<a class="btn-secondary" href="{{ url_for('verify_view') }}">{{ fix.label }}</a>
+      {% elif fix.action == 'open_filters' %}<a class="btn-secondary" href="{{ '#filter-' ~ fix.filter if fix.filter else '#filters' }}">{{ fix.label }}</a>
+      {% endif %}
+    {% endfor %}
+    </div>
+  </div>
+  {% endif %}
 </div>
 
 {# ── one row per filter ────────────────────────────────────────────────
@@ -52,7 +57,7 @@ document.querySelector('#health-reach-form').addEventListener('submit',async e=>
    back. #}
 
 {% macro slider(s) %}
-<div class="filter{% if s.ignored %} is-any{% endif %}" data-lever="{{ s.key }}"
+<div class="filter{% if s.ignored %} is-any{% endif %}" id="filter-{{ s.key }}" data-lever="{{ s.key }}"
      data-min="{{ s.min }}" data-max="{{ s.max }}" data-step="{{ s.step }}">
   <div class="filter-head">
     <span class="filter-name">{{ s.label }}</span>

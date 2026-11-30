@@ -1,12 +1,14 @@
 """Phone/SMS OTP identity, session integration and secure beta route guards."""
+import client_ip
 import hashlib
 import hmac
 import os
+import time
 import re
 import secrets
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
-from flask import abort, current_app, g, jsonify, redirect, render_template, request, session
+from flask import abort, current_app, g, has_request_context, jsonify, redirect, render_template, request, session
 
 import auth_delivery
 import auth_sessions as sessions
@@ -17,10 +19,28 @@ GENERIC_SENT = 'If delivery is available for this contact, a code will arrive sh
 
 
 def enabled():
-    return current_app.config.get('AUTH_ENABLED', False)
+    if current_app.config.get('AUTH_ENABLED', True):
+        return True
+    # Disabling real auth is a request-scoped local harness exception. If any
+    # part of that boundary is missing, keep the secure behavior enabled.
+    if not has_request_context():
+        return True
+    # local_harness.request_allowed() re-checks every condition for this request:
+    # flag, no production marker, loopback socket peer, no forwarding header and a
+    # local Host, including the Android emulator's 10.0.2.2 alias (a localhost-only
+    # check here treated emulator requests as deployed ones and signed the
+    # "Pick a local user" member out).
+    import local_harness
+    try:
+        return not local_harness.request_allowed()
+    except ValueError:   # malformed Host header: keep the secure behaviour
+        return True
 
 
 def normalize(channel, value, stored=False):
+    if stored and isinstance(value, str) and value.startswith('enc1:'):
+        import member_crypto   # sec-enc: stored phones may be encrypted
+        value = member_crypto.open_value(value)
     if not isinstance(value, str) or len(value) > 254:
         return None
     if channel == 'email':
@@ -49,6 +69,39 @@ def same_origin():
     return origin == current_app.config['AUTH_PUBLIC_ORIGIN']
 
 
+def safe_next(url):
+    """Return a local return path, or the dashboard for an unsafe target."""
+    fallback = '/dashboard'
+    if not isinstance(url, str) or len(url) > 2048 or not url.startswith('/'):
+        return fallback
+    candidate = url
+    for _ in range(3):
+        if (candidate.startswith('//') or candidate.startswith('/\\')
+                or '\\' in candidate
+                or any(ord(char) < 32 or ord(char) == 127 for char in candidate)):
+            return fallback
+        decoded = unquote(candidate)
+        if decoded == candidate:
+            return url
+        candidate = decoded
+    return fallback
+
+
+def local_referrer():
+    """This request's Referer as a local path when it points at this same host
+    (browsers send an absolute URL), else the raw value for safe_next to judge."""
+    referrer = request.referrer
+    if not referrer:
+        return None
+    try:
+        parts = urlsplit(referrer)
+    except ValueError:
+        return None
+    if parts.scheme in ('http', 'https') and parts.netloc and parts.netloc == request.host:
+        return (parts.path or '/') + ('?' + parts.query if parts.query else '')
+    return referrer
+
+
 def resolve(get_db):
     if not enabled():
         return None
@@ -72,6 +125,33 @@ def resolve(get_db):
     return g.auth_session
 
 
+# API error codes for a 401. The mobile app signs the member out ONLY on
+# 'authentication_required' (the session itself is missing, expired, revoked or
+# locked). A route that refuses a session the API has already accepted, because
+# it needs the app's own sign-in, answers APP_SESSION_REQUIRED instead: the app
+# keeps the member signed in and shows that one part as unavailable.
+APP_SESSION_REQUIRED = 'app_session_required'
+
+
+def bearer_session():
+    """Session for a native-app (Bearer) request to a bearer-only member route.
+
+    The secure sign-in session from resolve(); otherwise, on a local backend
+    with the local harness active, the harness session from the emulator's
+    "Pick a local user" (validated in local_harness.bearer_user_id). The harness
+    is refused when AUTH_ENABLED is on or any production marker is present, so
+    production only ever accepts resolve()'s session here. Call after the API's
+    before_request has resolved the user. None means: not signed in in the app.
+    """
+    if not request.headers.get('Authorization', '').startswith('Bearer '):
+        return None
+    active = g.get('auth_session')
+    if active:
+        return active
+    import local_harness
+    return local_harness.bearer_session()
+
+
 def failure(message, status=400, code='validation_error'):
     return jsonify(error=message, code=code), status
 
@@ -81,10 +161,21 @@ def start_challenge(conn, channel, destination, kind, signup=False):
         return None, failure('Use your registered phone number for SMS verification.')
     if not auth_delivery.configured():
         return None, failure('Sign-in delivery is not configured yet.', 503, 'auth_unavailable')
-    if not sessions.throttle(conn, [key('send-ip:' + (request.remote_addr or 'unknown'))], 20, 600):
+    import otp_policy
+    # sec-otp: only allowed countries; the global breaker and the per-number daily limit
+    # apply to every request (known number or not), so they reveal nothing about accounts.
+    if not otp_policy.country_allowed(destination):
+        return None, failure('SMS sign-in is not available for this country yet.', 400, 'country_unavailable')
+    if otp_policy.globally_paused(conn):
+        return None, failure('Sign-in codes are paused for a short time. Please try again later.', 503, 'otp_paused')
+    visitor = client_ip.client_ip(request)
+    client_ip.note_identity(visitor, 'number:' + destination)   # sec-ip safety net: many numbers behind one key
+    if not sessions.throttle(conn, [key('send-ip:' + visitor)], 20, 600):
         return None, failure('Please wait before requesting another code.', 429, 'rate_limited')
     if not sessions.throttle(conn, [key('send-contact:' + channel + ':' + destination)], 1, 60):
         return None, failure('Please wait before requesting another code.', 429, 'rate_limited')
+    if not sessions.throttle(conn, [key('send-contact-day:' + channel + ':' + destination)], otp_policy.per_number_day(), 86400):
+        return None, failure('Daily code limit reached for this number. Try again tomorrow.', 429, 'rate_limited')
     matches = [dict(row) for row in db.fetch_all(conn, 'Account')
                if normalize(channel, row.get(channel), stored=True) == destination]
     # Canonical duplicates fail closed instead of guessing the account owner.
@@ -93,6 +184,7 @@ def start_challenge(conn, channel, destination, kind, signup=False):
     provider_sid = None
     if account or (signup and channel=='phone' and kind=='mobile' and not matches):
         try:
+            otp_policy.record_send(conn)
             provider_sid = auth_delivery.start(channel, destination)
         except auth_delivery.DeliveryUnavailable as exc:
             current_app.logger.warning('OTP delivery unavailable: http_status=%s provider_code=%s signup=%s',
@@ -115,7 +207,7 @@ def start_challenge(conn, channel, destination, kind, signup=False):
 def verify_challenge(conn, challenge, code, kind):
     if not sessions.valid_token(challenge) or not isinstance(code, str) or not re.fullmatch(r'[0-9]{4,10}', code):
         return None
-    if not sessions.throttle(conn, [key('check-ip:' + (request.remote_addr or 'unknown'))], 30, 600):
+    if not sessions.throttle(conn, [key('check-ip:' + (client_ip.client_ip(request)))], 30, 600):
         return None
     with sessions.transaction(conn):
         row = sessions.sql(conn, '''UPDATE "AuthChallenge" SET attempts = attempts + 1
@@ -139,7 +231,7 @@ def verify_challenge(conn, challenge, code, kind):
         if not current or current['consumed_at'] is not None or current['expires_at']<=sessions.now():return None
         if row['account_id'] is None and kind=='mobile' and row['channel']=='phone':
             # Only signup/request sends a provider challenge for an unknown phone.
-            if db._is_postgres_connection(conn):sessions.sql(conn,'LOCK TABLE "Account" IN SHARE ROW EXCLUSIVE MODE')
+            db.advisory_lock(conn, 'account-contact:phone:'+row['destination'])  # perf-rowlock: only this phone waits
             matches=[r for r in db.fetch_all(conn,'Account') if normalize('phone',r.get('phone'),stored=True)==row['destination']]
             if len(matches)>1 or matches and not matches[0]['auth_enabled']:return None
             if matches:account=matches[0]
@@ -155,12 +247,43 @@ def verify_challenge(conn, challenge, code, kind):
         verified_column = 'verified_email' if row['channel'] == 'email' else 'verified_phone'
         sessions.sql(conn, 'UPDATE "Account" SET ' + verified_column + ' = 1 WHERE id = ?', (account['id'],))
         result = sessions.issue_in_transaction(conn, account['user_id'], kind)
+        client_ip.note_identity(client_ip.client_ip(request), 'member:' + account['user_id'])
         sessions.sql(conn, 'INSERT INTO "PasswordGrant" (session_id,expires_at) VALUES (?,?)', (result['session_id'],sessions.now()+600))
         return result
 
 
+def pad_response(started):
+    """sec-session: an OTP request for a known number waits on the SMS provider, one for
+    an unknown number does not. Answer no sooner than DHASHU_OTP_MIN_RESPONSE_MS
+    (default 600) after the request started, so timing cannot reveal which numbers
+    have accounts (bodies are already identical)."""
+    try:
+        minimum = max(0, int(os.environ.get('DHASHU_OTP_MIN_RESPONSE_MS', '600'))) / 1000
+    except ValueError:
+        minimum = 0.6
+    remaining = minimum - (time.monotonic() - started)
+    if remaining > 0:
+        time.sleep(remaining)
+
+
 def register_auth(app, get_db):
-    app.config['AUTH_ENABLED'] = os.environ.get('AUTH_ENABLED', '').lower() in ('1', 'true', 'on')
+    import member_lock
+
+    @app.errorhandler(member_lock.AccountLocked)
+    def account_locked(_exc):
+        # feat-lock: a clear message on every sign-in route (API JSON / web page).
+        if request.path.startswith('/api/'):
+            return failure(member_lock.MESSAGE, 403, 'account_locked')
+        return member_lock.MESSAGE, 403
+
+    raw_auth = os.environ.get('AUTH_ENABLED', '')
+    auth_disabled = raw_auth.strip().lower() in ('0', 'false', 'no', 'off')
+    app.config['AUTH_ENABLED'] = not auth_disabled
+    if auth_disabled:
+        import local_harness
+        if not local_harness.flag_set():
+            raise RuntimeError('AUTH_ENABLED may be disabled only with DHASHU_LOCAL_HARNESS=1.')
+        local_harness.assert_safe_startup()
     app.config['AUTH_PUBLIC_ORIGIN'] = os.environ.get('AUTH_PUBLIC_ORIGIN', '').rstrip('/')
     if app.config['AUTH_ENABLED']:
         origin = urlsplit(app.config['AUTH_PUBLIC_ORIGIN'])
@@ -169,7 +292,8 @@ def register_auth(app, get_db):
         if not os.environ.get('SECRET_KEY') or len(app.secret_key) < 32:
             raise RuntimeError('Secure sign-in requires a strong SECRET_KEY of at least 32 characters.')
         if not auth_delivery.configured():
-            raise RuntimeError('Secure sign-in requires Twilio Verify configuration.')
+            raise RuntimeError('Secure sign-in requires SMS OTP configuration: MSG91_AUTH_KEY and MSG91_TEMPLATE_ID '
+                               '(or DHASHU_SMS_PROVIDER=twilio with the TWILIO_* settings).')
         app.config.update(SESSION_COOKIE_SECURE=True, SESSION_COOKIE_HTTPONLY=True,
                           SESSION_COOKIE_SAMESITE='Lax', SESSION_COOKIE_NAME='dhashu_auth',
                           MAX_CONTENT_LENGTH=1024 * 1024)
@@ -202,7 +326,8 @@ def register_auth(app, get_db):
         if request.path.startswith('/api/v1/auth/'):
             if request.content_length and request.content_length > 4096:
                 return failure('Request body is too large.', 413, 'validation_error')
-        is_mobile_auth = request.path.startswith('/api/v1/auth/')
+        # prd-waitlist: the public invite check reads no cookie and changes nothing, like /auth/.
+        is_mobile_auth = request.path.startswith('/api/v1/auth/') or request.path == '/api/v1/invites/check'
         if request.method not in ('GET', 'HEAD', 'OPTIONS') and not is_mobile_auth:
             bearer = request.path.startswith('/api/v1/') and request.headers.get('Authorization') is not None
             if bearer:
@@ -213,7 +338,8 @@ def register_auth(app, get_db):
 
     @app.after_request
     def auth_headers(response):
-        if enabled() and (request.path == '/signin' or request.path.startswith('/api/v1/') or session.get('auth_token')):
+        if enabled() and (request.path == '/signin' or request.path.startswith('/api/v1/') or session.get('auth_token')) \
+                and not g.get('cacheable'):   # perf-static: only the public catalog lists opt out
             response.headers['Cache-Control'] = 'no-store'
             response.headers['Referrer-Policy'] = 'same-origin'
         if enabled() and request.path.startswith('/api/v1/'):
@@ -246,7 +372,9 @@ def register_auth(app, get_db):
         destination = normalize(body['channel'], body['destination'])
         if destination is None:
             return failure('Enter +91 followed by exactly 10 digits. Only India is enabled.')
+        started = time.monotonic()
         result, error = start_challenge(get_db(), body['channel'], destination, 'mobile')
+        pad_response(started)   # sec-session: same timing for known and unknown numbers
         return error if error else (jsonify(result), 202)
 
     @app.post('/api/v1/auth/signup/request')
@@ -255,7 +383,9 @@ def register_auth(app, get_db):
         if error:return error
         destination=normalize(body['channel'],body['destination'])
         if body['channel']!='phone' or destination is None:return failure('Enter your own Indian mobile number: +91 followed by exactly 10 digits.')
+        started=time.monotonic()
         result,error=start_challenge(get_db(),'phone',destination,'mobile',signup=True)
+        pad_response(started)
         if error:return error
         result['message']='If SMS delivery is available, a code will arrive shortly.'
         return jsonify(result),202
@@ -269,7 +399,7 @@ def register_auth(app, get_db):
         if phone is None:
             return failure('Enter +91 followed by exactly 10 digits. Only India is enabled.')
         conn = get_db()
-        if not sessions.throttle(conn, [key('tester-ip:' + (request.remote_addr or 'unknown'))], 20, 600):
+        if not sessions.throttle(conn, [key('tester-ip:' + (client_ip.client_ip(request)))], 20, 600):
             return failure('Please wait before trying again.', 429, 'rate_limited')
         with sessions.transaction(conn):
             suffix = ' FOR UPDATE' if db._is_postgres_connection(conn) else ''
@@ -296,7 +426,7 @@ def register_auth(app, get_db):
         body, error = payload(('refresh_token',))
         if error:
             return error
-        if not sessions.throttle(get_db(), [key('refresh-ip:' + (request.remote_addr or 'unknown'))], 60, 60):
+        if not sessions.throttle(get_db(), [key('refresh-ip:' + (client_ip.client_ip(request)))], 60, 60):
             return failure('Please wait and try again.', 429, 'rate_limited')
         result = sessions.refresh(get_db(), body['refresh_token'])
         return jsonify(result) if result else failure('Sign in again.', 401, 'authentication_required')

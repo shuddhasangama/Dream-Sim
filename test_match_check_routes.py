@@ -3,6 +3,7 @@ from unittest.mock import patch
 import auth_sessions
 import db
 import matching
+import onboarding
 import test_week_api
 from test_segment_efg_routes import RouteTestCase,app_module
 
@@ -15,7 +16,10 @@ class MatchCheckRouteTests(RouteTestCase):
   for uid in ('owner','partner','stranger'):
    self.make_user(uid)
    row=db.fetch_one(self.conn,'User',id=uid);stats=json.loads(row['stats_json']);stats.update(city='Bangalore',gender='male' if uid=='partner' else 'female',employment_category='Freelancer' if uid=='partner' else 'Salaried')
-   row['stats_json']=json.dumps(stats);row['preferences_json']=json.dumps({'fixed':{'dealbreakers':[]},'adjustable':{'distance_km':[0,5000]}});db.insert_row(self.conn,'User',row)
+   row['stats_json']=json.dumps(stats);row['preferences_json']=json.dumps({'fixed':{'dealbreakers':[]},'adjustable':{'distance_km':[0,5000]}})
+   # REACH counts complete profiles only (gender, city AND a vision) since ab658cd (2026-11-17).
+   row['vision_json']=json.dumps(onboarding.build_visions(intimacy_kinds=['Emotional'],other_keys=['Cohabitate'],cohabit_focus=[onboarding.COHABIT_FOCUS[0]],kids_route=[]))
+   db.insert_row(self.conn,'User',row)
    db.insert_row(self.conn,'Account',{'id':uid,'user_id':uid,'auth_enabled':1,'verified_email':1,'email':uid+'@test.example','created_at':'test'})
    self.headers[uid]={'Authorization':'Bearer '+auth_sessions.issue(self.conn,uid)['access_token']}
   self.set_clock(day='Mon',hour=11)
@@ -23,7 +27,9 @@ class MatchCheckRouteTests(RouteTestCase):
  def test_preferences_persist_affect_matching_counts_and_generation(self):
   r=self.request('/reach/work-verification',method='POST',body=self.body(categories=['Salaried']))
   self.assertEqual(r.status_code,200,r.json)
-  self.assertEqual(r.json['data']['counts']['fits_user_filters'],0)
+  # Client answer 5: REACH filters are Stats-only. A saved employment choice is kept
+  # but no longer removes anyone from REACH or weekly matching.
+  self.assertEqual(r.json['data']['counts']['fits_user_filters'],1)
   again=self.request('/reach').json['data'];self.assertEqual(again['work_verification_filter']['preferences']['categories'],['Salaried'])
   r=self.request('/reach/work-verification',method='POST',body=self.body(categories=['Freelancer']))
   self.assertEqual(r.json['data']['counts']['fits_user_filters'],1)
@@ -58,9 +64,10 @@ class MatchCheckRouteTests(RouteTestCase):
   self.assertEqual(json.loads(db.fetch_one(self.conn,'User',id='owner')['stats_json'])['share_verification_summary'],'No')
  def test_verified_filter_requires_real_shared_proof_not_legacy_verified(self):
   r=self.request('/reach/work-verification',method='POST',body=self.body(verified_only=True,max_age_days=90))
-  self.assertEqual(r.status_code,200,r.json);self.assertEqual(r.json['data']['counts']['fits_user_filters'],0)
+  # Client answer 5: Stats-only filters; "verified checks only" no longer filters anyone.
+  self.assertEqual(r.status_code,200,r.json);self.assertEqual(r.json['data']['counts']['fits_user_filters'],1)
   self.set_clock(day='Mon',hour=12);self.request('/week/prepare',method='POST',body={})
-  self.assertEqual(db.fetch_all(self.conn,'Match',user_id='owner'),[])
+  self.assertEqual([m['candidate_id'] for m in db.fetch_all(self.conn,'Match',user_id='owner')],['partner'])
  def test_category_validation_and_show_all_preserve_filters(self):
   r=self.request('/profile/stats',method='PATCH',body={'fields':{'employment_category':'Invented'}});self.assertEqual(r.status_code,400)
   self.request('/reach/work-verification',method='POST',body=self.body(categories=['Salaried']))

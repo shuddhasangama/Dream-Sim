@@ -9,7 +9,8 @@
    already declare for that case. Colors, spacing and layout are ported
    exactly; the typeface is the one deliberate gap. */
 
-:root{
+/* vis-colours: the four brand colours, defined once. Contrast (WCAG AA, 4.5:1 for text): charcoal on warm white 15.4, charcoal on clay 12.4, terracotta on warm white 5.6, warm white on terracotta 5.6, terracotta on clay 4.5. */
+:root{--brand-warm-white:#FCFBF9;--brand-charcoal:#25211F;--brand-terracotta:#9E4F35;--brand-clay:#F3DFD5;
   --bg:#141020; --card:#1C1730; --card-2:#241D3C; --border:#2A2340; --border-strong:#3A3154;
   --coral-1:#FF4D6D; --coral-2:#FF7E5F; --mint:#3DDC97; --teal:#35C4C4; --gold:#F5A524; --lilac:#A78BFA;
   --white:#FFFFFF; --text-2:#C9C2DC; --muted:#6E6688;
@@ -624,3 +625,6 @@ details.activity-row .activity-buckets {display:grid;grid-template-columns:1fr 1
 details.activity-row .bucket-glyph {width:auto;height:auto;border-radius:12px;padding:10px;display:block;font-size:14px;white-space:normal;}
 details.activity-row .bucket-pick {margin:0;min-width:0;}
 details.activity-row .chemistry-partner-any {display:flex;gap:8px;align-items:center;}
+
+/* bug-children: a hidden field stays hidden even where the cell sets its own display. */
+.field-cell[hidden],[data-children-count][hidden]{display:none!important}

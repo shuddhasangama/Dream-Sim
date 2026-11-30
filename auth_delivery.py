@@ -1,8 +1,16 @@
-"""Configurable MSG91/Twilio HTTPS OTP adapters. Email remains on Twilio.
+"""HTTPS OTP adapters. MSG91 is the primary SMS provider (owner decision 2026-11-27):
+sign-up, sign-in and resend all send through MSG91 SendOTP unless DHASHU_SMS_PROVIDER
+is set to 'twilio' (optional fallback; Twilio settings are never required otherwise).
+
+MSG91 settings: MSG91_AUTH_KEY (authkey header) and MSG91_TEMPLATE_ID (the 24-hex
+MSG91 OTP template id). The DLT-registered template id and the approved sender id are
+attached to that template in the MSG91 dashboard; SendOTP selects them through
+MSG91_TEMPLATE_ID, so they are not sent per request.
 
 No local OTP generation or simulation fallback. Never log provider payloads,
 Authorization headers, destination addresses or submitted codes.
 """
+import resilience
 import base64
 import json
 import http.client
@@ -43,7 +51,7 @@ def _post(resource, body):
         headers={'Authorization': 'Basic ' + base64.b64encode(credential).decode(),
                  'Content-Type': 'application/x-www-form-urlencoded'})
     try:
-        with urllib.request.build_opener(NoRedirect()).open(request, timeout=10) as response:
+        with resilience.call('twilio', urllib.request.build_opener(NoRedirect()).open, request, timeout=10) as response:
             result = json.loads(response.read(65536))
             if not isinstance(result, dict):
                 raise DeliveryUnavailable('Verification service unavailable.')
@@ -91,7 +99,7 @@ def check(sid, code):
 
 
 def provider():
-    return os.getenv('DHASHU_SMS_PROVIDER', 'twilio').strip().lower()
+    return (os.getenv('DHASHU_SMS_PROVIDER', '').strip().lower() or 'msg91')
 
 
 def configured():
@@ -111,7 +119,7 @@ def _msg91_request(suffix, params):
         method='POST' if not suffix else 'GET',
         headers={'authkey': key, 'Content-Type': 'application/json'})
     try:
-        with urllib.request.build_opener(NoRedirect()).open(request, timeout=10) as response:
+        with resilience.call('msg91', urllib.request.build_opener(NoRedirect()).open, request, timeout=10) as response:
             result = json.loads(response.read(65536))
         if not isinstance(result, dict) or result.get('type') not in ('success', 'error'):
             raise DeliveryUnavailable('MSG91 returned an unexpected response.')

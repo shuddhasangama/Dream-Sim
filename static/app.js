@@ -53,13 +53,39 @@ function renderReach(data) {
   }
 }
 
+// bug-reach (web): a refused change is said right next to the control that made it
+// (not silently undone), with the server's own words, and focused for screen readers.
+function showReachError(anchor, message) {
+  const host = anchor && (anchor.closest(".filter") || anchor.closest(".card") || anchor.parentElement);
+  if (!host) return;
+  let note = host.querySelector(":scope > .reach-error");
+  if (!note) {
+    note = document.createElement("p");
+    note.className = "warn reach-error";
+    note.setAttribute("role", "alert");
+    note.tabIndex = -1;
+    host.appendChild(note);
+  }
+  note.textContent = message || "That change could not be saved. Please try again.";
+  note.scrollIntoView({ block: "center" });
+  note.focus({ preventScroll: true });
+}
+function clearReachError(anchor) {
+  const host = anchor && (anchor.closest(".filter") || anchor.closest(".card") || anchor.parentElement);
+  host?.querySelector(":scope > .reach-error")?.remove();
+}
+
 async function postReach(url, body) {
   const res = await fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
-  if (!res.ok) throw new Error(url + " failed");
+  if (!res.ok) {
+    let message = "";
+    try { const data = await res.json(); message = data.error?.message || data.error || ""; } catch (e) { /* not JSON */ }
+    throw new Error(typeof message === "string" && message ? message : "That change could not be saved. Please try again.");
+  }
   renderReach(await res.json());
 }
 
@@ -69,11 +95,13 @@ document.addEventListener("change", (event) => {
   const row = box.closest(".filter");
   row.classList.toggle("is-any", box.checked);
   postReach("/reach/ignore", { filter: box.dataset.filter, ignore: box.checked })
-    .catch(() => {
+    .then(() => clearReachError(box))
+    .catch((err) => {
       // Put the switch back rather than showing a state the server did
-      // not accept.
+      // not accept, and say why next to it.
       box.checked = !box.checked;
       row.classList.toggle("is-any", box.checked);
+      showReachError(box, err.message);
     });
 });
 
@@ -85,7 +113,8 @@ document.addEventListener("click", (event) => {
   btn.disabled = true;
   btn.textContent = "Working\u2026";
   postReach("/reach/show-all", { ignore: wanted })
-    .catch(() => { btn.textContent = original; })
+    .then(() => clearReachError(btn))
+    .catch((err) => { btn.textContent = original; showReachError(btn, err.message); })
     .finally(() => { btn.disabled = false; });
 });
 
@@ -111,16 +140,13 @@ function updateSliderVisual(card) {
 }
 
 async function setRange(lever, lo, hi) {
+  const card = document.querySelector('.filter[data-lever="' + lever + '"]');
   try {
-    const res = await fetch("/reach/set-range", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ lever, min: lo, max: hi }),
-    });
-    if (!res.ok) throw new Error("set-range request failed");
-    renderReach(await res.json());
+    await postReach("/reach/set-range", { lever, min: lo, max: hi });
+    clearReachError(card);
   } catch (err) {
-    // slider stays where the user left it; counts just won't refresh
+    // The slider stays where the member left it; the reason is said next to it.
+    showReachError(card, err.message);
   }
 }
 

@@ -44,7 +44,7 @@ def queue(conn,uid,body):
  if not enabled():raise ApiError('face_match_unavailable','Sandbox face comparison is not enabled.',503)
  if body.get('consent') is not True or body.get('consent_version')!=VERSION:raise ApiError('consent_required','Confirm Signzy face-comparison consent.')
  with auth_sessions.transaction(conn):
-  if db._is_postgres_connection(conn):auth_sessions.sql(conn,'LOCK TABLE "FaceMatchJob" IN SHARE ROW EXCLUSIVE MODE')
+  db.lock_user_rows(conn, uid)  # perf-rowlock (was a table-wide LOCK TABLE)
   if db.fetch_one(conn,'FaceMatchJob',id=uid):raise ApiError('face_match_limit','Your comparison is already reserved. Refresh to see its result.',409)
   selfie,reference=sources(conn,uid)
   if not selfie or not reference or selfie['state']=='draft':raise ApiError('images_required','Reserve your avatar generation from the latest selfie and complete DigiLocker first.',409)
@@ -62,6 +62,39 @@ def clear_in_transaction(conn,uid):
 def clear(conn,uid):
  with auth_sessions.transaction(conn):
   clear_in_transaction(conn,uid)
+# Origin of the short-lived private image links handed to the face-match provider (c-facematch).
+# Deployed: DHASHU_PUBLIC_API_ORIGIN, defaulting to the legacy deployed origin so a deploy that
+# never set it keeps working; it must be an approved https origin. Local (no production markers):
+# defaults to this laptop and REFUSES any production/Railway address, so a local worker can never
+# point the provider at the live server.
+LEGACY_DEPLOYED_ORIGIN='https://dream-sim-production.up.railway.app'
+LOCAL_DEFAULT_ORIGIN='http://127.0.0.1:5000'
+PRODUCTION_HOST_SUFFIXES=('.railway.app',)
+
+def _origin_only(value):
+ from urllib.parse import urlsplit
+ parts=urlsplit(value.strip())
+ if parts.scheme not in ('http','https') or not parts.hostname or parts.username or parts.password or parts.path not in ('','/') or parts.query or parts.fragment:
+  raise ValueError('DHASHU_PUBLIC_API_ORIGIN must be an origin (scheme://host[:port]) only')
+ return parts.scheme+'://'+parts.netloc,parts
+
+def deployed(env=None):
+ import local_harness
+ return bool(local_harness.production_markers(env))
+
+def face_image_origin(env=None):
+ env=os.environ if env is None else env
+ if deployed(env):
+  origin,parts=_origin_only(env.get('DHASHU_PUBLIC_API_ORIGIN') or LEGACY_DEPLOYED_ORIGIN)
+  approved={LEGACY_DEPLOYED_ORIGIN}|{o.strip().rstrip('/') for o in env.get('DHASHU_APPROVED_PUBLIC_ORIGINS','').split(',') if o.strip()}
+  if parts.scheme!='https' or origin not in approved:raise ValueError('Unapproved private-image origin')
+  return origin
+ origin,parts=_origin_only(env.get('DHASHU_PUBLIC_API_ORIGIN') or LOCAL_DEFAULT_ORIGIN)
+ host=parts.hostname.lower()
+ if origin==LEGACY_DEPLOYED_ORIGIN or host.endswith(PRODUCTION_HOST_SUFFIXES):
+  raise ValueError('Refusing a production image origin while running locally')
+ return origin
+
 def work_one(conn,client_factory=Client):
  cutoff=(datetime.now(timezone.utc)-timedelta(minutes=5)).isoformat()
  with auth_sessions.transaction(conn):
@@ -80,8 +113,7 @@ def work_one(conn,client_factory=Client):
  try:
   images=Protection().open(r['protected_input'])
   with auth_sessions.transaction(conn):db.insert_row(conn,'FaceImageLease',{'id':lease_id,'user_id':r['id'],'protected_images':Protection().seal(images),'expires_at':(datetime.now(timezone.utc)+timedelta(minutes=5)).isoformat(),'revoked':0})
-  origin=os.getenv('DHASHU_PUBLIC_API_ORIGIN','https://dream-sim-production.up.railway.app').rstrip('/')
-  if origin!='https://dream-sim-production.up.railway.app':raise ValueError('Unapproved private-image origin')
+  origin=face_image_origin()
   base=origin+'/sandbox/face-image/'+token+'/'
   def sink(value):
    nonlocal evidence
@@ -97,7 +129,9 @@ def work_one(conn,client_factory=Client):
  return True
 def register(api,get_db):
  def actor():
-  if not request.headers.get('Authorization','').startswith('Bearer ') or not getattr(g,'auth_session',None):raise ApiError('authentication_required','Sign in through the app.',401)
+  # auth.bearer_session: secure sign-in, or the local harness on a local backend only.
+  import auth
+  if not auth.bearer_session():raise ApiError(auth.APP_SESSION_REQUIRED,'Sign in through the app.',401)
   return g.api_user['user_id']
  @api.get('/profile/face-match')
  def face_match_read():return jsonify(view(get_db(),actor()))

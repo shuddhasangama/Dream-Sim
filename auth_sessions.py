@@ -15,6 +15,18 @@ import db
 ACCESS_SECONDS = 15 * 60
 WEB_SECONDS = 12 * 60 * 60
 REFRESH_SECONDS = 7 * 24 * 60 * 60
+
+
+def refresh_grace_seconds():
+    """feat-session: how long a just-rotated refresh token may be presented again because
+    the client never received the rotation (network drop after the server answered).
+    DHASHU_REFRESH_GRACE_SECONDS, 0-300. Default 0 = strict reuse detection (any replay,
+    even an immediate or concurrent one, revokes the family); opt in only after weighing that
+    a stolen token replayed within the window, before its successor is used, is not caught."""
+    try:
+        return max(0, min(300, int(os.environ.get('DHASHU_REFRESH_GRACE_SECONDS', '0'))))
+    except ValueError:
+        return 0
 SESSION_SECONDS = 30 * 24 * 60 * 60
 
 
@@ -60,9 +72,16 @@ def issue(conn, user_id, kind='mobile'):
         return issue_in_transaction(conn, user_id, kind)
 
 
-def issue_in_transaction(conn, user_id, kind='mobile', tester=False):
+def issue_in_transaction(conn, user_id, kind='mobile', tester=False, harness=False):
+    if tester and harness:
+        raise ValueError('A session is either a tester or a local harness session')
+    locked = sql(conn, 'SELECT locked_at FROM "Account" WHERE user_id = ?', (user_id,)).fetchone()
+    if locked and locked['locked_at'] is not None:
+        import member_lock   # feat-lock: no route can start a session for a locked member
+        raise member_lock.AccountLocked(user_id)
     timestamp = now()
-    sid, access = ('tester_' if tester else '') + uuid.uuid4().hex, secrets.token_urlsafe(32)
+    prefix = 'tester_' if tester else 'harness_' if harness else ''
+    sid, access = prefix + uuid.uuid4().hex, secrets.token_urlsafe(32)
     access_seconds = ACCESS_SECONDS if kind == 'mobile' else WEB_SECONDS
     expires = timestamp + (SESSION_SECONDS if kind == 'mobile' else WEB_SECONDS)
     sql(conn, '''INSERT INTO "AuthSession"
@@ -86,7 +105,15 @@ def tester_allowed(user_id):
             and user_id in {v.strip() for v in os.environ.get('DHASHU_TESTER_USER_IDS', '').split(',') if v.strip()})
 
 
-def session_allowed(row):
+def session_allowed(row, harness=False):
+    """Local harness sessions (local_harness.py) are valid only on the harness
+    path and only while the harness is active; they are never accepted by the
+    real sign-in path. Every other session is never accepted by the harness path."""
+    if row['id'].startswith('harness_'):
+        import local_harness
+        return harness and local_harness.active()
+    if harness:
+        return False
     return not row['id'].startswith('tester_') or tester_allowed(row['user_id'])
 
 
@@ -94,14 +121,16 @@ def authenticate(conn, token, kind='mobile'):
     if not valid_token(token):
         return None
     row = sql(conn, '''SELECT s.* FROM "AuthSession" s JOIN "User" u ON u.id = s.user_id
-        JOIN "Account" a ON a.user_id = s.user_id AND a.auth_enabled = 1
+        JOIN "Account" a ON a.user_id = s.user_id AND a.auth_enabled = 1 AND a.locked_at IS NULL
         WHERE s.access_hash = ? AND s.kind = ? AND s.revoked_at IS NULL
         AND s.access_expires_at > ? AND s.expires_at > ?''',
         (digest(token), kind, now(), now())).fetchone()
     return dict(row) if row and session_allowed(row) else None
 
 
-def refresh(conn, token):
+def refresh(conn, token, harness=False):
+    """harness=True: local_harness.py only. Seeded local users have no Account
+    row, so the Account check is replaced by session_allowed(harness=True)."""
     if not valid_token(token):
         return None
     token_hash = digest(token)
@@ -116,21 +145,46 @@ def refresh(conn, token):
                       (old['session_id'],)).fetchone()
         old = sql(conn, 'SELECT * FROM "AuthRefresh" WHERE id = ?', (token_hash,)).fetchone()
         timestamp = now()
-        if not session or not session_allowed(session) or session['revoked_at'] is not None or session['expires_at'] <= timestamp:
+        if not session or not session_allowed(session, harness) or session['revoked_at'] is not None or session['expires_at'] <= timestamp:
             return None
-        account = sql(conn, 'SELECT id FROM "Account" WHERE user_id = ? AND auth_enabled = 1', (session['user_id'],)).fetchone()
+        account = (sql(conn, 'SELECT id FROM "User" WHERE id = ?', (session['user_id'],)).fetchone() if harness else
+                   sql(conn, 'SELECT id FROM "Account" WHERE user_id = ? AND auth_enabled = 1 AND locked_at IS NULL', (session['user_id'],)).fetchone())
         if not account:
             return None
+        graced = False
         if old['consumed_at'] is not None:
-            sql(conn, 'UPDATE "AuthSession" SET revoked_at = ? WHERE id = ?',
-                (timestamp, session['id']))
-            return None
+            # feat-session: a lost rotation response. The client presents the token it
+            # still holds again, shortly after the server consumed it, and the token it
+            # was rotated into has never been used. Rotate once more from that successor
+            # (which is retired), so a dropped network never signs the member out.
+            successors = sql(conn, 'SELECT id FROM "AuthRefresh" WHERE session_id = ? AND consumed_at IS NULL',
+                             (session['id'],)).fetchall()
+            # Only the most recently rotated token qualifies: if anything in this session was
+            # consumed after it, its successor has been used, so this is a copy.
+            used_later = sql(conn, 'SELECT 1 FROM "AuthRefresh" WHERE session_id = ? AND id <> ? AND consumed_at >= ?',
+                             (session['id'], token_hash, old['consumed_at'])).fetchone()
+            graced = (refresh_grace_seconds() > 0 and 0 <= timestamp - old['consumed_at'] <= refresh_grace_seconds() and len(successors) == 1
+                      and not used_later and session['kind'] == 'mobile' and not harness)   # dev harness: strict
+            if graced:
+                token_hash = successors[0]['id']
+            else:
+                # sec-session: a refresh token used twice means it was copied. Revoke EVERY
+                # session of this member (the thief may already hold a newer token) and
+                # record a security event; the member signs in again.
+                sql(conn, 'UPDATE "AuthSession" SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL',
+                    (timestamp, session['user_id']))
+                record_security_event(conn, session['user_id'], 'refresh_token_reuse', 'all sessions revoked')
+                return None
+            old = sql(conn, 'SELECT * FROM "AuthRefresh" WHERE id = ?', (token_hash,)).fetchone()
         if old['expires_at'] <= timestamp or session['kind'] != 'mobile':
             return None
         access, next_refresh = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
         access_expiry = min(timestamp + ACCESS_SECONDS, session['expires_at'])
         refresh_expiry = min(timestamp + REFRESH_SECONDS, session['expires_at'])
-        sql(conn, 'UPDATE "AuthRefresh" SET consumed_at = ? WHERE id = ?', (timestamp, token_hash))
+        # A successor retired by a lost-response retry is back-dated past the grace window:
+        # the member never received it, so presenting it later can only be a copy.
+        retired_at = timestamp - refresh_grace_seconds() - 1 if graced else timestamp
+        sql(conn, 'UPDATE "AuthRefresh" SET consumed_at = ? WHERE id = ?', (retired_at, token_hash))
         sql(conn, 'UPDATE "AuthSession" SET access_hash = ?, access_expires_at = ? WHERE id = ?',
             (digest(access), access_expiry, session['id']))
         sql(conn, 'INSERT INTO "AuthRefresh" (id, session_id, expires_at) VALUES (?, ?, ?)',
@@ -139,6 +193,17 @@ def refresh(conn, token):
                 'token_type': 'Bearer', 'expires_in': access_expiry - timestamp,
                 'refresh_expires_in': refresh_expiry - timestamp,
                 'session_id': session['id'], 'user_id': session['user_id']}
+
+
+def record_security_event(conn, user_id, kind, detail=None):
+    """Persist a security event (inside the caller's transaction) and raise an alert."""
+    sql(conn, 'INSERT INTO "SecurityEvent" (id, user_id, kind, detail, created_at) VALUES (?, ?, ?, ?, ?)',
+        (uuid.uuid4().hex, user_id, kind, detail, now()))
+    try:
+        import alerts
+        alerts.emit('security_event', kind=kind)
+    except Exception:   # noqa: BLE001
+        pass
 
 
 def revoke(conn, session_id, user_id, all_sessions=False):

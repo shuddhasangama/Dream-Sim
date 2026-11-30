@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How to delete your DhaShu account</title>
+<style nonce="{{ csp_nonce() }}">:root{--brand-warm-white:#FCFBF9;--brand-charcoal:#25211F;--brand-terracotta:#9E4F35;--brand-clay:#F3DFD5;}body{font-family:system-ui,sans-serif;max-width:640px;margin:32px auto;padding:0 16px;line-height:1.55;color:var(--brand-charcoal);background:var(--brand-warm-white)}h1{font-size:26px}li{margin:6px 0}</style>
+</head><body>
+<h1>How to delete your DhaShu account</h1>
+<p>You can delete your account at any time, from the app or the website.</p>
+<h2>In the app</h2>
+<ol><li>Open DhaShu and sign in.</li><li>Tap <strong>Settings</strong> (top of Home).</li><li>Tap <strong>Delete account</strong>.</li>
+<li>Confirm with your password, or with a one-time code sent to your phone.</li></ol>
+<h2>On the website</h2>
+<ol><li>Sign in.</li><li>Go to <strong>/account/delete</strong>.</li><li>Confirm with your password.</li></ol>
+<h2>What happens</h2>
+<ul>
+<li>Your profile is hidden immediately and you are signed out on every device. A person you were matched with sees only "No longer available".</li>
+<li>For {{ grace_days }} days you can change your mind: sign in and choose <strong>Cancel deletion</strong>.</li>
+<li>After {{ grace_days }} days everything is deleted permanently: profile, stats, photos and avatars, verification images,
+Guru conversations, messages, files and sign-in details.</li>
+<li>Payment records the law requires us to keep are kept for the legal period, with your name, phone number and email removed.</li>
+<li>Security records (for example a locked account) are kept for at most {{ retention_days }} days without your identity, then deleted.</li>
+<li>To recognise a returning member, we keep only a one-way scrambled (hashed) copy of your phone number, or of your email if you had no phone, and whether you left in good standing, for {{ deleted_retention_days }} days (2 years). Nobody can read your number or email from it, and it is then deleted automatically.</li>
+</ul>
+<p>Questions: write to <a href="mailto:{{ support_email }}">{{ support_email }}</a>.</p>
+</body></html>

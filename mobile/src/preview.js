@@ -5,6 +5,7 @@ import {inferPlan} from './signupVision.js';
 // API's per-user state does — not just fixed fixtures.
 export function previewTransport() {
   let active = false;
+  let deletionDue = null;   // feat-delete: mirrors /api/v1/account/deletion
   const workCategories=['Salaried','Self-employed','Freelancer','Business owner','Other'];
   let workPreferences={categories:[],include_undisclosed:true,verified_only:false,max_age_days:0};
   let workIgnored=false;
@@ -231,24 +232,28 @@ export function previewTransport() {
   // rc_open() so the preview enforces the same rules the server does.
   let visionGoals = [{ key: 'Intimacy', stance: ['Emotional', 'Physical'] }, { key: 'Cohabitate', stance: ['Chores split'] }, { key: 'Travel together', stance: null }];
   const PILLAR_OPTIONS = { Intimacy: ['Emotional', 'Physical'], 'Travel together': [], Kids: ['Naturally', 'Surrogacy', 'Adoption'], Cohabitate: ['Chores split', 'Expenses sharing'] };
+  // Mirrors vision_plans.DETAIL_OPTIONS: only items with detail can be added to or changed.
+  const DETAIL_OPTIONS = {Intimacy:['Emotional','Physical'],Kids:[],Cohabitate:[],'Travel together':[]};
   const visionElementKeys = ['Intimacy', 'Kids', 'Cohabitate', 'Travel together'];
-  const VISION_EXPLANATION = 'Emotional intimacy is required. Physical intimacy is optional. Other pillars have no detailed choices in this release.';
+  const VISION_EXPLANATION = 'Emotional intimacy is required on Family, Together and Travel together, and optional on Custom. Physical intimacy is optional. Other pillars have no detailed choices in this release.';
   let visionEntries = [];
   let visionChanges = [];
   const visionRcOpen = () => { const c = week.clock; return (c.day === 'Sun' && c.hour >= 21) || (c.day === 'Mon' && c.hour < 11); };
-  const signupPlans = [{"key": "grow", "label": "Family", "description": "", "choices": {"Intimacy": ["Emotional"], "Kids": [], "Cohabitate": [], "Travel together": []}, "kids_intent": "want"}, {"key": "two", "label": "Together", "description": "", "choices": {"Intimacy": ["Emotional"], "Cohabitate": [], "Travel together": []}, "kids_intent": "no"}, {"key": "explore", "label": "Travel Partner", "description": "", "choices": {"Intimacy": ["Emotional"], "Travel together": []}, "kids_intent": "undecided"}, {"key": "custom", "label": "Custom", "description": "", "choices": null, "kids_intent": "undecided"}];
+  const signupPlans = [{"key": "grow", "label": "Family", "description": "", "choices": {"Intimacy": ["Emotional"], "Kids": [], "Cohabitate": [], "Travel together": []}, "kids_intent": "want"}, {"key": "two", "label": "Together", "description": "", "choices": {"Intimacy": ["Emotional"], "Cohabitate": [], "Travel together": []}, "kids_intent": "no"}, {"key": "explore", "label": "Travel together", "description": "", "choices": {"Intimacy": ["Emotional"], "Travel together": []}, "kids_intent": "undecided"}, {"key": "custom", "label": "Custom", "description": "", "choices": null, "kids_intent": "undecided"}];
   const signupOptions = {"Intimacy": ["Emotional", "Physical"], "Kids": [], "Cohabitate": ["Chores split", "Expenses sharing", "Extended family", "Pets"], "Travel together": []};
   let visionSchemaVersion=1;
-  const templates = [{"key": "grow", "label": "Family Together", "description": "Build a shared life with children in the picture.", "choices": {"Intimacy": ["Emotional", "Physical"], "Kids": ["Naturally"], "Cohabitate": ["Chores split", "Expenses sharing"]}, "kids_intent": "want"}, {"key": "two", "label": "Two Together", "description": "Build a shared life without having children.", "choices": {"Intimacy": ["Emotional", "Physical"], "Cohabitate": ["Chores split", "Expenses sharing"]}, "kids_intent": "no"}, {"key": "explore", "label": "Travel Together", "description": "Connection and travel; children and cohabitation remain undecided.", "choices": {"Intimacy": ["Emotional"], "Travel together": []}, "kids_intent": "undecided"}, {"key": "custom", "label": "Custom Together", "description": "Choose your own pillars and preferences.", "choices": null, "kids_intent": "undecided"}];
+  const templates = [{"key": "grow", "label": "Family", "description": "Build a shared life with children in the picture.", "choices": {"Intimacy": ["Emotional", "Physical"], "Kids": ["Naturally"], "Cohabitate": ["Chores split", "Expenses sharing"], "Travel together": []}, "kids_intent": "want"}, {"key": "two", "label": "Together", "description": "Build a shared life without having children.", "choices": {"Intimacy": ["Emotional", "Physical"], "Cohabitate": ["Chores split", "Expenses sharing"], "Travel together": []}, "kids_intent": "no"}, {"key": "explore", "label": "Travel together", "description": "Connection and travel; children and cohabitation remain undecided.", "choices": {"Intimacy": ["Emotional"], "Travel together": []}, "kids_intent": "undecided"}, {"key": "custom", "label": "Custom", "description": "Choose your own pillars and preferences.", "choices": null, "kids_intent": "undecided"}];
   let selectedTemplate="custom", kidsIntent="undecided";
   let personalProfile={health:{},openness:{},categories:{"mobility": "Mobility disability / wheelchair use", "physical": "Other physical disability", "sensory": "Sensory disability", "non_visible": "Non-visible disability", "diabetes": "Diabetes", "cancer": "Cancer / cancer history", "trauma": "Trauma / mental health history", "other": "Other health or accessibility needs"},ethnicity:[],ethnicity_options:["South Asian","East Asian","Mixed","Other"],photo:null};
-  const visionRead = () => ({ goals: visionGoals, presets: templates, signup_presets:signupPlans, signup_pillar_options:signupOptions, schema_version:visionSchemaVersion, template_key:selectedTemplate, template_label:templates.find(t=>t.key===selectedTemplate).label, kids_intent:kidsIntent, element_keys: visionElementKeys, pillar_options: {Intimacy:['Emotional','Physical'],Kids:[],Cohabitate:[],'Travel together':[]}, detail_explanation: VISION_EXPLANATION, rc_open: visionRcOpen(), entries: visionEntries, changes: visionChanges });
-  function visionValidate(map) {
-    if (!(map.Intimacy || []).includes('Emotional')) return 'Emotional intimacy is required.';
+  let customPillars = [];
+  const visionRead = () => ({ custom_pillars: customPillars, max_custom_pillars: 4, goals: visionGoals, presets: templates, signup_presets:signupPlans, signup_pillar_options:signupOptions, schema_version:visionSchemaVersion, template_key:selectedTemplate, template_label:templates.find(t=>t.key===selectedTemplate).label, kids_intent:kidsIntent, element_keys: visionElementKeys, pillar_options: DETAIL_OPTIONS, detail_explanation: VISION_EXPLANATION, rc_open: visionRcOpen(), entries: visionEntries, changes: visionChanges });
+  function visionValidate(map, template = selectedTemplate) {
+    if (template !== 'custom' && !(map.Intimacy || []).includes('Emotional')) return 'Emotional intimacy is required.';
+    if (template === 'custom' && 'Intimacy' in map && !map.Intimacy.length) return 'Choose Emotional or Physical intimacy, or leave Intimacy out.';
     const others = [];
     for (const k of ['Kids', 'Cohabitate', 'Travel together']) {
       if (!(k in map)) continue;
-      if (k === 'Kids' && map[k].includes('Naturally') && !map.Intimacy.includes('Physical')) return 'Having kids naturally needs Physical intimacy selected too. Add it, or choose surrogacy or adoption instead.';
+      if (k === 'Kids' && map[k].includes('Naturally') && !(map.Intimacy || []).includes('Physical')) return 'Having kids naturally needs Physical intimacy selected too. Add it, or choose surrogacy or adoption instead.';
       others.push(k);
     }
     return others.length ? null : 'Pick at least one more pillar alongside Intimacy — Travel together, Kids, or Cohabitate.';
@@ -303,9 +308,21 @@ export function previewTransport() {
   const err = (message, status) => ({status, data:{error:{message},data:null}});
 
   let avatarPreview={enabled:true,state:'not_started',can_capture:true,can_generate:false,consent_version:'selfie-avatar-v1',consent_text:'Preview only: send only the latest selfie for two avatars. No real provider call in local preview.',options:[],selected:null,avatar:{},message:'Capture your latest selfie. Two choices, one run.'};
-  return async (path, method, body) => {
+  return async (path, method, body, _token, extra) => {
     if (path === '/api/v1/profile/face-match' || path === '/api/v1/profile/liveness') return ok({enabled:true,state:'not_started',reference_ready:false,selfie_ready:false,can_request:false,liveness:'not_checked',consent_text:'Compare the original selfie with Aadhaar using Signzy.',consent_version:'selfie-aadhaar-face-match-v1',message:'Face comparison has not been requested.'});
-    if(path==='/api/v1/signup/state')return ok({modern:false,version:3,next_step:0});
+    if(path==='/api/v1/invites/check'||path==='/api/v1/invites/redeem'){   // prd-waitlist: one synthetic preview code
+      const code=String(body?.code||'').replace(/[\s-]/g,'').toUpperCase();
+      return code==='ABCDE23456'?ok(path.endsWith('check')?{valid:true,city:'Bengaluru',expires_at:4102444800}:{linked:true,city:'Bengaluru'}):{status:404,data:{data:null,error:{code:'invite_invalid',message:'This invite code is not valid or has expired.'}}};
+    }
+    if(path==='/api/v1/signup/state'||path==='/api/v1/signup/state/lite')return ok({modern:false,version:3,next_step:0});
+    if(path.startsWith('/api/v1/catalog/')){   // perf-static: public lists, ETag-revalidated like the server
+      const lists={'signup-options':{cities:[{code:'BLR',name:'Bangalore',aliases:['Bengaluru'],enabled:true}],fields:{},ranges:{height_cm:[140,210]},neighbourhoods_by_city:{},health:{}},
+        'profile-choices':{chemistry_buckets:[],activity_options:[],min_activities:4},'booking-markets':{enabled:false,markets:[]}};
+      const name=path.slice('/api/v1/catalog/'.length);if(!lists[name])return err('Unknown list.',404);
+      const etag='"preview-'+name+'-1"';
+      if(extra?.['If-None-Match']===etag)return {status:304,data:null,headers:{ETag:etag}};
+      return {...ok(lists[name]),headers:{ETag:etag}};
+    }
     if(path==='/api/v1/verification/payment')return ok({required:false,enabled:false,can_begin:true});
     if (path === '/api/v1/profile/avatar') {if(method==='DELETE')avatarPreview={...avatarPreview,state:'deleted',can_capture:false,options:[],avatar:{}};return ok(avatarPreview);}
     if (path === '/api/v1/profile/avatar/selfie') {if(!avatarPreview.can_capture)return err('One run only.',409);avatarPreview={...avatarPreview,state:'draft',can_generate:true};return ok(avatarPreview);}
@@ -316,6 +333,8 @@ export function previewTransport() {
     if (path === '/api/v1/verification/digilocker') return ok({enabled:false});
     if (path === '/api/v1/verification') return ok({enabled:false,checks:{},results:[],overall_approval:'Verification is unavailable in local preview.'});
     if ((path.endsWith('/auth/request')||path.endsWith('/auth/signup/request'))) return ok({challenge_id:'local-preview'},202);
+    // Refresh-token rotation, like the server: a signed-in preview member gets new tokens.
+    if (path.endsWith('/auth/refresh')) return active ? ok({access_token:'preview-access',refresh_token:'preview-refresh',expires_in:900}) : {status:401,data:{data:null,error:{code:'authentication_required',message:'Sign in to continue.'}}};
     if (path.endsWith('/auth/verify')) {
       if (body.code !== '123456') return {status:401,data:{error:{message:'Preview code is 123456.'},data:null}};
       active=true;
@@ -325,9 +344,20 @@ export function previewTransport() {
     if(path.endsWith('/auth/password/status'))return ok({password_set:true,can_set:true,phone:'+15550001111'});
     if(path.endsWith('/auth/password/set'))return ok({access_token:'preview-access',refresh_token:'preview-refresh',expires_in:900});
     if (path.endsWith('/auth/logout')) { active=false; return ok({logged_out:true}); }
+    if (active && path.endsWith('/account/deletion/code')) return ok({challenge_id:'local-delete'});
+    if (active && path.endsWith('/account/deletion/cancel')) { deletionDue=null; return ok({scheduled:false,due_at:null,grace_days:30}); }
+    if (active && path.endsWith('/account/deletion') && method === 'GET') return ok({scheduled:!!deletionDue,due_at:deletionDue,grace_days:30});
+    if (active && path.endsWith('/account/deletion')) {
+      const okPassword = typeof body.password === 'string' && body.password.length > 0;
+      const okCode = body.challenge_id === 'local-delete' && body.code === '123456';
+      if (!okPassword && !okCode) return {status:400,data:{error:{message:'That password was not accepted.'},data:null}};
+      deletionDue = Math.floor(Date.now() / 1000) + 30 * 86400; active = false;   // every session revoked
+      return ok({scheduled:true,due_at:deletionDue,grace_days:30});
+    }
     if (!active) return {status:401,data:{error:{message:'Sign in again.'},data:null}};
 
     if (path.endsWith('/journey/status')) return ok({
+      ...(deletionDue ? {account_deletion:{due_at:deletionDue}} : {}),
       user:{user_id:'preview-user',display_name:'Preview profile',journey_state:userJourneyState,bgv_status:'verified'},
       stage_indicator:{show:true,current:userJourneyState,label:userJourneyState==='dating'?'Dating':'Relationship',stages:[
         {key:'dating',label:'Dating',state:userJourneyState==='dating'?'current':'done'},{key:'relationship',label:'Relationship',state:userJourneyState==='relationship'?'current':'todo'},
@@ -431,18 +461,18 @@ export function previewTransport() {
       if(method==='PUT') personalProfile={...personalProfile,ethnicity:body.ethnicity,health:{consent:body.share_health,categories:body.categories,note:body.note},openness:{mode:body.openness,categories:body.open_categories,include_undisclosed:body.include_undisclosed}};
       return ok(personalProfile);
     }
-    if(path.endsWith('/profile/photo')) {personalProfile.photo=body.photo;return ok(personalProfile);}
     if(path.endsWith('/profile/vision/template')) {
       const modern=body.schema_version===2;
       const item=(modern?signupPlans:templates).find(t=>t.key===body.template);if(!item)return err('Unknown template',400);
       const map=structuredClone(modern?body.pillars:item.choices||body.pillars);
       if(!modern&&['grow','two'].includes(item.key)&&body.travel)map['Travel together']=[];
       if(modern){
-        if(inferPlan(map)!==body.template)return err('Your Together plan must match your selected pillars.',400);
+        if((body.custom_pillars||[]).length&&body.template!=='custom')return err('Pillars of your own belong to the Custom plan.',400);
+        if(body.template!=='custom'&&inferPlan(map,body.custom_pillars||[])!==body.template)return err('Your Together plan must match your selected pillars.',400);
         if(Object.entries(map).some(([k,values])=>!signupOptions[k]||!Array.isArray(values)||values.some(v=>!signupOptions[k].includes(v))))return err('Choose listed options only.',400);
       }
-      const bad=visionValidate(map);if(bad)return err(bad,400);
-      visionSchemaVersion=modern?2:1;selectedTemplate=item.key;kidsIntent=modern?('Kids' in map?'want':item.key==='two'?'no':'undecided'):item.choices?item.kids_intent:body.kids_intent;visionCommit(map);return ok(visionRead());
+      const bad=visionValidate(map,item.key);if(bad)return err(bad,400);
+      visionSchemaVersion=modern?2:1;selectedTemplate=item.key;customPillars=modern&&item.key==='custom'?[...(body.custom_pillars||[])]:[];kidsIntent=modern?('Kids' in map?'want':item.key==='two'?'no':'undecided'):item.choices?item.kids_intent:body.kids_intent;visionCommit(map);return ok(visionRead());
     }
     if (path.endsWith('/profile/vision') && method === 'GET') return ok(visionRead());
     if (path.endsWith('/profile/vision/presets')) {
@@ -459,6 +489,7 @@ export function previewTransport() {
     if (path.endsWith('/profile/vision/details')) {
       const map = visionMap();
       const { pillar, sub_selection: sub } = body;
+      if (!(DETAIL_OPTIONS[pillar] || []).length) return err(`${pillar} has no detailed choices to add.`, 400);
       if (!(pillar in PILLAR_OPTIONS) || (sub && !PILLAR_OPTIONS[pillar].includes(sub))) return err('Unknown pillar or sub-selection.', 400);
       if (pillar in map && (!sub || map[pillar].includes(sub))) return err('That is already part of your Vision.', 400);
       map[pillar] = [...(map[pillar] || []), ...(sub ? [sub] : [])];
@@ -474,11 +505,12 @@ export function previewTransport() {
       if (!visionRcOpen()) return err('This is only editable while Reality Check is open.', 409);
       const map = visionMap();
       const { pillar } = body; const add = body.add || [], remove = body.remove || [];
+      if (!(DETAIL_OPTIONS[pillar] || []).length) return err(`${pillar} has no detailed choices to change.`, 400);
       if (!(pillar in map)) return err('You have not set this pillar yet — use Add Detail instead.', 400);
       if (!add.length && !remove.length) return err('Nothing to change.', 400);
       const before = [...map[pillar]];
       const after = [...new Set([...before, ...add])].filter((x) => !remove.includes(x)).sort();
-      if (after.length) map[pillar] = after; else if (pillar === 'Intimacy') map[pillar] = []; else delete map[pillar];
+      if (after.length) map[pillar] = after; else if (pillar === 'Intimacy' && selectedTemplate !== 'custom') map[pillar] = []; else delete map[pillar];
       const bad = visionValidate(map);
       if (bad) return err(bad, 400);
       visionCommit(map);

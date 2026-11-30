@@ -67,7 +67,7 @@
       </label>
       {% endfor %}
       <label class="field-cell">
-        <span class="field-label">Annual salary <span class="field-unit">₹ per year</span></span>
+        <span class="field-label">Annual salary <span class="field-unit">₹ per year · optional</span></span>
         <input class="field-input" type="number" inputmode="numeric" name="salary"
                min="0" step="10000" placeholder="1800000"
                value="{{ submitted.get('salary') or '' }}">
@@ -88,12 +88,18 @@
     <div class="section-label">Numbers</div>
     <div class="hint">Fill one in and you can filter matches on it.</div>
     <div class="field-grid">
+      {% set has_kids = submitted.get('has_children') or saved.get('has_children') %}
       {% for key, label, unit, low, high, placeholder in optional_numeric_stats %}
-      <label class="field-cell">
+      {% set kids_off = key == 'children_count' and has_kids != 'Yes' %}
+      <label class="field-cell" {% if key == 'children_count' %}data-children-count{% endif %} {% if kids_off %}hidden{% endif %}>
         <span class="field-label">{{ label }} <span class="field-unit">{{ unit }}</span></span>
-        <input class="field-input" type="number" inputmode="numeric" name="{{ key }}"
+        <input class="field-input" type="number" inputmode="numeric" name="{{ key }}" {% if kids_off %}disabled{% endif %}
                min="{{ low }}" max="{{ high }}" placeholder="{{ placeholder }}"
                value="{{ submitted.get(key) or saved.get(key) or '' }}">
+              {% if key == 'height_cm' %}{% set fi = (submitted.get(key) or saved.get(key))|ft_in %}<span class="height-ftin"><input class="field-input" type="number" inputmode="numeric" name="height_ft" min="4" max="7" placeholder="ft" aria-label="Height, feet" value="{{ submitted.get('height_ft') or fi[0] }}">
+               <input class="field-input" type="number" inputmode="numeric" name="height_in" min="0" max="11" placeholder="in" aria-label="Height, inches" value="{{ submitted.get('height_in') or fi[1] }}"></span>
+               <input type="hidden" name="height_cm_was" value="{{ saved.get(key) or '' }}">
+               <span class="field-hint">or feet and inches</span>{% endif %}
       </label>
       {% endfor %}
     </div>
@@ -180,7 +186,7 @@
   </div>
 </form>
 
-<script>
+<script nonce="{{ csp_nonce() }}">
   // Progressive enhancement only — the cap is enforced in
   // validate_stats(), which refuses with a message.
   document.querySelectorAll('.chip-row[data-cap]').forEach(function (group) {
@@ -197,4 +203,5 @@
     apply();
   });
 </script>
+<script src="{{ url_for('static', filename='stats-form.js') }}" nonce="{{ csp_nonce() }}" defer></script>
 {% endblock %}

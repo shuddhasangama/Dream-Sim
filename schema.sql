@@ -662,6 +662,8 @@ CREATE TABLE IF NOT EXISTS "Account" (
     user_id         TEXT NOT NULL REFERENCES "User"(id),
     email           TEXT,
     phone           TEXT,
+    -- sec-enc: HMAC blind index of the canonical phone (lookup/uniqueness when phone is encrypted).
+    phone_index     TEXT,
     password_hash   TEXT,
     auth_enabled    INTEGER NOT NULL DEFAULT 0 CHECK (auth_enabled IN (0, 1)),
     verified_email  INTEGER NOT NULL DEFAULT 0 CHECK (verified_email IN (0, 1)),
@@ -670,6 +672,16 @@ CREATE TABLE IF NOT EXISTS "Account" (
     -- existed. Every row written before today keeps the default 0, which
     -- reads as "grandfathered" — see signup_verification.is_required().
     verification_required INTEGER NOT NULL DEFAULT 0 CHECK (verification_required IN (0, 1)),
+    -- feat-lock: set by an owner (admin dashboard) with a required reason; a locked
+    -- member cannot sign in and every session is revoked. NULL = not locked.
+    locked_at       BIGINT,
+    lock_reason     TEXT,
+    -- feat-delete: set when the member asks to be deleted; the purge runs at deletion_due_at.
+    deletion_requested_at BIGINT,
+    deletion_due_at       BIGINT,
+    -- Client answer 9: the one App Store / Google Play reviewer account (tools/create_reviewer_account.py).
+    -- Signs in with phone + password; never shown to or matched with any member.
+    reviewer        INTEGER NOT NULL DEFAULT 0 CHECK (reviewer IN (0, 1)),
     created_at      TEXT NOT NULL,
     UNIQUE (user_id)
 );
@@ -1082,6 +1094,74 @@ CREATE TABLE IF NOT EXISTS "BgvCaseCheck" (
  check_definition_id TEXT NOT NULL, provider TEXT NOT NULL,
  UNIQUE (case_id,check_definition_id)
 );
+CREATE TABLE IF NOT EXISTS "DeletionRecord" (
+    id               TEXT PRIMARY KEY,
+    purged_at        BIGINT NOT NULL,
+    rows_deleted     INTEGER NOT NULL,
+    rows_anonymised  INTEGER NOT NULL
+);
+
+-- Client answer 7 (2026-11-27): after the purge only a keyed hash (blind index) of the
+-- member's phone, or email when there is no phone, and the exit type remain, until
+-- delete_after (DHASHU_DELETED_RETENTION_DAYS, default 730). No member id. Admin-only.
+CREATE TABLE IF NOT EXISTS "DeletedContactRetention" (
+    id             TEXT PRIMARY KEY,
+    contact_kind   TEXT NOT NULL CHECK (contact_kind IN ('phone', 'email')),
+    contact_index  TEXT NOT NULL,
+    index_key      TEXT NOT NULL,
+    exit_type      TEXT NOT NULL CHECK (exit_type IN ('good_exit', 'bad_exit')),
+    purged_at      BIGINT NOT NULL,
+    delete_after   BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_deleted_contact_index ON "DeletedContactRetention" (contact_index);
+CREATE INDEX IF NOT EXISTS idx_deleted_contact_expiry ON "DeletedContactRetention" (delete_after);
+
+
+CREATE TABLE IF NOT EXISTS "MemberLockEvent" (
+    id          TEXT PRIMARY KEY,
+    user_id     TEXT NOT NULL,
+    action      TEXT NOT NULL CHECK (action IN ('lock', 'unlock')),
+    reason      TEXT NOT NULL,
+    admin_id    TEXT NOT NULL,
+    created_at  BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_member_lock_event_user ON "MemberLockEvent" (user_id, created_at);
+
+-- prd-waitlist: single-use invite codes (hash only), one live code per waitlist entry.
+CREATE TABLE IF NOT EXISTS "WaitlistInvite" (
+    id          TEXT PRIMARY KEY,
+    code_hash   TEXT NOT NULL UNIQUE,
+    entry_id    TEXT NOT NULL REFERENCES "WaitlistEntry"(id),
+    market_id   TEXT NOT NULL,
+    status      TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','sent','used','revoked')),
+    created_by  TEXT NOT NULL,
+    created_at  BIGINT NOT NULL,
+    expires_at  BIGINT NOT NULL,
+    sent_at     BIGINT,
+    used_at     BIGINT,
+    used_by     TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_waitlist_invite_entry ON "WaitlistInvite" (entry_id, status);
+
+CREATE TABLE IF NOT EXISTS "SecurityEvent" (
+    id          TEXT PRIMARY KEY,
+    user_id     TEXT NOT NULL,
+    kind        TEXT NOT NULL,
+    detail      TEXT,
+    created_at  BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_security_event_user ON "SecurityEvent" (user_id, created_at);
+
+CREATE TABLE IF NOT EXISTS "ProviderJob" (
+ id TEXT PRIMARY KEY, kind TEXT NOT NULL, user_id TEXT NOT NULL, ref TEXT NOT NULL,
+ idempotency_key TEXT NOT NULL UNIQUE,
+ state TEXT NOT NULL DEFAULT 'queued' CHECK (state IN ('queued','running','succeeded','failed','dead')),
+ attempts INTEGER NOT NULL DEFAULT 0, max_attempts INTEGER NOT NULL DEFAULT 3,
+ run_after BIGINT NOT NULL, lease_until BIGINT, last_error TEXT,
+ created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_provider_job_claim ON "ProviderJob" (state, run_after);
+
 CREATE TABLE IF NOT EXISTS "BgvAttempt" (
  id TEXT PRIMARY KEY, request_id TEXT NOT NULL REFERENCES "BgvRequest"(id),
  protected_evidence TEXT NOT NULL, created_at TEXT NOT NULL

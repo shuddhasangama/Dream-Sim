@@ -1,4 +1,5 @@
 """Member passwords. OTP-proven setup/reset; existing revocable session machinery."""
+import client_ip
 import auth
 import auth_sessions as sessions
 import db
@@ -21,7 +22,7 @@ def login(conn, identifier, password, kind="mobile"):
     contact=identifier if isinstance(identifier,str) else ''
     channel='phone'
     contact=auth.normalize(channel,contact) or contact.strip().lower()[:254]
-    keys=[auth.key('password-ip:'+(request.remote_addr or 'unknown')),auth.key('password-contact:'+contact.strip().lower())]
+    keys=[auth.key('password-ip:'+(client_ip.client_ip(request))),auth.key('password-contact:'+contact.strip().lower())]
     if not sessions.throttle(conn,keys,10,900):return None,auth.failure('Please wait 15 minutes before trying again.',429,'rate_limited')
     a=account_for(conn,identifier)
     value=password if isinstance(password,str) and len(password)<=128 else ''
@@ -33,18 +34,19 @@ def login(conn, identifier, password, kind="mobile"):
         current=sessions.sql(conn,'SELECT * FROM "Account" WHERE id=?'+suffix,(a['id'],)).fetchone()
         if not current or not current['auth_enabled'] or current['password_hash']!=a['password_hash'] or not current['verified_'+channel] or auth.normalize(channel,current[channel],stored=True)!=contact:
             return None,auth.failure('Phone number or password was not accepted.',400,'invalid_credentials')
+        client_ip.note_identity(client_ip.client_ip(request),'member:'+a['user_id'])   # sec-ip safety net
         return sessions.issue_in_transaction(conn,a['user_id'],kind),None
 
 def register(app,get_db,payload):
     @app.post('/api/v1/auth/password/login')
-    def password_login():
+    def auth_password_login():
         body,error=payload(('identifier','password'))
         if error:return error
         result,error=login(get_db(),body['identifier'],body['password'])
         return error if error else jsonify(result)
 
     @app.get('/api/v1/auth/password/status')
-    def password_status():
+    def auth_password_status():
         if request.headers.get('Authorization') is None:return auth.failure('A bearer token is required.',401,'authentication_required')
         active=auth.resolve(get_db)
         if not active:return auth.failure('Sign in to continue.',401,'authentication_required')
@@ -53,7 +55,7 @@ def register(app,get_db,payload):
         return jsonify(password_set=bool(a['password_hash']),can_set=bool(grant and grant['consumed_at'] is None and grant['expires_at']>sessions.now()),phone=auth.normalize('phone',a['phone'],stored=True))
 
     @app.post('/api/v1/auth/password/set')
-    def password_set():
+    def auth_password_set():
         body,error=payload(('password',))
         if error:return error
         if request.headers.get('Authorization') is None:return auth.failure('A bearer token is required.',401,'authentication_required')

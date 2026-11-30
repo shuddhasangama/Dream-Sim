@@ -2,6 +2,12 @@ import {normalizePhone, countryOptions} from './phoneCountry.js';
 import { Capacitor, CapacitorHttp, registerPlugin } from '@capacitor/core';
 import { Session, classify } from './session.js';
 import { previewTransport } from './preview.js';
+import { resolveApiConfig } from './apiConfig.js';
+import { sameOriginTransport } from './localTransport.js';
+import { startMonitoring } from './monitoring.js';
+import { supportLine } from './config.js';
+import { installHeightSync } from './heightUnits.js';
+import * as datePrefs from './datePreferences.js';
 import { createNav, primaryTabs, secondaryTabs, labelFor, wireHardwareBack, wireKeyboardScroll, PRIMARY_TAB_KEYS } from './nav.js';
 import * as homeScreen from './screens/home.js';
 import * as boundariesScreen from './screens/boundaries.js';
@@ -22,40 +28,60 @@ import * as visionScreen from './screens/vision.js';
 import * as chemistryScreen from './screens/chemistry.js';
 import * as relationshipScreen from './screens/relationship.js';
 import * as roadScreen from './screens/road.js';
-import { editableFieldsForm, changedFields, fieldErrorsFromServer, fieldsEqual, withSubmittedValues } from './statsFields.js';
+import { editableFieldsForm, changedFields, fieldErrorsFromServer, fieldsEqual, withSubmittedValues, bindStatsForm } from './statsFields.js';
 import { createSignup, needsSignup } from './signup.js';
 import { howItWorks, bindHowItWorks } from './howItWorks.js';
 import { renderRehearsal, progressKey } from './rehearsal.js';
 import './style.css';
 import './bone.css';
 import './brand-review.css';
+import {createResumeGuard} from './resume.js';
+import {createAppLock, createPrivacy, LOCK_FLAG} from './appLock.js';
+import * as accountDeletion from './accountDeletion.js';
+import * as leaveGuard from './leaveGuard.js';
 
 const native = Capacitor.isNativePlatform();
-const preview = import.meta.env.DEV && !Capacitor.isNativePlatform();
+// Which server (if any) this build talks to: see apiConfig.js. Release
+// builds get the origin only from VITE_API_BASE_URL (validated at build
+// time by vite.config.js and again here).
+const apiConfig = resolveApiConfig({dev:import.meta.env.DEV, native, mode:import.meta.env.MODE, baseUrl:import.meta.env.VITE_API_BASE_URL});
+const preview = apiConfig.kind === 'preview';
+const localProxy = apiConfig.kind === 'local-proxy';
 // road-fixes-clock-spec.md §7.8: a build-time convenience switch, never
 // the sole gate (screens still require journey.simulated_clock from the
 // server too — see week.js). Preview always allows it through: it never
 // talks to a real backend, so there's nothing this would protect there.
-const simulatedClockBuild = preview || String(import.meta.env.DHASHU_SIMULATED_CLOCK).toLowerCase() === 'true';
+// The local backend gates it with its own DHASHU_SIMULATED_CLOCK.
+const simulatedClockBuild = preview || localProxy || String(import.meta.env.DHASHU_SIMULATED_CLOCK).toLowerCase() === 'true';
 const Vault = registerPlugin('SessionVault');
-const API = 'https://dream-sim-production.up.railway.app';
+const API = apiConfig.baseUrl;
 let temporary = null;
 const vault = native ? {
   read:async () => (await Vault.read()).value,
   write:async value => Vault.write({value}),
   clear:async () => Vault.clear(),
 } : {read:async()=>temporary,write:async value=>{temporary=value;},clear:async()=>{temporary=null;}};
-const transport = preview ? previewTransport() : async (path,method,data,token) => {
-  if (!native) throw new Error('Please use the installed DhaShu app.');
-  return CapacitorHttp.request({url:API+path,method,data,headers:{'Content-Type':'application/json',...(token?{Authorization:`Bearer ${token}`}:{})},
+const transport = preview ? previewTransport() : localProxy ? sameOriginTransport() : async (path,method,data,token,extra={}) => {
+  if (!native || apiConfig.kind !== 'remote') throw new Error('Please use the installed DhaShu app.');
+  return CapacitorHttp.request({url:API+path,method,data,headers:{'Content-Type':'application/json',...extra,...(token?{Authorization:`Bearer ${token}`}:{})},
     connectTimeout:15000,readTimeout:15000,disableRedirects:true,responseType:'json'});
 };
-const session = new Session(transport,vault);
+// feat-session: a bad network shows "Reconnecting…" and keeps the member signed in.
+let connection='online';
+const session = new Session(transport,vault,undefined,{cookieAuth:localProxy,onState:state=>{connection=state;render();}});
 const root = document.querySelector('#app');
+installHeightSync(root);   // client answer 6: cm and feet/inches stay in step while typing
 let challenge=null, phone='', busy=false, message='', journey=null, profile=null;
 let accountSecurity=null;
+// Emulator dev build only: the local-harness user picker (devLogin.js). Stays
+// null in every other build; Vite removes the import and all uses below.
+let devLogin=null, devPicker={users:null,error:''};
 let passwordSetup=false, codeLogin=false;
 let authIntent='login', signupActive=false, screenDirty=false, clockPending=false;
+// prd-waitlist: an invite code from the link (?invite= or /invite/CODE) or typed at sign-up.
+let inviteCode=(()=>{try{const q=new URLSearchParams(location.search).get('invite');const m=location.pathname.match(/\/invite\/([A-Za-z0-9-]{5,20})/);return (q||m?.[1]||'').slice(0,20);}catch{return '';}})();
+let inviteCity='';
+if(inviteCode)authIntent='signup';
 const signup = createSignup({session, run, getBusy:()=>busy, safe: value=>safe(value), finish: async()=>{
   if(profile?.stats?.signup_version===3&&!profile.stats.signup_submitted)await session.post('/api/v1/signup/complete',{});
   await load();
@@ -92,10 +118,21 @@ let folds=newFolds();
 // stage-gated surface (Verify/Relationship/Journey) the floating tab bar
 // has no room for. A plain UI overlay, not server state.
 let avatarSheetOpen=false;
+let deleteFlow=null;      // feat-delete: Settings -> Delete account (null = closed)
+// cq-applock: optional biometric lock (off by default) and privacy blur, native only.
+let appLock=null, privacy=null, lockAvailable=false;
+let appLocked=(()=>{try{return native&&localStorage.getItem(LOCK_FLAG)==='1';}catch{return false;}})();   // locked on open
+if(native){
+  import('@capgo/capacitor-native-biometric').then(({NativeBiometric})=>{appLock=createAppLock({biometric:NativeBiometric,store:localStorage});return appLock.isAvailable();})
+    .then(ok=>{lockAvailable=ok;if(!ok)appLocked=false;render();}).catch(()=>{appLocked=false;render();});
+  import('@capacitor/privacy-screen').then(({PrivacyScreen})=>{privacy=createPrivacy({plugin:PrivacyScreen,platform:Capacitor.getPlatform()});render();}).catch(()=>{});
+}
+let prefsFlow=null;       // client answer 3: date preferences prompt (null = closed)
+let resumeCovered=false;   // feat-resume: private screens hidden while backgrounded / until the session is re-checked
 const safe = value => String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // Bundled up for Home's Stats ring, which reuses this module's editor
 // exactly as the old Dashboard/REACH inline editors already did.
-const statsFields = { editableFieldsForm, changedFields, fieldErrorsFromServer, fieldsEqual, withSubmittedValues };
+const statsFields = { editableFieldsForm, changedFields, fieldErrorsFromServer, fieldsEqual, withSubmittedValues, bindStatsForm };
 
 const nav = createNav(render);
 
@@ -167,14 +204,25 @@ function buildCtx() {
 
 function render() {
   const signedIn = !!journey;
+  privacy?.setPrivate(signedIn);   // Android FLAG_SECURE only while signed in; iOS blur always
+  if (appLocked && signedIn) {
+    root.innerHTML = '<main class="container resume-cover"><section class="card"><h1>DhaShu is locked</h1><p>Unlock with your fingerprint, face or device PIN.</p><button type="button" id="app-unlock" class="primary">Unlock</button></section></main>';
+    root.querySelector('#app-unlock').addEventListener('click',async()=>{if(await appLock?.verify()){appLock.unlocked();appLocked=false;render();await reloadCurrent?.();}});
+    return;
+  }
+  if (resumeCovered && signedIn) {
+    root.innerHTML = '<main class="container resume-cover" aria-busy="true"><section class="card"><h1>DhaShu</h1><p>Checking your session…</p></section></main>';
+    return;
+  }
   const current = nav.current;
   const tabs = signedIn ? primaryTabs(journey.surfaces) : [];
   root.innerHTML = `<header class="brandbar">
       ${signedIn&&!signupActive&&!passwordSetup?'<button type="button" id="profile-settings" class="text-button" aria-label="Profile and settings">Settings</button>':''}<span class="brandmark"><span class="brand-glyph" aria-hidden="true"><svg viewBox="22 22 56 56"><path d="M34 28h14a22 22 0 0 1 0 44H34z" fill="none" stroke="currentColor" stroke-width="8"/><circle cx="46" cy="50" r="5" fill="#E8735A"/></svg></span><span class="brand-name">DhaShu</span></span>
       ${signedIn&&!signupActive&&!passwordSetup ? `<span class="verify-pill ${journey.user.bgv_status==='verified'?'is-verified':'is-pending'}"><span class="verify-dot" aria-hidden="true"></span>${journey.user.bgv_status==='verified'?'Verified':'Not verified'}</span>` : ''}
     </header>
-    ${preview?'<aside class="preview">Local preview · no messages sent · code 123456</aside>':''}
-    ${passwordSetup ? `<main class="container"><section class="card"><h1>Set your password</h1><p>Next time, sign in with your phone number and this password.</p><form id="password-form"><label>Password<input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label><label>Confirm password<input name="confirmation" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label><p class="hint">Use 12 or more characters. A memorable passphrase works well.</p><button class="primary" ${busy?'disabled':''}>Save password and continue</button><button type="button" id="password-new-code" class="text-button">Request a new verification code</button></form></section></main>` : signedIn ? signupActive ? `<main class="container">${signup.render()}</main>` : renderChrome(current, tabs) : `<main class="container">${signin()}</main>`}
+    ${connection==='reconnecting'&&signedIn?'<p class="reconnecting" role="status" aria-live="polite">Reconnecting… You are still signed in.</p>':''}
+    ${apiConfig.badge?`<aside class="preview" data-api-mode="${safe(apiConfig.kind)}">${safe(apiConfig.badge)}${localProxy&&!signedIn?' · <a href="/pool">sign in at /pool</a>':''}</aside>`:''}
+    ${passwordSetup ? `<main class="container"><section class="card"><h1>Set your password</h1><p>Next time, sign in with your phone number and this password.</p><form id="password-form"><label>Password<input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label><label>Confirm password<input name="confirmation" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label><p class="hint">Use 12 or more characters. A memorable passphrase works well.</p><button class="primary" ${busy?'disabled':''}>Save password and continue</button><button type="button" id="password-new-code" class="text-button">Request a new verification code</button></form></section></main>` : signedIn ? journey.account_deletion ? accountDeletion.renderScheduled(journey.account_deletion, safe) : deleteFlow ? accountDeletion.renderConfirm(deleteFlow, safe) : prefsFlow ? datePrefs.render(prefsFlow, safe) : signupActive ? `<main class="container">${signup.render()}</main>` : renderChrome(current, tabs) : `<main class="container">${import.meta.env.MODE==='emulator'&&devLogin?devLogin.pickerHtml(devPicker,safe):''}${signin()}</main>`}
     <p id="notice" role="status" class="notice">${safe(message)}</p>
     ${busy?'<div class="loading" role="status">Please wait…</div>':''}
     ${signedIn && !signupActive ? '' : '<footer>Connection. Clarity. Together.</footer>'}`;
@@ -185,6 +233,11 @@ function render() {
   });
   root.querySelector('#use-code')?.addEventListener('click',()=>{codeLogin=true;message='Use a code to set or reset your password.';render();});
   root.querySelector('#password-new-code')?.addEventListener('click',()=>{passwordSetup=false;codeLogin=true;challenge=null;journey=null;profile=null;message='Enter your phone number for a fresh code.';render();});
+  if(import.meta.env.MODE==='emulator'&&devLogin&&!signedIn)devLogin.bindPicker(root,{
+    onPick:id=>run(async()=>{await devLogin.loginAs(session,id);screenDirty=false;await load();await resumeSignup();}),
+    onRetry:()=>run(loadDevUsers),
+  });
+  if(import.meta.env.MODE==='emulator'&&devLogin&&!signedIn&&devPicker.users===null&&!devPicker.error&&!busy)setTimeout(()=>run(loadDevUsers));
   const form=root.querySelector('#signin-form');
   form?.addEventListener('submit', e=>{
     e.preventDefault(); if(busy)return;
@@ -192,7 +245,13 @@ function render() {
     if(challenge) {
       const code=String(fields.get('code')||'').trim();
       run(async()=>{
-        await session.verify(challenge,code);challenge=null;screenDirty=false;await load();
+        const signingUp=authIntent==='signup';
+        await session.verify(challenge,code);challenge=null;screenDirty=false;
+        if(signingUp&&inviteCode){   // link the new account to its waitlist place; never blocks sign-up
+          try{await session.redeemInvite(inviteCode);message='Your invite is linked to your account.';inviteCode='';}
+          catch(error){message=error.message+' You can keep signing up.';}
+        }
+        await load();
         passwordSetup=true;
         if(preview&&!new URLSearchParams(location.search).has('passwordFlow')){passwordSetup=false;await resumeSignup();}
       });
@@ -200,7 +259,12 @@ function render() {
       try { phone=normalizePhone(fields.get('phone'), String(fields.get('country')||'IN')); }
       catch(error) { message=error.message; render(); return; }
       if(authIntent==='login'&&!codeLogin){const password=String(fields.get('password')||'');run(async()=>{await session.passwordLogin(phone,password);await load();await resumeSignup();});}
-      else run(async()=>{const result=authIntent==='signup'?await session.requestCode(phone,true):await session.recoveryCode(phone);challenge=result.challenge_id;message='If delivery is available for this contact, a code will arrive shortly.';});
+      else run(async()=>{
+        if(authIntent==='signup'){
+          inviteCode=String(fields.get('invite')||'').trim();
+          if(inviteCode){const ok=await session.checkInvite(inviteCode);inviteCity=ok.city||'';}   // an invalid code stops here, with its message
+        }
+        const result=authIntent==='signup'?await session.requestCode(phone,true):await session.recoveryCode(phone);challenge=result.challenge_id;message='If delivery is available for this contact, a code will arrive shortly.'+(inviteCity?` Invite accepted for ${inviteCity}.`:'');});
     }
   });
   root.querySelector('#change')?.addEventListener('click',()=>{challenge=null;message='';render();});
@@ -259,8 +323,11 @@ function renderAvatarSheet() {
       <div class="p-sheet-name">${safe(journey.user.display_name || 'Your profile')}</div>
       <div class="p-sheet-stage">${safe(String(journey.user.journey_state||'').replaceAll('_',' '))}${journey.clock?.week!=null?` · Week ${safe(journey.clock.week)}`:''}</div>
       ${extra.length ? `<div class="p-sheet-links">${extra.map(t=>`<button type="button" class="p-sheet-link" data-nav="${safe(t.key)}">${safe(t.label)}</button>`).join('')}</div>` : ''}
+      ${lockAvailable&&appLock?`<label class="check-row"><input type="checkbox" id="app-lock" ${appLock.isEnabled()?'checked':''}> Lock DhaShu with fingerprint, face or device PIN</label>`:''}
       <button type="button" id="set-member-password" class="secondary">Set / reset login password</button>
       <button type="button" id="logout" class="secondary" ${busy?'disabled':''}>Sign out</button>
+      <button type="button" id="delete-account" class="text-button">Delete account</button>
+      ${supportLine()}
     </div>`;
 }
 
@@ -286,6 +353,10 @@ function bindChrome(current) {
   });
   root.querySelector('#back')?.addEventListener('click', goBack);
   root.querySelector('[data-close-avatar]')?.addEventListener('click', () => { avatarSheetOpen=false; render(); });
+  root.querySelector('#app-lock')?.addEventListener('change', (e) => run(async () => {
+    const on = e.target.checked;
+    message = (await appLock.setEnabled(on)) ? (on ? 'App lock is on.' : 'App lock is off.') : 'App lock was not changed.';
+  }));
   root.querySelector('#set-member-password')?.addEventListener('click',()=>run(async()=>{
     const status=await session.get('/api/v1/auth/password/status');
     if(status.can_set){passwordSetup=true;avatarSheetOpen=false;return;}
@@ -293,6 +364,26 @@ function bindChrome(current) {
     challenge=result.challenge_id;phone=status.phone;codeLogin=true;authIntent='login';journey=null;profile=null;avatarSheetOpen=false;
     message='Enter the SMS code to set or reset your password.';
   }));
+  // feat-delete
+  root.querySelector('#delete-account')?.addEventListener('click',()=>run(async()=>{avatarSheetOpen=false;deleteFlow={...await session.get('/api/v1/account/deletion')};}));
+  root.querySelector('#delete-back')?.addEventListener('click',()=>{deleteFlow=null;render();});
+  root.querySelector('#date-prefs-close')?.addEventListener('click',()=>{prefsFlow=null;render();});
+  root.querySelector('#date-prefs-form')?.addEventListener('submit',e=>{e.preventDefault();const body=datePrefs.bodyFrom(e.target,prefsFlow);
+    run(async()=>{let saved;try{saved=await session.put('/api/v1/profile/date-preferences',body);}catch(err){prefsFlow={...prefsFlow,_error:err.message};return;}
+      if(saved.missing?.length){prefsFlow={...prefsFlow,...saved,_error:'Still needed: '+datePrefs.stillNeeded(saved).join(', ')+'.'};return;}
+      prefsFlow=null;message='Date preferences saved. Try again now.';try{await reloadCurrent();}catch{}});});
+  root.querySelector('#delete-use-code')?.addEventListener('click',()=>run(async()=>{
+    try{deleteFlow={...deleteFlow,...await session.post('/api/v1/account/deletion/code',{}),_error:null};}catch(e){deleteFlow={...deleteFlow,_error:e.message};}
+  }));
+  const deleted=async(body)=>{
+    try{await accountDeletion.confirm(session,body);}catch(e){deleteFlow={...deleteFlow,_error:e.message};return;}
+    deleteFlow=null;journey=null;profile=null;avatarSheetOpen=false;nav.resetTo('dashboard');
+    await session.logout();
+    message='Deletion requested. You have been signed out everywhere. Sign in within the grace period to cancel.';
+  };
+  root.querySelector('#delete-password-form')?.addEventListener('submit',e=>{e.preventDefault();const f=new FormData(e.target);run(()=>deleted({password:String(f.get('password')||'')}));});
+  root.querySelector('#delete-code-form')?.addEventListener('submit',e=>{e.preventDefault();const f=new FormData(e.target);run(()=>deleted({challenge_id:deleteFlow.challenge_id,code:String(f.get('code')||'')}));});
+  root.querySelector('#delete-cancel')?.addEventListener('click',()=>run(async()=>{await session.post('/api/v1/account/deletion/cancel',{});await load();}));
   root.querySelector('#logout')?.addEventListener('click',()=>run(async()=>{
     journey=null;profile=null;challenge=null;phone='';passwordSetup=false;codeLogin=false;signupActive=false;authIntent='login';screenDirty=false;folds=newFolds();weekSummary=null;avatarSheetOpen=false;nav.resetTo('dashboard');
     const revoked=await session.logout();
@@ -325,6 +416,7 @@ function signin() {
     <form id="signin-form" class="card">${!challenge?`<label for="phone-country">Country code</label><select id="phone-country" name="country">${countryOptions()}</select>`:''}<label for="credential">${challenge?'Verification code':authIntent==='signup'?'Phone number':'Phone number'}</label>
     ${challenge?'<input id="credential" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{4,10}" maxlength="10" required>':`<input id="credential" name="phone" type="tel" autocomplete="username" maxlength="32" inputmode="tel" required placeholder="10-digit mobile number" value="${safe(phone.startsWith('+91')?phone.slice(3):phone)}">`}
     ${passwordLogin?'<label>Password<input name="password" type="password" autocomplete="current-password" maxlength="128" required></label>':''}
+    ${!challenge&&authIntent==='signup'?`<label for="invite-code">Invite code (optional)</label><input id="invite-code" name="invite" type="text" autocomplete="off" autocapitalize="characters" maxlength="20" placeholder="ABCDE-23456" value="${safe(inviteCode)}"><p class="hint">From your waitlist invite. Leave it empty if you don’t have one.</p>`:''}
     <button class="primary" ${busy?'disabled':''}>${challenge||passwordLogin?'Sign in':authIntent==='signup'?'Send SMS code':'Send recovery code'} <span aria-hidden="true">→</span></button>
     ${challenge?'<button type="button" id="change" class="secondary">Change contact / request a new code</button>':passwordLogin?'<button type="button" id="use-code" class="text-button">First password / forgot password? Use a code</button>':'<p class="hint">India (+91) is currently supported. Enter your 10-digit mobile number.</p>'}</form>`;
 }
@@ -349,6 +441,8 @@ function genericScreen(key) {
 // still pushes/pops normally, so "← Back" keeps meaning something there.
 function navigateTo(key, params) {
   if (busy) return;
+  if (!leaveGuard.confirmLeave()) return;   // vis-chem: unsaved changes
+  leaveGuard.disarm();
   screenDirty=false;clockPending=false;
   if (DASHBOARD_RING_KEYS.includes(key)) { openHomeRing(key); return; }
   screenData=null; screenBlocked=null; screenUnavailable=false; dashboardStats=null; avatarSheetOpen=false;
@@ -373,6 +467,8 @@ async function loadFold(key) {
 }
 const loadOpenFolds = () => Promise.all(FOLDS.filter(k=>folds[k].open).map(loadFold));
 function goBack() {
+  if (!leaveGuard.confirmLeave()) return;
+  leaveGuard.disarm();
   if (busy) return;
   screenData=null; screenBlocked=null; screenUnavailable=false; dashboardStats=null;
   if (nav.pop()) run(() => loadScreen(nav.current.key, nav.current.params));
@@ -428,6 +524,10 @@ async function run(action) {
   catch(e) {
     const c = classify(e);
     message = c.message;
+    if (datePrefs.isPrompt(e)) {          // client answer 3: ask for them right here, then retry
+      try { prefsFlow = {...await session.get('/api/v1/profile/date-preferences'), _prompt: e.message}; message = ''; }
+      catch { /* keep the server's message on screen */ }
+    }
     if (c.kind === 'auth') { journey=null;profile=null;signupActive=false;nav.resetTo('dashboard'); }
     else if (c.kind === 'conflict') { try { await reloadCurrent(); } catch {} }
   }
@@ -467,10 +567,35 @@ async function refreshAcceleratedClock() {
   }
 }
 setInterval(refreshAcceleratedClock, 15000);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshAcceleratedClock();});
-if(native) import('@capacitor/app').then(({App})=>App.addListener('appStateChange',({isActive})=>{if(isActive)refreshAcceleratedClock();}));
+const resumeGuard=createResumeGuard({
+  session,
+  isSignedIn:()=>!!journey,
+  setCovered:value=>{if(resumeCovered!==value){resumeCovered=value;render();}},
+  onResumed:async()=>{await reloadCurrent();},   // reloadCurrent() loads journey + the current screen
+  onSignedOut:async()=>{journey=null;profile=null;screenData=null;message='Your session ended. Please sign in again.';},
+  appLock:()=>appLock,
+  onLocked:async()=>{appLocked=true;},
+});
+function onForeground(active){
+  resumeGuard.handle(active).then(state=>{if(state==='resumed')refreshAcceleratedClock();}).catch(()=>{});
+}
+document.addEventListener('visibilitychange',()=>{if(!native)onForeground(!document.hidden);});
+if(native) import('@capacitor/app').then(({App})=>App.addListener('appStateChange',({isActive})=>onForeground(isActive)));
 wireHardwareBack(native, nav, () => {
   if (window.confirm('Exit DhaShu?')) import('@capacitor/app').then(({App})=>App.exitApp());
 });
 render();
-run(async()=>{if(await session.restore()){await load();if(!preview){const status=await session.get('/api/v1/auth/password/status');if(!status.password_set){if(status.can_set)passwordSetup=true;else{phone=status.phone;codeLogin=true;journey=null;profile=null;message='Set your login password: request a fresh code once.';}return;}}if(!signupActive&&profile?.stats?.signup_version===3&&!profile.stats.signup_submitted){await signup.begin();signupActive=true;}}});
+// mon-sentry: crash reporting only when the build sets VITE_SENTRY_DSN (no-op otherwise).
+if(import.meta.env.VITE_SENTRY_DSN)startMonitoring().catch(()=>{});
+// Emulator dev build only (see devLogin.js); removed from all other builds.
+async function loadDevUsers(){
+  if(import.meta.env.MODE!=='emulator'||!devLogin)return;
+  try{devPicker={users:await devLogin.loadUsers(session),error:''};}
+  catch(e){devPicker={users:null,error:(e?.message||'Local users unavailable.')+' Is the backend running with DHASHU_LOCAL_HARNESS=1?'};}
+}
+run(async()=>{if(import.meta.env.MODE==='emulator'){devLogin=await import('./devLogin.js');devLogin.enableHarnessSession(session);}
+  let restored=false;
+  try{restored=await session.restore();}
+  catch(e){if(import.meta.env.MODE!=='emulator')throw e;}  // emulator: a stale local token just shows the picker
+  if(import.meta.env.MODE==='emulator'&&!restored)await loadDevUsers();
+  if(restored){await load();if(!preview&&!localProxy&&import.meta.env.MODE!=='emulator'){const status=await session.get('/api/v1/auth/password/status');if(!status.password_set){if(status.can_set)passwordSetup=true;else{phone=status.phone;codeLogin=true;journey=null;profile=null;message='Set your login password: request a fresh code once.';}return;}}if(!signupActive&&profile?.stats?.signup_version===3&&!profile.stats.signup_submitted){await signup.begin();signupActive=true;}}});

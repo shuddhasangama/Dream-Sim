@@ -3,7 +3,7 @@
 @import './bone-fonts.css';
 :root{
   color-scheme:light;
-  --bg:#F4F1EA;--card:#FFFFFF;--card-2:#EEE9DE;--border:#DDD7C8;--border-strong:#9B9484;
+  --bg:var(--brand-warm-white);--card:#FFFFFF;--card-2:#EEE9DE;--border:#DDD7C8;--border-strong:#9B9484;
   --white:#111111;--text-2:#39372F;--muted:#57544C;
   --coral-1:#111111;--coral-2:#111111;--mint:#17733A;--teal:#17733A;--gold:#65563A;--lilac:#57544C;
   --slot1-accent:#17733A;--slot1-bg:#DCEFD9;--slot2-accent:#111111;--slot2-bg:#EEE9DE;--slot3-accent:#57544C;--slot3-bg:#FFFFFF;

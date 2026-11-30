@@ -1,4 +1,5 @@
 """Owner-bound, one-shot avatar jobs. Original selfie never becomes public."""
+import resilience
 import base64
 import hashlib
 import io
@@ -64,7 +65,7 @@ def capture(conn,uid,image):
         raw=normalize(raw)
     except Exception:raise ApiError('invalid_image','Use a readable JPEG, PNG or WebP selfie under 2 MB.') from None
     with auth_sessions.transaction(conn):
-        if db._is_postgres_connection(conn):auth_sessions.sql(conn,'LOCK TABLE "AvatarJob" IN SHARE ROW EXCLUSIVE MODE')
+        db.lock_user_rows(conn, uid)  # perf-rowlock (was a table-wide LOCK TABLE)
         r=row(conn,uid)
         if r and r['state']!='draft':raise ApiError('avatar_limit','Your generation run is already reserved. Another capture cannot reset it.',409)
         value={'id':uid,'state':'draft','protected_selfie':Protection().seal({'image':base64.b64encode(raw).decode()}),
@@ -101,7 +102,7 @@ def generate(key,selfie):
     payload={'model':MODEL,'images':[{'image_url':data_url(selfie)}],'prompt':PROMPT,'n':2,'size':'1024x1024','quality':'low','output_format':'png',
              'safety_identifier':hashlib.sha256(selfie).hexdigest()}
     req=urllib.request.Request('https://api.openai.com/v1/images/edits',data=json.dumps(payload).encode(),headers={'Authorization':'Bearer '+key,'Content-Type':'application/json'},method='POST')
-    with urllib.request.urlopen(req,timeout=240) as response:body=json.loads(response.read(48_000_000))
+    with resilience.call('openai-images', urllib.request.urlopen, req, timeout=240) as response:body=json.loads(response.read(48_000_000))
     if len(body.get('data',[]))!=2:raise ValueError('Incomplete output')
     return [data_url(normalize(base64.b64decode(item['b64_json'],validate=True))) for item in body['data']]
 def work_one(conn,provider=generate):
@@ -130,7 +131,9 @@ def work_one(conn,provider=generate):
     return True
 def register(api,get_db):
     def uid():
-        if not request.headers.get('Authorization','').startswith('Bearer ') or not getattr(g,'auth_session',None):raise ApiError('authentication_required','Sign in through the app.',401)
+        # auth.bearer_session: secure sign-in, or the local harness on a local backend only.
+        import auth
+        if not auth.bearer_session():raise ApiError(auth.APP_SESSION_REQUIRED,'Sign in through the app.',401)
         return g.api_user['user_id']
     @api.get('/profile/avatar')
     def avatar_read():return jsonify(view(get_db(),uid()))

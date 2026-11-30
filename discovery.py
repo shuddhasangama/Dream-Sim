@@ -58,7 +58,7 @@ def configure_market(conn, code, values):
     fields = {'discovery', 'verification', 'payments', 'restaurants', 'support', 'paused'}
     if code not in {c['code'] for c in launch_cities.CITIES} or type(values) is not dict or set(values)!=fields or any(type(v) is not bool for v in values.values()):
         raise ApiError('validation_error', 'Choose a known city and all readiness switches.')
-    with week_service.transition(conn):
+    with week_service.transition(conn, serialize='discovery-market:'+str(code)):   # admin only
         db.insert_row(conn, 'DiscoveryMarket', dict(id=code, **{k:int(v) for k,v in values.items()}, updated_at=int(time.time())))
 
 
@@ -106,9 +106,13 @@ def excluded(conn, a, b):
 def compatible(conn, a, b, cycle):
     if a['user_id']==b['user_id'] or not complete(a) or not complete(b):
         return False
+    import account_deletion   # feat-delete: never offered once deletion is requested
+    if b['user_id'] in account_deletion.hidden_ids(conn):
+        return False
     if not market(conn,a['city'])['discovery'] or not market(conn,b['city'])['discovery']:
         return False
-    if a['bgv_status']=='verified' and b['bgv_status']!='verified':
+    import reach_access   # client answer 5: one visibility rule
+    if not reach_access.visible(a,b):
         return False
     if unavailable(conn,b['user_id'],cycle) or excluded(conn,a['user_id'],b['user_id']):
         return False
@@ -118,6 +122,8 @@ def compatible(conn, a, b, cycle):
 def require_date_ready(conn, a, b, cycle):
     if not compatible(conn,a,b,cycle) or not compatible(conn,b,a,cycle) or unavailable(conn,a['user_id'],cycle):
         raise ApiError('pair_unavailable', 'This pairing is no longer available. Explore other profiles.', 409)
+    import date_preferences   # client answer 3: the member's own preferences, before accepting
+    date_preferences.require(conn, a['user_id'], 'accept a match')
     import signup_verification, verification_payment
     for user in (a,b):
         if user['bgv_status']!='verified' or user['journey_state']!='dating':
@@ -169,9 +175,11 @@ def snapshot(conn, uid, cycle):
 
 
 def prepare(conn, uid, cycle):
-    with week_service.transition(conn):
+    with week_service.transition(conn, uid, serialize=f'discovery-generation:{cycle}'):   # perf-rowlock: allocation, once per member per cycle
         user=member(conn,uid)
-        if not complete(user) or not market(conn,user.get('city'))['discovery'] or unavailable(conn,uid,cycle):
+        import reviewer_accounts   # client answer 9: a store reviewer is never offered a real member
+        if (reviewer_accounts.is_reviewer(conn,uid) or not complete(user) or not market(conn,user.get('city'))['discovery']
+                or unavailable(conn,uid,cycle)):
             return snapshot(conn,uid,cycle)
         seen=db.fetch_all(conn,'DiscoveryExposure',user_id=uid)
         today=[r for r in seen if r['day']==day()]
@@ -200,7 +208,7 @@ def prepare(conn, uid, cycle):
 def act(conn, uid, candidate, action, cycle):
     if action not in ('interest','pass','reset','block') or not isinstance(candidate,str):
         raise ApiError('validation_error','Choose interest, pass, reset or block.')
-    with week_service.transition(conn):
+    with week_service.transition(conn, uid, candidate):   # perf-rowlock: these two members only
         user=member(conn,uid);other=member(conn,candidate)
         old=decision(conn,uid,candidate)
         if action=='reset':
@@ -232,7 +240,10 @@ def act(conn, uid, candidate, action, cycle):
 
 
 def confirm(conn, uid, proposal_id, clock):
-    with week_service.transition(conn):
+    # perf-rowlock: lock the actor and both members of this proposal. Competing
+    # proposals that share a member queue on that member's row.
+    peek=db.fetch_one(conn,'DiscoveryProposal',id=proposal_id) if isinstance(proposal_id,str) else None
+    with week_service.transition(conn, uid, *((peek['user_a'],peek['user_b']) if peek else ())):
         row=db.fetch_one(conn,'DiscoveryProposal',id=proposal_id)
         if not row or uid not in (row['user_a'],row['user_b']):
             raise ApiError('not_found','Pairing not found.',404)

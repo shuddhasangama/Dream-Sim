@@ -1,21 +1,21 @@
 import {test,expect} from '@playwright/test';
+import {signInMember, openCodeSignIn} from './fixtures/auth.js';
 
 // design_handoff_app_ui_pulse/README.md ("Pulse", option 1a): every test
 // below signs in the same way, so this is the one place that changes if
 // sign-in itself ever does.
 async function signIn(page) {
   await page.goto('/');
-  await page.getByLabel('Phone number').fill('+15550001111');
-  await page.getByRole('button',{name:'Send SMS code'}).click();
-  await page.getByLabel('Verification code').fill('123456');
-  await page.getByRole('button',{name:'Sign in',exact:true}).click();
+  await signInMember(page);
   await expect(page.getByRole('heading',{name:'Hi, Preview'})).toBeVisible();
 }
 // The floating tab bar (replaces the old top text nav — see the README's
 // "Global changes" table) and the avatar's profile/settings sheet.
 const tabbar = (page) => page.locator('.p-tabbar');
+// d5325f9 (2026-11-05): the profile/settings sheet opens from the header's
+// "Settings" button; the avatar itself now opens the avatar screen.
 async function openAvatarSheet(page) {
-  await page.locator('#p-avatar').click();
+  await page.locator('#profile-settings').click();
   await expect(page.locator('.p-sheet')).toBeVisible();
 }
 // An event card on Week shows its title AND time in the same button, so a
@@ -40,9 +40,9 @@ test('phone layout, wrong code, dashboard, and sign out without external calls',
   page.on('pageerror',e=>errors.push(e.message));
   page.on('request',r=>{if(!r.url().startsWith('http://127.0.0.1:5173'))external.push(r.url());});
   await page.goto('/');
-  await expect(page.getByRole('button',{name:'Send SMS code'})).toBeEnabled();
-  await page.getByLabel('Phone number').fill('+15550001111');
-  await page.getByRole('button',{name:'Send SMS code'}).click();
+  await openCodeSignIn(page);   // a code sign-in, so a wrong code can be tried
+  await expect(page.getByRole('button',{name:'Send recovery code'})).toBeEnabled();
+  await page.getByRole('button',{name:'Send recovery code'}).click();
   await page.getByLabel('Verification code').fill('000000');
   await page.getByRole('button',{name:'Sign in',exact:true}).click();
   await expect(page.locator('#notice')).toContainText('Preview code');
@@ -295,7 +295,7 @@ test('Home: three rings reflect real Vision/Stats/Chemistry progress, and each o
   // plus any ONE more already satisfies every rule), so a smaller valid
   // choice must never read as an unfinished profile.
   await expect(page.locator('[data-ring="vision"] .p-ring-inner')).toHaveText('V');
-  await expect(page.locator('.p-detail-summary')).toContainText('Custom Together');
+  await expect(page.locator('.p-detail-summary')).toContainText('Custom');
   await expect(page.locator('.p-detail-title')).toHaveText('Vision');
   await expect(page.locator('.p-fact-tile',{hasText:'Intimacy'})).toContainText('Emotional');
   await page.locator('[data-open-editor]').click(); // "Finish vision →"
@@ -325,6 +325,8 @@ test('Home: three rings reflect real Vision/Stats/Chemistry progress, and each o
   // "Board games" has no pick yet in the fixture — answering it is a NEW
   // answer, unlike re-picking one already set (which the ring would not
   // count as progress).
+  // 451efb5 (2026-11-23): each activity is a collapsible row; open it first, as a member does.
+  await page.locator('details.activity-row').filter({has:page.locator('.activity-name',{hasText:/^Board games$/})}).locator('summary').click();
   await page.locator('label:has(input[name="act__Board games"][value="good"])').click();
   await page.getByRole('button',{name:'Save chemistry'}).click();
   await expect(page.getByText('Saved.')).toBeVisible();
@@ -343,9 +345,11 @@ test('REACH: hero ring, filter chips, and the picker sheet for a slider (road-fi
   await signIn(page);
   await tabbar(page).getByRole('button',{name:'Reach'}).click();
 
-  await expect(page.getByText('REACH · THIS WEEK')).toBeVisible();
-  await expect(page.locator('.p-reach-num')).toHaveText('1');
-  await expect(page.locator('.p-reach-fit')).toHaveText('of 6 who fit');
+  // 056139e (2026-11-23, Brand Meadows): the hero ring became a count block —
+  // the same two numbers (mutual matches, members who fit) in new places.
+  await expect(page.locator('.reach-review-heading .p-eyebrow')).toHaveText('REACH');
+  await expect(page.locator('.reach-review-heading .reach-count')).toHaveText('1');
+  await expect(page.locator('.reach-review-heading')).toContainText('6 fit your filters');
 
   // Every filter the API returns is a chip — sliders and choices alike,
   // nothing hidden behind a "More filters" split any more.
@@ -426,11 +430,11 @@ test('Stats: verified group and self-declared fields, existing children, editabl
   // the Kids pillar in Vision.
   const sel = form.locator('[data-group="declared"] select[name="has_children"]');
   await expect(sel.locator('option')).toHaveText(['Not set','No','Yes']);
-  await form.locator('input[name="children_count"]').fill('2');
-  await form.getByRole('button',{name:'Save changes'}).click();
-  await expect(page.locator('[data-error-for="children_count"]')).toContainText('only applies if you already have children');
-
+  // bug-children (Ramya tasks): the count only appears after "Yes"; before that it is
+  // hidden and cannot be filled (the server still refuses a count without "Yes").
+  await expect(form.locator('input[name="children_count"]')).toBeHidden();
   await sel.selectOption('Yes');
+  await form.locator('input[name="children_count"]').fill('2');
   await form.getByRole('button',{name:'Save changes'}).click();
   await expect(page.getByText('Saved.')).toBeVisible();
 
@@ -467,7 +471,12 @@ test('Editing one unrelated stat sends only that field — untouched Age is neve
   await page.locator('#dashboard-stats-form').getByRole('button',{name:'Save changes'}).click();
   await expect(page.getByText('Saved.')).toBeVisible();
   await expect.poll(()=>patches.length).toBe(2);
-  expect(patches[1]).toContain('"age":31');
+  // sec-logs (2026-11-25): the app log names the fields sent, never their values.
+  // The value is checked where the member sees it ("Saved." only after the server's
+  // read-back matches); "sent as a number" is checked in tests/statsFields.test.js.
+  expect(patches[1]).toContain('age');
+  expect(patches[1]).not.toContain('waist_in');
+  await expect(page.locator('input[name="age"]')).toHaveValue('31');
 });
 
 test('Stats are editable inline from REACH without leaving the screen (round3-fixes-spec.md §3)',async({page})=>{
@@ -483,7 +492,8 @@ test('Stats are editable inline from REACH without leaving the screen (round3-fi
   // A saved stat can unlock a new REACH lever, so saving reloads the
   // REACH screen itself once persistence is confirmed.
   await expect(page.getByRole('button',{name:'Edit your stats'})).toBeVisible();
-  await expect(page.getByText('REACH · THIS WEEK')).toBeVisible();
+  await expect(page.locator('.reach-review-heading')).toBeVisible();   // REACH screen (056139e header)
+  await expect(page.getByText('Saved. REACH is updated.')).toBeVisible();   // bug-reach: confirmed by the server
 });
 
 test('ROAD: reachable at Relationship entry (now behind the avatar sheet), routine/obligations/sharing, shared flag never defaulted (road-fixes-clock-spec.md §1)',async({page})=>{
@@ -670,25 +680,28 @@ test('Vision: four pillars only, additive Add Detail, and Declare a Change gated
   await page.locator('[data-open-editor]').click();
 
   // §7.1: the explanatory copy, and no Relocation/Career anywhere.
-  await expect(page.getByText('Travel together takes no detail now.')).toBeVisible();
+  // 451efb5 (2026-11-23): curated Vision — only Intimacy carries detail now.
+  await expect(page.getByText('Emotional intimacy is required on Family, Together and Travel together, and optional on Custom.',{exact:false})).toBeVisible();
   await expect(page.getByText(/Relocation|Career/)).toHaveCount(0);
 
-  // §7.2: Add Detail offers only what is NOT already held (Kids isn't set,
-  // Chores split already is) and actually changes the Vision.
+  // Owner decision (2026-11-25): Add detail / Declare a change only for items that
+  // have detail (pillar_options; today Intimacy). Kids, Cohabitate and Travel
+  // together get neither, even though they are part of this Vision.
   await page.locator('[data-vision-panel=add] summary').click();
   const choice = page.locator('#detail-choice');
-  await expect(choice.locator('option[value="Cohabitate|Chores split"]')).toHaveCount(0);
-  await expect(choice.locator('option[value="Cohabitate|Expenses sharing"]')).toHaveCount(1);
-  await choice.selectOption('Kids|Adoption');
-  await page.getByRole('button',{name:'Add',exact:true}).click();
-  await expect(page.getByText('Saved.')).toBeVisible();
-  await expect(page.locator('.chips').getByText('Kids · Adoption')).toBeVisible();
-  await expect(choice.locator('option[value="Kids|Adoption"]')).toHaveCount(0);
+  for (const pillar of ['Kids','Cohabitate','Travel together']) {
+    await expect(page.locator(`#detail-choice option[value^="${pillar}|"]`)).toHaveCount(0);
+  }
+  // Intimacy already holds both of its details, so there is nothing to add yet.
+  await expect(page.locator('[data-vision-panel=add]')).toContainText('Everything on offer is already part of your Vision.');
 
-  // §7.3: outside Reality Check the change form is locked, with the reason.
+  // §7.3: outside Reality Check the change form is locked, with the reason; and it
+  // lists only the item with detail.
   await page.locator('[data-vision-panel=change] summary').click();
   await expect(page.getByText(/Locked right now/)).toBeVisible();
   await expect(page.getByRole('button',{name:'Declare change'})).toBeDisabled();
+  await expect(page.locator('#change-pillar option')).toHaveText(['Intimacy']);
+  await expect(page.locator('.change-options[data-pillar="Kids"], .change-options[data-pillar="Cohabitate"]')).toHaveCount(0);
 
   // Step the simulated clock to Sunday 22:00 (RC open) and declare one.
   await tabbar(page).getByRole('button',{name:'Week'}).click();
@@ -700,18 +713,22 @@ test('Vision: four pillars only, additive Add Detail, and Declare a Change gated
   await expect(page.getByText(/Locked right now/)).toHaveCount(0);
 
   await page.locator('[data-vision-panel=change]').evaluate(el=>el.open=true);
-  await page.locator('#change-pillar').selectOption('Kids');
-  await page.getByLabel('Add Surrogacy').check();
-  await page.getByLabel("I've disclosed this to my match").check();
-  await page.getByRole('button',{name:'Declare change'}).click();
-  await expect(page.locator('.chips').getByText('Kids · Adoption, Surrogacy')).toBeVisible();
-
-  // A removal that would break the rules is refused with the server's reason:
-  // Kids only (two pillars would remain, fine) — but Intimacy's last kind is not.
-  await page.locator('#change-pillar').selectOption('Intimacy');
-  await page.getByLabel('Remove Emotional').check();
   await page.getByLabel('Remove Physical').check();
   await page.getByLabel("I've disclosed this to my match").check();
   await page.getByRole('button',{name:'Declare change'}).click();
-  await expect(page.getByText('Intimacy is mandatory')).toBeVisible();
+  await expect(page.locator('.chips').getByText('Intimacy · Emotional',{exact:true})).toBeVisible();
+
+  // Additive: what was removed can be added back through Add detail (Intimacy only).
+  await page.locator('[data-vision-panel=add]').evaluate(el=>el.open=true);
+  await expect(choice.locator('option')).toHaveText(['Intimacy — Physical']);
+  await page.getByRole('button',{name:'Add',exact:true}).click();
+  await expect(page.getByText('Saved.')).toBeVisible();
+  await expect(page.locator('.chips').getByText('Intimacy · Emotional, Physical')).toBeVisible();
+
+  // Owner decision 2026-11-28: this preview member is on the Custom plan, where Emotional
+  // intimacy is optional, so it is offered for removal (on Family, Together and Travel
+  // together it stays "Required": mobile/tests/visionEmotionalCustom.test.js).
+  await page.locator('[data-vision-panel=change]').evaluate(el=>el.open=true);
+  await expect(page.getByLabel('Remove Emotional')).toBeEnabled();
+  await expect(page.getByLabel('Required: Emotional')).toHaveCount(0);
 });

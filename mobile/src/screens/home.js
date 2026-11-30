@@ -1,3 +1,5 @@
+import { heightLabel } from '../heightUnits.js';
+import * as leaveGuard from '../leaveGuard.js';
 import * as personal from './personal.js';
 let personalData=null, personalOwner=null;
 // Home (design_handoff_app_ui_pulse/README.md, option "1a Pulse"): replaces
@@ -33,7 +35,7 @@ const VISION_PILLARS_FALLBACK = ['Intimacy', 'Kids', 'Cohabitate', 'Travel toget
 // from the old renderDashboard) — reused here for the Stats ring's fact
 // tiles and CTA form.
 export const DASHBOARD_STAT_ROWS = [
-  ['age', 'Age', ''], ['height_cm', 'Height', ' cm'], ['weight_kg', 'Weight', ' kg'],
+  ['age', 'Age', ''], ['height_cm', 'Height', ''], ['weight_kg', 'Weight', ' kg'],
   ['waist_in', 'Waist', ' in'], ['income_band', 'Salary band', ''], ['diet', 'Diet', ''],
   ['education', 'Education', ''], ['nationality', 'Nationality', ''], ['profession', 'Profession', ''],
   ['employment_category','Employment category (self-declared)',''],
@@ -139,19 +141,28 @@ function ringTiles(key, ctx) {
     if (f.error) return { blocked: f.error };
     if (!f.data) return { blocked: 'This isn’t available right now.' };
     const { answered, total } = chemistryProgress(f.data);
-    const tiles = (f.data.activity_options || []).slice(0, 4).map((a) => ({ key: a, value: f.data.activities?.[a] || 'Not answered' }));
+    const words = Object.fromEntries((f.data.buckets || []).map((b) => [b[0], b[2]]));   // bug-chem: words, not ids
+    const tiles = (f.data.activity_options || []).slice(0, 4).map((a) => ({ key: a, value: f.data.activities?.[a] ? (words[f.data.activities[a]] || f.data.activities[a]) : 'Not answered' }));
     return { tiles, summary: 'Interests & openness' };
   }
   // stats
   const rows = statsSummary?.rows || [];
   const byKey = new Map(rows.map((r) => [r.key, r]));
   const verified = DASHBOARD_STAT_ROWS.filter(([k]) => byKey.get(k)?.group === 'verified').slice(0, 4);
-  const tiles = verified.map(([k, label]) => ({ key: label, value: byKey.get(k)?.check === 'verified' ? `✓ ${safe(byKey.get(k).value ?? '')}` : String(byKey.get(k)?.value ?? '—') }));
+  const shown = (k) => (k === 'height_cm' && byKey.get(k)?.value != null ? heightLabel(byKey.get(k).value) : byKey.get(k)?.value);
+  const tiles = verified.map(([k, label]) => ({ key: label, value: byKey.get(k)?.check === 'verified' ? `✓ ${safe(shown(k) ?? '')}` : String(shown(k) ?? '—') }));
   const { answered, total } = statsProgress(statsSummary);
   return { tiles, summary: 'About you' };
 }
 
 // Home follows the server action, not a schedule timestamp that may belong to another task.
+// Owner decision 2026-11-27: while the server's DHASHU_PAYMENT_BYPASS is on, the
+// dashboard carries payment_bypass:true and Home says so in one small line.
+export function testModeNote(journey) {
+  return journey?.payment_bypass === true
+    ? '<p class="hint test-mode-note" role="note" id="test-mode-note">Test mode: payments off</p>' : '';
+}
+
 export function nextUpCard(journey, weekSummary) {
   const action = journey?.next_action;
   if (!action || (!action.headline && !action.body)) return null;
@@ -199,6 +210,15 @@ export function render(ctx) {
         <div><div class="p-next-up-eyebrow">YOUR STATUS${nextUp.eyebrowTime ? ` · ${safe(nextUp.eyebrowTime)}` : ''}</div><div class="p-next-up-title">${safe(nextUp.title)}</div><p>${safe(nextUp.body)}</p></div>
       </div>`) : '<div class="p-card p-next-up-empty">Nothing due — enjoy your week</div>'}
 
+    ${testModeNote(journey)}
+
+    ${journey.background_prompt ? `<section class="p-card background-prompt" role="status" aria-label="Background details">
+      <h2>Please confirm your background details</h2>
+      <p>Your ethnicity / cultural background is empty. It is optional — add it if you would like it on your match profile.</p>
+      <button type="button" class="primary" id="background-prompt-review">Review background</button>
+      <button type="button" class="text-button" id="background-prompt-dismiss">Not now</button>
+    </section>` : ''}
+
     <button type="button" class="secondary" id="home-guru">Explore with Guru</button>
     <div class="p-rings-row">
       ${RING_DEFS.map((r) => `<button type="button" class="p-ring-btn ${selectedRing === r.key ? 'is-selected' : ''}" data-ring="${r.key}">
@@ -226,8 +246,7 @@ function renderStatsEditor(ctx) {
   const { editableFieldsForm } = ctx.statsFields;
   return `${editableFieldsForm({...dashboardStats,rows:(dashboardStats.rows||[]).filter(r=>r.key!=='ethnicity')}, safe, 'dashboard-stats-form')}
     ${personalData?personal.render({...ctx,data:personalData,statsOnly:true}):''}
-    ${dashboardStats._saved ? '<p class="save-note">Saved.</p>' : ''}
-    ${dashboardStats._error ? `<p class="warn">${safe(dashboardStats._error)}</p>` : ''}`;
+    ${dashboardStats._error && !(dashboardStats.rows || []).some((r) => r.editable) ? `<p class="warn">${safe(dashboardStats._error)}</p>` : ''}`;
 }
 
 function renderFoldBody(key, ctx) {
@@ -245,16 +264,29 @@ export function bind(root, ctx) {
   root.querySelector('#p-avatar')?.addEventListener('click', () => navigateTo('avatar'));
   root.querySelector('#p-next-up')?.addEventListener('click', (e) => navigateTo(e.currentTarget.dataset.destination));
 
-  root.querySelectorAll('[data-ring]').forEach((btn) => btn.addEventListener('click', () => run(async () => {
+  // vis-chem: ask BEFORE run(): run() re-renders first, which would drop the unsaved edits.
+  root.querySelectorAll('[data-ring]').forEach((btn) => btn.addEventListener('click', () => (btn.dataset.ring === selectedRing || leaveGuard.confirmLeave()) && run(async () => {
+    leaveGuard.disarm();
     selectedRing = btn.dataset.ring;
   })));
 
+  // One-time background prompt (DHASHU_ETHNICITY_PROMPT): Review opens the Stats
+  // editor where Background & health lives; "Not now" dismisses it for good.
+  root.querySelector('#background-prompt-review')?.addEventListener('click', () => run(async () => {
+    selectedRing = 'stats';
+    const [stats,details]=await Promise.all([session.get('/api/v1/profile/stats'),session.get('/api/v1/profile/personal')]);personalData=details;ctx.setDashboardStats(stats);
+  }));
+  root.querySelector('#background-prompt-dismiss')?.addEventListener('click', () => run(async () => {
+    await session.post('/api/v1/profile/background-prompt/dismiss', {});
+    ctx.journey.background_prompt = false;
+  }));
   root.querySelector('[data-open-editor]')?.addEventListener('click', () => run(async () => {
     const key = selectedRing;
     if (key === 'stats') { const [stats,details]=await Promise.all([session.get('/api/v1/profile/stats'),session.get('/api/v1/profile/personal')]);personalData=details;ctx.setDashboardStats(stats); return; }
     ctx.toggleFold(key, true);
   }));
-  root.querySelector('#p-close-editor')?.addEventListener('click', () => run(async () => {
+  root.querySelector('#p-close-editor')?.addEventListener('click', () => leaveGuard.confirmLeave() && run(async () => {
+    leaveGuard.disarm();
     if (selectedRing === 'stats') { ctx.setDashboardStats(null); return; }
     ctx.toggleFold(selectedRing, false);
   }));
@@ -268,7 +300,8 @@ export function bind(root, ctx) {
 
 function bindStatsEditor(root, ctx) {
   const { session, run, dashboardStats } = ctx;
-  const { changedFields, fieldErrorsFromServer, fieldsEqual, withSubmittedValues } = ctx.statsFields;
+  const { changedFields, fieldErrorsFromServer, fieldsEqual, withSubmittedValues, bindStatsForm } = ctx.statsFields;
+  bindStatsForm?.(root.querySelector('#dashboard-stats-form'));   // bug-reach / bug-children: same rules as REACH
   root.querySelector('#dashboard-stats-form')?.addEventListener('submit', (e) => {
     e.preventDefault();
     run(async () => {
@@ -276,25 +309,25 @@ function bindStatsEditor(root, ctx) {
       const { fields, errors, entered } = changedFields(e.target, current);
       if (errors) { ctx.setDashboardStats({ ...withSubmittedValues(current, entered), _saved: false, _error: null, _fieldErrors: errors }); return; }
       if (!Object.keys(fields).length) { ctx.setDashboardStats({ ...current, _saved: false, _error: 'Nothing changed yet — edit a field, then save.', _fieldErrors: null }); return; }
-      console.info('[home] PATCH /api/v1/profile/stats request', { fields });
+      console.info('[home] PATCH /api/v1/profile/stats request', { fields: Object.keys(fields) });  // sec-logs: names only
       try { await session.patch('/api/v1/profile/stats', { fields }); }
       catch (err) {
-        console.error('[home] PATCH failed', err);
+        console.error('[home] PATCH failed', err?.message);
         const parsed = fieldErrorsFromServer(err.message, current);
         ctx.setDashboardStats({ ...withSubmittedValues(current, entered), _saved: false, _fieldErrors: parsed.byField, _error: parsed.general || (parsed.byField ? null : 'Could not save — try again.') });
         return;
       }
       let confirmed;
-      try { confirmed = await session.get('/api/v1/profile/stats'); console.info('[home] confirmation GET response', confirmed); }
+      try { confirmed = await session.get('/api/v1/profile/stats'); console.info('[home] confirmation GET response received'); }
       catch (err) {
-        console.error('[home] confirmation GET failed', err);
+        console.error('[home] confirmation GET failed', err?.message);
         ctx.setDashboardStats({ ...withSubmittedValues(current, fields), _saved: false, _error: 'Saved, but could not confirm — reload to check.' });
         return;
       }
       const byKey = Object.fromEntries((confirmed.rows || []).map((r) => [r.key, r.value]));
       const mismatched = Object.keys(fields).filter((k) => !fieldsEqual(byKey[k], fields[k]));
       if (mismatched.length) {
-        console.error('[home] MISMATCH: server read-back does not match what was submitted', { submitted: fields, read_back: byKey, mismatched });
+        console.error('[home] MISMATCH: server read-back does not match what was submitted', { mismatched });  // field names only
         ctx.setDashboardStats({ ...withSubmittedValues(confirmed, fields), _saved: false, _error: "That didn't actually save — the server's own copy doesn't match. Try again, or reload to see what's really there." });
         return;
       }

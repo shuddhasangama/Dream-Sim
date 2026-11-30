@@ -20,12 +20,29 @@ def guard(get_db):
             raise ApiError('csrf_failed','Refresh the checkout page.',403)
 
 
+def reject_stale(raw):
+    """dec-pay: a signed event older than DHASHU_BILLING_WEBHOOK_MAX_AGE (default 48 h;
+    Razorpay retries for 24 h) is a replay and is refused. created_at is Razorpay's epoch."""
+    import json, os, time
+    try:
+        created=int(json.loads(raw).get('created_at'))
+    except (ValueError,TypeError,AttributeError):
+        raise ApiError('invalid_event','Invalid payment event.') from None
+    try:
+        max_age=max(3600,int(os.environ.get('DHASHU_BILLING_WEBHOOK_MAX_AGE','172800')))
+    except ValueError:
+        max_age=172800
+    if abs(time.time()-created)>max_age:
+        raise ApiError('stale_event','Payment notification is too old.',400)
+
+
 def register(api,get_db):
     @api.get('/billing/config')
     def billing_config():
         guard(get_db)
         session.setdefault('billing_csrf',secrets.token_urlsafe(32))
-        return jsonify(mode=catalog.mode(),csrf=session['billing_csrf'],products=catalog.PRODUCTS)
+        return jsonify(mode=catalog.mode(),csrf=session['billing_csrf'],products=catalog.PRODUCTS,
+                       payment_bypass=catalog.payment_bypass())
 
     @api.post('/billing/quotes')
     def billing_quote():
@@ -49,7 +66,7 @@ def register(api,get_db):
     @api.post('/billing/purchases/<pid>/refresh')
     def billing_refresh(pid):
         guard(get_db); json_object()
-        return jsonify(service.reconcile(get_db(),g.api_user['user_id'],pid))
+        return jsonify(service.request_reconcile(get_db(),g.api_user['user_id'],pid))
 
     @api.post('/billing/purchases/<pid>/cancel-subscription')
     def billing_cancel_subscription(pid):
@@ -69,9 +86,29 @@ def register_web(app,get_db,current_user):
     @app.post('/billing/webhooks/razorpay')
     def billing_webhook():
         if request.content_length and request.content_length > 262144:
+            webhook_failure('payload_too_large', 413)
             return jsonify(error='Notification too large'),413
         try:
-            service.webhook(get_db(),request.get_data(),request.headers.get('X-Razorpay-Signature',''))
+            raw=request.get_data()
+            import billing_razorpay
+            billing_razorpay.verify_webhook(raw,request.headers.get('X-Razorpay-Signature',''))   # unsigned -> 401, nothing parsed
+            reject_stale(raw)                                                                   # replayed old events -> 400
+            service.webhook(get_db(),raw,request.headers.get('X-Razorpay-Signature',''),       # an already-applied event
+                            request.headers.get('X-Razorpay-Event-Id'))                         # is a silent 200: no alert
             return jsonify(received=True)
         except ApiError as exc:
+            webhook_failure(exc.code, exc.status)
             return jsonify(code=exc.code,error=exc.message),exc.status
+        except Exception as exc:
+            webhook_failure('internal_error', 500, type(exc).__name__)
+            raise
+
+
+def webhook_failure(reason, status, error=None):
+    """mon-alerts integration point (sec-pay): every refused or failed Razorpay delivery.
+    Codes and status only, never the payload, signature or any member data."""
+    import alerts
+    fields = {'reason': reason, 'status': status}
+    if error:
+        fields['error'] = error
+    alerts.emit('payment_webhook_failure', **fields)
