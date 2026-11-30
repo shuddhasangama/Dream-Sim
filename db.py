@@ -41,6 +41,7 @@ TABLES = {
     "BgvPolicy", "BgvMarketPolicy", "BgvProviderCoverage", "BgvCase", "BgvCaseCheck", "BgvAttempt", "BgvReview",
     "DigiLockerSession",
     "WaitlistEntry", "WaitlistMarket", "WaitlistAudit", "WaitlistInvite",
+    "NotificationPreference", "ProblemReport",
     "BgvEvidence",
     "BgvRequest",
     "ProviderJob",
@@ -125,6 +126,7 @@ CONFLICT_COLUMNS = {
     "GateResponse": ("pair_id", "user_id", "question_key"),
     "ChemistryEntry": ("user_id", "key"),
     "NextLevelThread": ("pair_id", "question_key"),
+    "NotificationPreference": ("user_id",),
 }
 
 

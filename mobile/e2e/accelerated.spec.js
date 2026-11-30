@@ -36,7 +36,8 @@ test('shared-clock polling refreshes read screens, hides manual jumps, and prese
   await page.clock.fastForward(15000);
   await expect(page.locator('.accelerated-banner')).toContainText('unsaved screen is preserved');
   await expect(page.locator('input[name=weight_kg]')).toHaveValue('69');
-  page.once('dialog',dialog=>dialog.accept());
+  // ui-ux 8: the shared confirm sheet replaces window.confirm.
   await page.getByRole('button',{name:'Refresh current step'}).click();
+  await page.getByRole('alertdialog').getByRole('button',{name:'Refresh'}).click();
   await expect(page.locator('.accelerated-banner')).toContainText('Mon 14:00');
 });

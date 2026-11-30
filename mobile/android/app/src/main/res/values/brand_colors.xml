@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ui-ux 1: brand colours for the native splash and system bars. -->
+<resources>
+    <color name="brand_warm_white">#FCFBF9</color>
+    <color name="brand_charcoal">#25211F</color>
+    <color name="brand_terracotta">#9E4F35</color>
+</resources>

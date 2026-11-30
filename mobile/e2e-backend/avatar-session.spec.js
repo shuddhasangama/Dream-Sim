@@ -89,6 +89,7 @@ test('emulator build: Sign out signs out only when chosen', async ({page}) => {
 
   await page.locator('#profile-settings').click();
   await page.locator('#logout').click();
+  await page.getByRole('alertdialog').getByRole('button', {name: 'Sign out'}).click();   // ui-ux 8: confirm sheet
   await expect(page.getByText('You have signed out.')).toBeVisible();
   await expect(page.getByText('Pick a local user')).toBeVisible();
   expect(calls.some(c => c.path === '/api/v1/dev/logout' && c.status === 200)).toBe(true);

@@ -19,6 +19,14 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- ui-ux 6: dhashu:// deep links (docs/DEEP_LINKS.md). https App Links are added
+                 only once api.dhashu.com serves /.well-known/assetlinks.json. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="dhashu" />
+            </intent-filter>
         </activity>
 
         <provider

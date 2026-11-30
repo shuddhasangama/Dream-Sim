@@ -1945,3 +1945,9 @@ label, input, select, textarea, button, .btn, .btn-secondary { font-family: var(
 
 /* bug-children: a hidden field stays hidden even where the cell sets its own display. */
 .field-cell[hidden], [data-children-count][hidden] { display: none !important; }
+
+/* ui-ux 18 (web): show / hide password */
+.password-wrap{position:relative;display:block}
+.password-wrap input{padding-right:72px;width:100%;box-sizing:border-box}
+.password-eye{position:absolute;right:4px;top:50%;transform:translateY(-50%);min-width:56px;min-height:44px;border:0;background:transparent;color:var(--brand-terracotta,#9E4F35);font:inherit;font-weight:600;cursor:pointer}
+.password-eye:focus-visible{outline:3px solid var(--brand-terracotta,#9E4F35);outline-offset:2px}

@@ -1,0 +1,1062 @@
+{
+ "version": 1,
+ "support": "hello@dhashu.com",
+ "codes": {
+  "aadhaar_photo_required": {
+   "title": "Share your DigiLocker photo",
+   "message": "Finish sharing your photo in DigiLocker, then continue.",
+   "action": "go:verify"
+  },
+  "accelerated_clock_active": {
+   "title": "Shared test clock",
+   "message": "The shared test timetable controls time here. Wait for the next step.",
+   "action": "wait"
+  },
+  "account_locked": {
+   "title": "Your account is locked",
+   "message": "For your safety this account is locked. Contact support and we will help you get back in.",
+   "action": "support"
+  },
+  "after_date_locked": {
+   "title": "After your date",
+   "message": "This opens after you have been on a date together.",
+   "action": "go:week"
+  },
+  "agreement_changed": {
+   "title": "Agreement updated",
+   "message": "The agreement changed. Read the latest version before signing.",
+   "action": "refresh"
+  },
+  "agreement_pending": {
+   "title": "Agree on next step",
+   "message": "You and your partner still need to agree on your next step.",
+   "action": "wait"
+  },
+  "agreement_required": {
+   "title": "Agreement needed",
+   "message": "Complete the required agreement first.",
+   "action": "fix"
+  },
+  "alignment_required": {
+   "title": "Finish date alignment",
+   "message": "Both of you need to finish the date alignment questions first.",
+   "action": "go:week"
+  },
+  "already_signed": {
+   "title": "Already signed",
+   "message": "Your signature is already recorded.",
+   "action": "back"
+  },
+  "already_submitted": {
+   "title": "Already submitted",
+   "message": "This has already been submitted. Contact support if something needs changing.",
+   "action": "support"
+  },
+  "answer_final": {
+   "title": "Already answered",
+   "message": "Your answer is already recorded.",
+   "action": "back"
+  },
+  "answers_required": {
+   "title": "Both answers needed",
+   "message": "You both need to answer every selected question first.",
+   "action": "wait"
+  },
+  "app_session_required": {
+   "title": "Open this in the app",
+   "message": "For your privacy, this part works only in the DhaShu app while signed in.",
+   "action": "signin"
+  },
+  "auth_unavailable": {
+   "title": "Sign-in is unavailable",
+   "message": "We cannot send sign-in codes right now. Please try again shortly.",
+   "action": "retry"
+  },
+  "authentication_required": {
+   "title": "Please sign in again",
+   "message": "Your session ended to keep your account safe. Sign in to continue.",
+   "action": "signin"
+  },
+  "author_required": {
+   "title": "Not yours to change",
+   "message": "Only the person who wrote this can share or close it.",
+   "action": "back"
+  },
+  "availability_not_open": {
+   "title": "Not open yet",
+   "message": "Choosing availability opens later in the week.",
+   "action": "wait"
+  },
+  "avatar_disabled": {
+   "title": "Avatars not available yet",
+   "message": "Avatar creation is not switched on yet. Please check back soon.",
+   "action": "back"
+  },
+  "avatar_limit": {
+   "title": "Avatars already made",
+   "message": "You have used your one avatar run. Refresh to see your two avatars.",
+   "action": "refresh"
+  },
+  "bgv_plan_required": {
+   "title": "Verification not set up",
+   "message": "Our team needs to set up verification for your city. Contact support.",
+   "action": "support"
+  },
+  "bgv_status": {
+   "title": "Verification in progress",
+   "message": "Your background check is still running. Check back later.",
+   "action": "go:verify"
+  },
+  "billing_configuration": {
+   "title": "Payments unavailable",
+   "message": "Payments are being set up. Please try again later.",
+   "action": "support"
+  },
+  "billing_disabled": {
+   "title": "Payments unavailable",
+   "message": "Payments are not open yet. Please check back soon.",
+   "action": "back"
+  },
+  "billing_pilot_only": {
+   "title": "Not open yet",
+   "message": "Payments are open to a small test group for now.",
+   "action": "back"
+  },
+  "booking_preferences_required": {
+   "title": "Add your date preferences",
+   "message": "Add your date preferences so we can suggest a venue that suits you both.",
+   "action": "go:prefs"
+  },
+  "busy": {
+   "title": "Guru is still answering",
+   "message": "Guru is replying to your last message. Wait a moment, then send again.",
+   "action": "wait"
+  },
+  "capture_cooldown": {
+   "title": "Please wait a minute",
+   "message": "Finish the capture, then wait a minute before checking again.",
+   "action": "wait"
+  },
+  "capture_exists": {
+   "title": "Photo already saved",
+   "message": "Delete your saved photo before taking a new one.",
+   "action": "fix"
+  },
+  "capture_expired": {
+   "title": "Capture expired",
+   "message": "This capture has expired. Contact support to start again.",
+   "action": "support"
+  },
+  "capture_required": {
+   "title": "Photo needed",
+   "message": "Save a current photo with your consent first.",
+   "action": "go:verify"
+  },
+  "case_mismatch": {
+   "title": "Please refresh",
+   "message": "Your verification plan changed. Refresh to see your current steps.",
+   "action": "refresh"
+  },
+  "change_window_closed": {
+   "title": "Changes are closed",
+   "message": "Vision changes are closed for this period. You can change it in the next window.",
+   "action": "back"
+  },
+  "check_in_progress": {
+   "title": "Check already running",
+   "message": "This check is already in progress. You do not need to submit it again.",
+   "action": "go:verify"
+  },
+  "check_unavailable": {
+   "title": "Check unavailable",
+   "message": "This check is not available for your city yet. Contact support for help.",
+   "action": "support"
+  },
+  "city_not_ready": {
+   "title": "Your city opens soon",
+   "message": "You can explore REACH now. Verification and dates open when your city is ready.",
+   "action": "go:reach"
+  },
+  "city_waitlist": {
+   "title": "Your city opens soon",
+   "message": "You are on the list for your city. We will tell you when matching opens there.",
+   "action": "wait"
+  },
+  "configuration_error": {
+   "title": "Temporarily unavailable",
+   "message": "This step is being set up. Please try again later or contact support.",
+   "action": "support"
+  },
+  "confirmation_frozen": {
+   "title": "Answers confirmed",
+   "message": "These answers are confirmed and cannot change now.",
+   "action": "back"
+  },
+  "consent_required": {
+   "title": "Your consent is needed",
+   "message": "Tick the consent box to continue.",
+   "action": "fix",
+   "useServerMessage": true
+  },
+  "contact_verification_required": {
+   "title": "Verify your phone first",
+   "message": "Confirm your phone number with an SMS code, then try again.",
+   "action": "signin"
+  },
+  "contract_review": {
+   "title": "Being reviewed",
+   "message": "Our team needs to review this detail. We will contact you if anything is needed.",
+   "action": "support"
+  },
+  "conversation_open": {
+   "title": "Conversation already open",
+   "message": "Finish or leave the current conversation first.",
+   "action": "go:guru"
+  },
+  "cooldown_active": {
+   "title": "Please wait",
+   "message": "Please wait for the short cooldown to end before trying again.",
+   "action": "wait",
+   "useServerMessage": true
+  },
+  "cooloff_active": {
+   "title": "Cool-off in progress",
+   "message": "Please wait until your cool-off period ends.",
+   "action": "wait"
+  },
+  "country_unavailable": {
+   "title": "Country not supported yet",
+   "message": "Sign-in by SMS works for Indian (+91) mobile numbers for now.",
+   "action": "fix"
+  },
+  "csrf_failed": {
+   "title": "Please refresh",
+   "message": "This page is out of date. Refresh it and try again.",
+   "action": "refresh"
+  },
+  "date_preferences_required": {
+   "title": "Add your date preferences",
+   "message": "Choose neighbourhood, diet, cuisine and budget so a venue suits you both.",
+   "action": "go:prefs",
+   "useServerMessage": true
+  },
+  "digilocker_unavailable": {
+   "title": "DigiLocker unavailable",
+   "message": "DigiLocker is not available for your account yet. Please try again later.",
+   "action": "support"
+  },
+  "disclosure_locked": {
+   "title": "Not available yet",
+   "message": "This question opens at a later stage of your journey.",
+   "action": "back"
+  },
+  "disclosure_required": {
+   "title": "Tell your partner first",
+   "message": "This changes something your partner relies on. Share the change with them to continue.",
+   "action": "fix"
+  },
+  "discovery_required": {
+   "title": "Update DhaShu",
+   "message": "Update the app to choose a pairing from daily discovery.",
+   "action": "update"
+  },
+  "enrollment_closed": {
+   "title": "Already submitted",
+   "message": "Your profile has been submitted. Edit it from Home instead.",
+   "action": "go:dashboard"
+  },
+  "enrollment_incomplete": {
+   "title": "Finish your profile first",
+   "message": "Complete all three sections, then submit.",
+   "action": "fix"
+  },
+  "enrollment_not_approved": {
+   "title": "Waiting for approval",
+   "message": "Our team is reviewing your profile. We will let you know when it is approved.",
+   "action": "wait"
+  },
+  "entry_prerequisites": {
+   "title": "Finish earlier steps",
+   "message": "Finish the earlier steps for this stage first.",
+   "action": "fix"
+  },
+  "environment_mismatch": {
+   "title": "Please start again",
+   "message": "This was started in a different setup. Start again from the beginning of this step.",
+   "action": "refresh"
+  },
+  "exclusivity_mismatch": {
+   "title": "Agree on exclusivity",
+   "message": "You and your partner need to agree on exclusivity first.",
+   "action": "fix"
+  },
+  "existing_couple": {
+   "title": "Use your re-entry",
+   "message": "You are already part of a couple. Use the re-entry steps instead.",
+   "action": "go:dashboard"
+  },
+  "exit_state": {
+   "title": "Step closed",
+   "message": "This step has closed or needs both acknowledgements first.",
+   "action": "back"
+  },
+  "expired": {
+   "title": "Link expired",
+   "message": "This link has expired. Start a new one from the verification screen.",
+   "action": "go:verify"
+  },
+  "face_match_limit": {
+   "title": "Already checked",
+   "message": "Your face comparison has already been made. Refresh to see the result.",
+   "action": "refresh"
+  },
+  "face_match_unavailable": {
+   "title": "Face check unavailable",
+   "message": "Face comparison is not available right now. Please try again later.",
+   "action": "go:verify"
+  },
+  "face_simulation_failed": {
+   "title": "Face check failed",
+   "message": "The face check did not pass this time. You can try again.",
+   "action": "retry"
+  },
+  "feedback_final": {
+   "title": "Feedback already sent",
+   "message": "Your feedback is already recorded.",
+   "action": "go:week"
+  },
+  "feedback_not_open": {
+   "title": "Feedback opens soon",
+   "message": "Feedback opens one hour after your date starts.",
+   "action": "wait"
+  },
+  "feedback_unavailable": {
+   "title": "Feedback not available",
+   "message": "Feedback is for verified members who are dating.",
+   "action": "go:dashboard"
+  },
+  "feedback_window_closed": {
+   "title": "Feedback closed",
+   "message": "The feedback week for this date has closed.",
+   "action": "go:week"
+  },
+  "feedback_window_open": {
+   "title": "Feedback still open",
+   "message": "This waits until the feedback week has closed.",
+   "action": "wait"
+  },
+  "final_stage": {
+   "title": "Final stage reached",
+   "message": "You are already at the final stage.",
+   "action": "back"
+  },
+  "flags_required": {
+   "title": "Add your flags first",
+   "message": "Share your green and red flags before this step.",
+   "action": "fix"
+  },
+  "forbidden": {
+   "title": "Not allowed",
+   "message": "This action is not available for your account right now.",
+   "action": "back"
+  },
+  "gate_closed": {
+   "title": "Not open yet",
+   "message": "This step opens when your relationship gate is open.",
+   "action": "back"
+  },
+  "gate_not_ready": {
+   "title": "Both need to confirm",
+   "message": "You and your partner both need to confirm the gate first.",
+   "action": "wait"
+  },
+  "gateway_configuration": {
+   "title": "Payments unavailable",
+   "message": "Payments are being set up. Please try again later.",
+   "action": "support"
+  },
+  "guru_disabled": {
+   "title": "Guru is not open yet",
+   "message": "Guru conversations are not switched on yet. Please check back soon.",
+   "action": "back"
+  },
+  "guru_unavailable": {
+   "title": "Guru is unavailable",
+   "message": "Guru cannot open your history right now. Contact support if this continues.",
+   "action": "support"
+  },
+  "identity_disabled": {
+   "title": "Not available yet",
+   "message": "Identity capture is not switched on yet. Please check back soon.",
+   "action": "support"
+  },
+  "identity_owned_field": {
+   "title": "Set from your ID",
+   "message": "Your name and date of birth come from your verified ID and cannot be edited here.",
+   "action": "back"
+  },
+  "identity_pending": {
+   "title": "Identity check pending",
+   "message": "Your identity check must be approved before this step.",
+   "action": "go:verify"
+  },
+  "identity_required": {
+   "title": "Verify your identity first",
+   "message": "Complete your DigiLocker identity step first.",
+   "action": "go:verify"
+  },
+  "identity_unavailable": {
+   "title": "Temporarily unavailable",
+   "message": "Identity storage is being set up. Please try again later.",
+   "action": "support"
+  },
+  "images_required": {
+   "title": "Photos needed first",
+   "message": "Take your selfie and complete DigiLocker before generating avatars.",
+   "action": "go:verify"
+  },
+  "in_progress": {
+   "title": "Still working",
+   "message": "Your avatars are being made. Wait until they are ready.",
+   "action": "wait"
+  },
+  "internal_error": {
+   "title": "Something went wrong on our side",
+   "message": "It is not something you did. Please try again in a minute.",
+   "action": "retry"
+  },
+  "invalid_channel": {
+   "title": "Not available",
+   "message": "This payment method is not supported. Update the app and try again.",
+   "action": "update"
+  },
+  "invalid_choice": {
+   "title": "Choose an option",
+   "message": "Pick one of the options shown, then try again.",
+   "action": "fix"
+  },
+  "invalid_code": {
+   "title": "That code did not work",
+   "message": "The code is wrong or has expired. Check the SMS or request a new code.",
+   "action": "fix",
+   "useServerMessage": true
+  },
+  "invalid_credentials": {
+   "title": "Sign-in details not accepted",
+   "message": "Check your phone number and password, or use a code to reset your password.",
+   "action": "fix",
+   "useServerMessage": true
+  },
+  "invalid_date_time": {
+   "title": "Date needs fixing",
+   "message": "This date’s time needs correcting. Contact support.",
+   "action": "support"
+  },
+  "invalid_event": {
+   "title": "Payment notice not accepted",
+   "message": "We could not process this payment notice. Contact support if you were charged.",
+   "action": "support"
+  },
+  "invalid_image": {
+   "title": "Photo not accepted",
+   "message": "Use a clear JPEG, PNG or WebP photo under 2 MB.",
+   "action": "fix"
+  },
+  "invalid_scope": {
+   "title": "Not your purchase",
+   "message": "This purchase belongs to another account.",
+   "action": "back"
+  },
+  "invalid_signature": {
+   "title": "Payment notice not accepted",
+   "message": "We could not verify this payment notice. Contact support if you were charged.",
+   "action": "support"
+  },
+  "invite_closed": {
+   "title": "Invite closed",
+   "message": "This invite is no longer open. You can still sign up without it.",
+   "action": "fix"
+  },
+  "invite_conflict": {
+   "title": "Invite already used",
+   "message": "This invite is already linked to an account. You can still sign up without it.",
+   "action": "fix"
+  },
+  "invite_invalid": {
+   "title": "Invite code not valid",
+   "message": "This invite code is wrong, used or expired. Check it, or leave the field empty.",
+   "action": "fix"
+  },
+  "invite_send_failed": {
+   "title": "SMS not sent",
+   "message": "The invite SMS could not be sent. Copy the link and share it instead.",
+   "action": "retry"
+  },
+  "launch_city_required": {
+   "title": "Choose your city",
+   "message": "Choose Bangalore, Delhi or Mumbai to continue.",
+   "action": "fix"
+  },
+  "legacy_resolution_required": {
+   "title": "Date needs review",
+   "message": "This older date needs a quick review by our team. Contact support.",
+   "action": "support"
+  },
+  "limit_reached": {
+   "title": "Limit reached",
+   "message": "You have reached the limit here. Edit or remove something first.",
+   "action": "fix",
+   "useServerMessage": true
+  },
+  "live_disabled": {
+   "title": "Not open yet",
+   "message": "This is not open yet. Please check back soon.",
+   "action": "back"
+  },
+  "liveness_required": {
+   "title": "Face check needed",
+   "message": "Complete the live face check for your verified identity first.",
+   "action": "go:verify"
+  },
+  "liveness_unavailable": {
+   "title": "Face check unavailable",
+   "message": "The live face check is not available right now. Please try again later.",
+   "action": "go:verify"
+  },
+  "maintenance": {
+   "title": "DhaShu is busy right now",
+   "message": "We are doing quick maintenance or have many visitors. Please try again in a few minutes.",
+   "action": "retry"
+  },
+  "market_locked": {
+   "title": "City is set",
+   "message": "Your verification has started for this city. Contact support to change it.",
+   "action": "support"
+  },
+  "market_unavailable": {
+   "title": "Not available in your city",
+   "message": "This is not available in your city yet.",
+   "action": "back"
+  },
+  "match_unavailable": {
+   "title": "Match no longer available",
+   "message": "This match is no longer open. Check Week for your current matches.",
+   "action": "go:week"
+  },
+  "match_window_closed": {
+   "title": "Decision window closed",
+   "message": "This match is no longer open for a decision.",
+   "action": "go:week"
+  },
+  "matching_unavailable": {
+   "title": "Matching not open yet",
+   "message": "Matching starts once your profile is verified.",
+   "action": "go:verify"
+  },
+  "method_not_allowed": {
+   "title": "Not available",
+   "message": "This action is not available in this version of the app. Try updating DhaShu.",
+   "action": "update"
+  },
+  "mutual_confirmation_required": {
+   "title": "Both need to confirm",
+   "message": "You and your partner both need to confirm this step.",
+   "action": "wait"
+  },
+  "mutual_consent_required": {
+   "title": "Both need to agree",
+   "message": "You and your partner both need to complete this step first.",
+   "action": "wait"
+  },
+  "network": {
+   "title": "No connection",
+   "message": "Check your internet connection. What you typed on this screen is kept.",
+   "action": "retry"
+  },
+  "no_phone": {
+   "title": "Use your password",
+   "message": "There is no phone number to send a code to. Confirm with your password instead.",
+   "action": "fix"
+  },
+  "not_available": {
+   "title": "Not available yet",
+   "message": "This feature is not open for your account yet.",
+   "action": "back"
+  },
+  "not_found": {
+   "title": "Not found",
+   "message": "We could not find this. It may have been removed or changed.",
+   "action": "back"
+  },
+  "not_pending": {
+   "title": "Nothing to recheck",
+   "message": "This result is final and cannot be checked again.",
+   "action": "go:verify"
+  },
+  "not_ready": {
+   "title": "Not ready yet",
+   "message": "This is still being prepared. Please try again in a moment.",
+   "action": "retry"
+  },
+  "offline": {
+   "title": "You are offline",
+   "message": "Connect to the internet to continue. You are still signed in.",
+   "action": "retry"
+  },
+  "otp_delivery_failed": {
+   "title": "We could not send the SMS",
+   "message": "Please try again in a minute. If it keeps failing, contact support.",
+   "action": "retry"
+  },
+  "otp_paused": {
+   "title": "Codes are paused briefly",
+   "message": "Sign-in codes are paused for a short time. Please try again in a few minutes.",
+   "action": "wait"
+  },
+  "otp_required": {
+   "title": "Verify a fresh code first",
+   "message": "For your security, enter a new SMS code before setting or resetting your password.",
+   "action": "signin"
+  },
+  "outcome_unknown": {
+   "title": "Payment status unknown",
+   "message": "We could not confirm the checkout. Contact support before trying again.",
+   "action": "support"
+  },
+  "overlap_required": {
+   "title": "Pick a shared time",
+   "message": "You both need to choose this time slot.",
+   "action": "fix"
+  },
+  "pair_unavailable": {
+   "title": "No longer available",
+   "message": "This pairing is no longer available. Explore other profiles in REACH.",
+   "action": "go:reach"
+  },
+  "payment_bypass": {
+   "title": "Nothing to pay",
+   "message": "Payments are switched off in this test, so there is nothing to pay.",
+   "action": "back"
+  },
+  "payment_mismatch": {
+   "title": "Payment not matched",
+   "message": "We could not match this payment to your purchase. Contact support; you will not be charged twice.",
+   "action": "support"
+  },
+  "payment_required": {
+   "title": "Payment needed",
+   "message": "Complete the required payment to continue.",
+   "action": "fix"
+  },
+  "payment_unconfirmed": {
+   "title": "Payment not confirmed yet",
+   "message": "We could not confirm your payment yet. Check again shortly or contact support.",
+   "action": "refresh"
+  },
+  "plan_mismatch": {
+   "title": "Plan not available",
+   "message": "This plan is not available right now. Please try again later.",
+   "action": "support"
+  },
+  "plan_required": {
+   "title": "Plan not available",
+   "message": "This plan is not set up yet. Please try again later.",
+   "action": "support"
+  },
+  "planning_unavailable": {
+   "title": "Date planning not open",
+   "message": "Date planning opens once your profile is verified.",
+   "action": "go:verify"
+  },
+  "playbook_missing": {
+   "title": "Not set up yet",
+   "message": "This stage is not set up yet. Please try again later.",
+   "action": "support"
+  },
+  "policy_version_conflict": {
+   "title": "Please refresh",
+   "message": "This changed while you were working. Refresh and try again.",
+   "action": "refresh"
+  },
+  "preferences_required": {
+   "title": "Add date preferences",
+   "message": "Choose shared neighbourhoods for your date first.",
+   "action": "go:prefs"
+  },
+  "profile_locked": {
+   "title": "Locked for now",
+   "message": "This is held while you are in a match or date. You can change it after this window.",
+   "action": "back",
+   "useServerMessage": true
+  },
+  "proposal_expired": {
+   "title": "Proposal ended",
+   "message": "This proposal has ended. Explore other profiles in REACH.",
+   "action": "go:reach"
+  },
+  "provider_paused": {
+   "title": "Service paused",
+   "message": "This service is paused for a short time. Please try again later.",
+   "action": "wait"
+  },
+  "provider_response_invalid": {
+   "title": "Payment not confirmed",
+   "message": "We could not confirm the checkout. Contact support before trying again.",
+   "action": "support"
+  },
+  "provider_unavailable": {
+   "title": "Service unavailable",
+   "message": "This service is not available right now. Nothing was booked or charged.",
+   "action": "retry"
+  },
+  "purchase_exists": {
+   "title": "Already purchased",
+   "message": "You already have a purchase for this. Check its status before buying again.",
+   "action": "refresh"
+  },
+  "purchase_not_ready": {
+   "title": "Not ready yet",
+   "message": "This purchase is not ready yet. Please try again later.",
+   "action": "retry"
+  },
+  "question_not_open": {
+   "title": "Not open yet",
+   "message": "Answer the earlier question first and allow time to reflect.",
+   "action": "wait"
+  },
+  "quote_expired": {
+   "title": "Price expired",
+   "message": "The price quote has expired. Refresh to get the latest price.",
+   "action": "refresh"
+  },
+  "rate_limited": {
+   "title": "Please wait a moment",
+   "message": "You have tried this several times. Please wait a few minutes, then try again.",
+   "action": "wait",
+   "useServerMessage": true
+  },
+  "reach_locked": {
+   "title": "REACH is paused",
+   "message": "You are in a match, so REACH is paused for now.",
+   "action": "go:week"
+  },
+  "recipient_required": {
+   "title": "Not yours to answer",
+   "message": "Only the person who received this can respond.",
+   "action": "back"
+  },
+  "recurring_consent": {
+   "title": "Agree to monthly billing",
+   "message": "Accept the monthly billing terms to continue.",
+   "action": "fix"
+  },
+  "reentry_unavailable": {
+   "title": "Re-entry not available",
+   "message": "Re-entry opens after your exit is verified and closed.",
+   "action": "go:dashboard"
+  },
+  "reflection_required": {
+   "title": "Time to reflect",
+   "message": "You both need to answer and take the reflection time first.",
+   "action": "wait"
+  },
+  "refund_mismatch": {
+   "title": "Refund not matched",
+   "message": "This refund does not match the purchase. Contact support.",
+   "action": "support"
+  },
+  "refund_unavailable": {
+   "title": "Refund unavailable",
+   "message": "This refund is not available or has already been requested. Contact support.",
+   "action": "support"
+  },
+  "rehearsal_active": {
+   "title": "Test journey in progress",
+   "message": "Your test journey moves forward with your partner’s actions, not manual time changes.",
+   "action": "back"
+  },
+  "rehearsal_disabled": {
+   "title": "Not available",
+   "message": "The test journey is switched off for your account.",
+   "action": "back"
+  },
+  "report_limited": {
+   "title": "Thanks, we have your reports",
+   "message": "You have sent several reports today. Please wait before sending another.",
+   "action": "wait"
+  },
+  "request_conflict": {
+   "title": "Already sent",
+   "message": "We already received this request. Refresh to see the latest status.",
+   "action": "refresh"
+  },
+  "request_exists": {
+   "title": "Already requested",
+   "message": "You have already made this request for this week. Refresh to see it.",
+   "action": "refresh"
+  },
+  "response_final": {
+   "title": "Already answered",
+   "message": "This request has already been answered. Refresh to see the result.",
+   "action": "refresh"
+  },
+  "result_exists": {
+   "title": "Already requested",
+   "message": "This result is already being fetched. Refresh to see its status.",
+   "action": "refresh"
+  },
+  "result_unavailable": {
+   "title": "Result not available",
+   "message": "We could not get a confirmed result. Refresh, or contact support if it persists.",
+   "action": "refresh"
+  },
+  "round_started": {
+   "title": "Round already started",
+   "message": "Answers for this round are already recorded.",
+   "action": "back"
+  },
+  "routine_limit": {
+   "title": "Limit reached",
+   "message": "You can add up to 100 routine blocks. Remove one to add another.",
+   "action": "fix"
+  },
+  "sandbox_only": {
+   "title": "Test payments only",
+   "message": "This checkout works only in test mode.",
+   "action": "back"
+  },
+  "scope_changed": {
+   "title": "Date changed",
+   "message": "The date has changed since this price was given. Refresh to get a new one.",
+   "action": "refresh"
+  },
+  "search_preferences_invalid": {
+   "title": "Check date details",
+   "message": "This date needs shared areas, a budget and a time before we can search venues.",
+   "action": "go:prefs"
+  },
+  "secure_auth_required": {
+   "title": "Sign in with your phone",
+   "message": "For your security, sign in with your own phone number and SMS code to continue.",
+   "action": "signin"
+  },
+  "selfie_required": {
+   "title": "Selfie needed",
+   "message": "Take a new selfie first.",
+   "action": "fix"
+  },
+  "server_error": {
+   "title": "Something went wrong on our side",
+   "message": "It is not something you did. Please try again in a minute.",
+   "action": "retry"
+  },
+  "service_busy": {
+   "title": "DhaShu is busy right now",
+   "message": "We have many requests at the moment. Please try again in a few minutes.",
+   "action": "retry"
+  },
+  "session_busy": {
+   "title": "Already in progress",
+   "message": "This is already being processed. Refresh the status instead of trying again.",
+   "action": "refresh"
+  },
+  "session_exists": {
+   "title": "Session already open",
+   "message": "You already have an open session. Continue it, or contact support if you are stuck.",
+   "action": "support"
+  },
+  "session_expired": {
+   "title": "Please sign in again",
+   "message": "Your session ended to keep your account safe. Sign in and you will return to where you were.",
+   "action": "signin"
+  },
+  "session_not_found": {
+   "title": "Session not found",
+   "message": "This session has ended. Start again from the previous step.",
+   "action": "back"
+  },
+  "session_revoked": {
+   "title": "You were signed out",
+   "message": "Your session was ended on another device or by support. Sign in again to continue.",
+   "action": "signin"
+  },
+  "signup_closed": {
+   "title": "Already submitted",
+   "message": "Your profile has been submitted. Edit it from Home instead.",
+   "action": "go:dashboard"
+  },
+  "signup_incomplete": {
+   "title": "Finish your profile first",
+   "message": "Complete Vision, Stats and Chemistry before this step.",
+   "action": "go:dashboard"
+  },
+  "simulation_disabled": {
+   "title": "Not available yet",
+   "message": "This verification step is not switched on yet. Please check back soon.",
+   "action": "support"
+  },
+  "stage_conflict": {
+   "title": "Stage changed",
+   "message": "Your relationship stage changed. Refresh to see your current step.",
+   "action": "refresh"
+  },
+  "stage_unavailable": {
+   "title": "Not available yet",
+   "message": "This is for members in an active, verified relationship.",
+   "action": "go:dashboard"
+  },
+  "stale_availability": {
+   "title": "Time slots changed",
+   "message": "Some time slots are no longer available. Pick from the current list.",
+   "action": "refresh"
+  },
+  "stale_conversation": {
+   "title": "Conversation changed",
+   "message": "The conversation changed. Refresh before continuing.",
+   "action": "refresh"
+  },
+  "stale_event": {
+   "title": "Payment notice too old",
+   "message": "This payment notice is too old to process. Contact support if you were charged.",
+   "action": "support"
+  },
+  "stale_revision": {
+   "title": "Draft changed",
+   "message": "This draft changed. Read the latest version before editing.",
+   "action": "refresh"
+  },
+  "stale_round": {
+   "title": "Round changed",
+   "message": "A new round has started. Refresh to continue.",
+   "action": "refresh"
+  },
+  "stale_stage": {
+   "title": "Stage changed",
+   "message": "Your stage changed. Refresh and choose from what is available now.",
+   "action": "refresh"
+  },
+  "stale_week": {
+   "title": "Week changed",
+   "message": "A new week has started. Refresh to continue.",
+   "action": "refresh"
+  },
+  "state_conflict": {
+   "title": "Things have changed",
+   "message": "Something changed since you opened this screen. We refreshed it; please check and try again.",
+   "action": "refresh",
+   "useServerMessage": true
+  },
+  "stats_held": {
+   "title": "Locked for now",
+   "message": "These Stats are held during your current match. You can edit them afterwards.",
+   "action": "back"
+  },
+  "step_order": {
+   "title": "One step at a time",
+   "message": "Complete the agreement steps in order.",
+   "action": "fix"
+  },
+  "store_billing_required": {
+   "title": "Buy in the store",
+   "message": "Digital purchases in the app go through your app store. Update the app to continue.",
+   "action": "update"
+  },
+  "subscription_period_missing": {
+   "title": "No paid period found",
+   "message": "We could not find a paid subscription period. Contact support.",
+   "action": "support"
+  },
+  "subscription_unavailable": {
+   "title": "Subscription unavailable",
+   "message": "This subscription is not available right now.",
+   "action": "back"
+  },
+  "terms_changed": {
+   "title": "Agreement updated",
+   "message": "Read the current agreement before signing.",
+   "action": "refresh"
+  },
+  "test_only": {
+   "title": "Not available",
+   "message": "This action is only available in test journeys.",
+   "action": "back"
+  },
+  "test_pair_setup_required": {
+   "title": "Test pair not ready",
+   "message": "Your test partner needs to be set up by our team. Contact support.",
+   "action": "support"
+  },
+  "timeout": {
+   "title": "This is taking too long",
+   "message": "DhaShu did not answer in time. Check your connection and try again.",
+   "action": "retry"
+  },
+  "unavailable": {
+   "title": "Not available right now",
+   "message": "This is not available at the moment. Please try again later.",
+   "action": "back",
+   "useServerMessage": true
+  },
+  "unknown": {
+   "title": "Something went wrong",
+   "message": "Please try again. If it keeps happening, contact support.",
+   "action": "retry"
+  },
+  "unknown_product": {
+   "title": "Not available",
+   "message": "This item is not available. Update the app and try again.",
+   "action": "update"
+  },
+  "unsupported_media_type": {
+   "title": "Update DhaShu",
+   "message": "This version of the app sent something we could not read. Update the app and try again.",
+   "action": "update"
+  },
+  "update_required": {
+   "title": "Update DhaShu",
+   "message": "This version of the app is no longer supported. Update it to keep using DhaShu.",
+   "action": "update"
+  },
+  "validation_error": {
+   "title": "Check your details",
+   "message": "Some details need fixing. Look at the highlighted fields and try again.",
+   "action": "fix",
+   "useServerMessage": true
+  },
+  "verification_payment_required": {
+   "title": "Payment needed first",
+   "message": "Complete the verification payment before your checks can begin.",
+   "action": "go:verify"
+  },
+  "verification_pending": {
+   "title": "Verification in progress",
+   "message": "Your checks are still running. We will tell you when they are done.",
+   "action": "go:verify"
+  },
+  "verification_required": {
+   "title": "Verification needed",
+   "message": "Complete your verification before this step.",
+   "action": "go:verify"
+  },
+  "verification_unavailable": {
+   "title": "Verification unavailable",
+   "message": "This verification step is not available right now. Please try again later.",
+   "action": "go:verify"
+  },
+  "waiting": {
+   "title": "Waiting for your partner",
+   "message": "Your partner still needs to share their side. We will let you know.",
+   "action": "wait"
+  },
+  "waitlist_unavailable": {
+   "title": "Waitlist unavailable",
+   "message": "The waitlist is busy right now. Please try again in a few minutes.",
+   "action": "retry"
+  },
+  "week_not_started": {
+   "title": "Week not open yet",
+   "message": "The matching week has not started. We will let you know when it opens.",
+   "action": "wait"
+  }
+ }
+}

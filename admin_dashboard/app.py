@@ -243,6 +243,17 @@ def create_app():
             security.audit(get_db(), g.admin['admin_id'], 'deleted_contact_lookup', 'deletions')
         return jsonify(found=bool(rows), records=rows, generated_at=int(time.time()))
 
+    # e2e-flow 16: "Report a problem" messages from the app. Owner only, every view audited;
+    # members appear by an opaque id, never phone or email.
+    @app.get('/api/reports/problems')
+    def problem_reports():
+        if g.admin['role'] != 'owner':
+            return jsonify(error='Owner access required.'), 403
+        import member_support
+        with auth_sessions.transaction(get_db()):
+            security.audit(get_db(), g.admin['admin_id'], 'report_view', 'problems')
+        return jsonify(rows=member_support.report_listing(get_db()), generated_at=int(time.time()))
+
     # prd-waitlist: owner only, every view and change audited. Codes are shown once.
     @app.get('/api/reports/waitlist')
     def waitlist_invites_report():

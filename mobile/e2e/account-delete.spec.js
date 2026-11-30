@@ -5,13 +5,13 @@ import {signInMember} from './fixtures/auth.js';
 test('delete account from Settings, then cancel within the grace period',async({page})=>{
  await page.goto('/');await signInMember(page);
  await page.locator('#profile-settings').click();
- await page.getByRole('button',{name:'Delete account',exact:true}).click();
+ await page.getByRole('button',{name:'Delete account',exact:true}).click();await page.getByRole('alertdialog').getByRole('button',{name:'Continue'}).click();
  await expect(page.getByRole('heading',{name:'Delete your account'})).toBeVisible();
  await expect(page.getByText('After 30 days everything is deleted')).toBeVisible();
  // "Keep my account" leaves without doing anything
  await page.getByRole('button',{name:'Keep my account'}).click();
  await expect(page.locator('#profile-settings')).toBeVisible();
- await page.locator('#profile-settings').click();await page.getByRole('button',{name:'Delete account',exact:true}).click();
+ await page.locator('#profile-settings').click();await page.getByRole('button',{name:'Delete account',exact:true}).click();await page.getByRole('alertdialog').getByRole('button',{name:'Continue'}).click();
  // confirm with a code: a wrong code is refused and nothing happens
  await page.getByRole('button',{name:'Use a code instead'}).click();
  await page.getByLabel('Code sent to your phone').fill('000000');
@@ -31,6 +31,6 @@ test('delete account from Settings, then cancel within the grace period',async({
 });
 for(const width of [320,390])test(`delete screens fit ${width}px`,async({page})=>{
  await page.setViewportSize({width,height:780});await page.goto('/');await signInMember(page);
- await page.locator('#profile-settings').click();await page.getByRole('button',{name:'Delete account',exact:true}).click();
+ await page.locator('#profile-settings').click();await page.getByRole('button',{name:'Delete account',exact:true}).click();await page.getByRole('alertdialog').getByRole('button',{name:'Continue'}).click();
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
 });

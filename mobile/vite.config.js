@@ -2,6 +2,9 @@ import {defineConfig, loadEnv} from 'vite';
 import {buildApiOrigin, LOCAL_BACKEND, LOCAL_BACKEND_MODE, LOCAL_PROXY_PATHS} from './src/apiConfig.js';
 import {fileURLToPath} from 'node:url';
 import {applyAndroid, pinningPlan} from './certPinning.js';
+import {readFileSync} from 'node:fs';
+
+const appVersion = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version;
 
 // sec-logs: only VITE_* variables reach client code. The two legacy DHASHU_* build
 // settings are passed through BY NAME below, so no other DHASHU_* value from the build
@@ -29,7 +32,11 @@ export default defineConfig(({command, mode}) => {
     // keep the same env var name the backend uses rather than a renamed one.
     envPrefix: ENV_PREFIXES,
     // The bundle gets exactly the validated origin ('' for preview/local proxy).
-    define: {'import.meta.env.VITE_API_BASE_URL': JSON.stringify(apiOrigin), ...passthrough},
+    // e2e-flow 15: version (package.json, matches Android versionName) and build number
+    // (Codemagic's built-in PROJECT_BUILD_NUMBER, the same value it passes as versionCode) for Settings › About.
+    define: {'import.meta.env.VITE_API_BASE_URL': JSON.stringify(apiOrigin), ...passthrough,
+      'import.meta.env.VITE_APP_VERSION': JSON.stringify(appVersion),
+      'import.meta.env.VITE_BUILD_NUMBER': JSON.stringify(process.env.PROJECT_BUILD_NUMBER || process.env.BUILD_NUMBER || process.env.VITE_BUILD_NUMBER || 'dev')},
     // sec-logs: release builds drop console.* and debugger statements entirely.
     build: mode === 'production'
       ? {rolldownOptions: {output: {minify: {compress: {dropConsole: true, dropDebugger: true}}}}}

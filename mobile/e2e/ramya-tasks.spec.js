@@ -172,7 +172,9 @@ for (const width of [320, 375, 414]) {
       await page.getByLabel('Invite code (optional)').fill('WRONG-CODE2');
       await page.getByLabel('Phone number', {exact: true}).fill(MEMBER_PHONE);
       await page.getByRole('button', {name: 'Send SMS code'}).click();
-      await expect(page.getByText('This invite code is not valid or has expired.')).toBeVisible();
+      // e2e-flow 4: shown in the error catalogue's words (title + one plain line), not the raw server text.
+      await expect(page.getByRole('alert')).toContainText('Invite code not valid');
+      await expect(page.getByRole('alert')).toContainText('wrong, used or expired');
       await expect(page.getByLabel('Verification code')).toHaveCount(0);
       await page.getByLabel('Invite code (optional)').fill('abcde-23456');                  // typed, any case
       await page.getByRole('button', {name: 'Send SMS code'}).click();

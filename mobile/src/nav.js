@@ -19,6 +19,7 @@ export const SURFACE_LABELS = {
   boundaries: 'Boundaries', debrief: 'Debrief', ceremony: 'Ceremony', identity: 'Identity check',
   after_date: 'After the date', expectations: 'Expectations', escalations: 'Sharing',
   next_level: 'Next level', gate: 'Relationship gate', vibes: 'Vibes', road: 'ROAD',
+  settings: 'Settings', report: 'Report a problem', exit: 'End the relationship',
 };
 // round3-fixes-spec.md §2: the standalone Stats screen/tab is gone — the
 // Dashboard shows and edits stats inline, and REACH links into the same

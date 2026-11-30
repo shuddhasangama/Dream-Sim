@@ -1,3 +1,4 @@
+import {confirmAction} from '../ui/confirmSheet.js';
 import {waitForReply} from '../guruWait.js';
 // Private and shared spaces have distinct forms and explicit sharing labels.
 export function renderNavigator(n, safe) {
@@ -53,8 +54,8 @@ export function bindNavigator(root,ctx) {
     e.preventDefault();const f=new FormData(e.target);
     privateAction({action:'message',topic:f.get('topic'),text:f.get('text'),request_id:crypto.randomUUID()});
   });
-  root.querySelectorAll('[data-private-action]').forEach(btn=>btn.addEventListener('click',()=>{
-    if(window.confirm('Delete this private Guru data?')) privateAction({action:btn.dataset.privateAction});
+  root.querySelectorAll('[data-private-action]').forEach(btn=>btn.addEventListener('click',async()=>{
+    if(await confirmAction({title:'Delete this private Guru data?',body:'This cannot be undone.',confirm:'Delete',cancel:'Keep it',danger:true})) privateAction({action:btn.dataset.privateAction});
   }));
   root.querySelector('#guru-ai')?.addEventListener('change',e=>privateAction({action:'ai_setting',enabled:e.target.checked}));
   root.querySelector('#guru-remember')?.addEventListener('change',e=>privateAction({action:'memory_setting',enabled:e.target.checked}));
@@ -72,8 +73,8 @@ export function bindNavigator(root,ctx) {
       const body={action,revision:Number(article.dataset.revision),...(text!==undefined?{text}:{})};
       run(async()=>update(await session.post(`/api/v1/guru/discussions/${article.dataset.discussion}`,body)));
     };
-    article.querySelectorAll('[data-shared-action]').forEach(btn=>btn.addEventListener('click',()=>{
-      if(btn.dataset.sharedAction==='leave'&&!window.confirm('Leave and remove this conversation for both of you?'))return;
+    article.querySelectorAll('[data-shared-action]').forEach(btn=>btn.addEventListener('click',async()=>{
+      if(btn.dataset.sharedAction==='leave'&&!(await confirmAction({title:'Leave this conversation?',body:'It will be removed for both of you.',confirm:'Leave and remove',cancel:'Stay',danger:true})))return;
       send(btn.dataset.sharedAction);
     }));
     article.querySelectorAll('[data-shared-form]').forEach(form=>form.addEventListener('submit',e=>{

@@ -1137,6 +1137,26 @@ CREATE TABLE IF NOT EXISTS "WaitlistInvite" (
 );
 CREATE INDEX IF NOT EXISTS idx_waitlist_invite_entry ON "WaitlistInvite" (entry_id, status);
 
+-- e2e-flow 8: notification choices (stored now; push delivery is off until Firebase is set up).
+CREATE TABLE IF NOT EXISTS "NotificationPreference" (
+    user_id     TEXT PRIMARY KEY,
+    prefs_json  TEXT NOT NULL,
+    updated_at  BIGINT NOT NULL
+);
+
+-- e2e-flow 16: "Report a problem" (a typed message only; owner-only admin list).
+CREATE TABLE IF NOT EXISTS "ProblemReport" (
+    id          TEXT PRIMARY KEY,
+    user_id     TEXT NOT NULL,
+    category    TEXT NOT NULL CHECK (category IN ('bug','display','account','payment','safety','other')),
+    message     TEXT NOT NULL,
+    app_version TEXT,
+    status      TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new','seen','closed')),
+    created_at  BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_problem_report_created ON "ProblemReport" (created_at);
+CREATE INDEX IF NOT EXISTS idx_problem_report_user ON "ProblemReport" (user_id, created_at);
+
 CREATE TABLE IF NOT EXISTS "SecurityEvent" (
     id          TEXT PRIMARY KEY,
     user_id     TEXT NOT NULL,

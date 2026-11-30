@@ -112,7 +112,7 @@ test('a network drop in the app keeps the member signed in', async ({page}) => {
   await expect(tabs).toBeVisible();
   await page.route('**/api/v1/**', (route) => route.abort('internetdisconnected'));
   await tabs.getByRole('button', {name: 'Week', exact: true}).click();
-  await expect(page.locator('body')).toContainText(/Connection unavailable|Reconnecting/);
+  await expect(page.locator('body')).toContainText(/No connection|Reconnecting/, {timeout: 10000});   // e2e-flow 4/13: catalogue words, after the read retries
   await expect(page.getByLabel('Phone number', {exact: true})).toHaveCount(0);   // not signed out
   await expect(tabs).toBeVisible();
   await page.unroute('**/api/v1/**');

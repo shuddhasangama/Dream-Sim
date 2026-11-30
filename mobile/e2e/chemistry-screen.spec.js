@@ -63,14 +63,15 @@ test('warns before leaving with unsaved changes',async({page})=>{
  await openChemistry(page);
  await row(page,'Hiking').locator('summary').click();
  await row(page,'Hiking').locator('label.bucket-pick').filter({has:page.locator('input[value=improve]')}).click();
- const dialogs=[];
- page.once('dialog',d=>{dialogs.push(d.message());d.dismiss();});
+ // ui-ux 8: asked on the shared confirm sheet (not window.confirm).
  await page.locator('[data-ring=vision]').click();
- expect(dialogs).toEqual(['You have unsaved changes. Leave without saving?']);
+ const sheet=page.getByRole('alertdialog');
+ await expect(sheet).toContainText('Leave without saving?');
+ await sheet.getByRole('button',{name:'Keep editing'}).click();
  await expect(page.locator('#activities-form')).toBeVisible();               // stayed, edits intact
  await expect(row(page,'Hiking').locator('input[value=improve]')).toBeChecked();
- page.once('dialog',d=>d.accept());
  await page.locator('[data-ring=vision]').click();
+ await page.getByRole('alertdialog').getByRole('button',{name:'Leave'}).click();
  await expect(page.locator('#activities-form')).toHaveCount(0);              // left on purpose
 });
 

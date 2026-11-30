@@ -31,10 +31,14 @@ REMOVE = ('DATABASE_URL', 'TEST_DATABASE_URL', 'ADMIN_REPORT_DATABASE_URL', 'TWI
 MEMBERS = {'test_owner': 'female', 'test_partner': 'male', 'test_stranger': 'female',
            # A second compatible pair in another city (Ramya tasks journey): it only ever
            # matches itself, so the Bangalore pair still sees exactly one match.
-           'test_r_owner': 'female', 'test_r_partner': 'male'}
+           'test_r_owner': 'female', 'test_r_partner': 'male',
+           # e2e-flow: a third pair (Delhi) for the entry-to-exit journey, independent of the others.
+           'test_e_owner': 'female', 'test_e_partner': 'male'}
 PHONES = {'test_owner': '+919876500011', 'test_partner': '+919876500012', 'test_stranger': '+919876500013',
-          'test_r_owner': '+919876500014', 'test_r_partner': '+919876500015'}
-CITIES = {'test_r_owner': ('Mumbai', 'bandra-west'), 'test_r_partner': ('Mumbai', 'bandra-west')}
+          'test_r_owner': '+919876500014', 'test_r_partner': '+919876500015',
+          'test_e_owner': '+919876500016', 'test_e_partner': '+919876500017'}
+CITIES = {'test_r_owner': ('Mumbai', 'bandra-west'), 'test_r_partner': ('Mumbai', 'bandra-west'),
+          'test_e_owner': ('Delhi', 'hauz-khas'), 'test_e_partner': ('Delhi', 'hauz-khas')}
 
 
 def prepare_environment(tmp):
@@ -76,7 +80,7 @@ def seed(db_path):
                      budget=stats.get('budget') or [onboarding.STAT_OPTIONS['budget'][1]])
         row = onboarding.build_user_row(uid, city, gender, stats, onboarding.build_visions(**data['vision']),
                                         data['activities'], journey_state='dating', bgv_status='verified')
-        reach_km = 30 if uid in CITIES else 5000   # mutual matching: the Mumbai pair never reaches Bangalore
+        reach_km = 30 if uid in CITIES else 5000   # mutual matching: the Mumbai and Delhi pairs never reach other cities
         row['preferences_json'] = db.json_field({'fixed': {'dealbreakers': []}, 'adjustable': {'distance_km': [0, reach_km]}})
         db.insert_row(conn, 'User', row)
         # A sign-in account like a real member's (the date-day face simulation is only

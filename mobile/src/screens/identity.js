@@ -1,4 +1,10 @@
 import { Camera, CameraDirection, CameraResultType, CameraSource } from '@capacitor/camera';
+import { Capacitor, registerPlugin } from '@capacitor/core';
+import { ensureCamera, openAppSettings } from '../ui/permissions.js';
+
+// e2e-flow 10: on a phone, explain before asking for the camera; denied -> phone Settings.
+export const cameraPermission = () => Capacitor.isNativePlatform()
+  ? ensureCamera(Camera, {openSettings: () => openAppSettings(registerPlugin('AppSettings'))}) : Promise.resolve(true);
 
 export const captureOptions = {
   source: CameraSource.Camera, direction: CameraDirection.Front,
@@ -42,7 +48,7 @@ export function render({data,safe}) {
   return '<section class="intro"><h1>Identity check</h1></section>' + (data ? panel(data,safe) : '<p>Loading…</p>');
 }
 
-export function bindPanel(root, {session, run}, data, reload, takePhoto = () => Camera.getPhoto(captureOptions)) {
+export function bindPanel(root, {session, run}, data, reload, takePhoto = () => Camera.getPhoto(captureOptions), permit = cameraPermission) {
   let verificationRequestId=null;
   root.querySelector('#identity-simulate')?.addEventListener('click',()=>run(async()=>{
     verificationRequestId ||= crypto.randomUUID();
@@ -53,6 +59,7 @@ export function bindPanel(root, {session, run}, data, reload, takePhoto = () => 
   root.querySelector('#identity-camera')?.addEventListener('click', async () => {
     const button=root.querySelector('#identity-camera');
     const note=root.querySelector('#identity-note');
+    if (!(await permit())) { note.textContent='Camera access is needed to take this photo. Nothing was uploaded.'; return; }
     staged=null;
     root.querySelector('#identity-upload').disabled=true;
     root.querySelector('#identity-preview').hidden=true;

@@ -56,23 +56,26 @@ export function classify(e) {
 // with the same token within the server's grace window (DHASHU_REFRESH_GRACE_SECONDS),
 // so a bad network never signs the member out. Only a real refusal clears it.
 export const REFRESH_BACKOFF_MS = [1000, 2000, 4000];
+export const GET_RETRY_MS = [700, 1600];   // e2e-flow 13: reads retried twice on a bad network
 export class Session {
   // cookieAuth: browser + local backend only (apiConfig kind 'local-proxy').
   // The local backend runs without secure sign-in and identifies the user by
   // its own same-origin session cookie (set at /pool). No tokens are created,
   // stored or sent in this mode; every other mode is unchanged.
-  constructor(send, vault, now = () => Date.now(), {cookieAuth = false, sleep, backoff = REFRESH_BACKOFF_MS, onState} = {}) {
+  constructor(send, vault, now = () => Date.now(), {cookieAuth = false, sleep, backoff = REFRESH_BACKOFF_MS, onState, getRetryMs = GET_RETRY_MS} = {}) {
     this.send = send; this.vault = vault; this.now = now;
     this.tokens = null; this.flight = null; this.generation = 0;
     this.cookieAuth = cookieAuth === true;
     this.sleep = sleep || ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
     this.backoff = backoff;
+    this.getRetryMs = getRetryMs;
     this.onState = typeof onState === 'function' ? onState : () => {};
     this.state = 'online';
     this.catalogCache = new Map();   // perf-static: path -> {etag, data, at}; public lists only
     // Token rotation/revocation endpoints. Only the emulator dev build swaps
     // these (devLogin.js, local harness); every other build uses the real ones.
     this.paths = {refresh: '/api/v1/auth/refresh', logout: '/api/v1/auth/logout'};
+    this.logoutAllPath = '/api/v1/auth/logout-all';   // e2e-flow 8 (the emulator harness has no equivalent)
   }
   async raw(path, method = 'GET', body, token) {
     // IDs contain ':' and '|'; screens may percent-encode those characters.
@@ -83,8 +86,13 @@ export class Session {
         || !/^\/api\/v1\/[a-zA-Z0-9/_:|-]+$/.test(decoded)
         || /%2f/i.test(path)) throw new ApiError('Invalid API path.');
     let response;
+    // e2e-flow 4/13: a failed request is marked as such (network / timeout), so the error
+    // catalogue never mistakes it for a validation message. Same text and status as before.
     try { response = await this.send(path, method, body, token); }
-    catch { throw new ApiError('Connection unavailable. Check your internet and try again.'); }
+    catch (e) {
+      const timedOut = e?.name === 'AbortError' || /time ?out|timed out/i.test(String(e?.message || ''));
+      throw new ApiError('Connection unavailable. Check your internet and try again.', 0, timedOut ? 'timeout' : 'network');
+    }
     const envelope = response.data;
     if (response.status < 200 || response.status >= 300) {
       throw new ApiError(envelope?.error?.message || 'Request could not be completed.', response.status,
@@ -246,7 +254,7 @@ export class Session {
     if (hit && this.now() - hit.at < maxAgeMs) return hit.data;
     let response;
     try { response = await this.send(path, 'GET', undefined, undefined, hit?.etag ? {'If-None-Match': hit.etag} : {}); }
-    catch { if (hit) return hit.data; throw new ApiError('Connection unavailable. Check your internet and try again.'); }
+    catch { if (hit) return hit.data; throw new ApiError('Connection unavailable. Check your internet and try again.', 0, 'network'); }
     if (response.status === 304 && hit) { hit.at = this.now(); return hit.data; }
     const envelope = response.data;
     if (response.status !== 200 || !envelope || envelope.error !== null || !envelope.data) {
@@ -258,12 +266,24 @@ export class Session {
     this.catalogCache.set(path, {etag, data: envelope.data, at: this.now()});
     return envelope.data;
   }
-  async get(path) { return this.authed(path, 'GET'); }
+  // e2e-flow 13: a read that fails on the network (or a 502/503/504) is retried with
+  // back-off. Only GETs: a change is never sent twice automatically.
+  async get(path) {
+    for (let attempt = 0; ; attempt++) {
+      try { return await this.authed(path, 'GET'); }
+      catch (e) {
+        const retryable = (e?.status === 0 && (e.code === 'network' || e.code === 'timeout')) || [502, 503, 504].includes(e?.status);
+        if (!retryable || attempt >= this.getRetryMs.length) throw e;
+        await this.sleep(this.getRetryMs[attempt]);
+      }
+    }
+  }
   async post(path, body) { return this.authed(path, 'POST', body); }
   async put(path, body) { return this.authed(path, 'PUT', body); }
   async patch(path, body) { return this.authed(path, 'PATCH', body); }
   async delete(path) { return this.authed(path, 'DELETE'); }
-  async logout() {
+  // everywhere: e2e-flow 8 "Sign out of all devices" (revokes every session of this account).
+  async logout({everywhere = false} = {}) {
     // Do not race logout against a pending rotation or permit it to resurrect UI.
     if (this.flight) { try { await this.flight; } catch {} }
     const token = this.tokens?.access_token;
@@ -274,7 +294,8 @@ export class Session {
       try { await this.send('/logout', 'POST'); return true; } catch { return false; }
     }
     if (token) {
-      try { await this.raw(this.paths.logout, 'POST', {}, token); }
+      const path = everywhere && this.paths.logout === '/api/v1/auth/logout' ? this.logoutAllPath : this.paths.logout;
+      try { await this.raw(path, 'POST', {}, token); }
       catch (e) { if (e.status !== 401) return false; }
     }
     return true;

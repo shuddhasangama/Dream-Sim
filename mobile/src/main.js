@@ -8,7 +8,7 @@ import { startMonitoring } from './monitoring.js';
 import { supportLine } from './config.js';
 import { installHeightSync } from './heightUnits.js';
 import * as datePrefs from './datePreferences.js';
-import { createNav, primaryTabs, secondaryTabs, labelFor, wireHardwareBack, wireKeyboardScroll, PRIMARY_TAB_KEYS } from './nav.js';
+import { createNav, primaryTabs, secondaryTabs, labelFor, wireKeyboardScroll, PRIMARY_TAB_KEYS } from './nav.js';
 import * as homeScreen from './screens/home.js';
 import * as boundariesScreen from './screens/boundaries.js';
 import * as reachScreen from './screens/reach.js';
@@ -35,6 +35,28 @@ import { renderRehearsal, progressKey } from './rehearsal.js';
 import './style.css';
 import './bone.css';
 import './brand-review.css';
+import './ui.css';
+import {renderSplash, renderBootOffline, bootView, hideNativeSplash} from './ui/splash.js';
+import * as welcome from './ui/welcome.js';
+import {createToast} from './ui/toast.js';
+import {confirmAction, confirmOpen, closeConfirm, PRESETS} from './ui/confirmSheet.js';
+import * as success from './ui/success.js';
+import {createHaptics, forOutcome} from './ui/haptics.js';
+import {decideBack} from './ui/back.js';
+import * as deepLinks from './ui/deepLinks.js';
+import {createLastGood, isOfflineError, renderBanner as offlineBanner, makeReadOnly} from './ui/offline.js';
+import {wireGestures, renderPullIndicator, PULL_PX} from './ui/gestures.js';
+import {bindEyes} from './ui/passwordEye.js';
+import * as cropper from './ui/photoCrop.js';
+import {skeleton} from './ui/skeleton.js';
+import * as press from './ui/press.js';
+import * as errors from './errors.js';
+import * as settingsScreen from './screens/settings.js';
+import * as reportScreen from './screens/report.js';
+import * as exitScreen from './screens/exit.js';
+import * as versionCheck from './ui/versionCheck.js';
+import * as permissions from './ui/permissions.js';
+import {applyInlineStyles} from './ui/cspStyles.js';
 import {createResumeGuard} from './resume.js';
 import {createAppLock, createPrivacy, LOCK_FLAG} from './appLock.js';
 import * as accountDeletion from './accountDeletion.js';
@@ -82,7 +104,8 @@ let authIntent='login', signupActive=false, screenDirty=false, clockPending=fals
 let inviteCode=(()=>{try{const q=new URLSearchParams(location.search).get('invite');const m=location.pathname.match(/\/invite\/([A-Za-z0-9-]{5,20})/);return (q||m?.[1]||'').slice(0,20);}catch{return '';}})();
 let inviteCity='';
 if(inviteCode)authIntent='signup';
-const signup = createSignup({session, run, getBusy:()=>busy, safe: value=>safe(value), finish: async()=>{
+let signupPaused='';   // ui-ux 3: "Save and continue later" -> the step name, shown on a short screen
+const signup = createSignup({session, run, getBusy:()=>busy, safe: value=>safe(value), later: async(stepName)=>{signupPaused=stepName;}, finish: async()=>{
   if(profile?.stats?.signup_version===3&&!profile.stats.signup_submitted)await session.post('/api/v1/signup/complete',{});
   await load();
   if(needsSignup(journey?.user))throw new Error('Verification is still pending. Check your progress here.');
@@ -129,6 +152,31 @@ if(native){
 }
 let prefsFlow=null;       // client answer 3: date preferences prompt (null = closed)
 let resumeCovered=false;   // feat-resume: private screens hidden while backgrounded / until the session is re-checked
+// ── ui-ux batch ─────────────────────────────────────────────────────────
+let booting=true, bootError='';            // 1: splash until restore + first load finish; offline start keeps the session
+let welcomeOpen=!welcome.seen(globalThis.localStorage), welcomeIndex=0;   // 2: first launch only
+if(inviteCode)welcomeOpen=false;           // arrived from an invite link: straight to sign-up
+let successKey=null;                       // 9: a big-step moment (server-confirmed change)
+let messageKind='info', retryAction=null;  // 7: info -> toast; error -> in-screen alert with Retry for loads
+let lastError=null;                        // e2e-flow 4: the error behind the in-screen alert (catalogue entry)
+// ── e2e-flow batch ──────────────────────────────────────────────────────
+const AppSettingsPlugin = native ? registerPlugin('AppSettings') : null;   // 10: open this app's phone Settings
+let appInfo={version:import.meta.env.VITE_APP_VERSION||'1.0.0', build:import.meta.env.VITE_BUILD_NUMBER||'dev'};   // 15
+let appConfig=null, updateRequired=false;  // 11: public app config; "Update DhaShu" when too old
+let accountBlock=null;                     // 12: 'account_locked' | 'session_revoked' -> a clear screen with support
+
+let offlineKey=null;                       // 13: screen showing its last good copy, read-only
+let pendingLink=null;                      // 6: a deep link waiting for sign-in (memory only)
+let formDirty=false;                       // 10: typed edits not yet saved (asks before leaving)
+let navDirection='fade', lastScreenKey=null, focusAfterRender=null, contentFadePending=false;   // 15: transitions, focus
+let lastPress=null, lastPressAt=0;         // 12: the button that started the running action
+const scrollMemo=new Map();                // F: scroll position kept per screen when going back
+let pendingScroll=null;
+const lastGood=createLastGood();
+const toast=createToast(document);
+const haptics=createHaptics({native});
+const reducedMotion=()=>!!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+press.trackPresses(document,sig=>{lastPress=sig;lastPressAt=Date.now();});
 const safe = value => String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // Bundled up for Home's Stats ring, which reuses this module's editor
 // exactly as the old Dashboard/REACH inline editors already did.
@@ -163,6 +211,9 @@ const screens = {
   relationship: relationshipScreen,
   journey: relationshipScreen,
   road: roadScreen,
+  settings: settingsScreen,   // e2e-flow 8
+  report: reportScreen,       // e2e-flow 16
+  exit: exitScreen,           // e2e-flow A.3: end a relationship (was API-only)
 };
 // design_handoff_app_ui_pulse/README.md: Vision, Stats and Chemistry are
 // Home's three rings, not screens or tabs of their own any more — a link
@@ -195,6 +246,18 @@ function buildCtx() {
     toggleFold(key, open) { if (folds[key]) folds[key].open = open; },
     setDashboardStats(next) { dashboardStats = next; },
     getDashboardStats() { return dashboardStats; },
+    // e2e-flow 8/16: Settings actions run here (one place for confirm sheets and sign-out).
+    appVersion: appInfo.version,
+    rerender: () => render(),
+    settings: {
+      version: appInfo.version, build: appInfo.build, config: appConfig, support: errors.SUPPORT_EMAIL,
+      lockAvailable: !!(lockAvailable && appLock), lockEnabled: !!appLock?.isEnabled?.(), pushAvailable: false,
+      changePassword: () => changePassword(),
+      signOut: () => signOut(false),
+      signOutAll: () => signOut(true),
+      setLock: (on) => setAppLock(on),
+      deleteAccount: () => startDeletion(),
+    },
     async refreshProfile() {
       profile = await session.get('/api/v1/profile');
       try { statsSummary = await session.get('/api/v1/profile/stats'); } catch { /* Home shows what it already has. */ }
@@ -205,13 +268,58 @@ function buildCtx() {
 function render() {
   const signedIn = !!journey;
   privacy?.setPrivate(signedIn);   // Android FLAG_SECURE only while signed in; iOS blur always
+  // ui-ux 1: splash while start-up checks run; sign-in only after a real refusal.
+  const view = bootView({booting, bootError, signedIn});
+  if (view === 'splash') { root.innerHTML = renderSplash(); return; }
+  if (view === 'offline') {
+    root.innerHTML = renderBootOffline(bootError, safe);
+    root.querySelector('#boot-retry')?.addEventListener('click', () => boot());
+    return;
+  }
+  // e2e-flow 11: this build is older than the server's minimum -> "Update DhaShu".
+  if (updateRequired) {
+    root.innerHTML = versionCheck.renderUpdate({storeUrl: appConfig?.store_url_android || appConfig?.store_url_ios, safe, support: errors.SUPPORT_EMAIL});
+    root.querySelector('#update-open')?.addEventListener('click', openStore);
+    return;
+  }
+  // e2e-flow 12: a locked or revoked account gets a clear screen with the support contact.
+  if (accountBlock && !signedIn) {
+    const d = errors.describe({code: accountBlock, status: 403});
+    root.innerHTML = `<main class="app-splash account-block"><div class="app-splash-inner">
+      <h1 class="app-splash-title" id="account-block-title" tabindex="-1">${safe(d.title)}</h1>
+      <p class="app-splash-text" role="alert">${safe(d.message)}</p>
+      <a class="primary button-link" href="mailto:${safe(errors.SUPPORT_EMAIL)}">Contact support</a>
+      <p class="hint">${safe(errors.SUPPORT_EMAIL)}</p>
+      <button type="button" id="account-block-back" class="secondary">Back to sign in</button></div></main>`;
+    root.querySelector('#account-block-back')?.addEventListener('click', () => { accountBlock = null; message = ''; lastError = null; render(); });
+    return;
+  }
   if (appLocked && signedIn) {
     root.innerHTML = '<main class="container resume-cover"><section class="card"><h1>DhaShu is locked</h1><p>Unlock with your fingerprint, face or device PIN.</p><button type="button" id="app-unlock" class="primary">Unlock</button></section></main>';
     root.querySelector('#app-unlock').addEventListener('click',async()=>{if(await appLock?.verify()){appLock.unlocked();appLocked=false;render();await reloadCurrent?.();}});
     return;
   }
-  if (resumeCovered && signedIn) {
-    root.innerHTML = '<main class="container resume-cover" aria-busy="true"><section class="card"><h1>DhaShu</h1><p>Checking your session…</p></section></main>';
+  if (resumeCovered && signedIn) { root.innerHTML = renderSplash(); return; }
+  // ui-ux 2: welcome slides before sign-in / sign-up, first launch only.
+  if (!signedIn && welcomeOpen && !challenge && !passwordSetup) {
+    root.innerHTML = welcome.render(welcomeIndex, safe);
+    welcome.bind(root, {index: welcomeIndex,
+      onIndex: (i) => { welcomeIndex = i; focusAfterRender = '#welcome-title'; render(); },
+      onDone: () => { welcome.markSeen(globalThis.localStorage); welcomeOpen = false; welcomeIndex = 0; render(); }});
+    afterRender(signedIn);
+    return;
+  }
+  // ui-ux 9: a big-step moment, with one next action.
+  if (signedIn && successKey) {
+    root.innerHTML = success.render(successKey, safe);
+    root.querySelector('#success-next')?.addEventListener('click', (e) => {
+      const dest = e.currentTarget.dataset.successNav; successKey = null;
+      if (signupActive || !dest) { render(); return; }
+      if (dest === 'dashboard') { nav.resetTo('dashboard'); render(); return; }
+      navigateTo(dest);
+    });
+    focusAfterRender = '#success-title';
+    afterRender(signedIn);
     return;
   }
   const current = nav.current;
@@ -221,14 +329,14 @@ function render() {
       ${signedIn&&!signupActive&&!passwordSetup ? `<span class="verify-pill ${journey.user.bgv_status==='verified'?'is-verified':'is-pending'}"><span class="verify-dot" aria-hidden="true"></span>${journey.user.bgv_status==='verified'?'Verified':'Not verified'}</span>` : ''}
     </header>
     ${connection==='reconnecting'&&signedIn?'<p class="reconnecting" role="status" aria-live="polite">Reconnecting… You are still signed in.</p>':''}
+    ${message&&messageKind==='error'?(lastError?errors.render(lastError,safe,{retry:!!retryAction,hide:signedIn?[]:['signin']}):`<div id="notice" role="alert" class="notice is-error" tabindex="-1"><span class="error-message">${safe(message)}</span></div>`):''}
     ${apiConfig.badge?`<aside class="preview" data-api-mode="${safe(apiConfig.kind)}">${safe(apiConfig.badge)}${localProxy&&!signedIn?' · <a href="/pool">sign in at /pool</a>':''}</aside>`:''}
-    ${passwordSetup ? `<main class="container"><section class="card"><h1>Set your password</h1><p>Next time, sign in with your phone number and this password.</p><form id="password-form"><label>Password<input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label><label>Confirm password<input name="confirmation" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label><p class="hint">Use 12 or more characters. A memorable passphrase works well.</p><button class="primary" ${busy?'disabled':''}>Save password and continue</button><button type="button" id="password-new-code" class="text-button">Request a new verification code</button></form></section></main>` : signedIn ? journey.account_deletion ? accountDeletion.renderScheduled(journey.account_deletion, safe) : deleteFlow ? accountDeletion.renderConfirm(deleteFlow, safe) : prefsFlow ? datePrefs.render(prefsFlow, safe) : signupActive ? `<main class="container">${signup.render()}</main>` : renderChrome(current, tabs) : `<main class="container">${import.meta.env.MODE==='emulator'&&devLogin?devLogin.pickerHtml(devPicker,safe):''}${signin()}</main>`}
-    <p id="notice" role="status" class="notice">${safe(message)}</p>
+    ${passwordSetup ? `<main class="container"><section class="card"><h1>Set your password</h1><p>Next time, sign in with your phone number and this password.</p><form id="password-form"><label>Password<input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label><label>Confirm password<input name="confirmation" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label><p class="hint">Use 12 or more characters. A memorable passphrase works well.</p><button class="primary" ${busy?'disabled':''}>Save password and continue</button><button type="button" id="password-new-code" class="text-button">Request a new verification code</button></form></section></main>` : signedIn ? journey.account_deletion ? accountDeletion.renderScheduled(journey.account_deletion, safe) : deleteFlow ? accountDeletion.renderConfirm(deleteFlow, safe) : prefsFlow ? datePrefs.render(prefsFlow, safe) : signupActive ? (signupPaused ? renderSignupPaused() : `<main class="container">${signup.render()}</main>`) : renderChrome(current, tabs) : `<main class="container">${import.meta.env.MODE==='emulator'&&devLogin?devLogin.pickerHtml(devPicker,safe):''}${signin()}</main>`}
     ${busy?'<div class="loading" role="status">Please wait…</div>':''}
     ${signedIn && !signupActive ? '' : '<footer>Connection. Clarity. Together.</footer>'}`;
   root.querySelector('#password-form')?.addEventListener('submit',e=>{
     e.preventDefault();const f=new FormData(e.target),password=String(f.get('password')||'');
-    if(password!==f.get('confirmation')){message='Passwords do not match.';root.querySelector('#notice').textContent=message;return;}
+    if(password!==f.get('confirmation')){message='Passwords do not match.';messageKind='error';render();return;}
     run(async()=>{await session.setPassword(password);passwordSetup=false;await load();await resumeSignup();message='Password saved. You are signed in.';});
   });
   root.querySelector('#use-code')?.addEventListener('click',()=>{codeLogin=true;message='Use a code to set or reset your password.';render();});
@@ -274,14 +382,58 @@ function render() {
   }));
   root.querySelector('#profile-settings')?.addEventListener('click',()=>{avatarSheetOpen=true;render();});
   bindHowItWorks(root);
-  if (signedIn && signupActive) signup.bind(root);
+  if (signedIn && signupActive && signupPaused) {
+    root.querySelector('#signup-resume')?.addEventListener('click', () => { signupPaused=''; render(); });
+    root.querySelector('#signup-paused-signout')?.addEventListener('click', async () => {
+      if (!(await confirmAction(PRESETS.signOut))) return;
+      run(async () => { signupPaused=''; journey=null; profile=null; challenge=null; signupActive=false; authIntent='login'; nav.resetTo('dashboard'); lastGood.clear(); await session.logout(); message='Your progress is saved. Sign in any time to continue.'; });
+    });
+  }
+  else if (signedIn && signupActive) signup.bind(root);
   else if (signedIn) bindChrome(current);
   if(signedIn && !signupActive) root.querySelectorAll('main form').forEach(form=>{
-    form.addEventListener('input',()=>{screenDirty=true;});
-    form.addEventListener('change',()=>{screenDirty=true;});
+    form.addEventListener('input',()=>{screenDirty=true;formDirty=true;});
+    form.addEventListener('change',()=>{screenDirty=true;formDirty=true;});
     form.addEventListener('click',e=>{if(e.target.closest('button[type="button"]'))screenDirty=true;});
   });
+  afterRender(signedIn);
 }
+
+// ui-ux: everything that runs after any full render (eyes, busy button, transitions,
+// offline read-only, toast, focus and scroll).
+function afterRender(signedIn) {
+  applyInlineStyles(root);                                            // F: release CSP drops style="" attributes
+  bindEyes(root);                                                     // 18
+  if (busy && lastPress && Date.now() - lastPressAt < 1500) press.markBusy(root, lastPress);   // 10/12
+  root.querySelector('#notice-action')?.addEventListener('click', (e) => errorAction(e.currentTarget.dataset.errorAction));
+  if (message && messageKind !== 'error') toast.sync(message); else toast.clear();   // 7
+  toast.lifted(!!root.querySelector('.p-tabbar'));
+  const key = !signedIn ? (welcomeOpen ? 'welcome' : 'signin') : successKey ? 'success' : signupActive ? 'signup' : nav.current.key;
+  // 15: animate only when the screen changes (slide for push/back, fade for tabs); when
+  // its content arrives after a skeleton, the content fades in once.
+  const main = root.querySelector('main');
+  if (key !== lastScreenKey) {
+    if (main && lastScreenKey !== null && !reducedMotion()) main.classList.add(navDirection === 'push' ? 'screen-push' : navDirection === 'pop' ? 'screen-pop' : 'screen-fade');
+    contentFadePending = lastScreenKey !== null ? (busy ? 'loading' : 'waiting') : false;
+    lastScreenKey = key; navDirection = 'fade';
+  } else if (contentFadePending) {
+    if (busy) contentFadePending = 'loading';
+    else if (contentFadePending === 'loading') {
+      if (main && !reducedMotion()) main.classList.add('screen-fade');
+      contentFadePending = false;
+    }
+  }
+  if (signedIn && offlineKey && offlineKey === nav.current.key && !busy) {   // 13
+    makeReadOnly(root.querySelector('main'));
+    root.querySelector('#offline-retry')?.addEventListener('click', () => run(reloadCurrent, {retry: true}));
+  }
+  if (busy) return;
+  if (pendingScroll !== null) { const y = pendingScroll; pendingScroll = null; globalThis.scrollTo?.(0, y); }
+  if (focusAfterRender) { const el = root.querySelector(focusAfterRender); focusAfterRender = null; el?.focus?.({preventScroll: false}); return; }
+  const notice = root.querySelector('#notice.is-error');                // F: show the error, never off screen
+  if (notice && (!document.activeElement || document.activeElement === document.body)) { notice.scrollIntoView?.({block: 'center'}); notice.focus?.({preventScroll: true}); }
+}
+
 
 // design_handoff_app_ui_pulse/README.md ("Global changes"): the old text
 // nav + stage-chip row are gone from every screen's own chrome — the
@@ -293,16 +445,20 @@ function render() {
 function renderChrome(current, tabs) {
   const screen = screens[current.key];
   const ctx = buildCtx();
+  // ui-ux 11: a skeleton (brand clay) while a screen's first load runs.
+  const loading = busy && !screenData && !screenBlocked && !screenUnavailable && current.key !== 'dashboard' && !!screen;
   const body = screenBlocked ? blockedScreen(current.key)
     : screenUnavailable ? unavailableScreen(current.key)
+    : loading ? skeleton(current.key)
     : screen ? screen.render(ctx)
     : genericScreen(current.key);
   return `<main class="container ${tabs.length ? 'has-tabbar' : ''}">
       ${renderRehearsal(journey.async_rehearsal, safe, journey.clock)}
       ${journey.accelerated_test?.enabled ? `<aside class="card accelerated-banner"><strong>Accelerated test · shared clock</strong><p>${safe(journey.clock.day)} ${String(journey.clock.hour).padStart(2,'0')}:00 · Week ${safe(journey.clock.week)} · ${journey.accelerated_test.finished?'30-minute run complete': '3 real minutes per checkpoint'}</p><p class="hint">${clockPending?'Your journey has changed. Your unsaved screen is preserved. Save your edits, then refresh.':'Make your own choices at each step. Both partners must respond.'}</p><button id="refresh-clock" class="secondary" type="button">Refresh current step</button></aside>` : ''}
       <div class="toolbar">
-        ${nav.depth>1?'<button id="back" class="text-button">← Back</button>':'<span></span>'}
+        ${nav.depth>1?'<button id="back" type="button" class="text-button" aria-label="Back to the previous screen">← Back</button>':'<span></span>'}
       </div>
+      ${offlineKey===current.key&&!busy?offlineBanner(safe):''}
       ${body}
     </main>
     ${tabs.length ? renderTabBar(current, tabs) : ''}
@@ -318,10 +474,11 @@ function renderAvatarSheet() {
   if (!avatarSheetOpen) return '';
   const extra = secondaryTabs(journey.surfaces);
   return `<div class="p-sheet-backdrop" data-close-avatar></div>
-    <div class="p-sheet" role="dialog" aria-label="Profile and settings">
+    <div class="p-sheet" role="dialog" aria-modal="true" aria-label="Profile and settings">
       <div class="p-sheet-handle" aria-hidden="true"></div>
+      <button type="button" class="p-sheet-close" id="sheet-close" aria-label="Close settings">✕</button>
       <div class="p-sheet-name">${safe(journey.user.display_name || 'Your profile')}</div>
-      <div class="p-sheet-stage">${safe(String(journey.user.journey_state||'').replaceAll('_',' '))}${journey.clock?.week!=null?` · Week ${safe(journey.clock.week)}`:''}</div>
+      <div class="p-sheet-head"><span class="p-sheet-stage">${safe(String(journey.user.journey_state||'').replaceAll('_',' '))}${journey.clock?.week!=null?` · Week ${safe(journey.clock.week)}`:''}</span><button type="button" id="open-settings" class="text-button">All settings ›</button></div>
       ${extra.length ? `<div class="p-sheet-links">${extra.map(t=>`<button type="button" class="p-sheet-link" data-nav="${safe(t.key)}">${safe(t.label)}</button>`).join('')}</div>` : ''}
       ${lockAvailable&&appLock?`<label class="check-row"><input type="checkbox" id="app-lock" ${appLock.isEnabled()?'checked':''}> Lock DhaShu with fingerprint, face or device PIN</label>`:''}
       <button type="button" id="set-member-password" class="secondary">Set / reset login password</button>
@@ -347,25 +504,17 @@ function bindChrome(current) {
     if (!action || busy) return;
     run(async()=>{await session.post(action.path,action.body);await reloadCurrent();});
   });
-  root.querySelector('#refresh-clock')?.addEventListener('click',()=>{
-    if(screenDirty && !window.confirm('Refresh this screen and discard any unsaved edits?')) return;
+  root.querySelector('#refresh-clock')?.addEventListener('click',async()=>{
+    if(screenDirty && !(await confirmAction(PRESETS.refresh))) return;   // ui-ux 8
     run(async()=>{await reloadCurrent();screenDirty=false;clockPending=false;});
   });
   root.querySelector('#back')?.addEventListener('click', goBack);
-  root.querySelector('[data-close-avatar]')?.addEventListener('click', () => { avatarSheetOpen=false; render(); });
-  root.querySelector('#app-lock')?.addEventListener('change', (e) => run(async () => {
-    const on = e.target.checked;
-    message = (await appLock.setEnabled(on)) ? (on ? 'App lock is on.' : 'App lock is off.') : 'App lock was not changed.';
-  }));
-  root.querySelector('#set-member-password')?.addEventListener('click',()=>run(async()=>{
-    const status=await session.get('/api/v1/auth/password/status');
-    if(status.can_set){passwordSetup=true;avatarSheetOpen=false;return;}
-    const result=await session.recoveryCode(status.phone);
-    challenge=result.challenge_id;phone=status.phone;codeLogin=true;authIntent='login';journey=null;profile=null;avatarSheetOpen=false;
-    message='Enter the SMS code to set or reset your password.';
-  }));
+  root.querySelectorAll('[data-close-avatar], #sheet-close').forEach(el=>el.addEventListener('click', () => { avatarSheetOpen=false; render(); }));
+  root.querySelector('#app-lock')?.addEventListener('change', (e) => setAppLock(e.target.checked));
+  root.querySelector('#open-settings')?.addEventListener('click', () => navigateTo('settings'));
+  root.querySelector('#set-member-password')?.addEventListener('click', () => changePassword());
   // feat-delete
-  root.querySelector('#delete-account')?.addEventListener('click',()=>run(async()=>{avatarSheetOpen=false;deleteFlow={...await session.get('/api/v1/account/deletion')};}));
+  root.querySelector('#delete-account')?.addEventListener('click', () => startDeletion());
   root.querySelector('#delete-back')?.addEventListener('click',()=>{deleteFlow=null;render();});
   root.querySelector('#date-prefs-close')?.addEventListener('click',()=>{prefsFlow=null;render();});
   root.querySelector('#date-prefs-form')?.addEventListener('submit',e=>{e.preventDefault();const body=datePrefs.bodyFrom(e.target,prefsFlow);
@@ -377,18 +526,14 @@ function bindChrome(current) {
   }));
   const deleted=async(body)=>{
     try{await accountDeletion.confirm(session,body);}catch(e){deleteFlow={...deleteFlow,_error:e.message};return;}
-    deleteFlow=null;journey=null;profile=null;avatarSheetOpen=false;nav.resetTo('dashboard');
+    deleteFlow=null;journey=null;profile=null;avatarSheetOpen=false;nav.resetTo('dashboard');lastGood.clear();offlineKey=null;
     await session.logout();
     message='Deletion requested. You have been signed out everywhere. Sign in within the grace period to cancel.';
   };
   root.querySelector('#delete-password-form')?.addEventListener('submit',e=>{e.preventDefault();const f=new FormData(e.target);run(()=>deleted({password:String(f.get('password')||'')}));});
   root.querySelector('#delete-code-form')?.addEventListener('submit',e=>{e.preventDefault();const f=new FormData(e.target);run(()=>deleted({challenge_id:deleteFlow.challenge_id,code:String(f.get('code')||'')}));});
   root.querySelector('#delete-cancel')?.addEventListener('click',()=>run(async()=>{await session.post('/api/v1/account/deletion/cancel',{});await load();}));
-  root.querySelector('#logout')?.addEventListener('click',()=>run(async()=>{
-    journey=null;profile=null;challenge=null;phone='';passwordSetup=false;codeLogin=false;signupActive=false;authIntent='login';screenDirty=false;folds=newFolds();weekSummary=null;avatarSheetOpen=false;nav.resetTo('dashboard');
-    const revoked=await session.logout();
-    message=revoked?'You have signed out.':'Signed out on this device. The server could not be reached to revoke the session; it will expire automatically.';
-  }));
+  root.querySelector('#logout')?.addEventListener('click', () => signOut(false));
   root.querySelectorAll('[data-nav]').forEach(btn=>btn.addEventListener('click',()=>navigateTo(btn.dataset.nav)));
   // Dashboard binds off journey/profile, not screenData, so it's always
   // ready. Screens with no journey/status surface of their own (e.g.
@@ -402,12 +547,56 @@ function bindChrome(current) {
   if (!screenBlocked && !screenUnavailable && ready) screen?.bind?.(root, buildCtx());
 }
 
+// ── e2e-flow 8: account actions shared by the sheet and the Settings screen ──
+async function signOut(everywhere) {
+  if (!(await confirmAction(everywhere ? PRESETS.signOutAll : PRESETS.signOut))) return;   // ui-ux 8
+  run(async () => {
+    journey=null;profile=null;challenge=null;phone='';passwordSetup=false;codeLogin=false;signupActive=false;authIntent='login';screenDirty=false;formDirty=false;folds=newFolds();weekSummary=null;avatarSheetOpen=false;nav.resetTo('dashboard');
+    lastGood.clear();offlineKey=null;pendingLink=null;screenData=null;
+    const revoked = await session.logout({everywhere});
+    message = revoked ? (everywhere ? 'You have signed out on all devices.' : 'You have signed out.')
+      : 'Signed out on this device. The server could not be reached to revoke the session; it will expire automatically.';
+  });
+}
+function changePassword() {
+  run(async () => {
+    const status=await session.get('/api/v1/auth/password/status');
+    if(status.can_set){passwordSetup=true;avatarSheetOpen=false;return;}
+    const result=await session.recoveryCode(status.phone);
+    challenge=result.challenge_id;phone=status.phone;codeLogin=true;authIntent='login';journey=null;profile=null;avatarSheetOpen=false;
+    message='Enter the SMS code to set or reset your password.';
+  });
+}
+async function startDeletion() {
+  if(!(await confirmAction(PRESETS.deleteAccount)))return;   // ui-ux 8: asked before the deletion flow opens
+  run(async()=>{avatarSheetOpen=false;deleteFlow={...await session.get('/api/v1/account/deletion')};});
+}
+// e2e-flow 10: explain before asking for biometrics; no fingerprint/face set up -> phone Settings.
+async function setAppLock(on) {
+  if (on && !(await permissions.explainBiometrics())) { render(); return; }
+  run(async () => {
+    const changed = await appLock.setEnabled(on);
+    if (!changed && on) { message = 'App lock was not changed.'; setTimeout(() => permissions.biometricsMissing({openSettings: () => permissions.openAppSettings(AppSettingsPlugin)})); return; }
+    message = changed ? (on ? 'App lock is on.' : 'App lock is off.') : 'App lock was not changed.';
+  });
+}
+function openStore() {
+  const url = (Capacitor.getPlatform() === 'ios' ? appConfig?.store_url_ios : appConfig?.store_url_android) || appConfig?.store_url_android;
+  if (!url) return;
+  import('@capacitor/browser').then(({Browser}) => Browser.open({url})).catch(() => { location.href = url; });
+}
 async function resumeSignup() {
   if(signupActive)return;
   if(authIntent==='signup'||journey.user.signup_version===3&&!journey.user.signup_submitted){
     if(preview||journey.user.journey_state==='onboarding'){signupActive=true;await signup.begin();}
     else {authIntent='login';message='Your account already exists. Your profile is available from Home.';}
   }
+}
+function renderSignupPaused() {
+  return `<main class="container"><section class="card signup-paused"><h1 id="signup-paused-title" tabindex="-1">Your progress is saved</h1>
+    <p>Next time you sign in, you will continue at <strong>${safe(signupPaused)}</strong>.</p>
+    <button type="button" id="signup-resume" class="primary">Continue now</button>
+    <button type="button" id="signup-paused-signout" class="secondary">Sign out for now</button></section></main>`;
 }
 function signin() {
   const passwordLogin=authIntent==='login'&&!codeLogin&&!challenge;
@@ -439,16 +628,26 @@ function genericScreen(key) {
 // stack onto it, exactly like tapping it fresh; a screen reached WITH
 // params (or one that isn't a primary tab at all — calendar, plan, road…)
 // still pushes/pops normally, so "← Back" keeps meaning something there.
-function navigateTo(key, params) {
+// ui-ux 10: ask before leaving typed-but-unsaved edits (a screen's own guard first).
+async function okToLeave() {
+  if (leaveGuard.dirty()) return await leaveGuard.confirmLeave();
+  if (formDirty && !(await confirmAction(PRESETS.discard))) return false;
+  return true;
+}
+async function navigateTo(key, params) {
   if (busy) return;
-  if (!leaveGuard.confirmLeave()) return;   // vis-chem: unsaved changes
+  if (!(await okToLeave())) return;   // vis-chem + ui-ux 10: unsaved changes
   leaveGuard.disarm();
-  screenDirty=false;clockPending=false;
+  screenDirty=false;clockPending=false;formDirty=false;
   if (DASHBOARD_RING_KEYS.includes(key)) { openHomeRing(key); return; }
-  screenData=null; screenBlocked=null; screenUnavailable=false; dashboardStats=null; avatarSheetOpen=false;
-  if (!params && PRIMARY_TAB_KEYS.includes(key)) nav.resetTo(key);
+  screenData=null; screenBlocked=null; screenUnavailable=false; dashboardStats=null; avatarSheetOpen=false; offlineKey=null;
+  scrollMemo.set(nav.depth+':'+nav.current.key, globalThis.scrollY||0);
+  const tab = !params && PRIMARY_TAB_KEYS.includes(key);
+  navDirection = tab ? 'fade' : 'push';
+  if (tab) nav.resetTo(key);
   else nav.push(key, params);
-  run(() => loadScreen(key, params));
+  pendingScroll = tab ? (scrollMemo.get('1:'+key) || 0) : 0;
+  run(() => loadScreen(key, params), {retry:true});
 }
 function openHomeRing(key) {
   screenData=null; screenBlocked=null; screenUnavailable=false; avatarSheetOpen=false;
@@ -466,14 +665,34 @@ async function loadFold(key) {
   catch (e) { f.data = null; f.error = classify(e).message; }
 }
 const loadOpenFolds = () => Promise.all(FOLDS.filter(k=>folds[k].open).map(loadFold));
-function goBack() {
-  if (!leaveGuard.confirmLeave()) return;
-  leaveGuard.disarm();
+async function goBack() {
   if (busy) return;
-  screenData=null; screenBlocked=null; screenUnavailable=false; dashboardStats=null;
-  if (nav.pop()) run(() => loadScreen(nav.current.key, nav.current.params));
+  if (!(await okToLeave())) return;
+  leaveGuard.disarm();
+  formDirty=false;
+  screenData=null; screenBlocked=null; screenUnavailable=false; dashboardStats=null; offlineKey=null;
+  navDirection='pop';
+  if (nav.pop()) {
+    pendingScroll = scrollMemo.get(nav.depth+':'+nav.current.key) || 0;   // F: back keeps the scroll position
+    run(() => loadScreen(nav.current.key, nav.current.params), {retry:true});
+  }
 }
+// ui-ux 13: a load that fails on the network shows the last good copy (memory only),
+// read-only, under the offline banner. Anything else is a real error.
+const cacheKey = (key, params) => key + (params ? ':' + JSON.stringify(params) : '');
 async function loadScreen(key, params) {
+  offlineKey = null;
+  try {
+    await loadScreenFresh(key, params);
+    if (key !== 'dashboard' && screenData) lastGood.remember(cacheKey(key, params), screenData);
+  } catch (e) {
+    const cached = key === 'dashboard' ? journey : lastGood.get(cacheKey(key, params));
+    if (!isOfflineError(e) || !cached) throw e;
+    if (key !== 'dashboard') { screenData = cached; screenBlocked = null; screenUnavailable = false; }
+    offlineKey = key;
+  }
+}
+async function loadScreenFresh(key, params) {
   screenBlocked=null; screenUnavailable=false; screenData=null;
   if (key === 'dashboard') { await load(); return; }
   // A screen reached with its own params (e.g. ceremony, which has no
@@ -492,7 +711,16 @@ async function loadScreen(key, params) {
   if (key === 'week') screenData = await weekScreen.ensurePrepared(session, screenData);
 }
 async function reloadCurrent() {
-  await load();
+  offlineKey = null;
+  try { await load(); }
+  catch (e) {
+    if (!isOfflineError(e) || !journey) throw e;
+    const key = nav.current.key, cached = key === 'dashboard' ? journey : lastGood.get(cacheKey(key, nav.current.params));
+    if (!cached) throw e;
+    if (key !== 'dashboard') screenData = cached;
+    offlineKey = key;
+    return;
+  }
   if (nav.current.key !== 'dashboard') await loadScreen(nav.current.key, nav.current.params);
 }
 async function load() {
@@ -518,20 +746,71 @@ async function load() {
   // week/prepare (only actually opening the Week tab does that).
   try { weekSummary = await session.get('/api/v1/week'); } catch { weekSummary = null; }
 }
-async function run(action) {
-  if(busy)return;busy=true;message='';render();
-  try {await action();}
+// True when the open screen/editor holds a server-confirmed save (screens set _saved
+// only after the server's own read-back matches; see statsFields / chemistry).
+function savedFlag() {
+  return !!(screenData?._saved || dashboardStats?._saved || prefsFlow?._saved || FOLDS.some(k => folds[k]?.data?._saved));
+}
+// e2e-flow 4: the one action an error offers (Retry / Fix it / Go to X / Contact support…).
+function errorAction(action) {
+  const again = retryAction; retryAction = null;
+  if (action === 'retry') { if (again) again(); else run(reloadCurrent, {retry: true}); return; }
+  if (action === 'refresh') { run(reloadCurrent, {retry: true}); return; }
+  if (action === 'support') { location.href = `mailto:${errors.SUPPORT_EMAIL}`; return; }
+  if (action === 'update') { openStore(); return; }
+  if (action === 'back') { message=''; lastError=null; if (nav.depth > 1) goBack(); else render(); return; }
+  if (action === 'signin') { message=''; lastError=null; render(); root.querySelector('#credential')?.focus(); return; }
+  if (action === 'fix') {
+    const field = root.querySelector('[aria-invalid="true"], main form input:not([type=hidden]), main form select');
+    field?.scrollIntoView?.({block: 'center'}); field?.focus?.(); return;
+  }
+  if (action === 'go:prefs') { run(async () => { prefsFlow = {...await session.get('/api/v1/profile/date-preferences')}; }); return; }
+  if (action?.startsWith('go:')) { message=''; lastError=null; navigateTo(action.slice(3)); return; }
+  message=''; lastError=null; render();
+}
+async function run(action, {retry=false}={}) {
+  if(busy)return;busy=true;message='';messageKind='info';retryAction=null;lastError=null;render();
+  const before = {journey, week: weekSummary};
+  const savedBefore = savedFlag();
+  let failed = false;
+  try {
+    await action();
+    formDirty = false;   // the action finished: edits were saved or the screen reloaded from the server
+    // 7 + 16: a screen whose own save was just confirmed by the server ("Saved." by its
+    // button) also gets the short "Saved ✓" toast and a light tap.
+    const savedNow = !savedBefore && savedFlag();
+    if (savedNow && !message) message = 'Saved ✓';
+    const h = savedNow ? 'tap' : forOutcome({message}); if (h) haptics[h]();   // 16
+  }
   catch(e) {
+    failed = true;
     const c = classify(e);
-    message = c.message;
+    lastError = e; errors.report(e);                       // e2e-flow 4/5: catalogue words; code-only to Sentry
+    message = errors.sentence(e); messageKind = 'error';
+    if (retry && c.kind === 'network') retryAction = () => run(action, {retry:true});   // loads only, never a mutation
+    haptics.warning();
     if (datePrefs.isPrompt(e)) {          // client answer 3: ask for them right here, then retry
       try { prefsFlow = {...await session.get('/api/v1/profile/date-preferences'), _prompt: e.message}; message = ''; }
       catch { /* keep the server's message on screen */ }
     }
-    if (c.kind === 'auth') { journey=null;profile=null;signupActive=false;nav.resetTo('dashboard'); }
+    // e2e-flow 12: an expired session goes to sign-in and comes back to the same screen
+    // afterwards (kept in memory only); a locked/revoked account gets its own screen.
+    const blocked = ['account_locked', 'session_revoked'].includes(e?.code);
+    if (c.kind === 'auth' || blocked) {
+      if (journey && !signupActive && nav.current.key !== 'dashboard' && !blocked) pendingLink = {kind:'screen', key:nav.current.key, params:nav.current.params};
+      if (blocked) { accountBlock = e.code; message = ''; lastError = null; }
+      journey=null;profile=null;signupActive=false;avatarSheetOpen=false;nav.resetTo('dashboard');lastGood.clear();offlineKey=null;
+    }
     else if (c.kind === 'conflict') { try { await reloadCurrent(); } catch {} }
   }
-  finally {busy=false;render();}
+  finally {
+    busy=false;
+    // ui-ux 9: a moment only for a change the server has confirmed (never on start-up).
+    const moment = !failed && !booting ? success.detect(before, {journey, week: weekSummary}) : null;
+    if (moment) { successKey = moment; haptics[success.MOMENTS[moment].haptic]?.(); }
+    render();
+    openPendingLink();
+  }
 }
 
 wireKeyboardScroll();
@@ -581,10 +860,84 @@ function onForeground(active){
 }
 document.addEventListener('visibilitychange',()=>{if(!native)onForeground(!document.hidden);});
 if(native) import('@capacitor/app').then(({App})=>App.addListener('appStateChange',({isActive})=>onForeground(isActive)));
-wireHardwareBack(native, nav, () => {
-  if (window.confirm('Exit DhaShu?')) import('@capacitor/app').then(({App})=>App.exitApp());
+// ── ui-ux 5: Android hardware back ──────────────────────────────────────
+// Closes whatever is on top first; on Home (or sign-in) it asks before exiting.
+async function handleBack() {
+  const action = decideBack({
+    confirmOpen: confirmOpen(), cropperOpen: cropper.isOpen(), successOpen: !!(journey && successKey),
+    sheetOpen: avatarSheetOpen, flowOpen: !!(journey && (deleteFlow || prefsFlow)),
+    editorOpen: !!(journey && !signupActive && root.querySelector('#p-close-editor')),
+    otpOpen: !journey && !!challenge,
+    welcomeIndex: !journey && welcomeOpen ? welcomeIndex : 0,
+    signupStep: journey && signupActive ? signup.currentStep() : 0,
+    depth: nav.depth, signedIn: !!journey && !signupActive, currentKey: nav.current.key,
+  });
+  switch (action) {
+    case 'close-confirm': closeConfirm(); return action;
+    case 'close-cropper': cropper.cancel(); return action;
+    case 'close-success': successKey = null; render(); return action;
+    case 'close-sheet': avatarSheetOpen = false; render(); return action;
+    case 'close-flow': deleteFlow = null; prefsFlow = null; render(); return action;
+    case 'close-editor': root.querySelector('#p-close-editor')?.click(); return action;
+    case 'close-otp': challenge = null; message = ''; render(); return action;
+    case 'welcome-prev': welcomeIndex -= 1; render(); return action;
+    case 'signup-prev': (root.querySelector('#signup-reach-back') || root.querySelector('#signup-back'))?.click(); return action;
+    case 'pop': await goBack(); return action;
+    case 'home-tab': await navigateTo('dashboard'); return action;
+    default:
+      if (await confirmAction(PRESETS.exit)) import('@capacitor/app').then(({App}) => App.exitApp()).catch(() => {});
+      return 'exit';
+  }
+}
+if (native) import('@capacitor/app').then(({App}) => App.addListener('backButton', () => { handleBack(); })).catch(() => {});
+
+// ── ui-ux 5 + 14: edge swipe-back on inner screens, pull-to-refresh on Home/Reach/Week ──
+const pullEl = (() => { const host = document.createElement('div'); host.innerHTML = renderPullIndicator(); const el = host.firstElementChild; document.body.appendChild(el); return el; })();
+wireGestures(document, {
+  canSwipeBack: () => !!journey && !busy && !signupActive && !avatarSheetOpen && nav.depth > 1,
+  onSwipeBack: () => { goBack(); },
+  canPull: () => !!journey && !busy && !signupActive && !avatarSheetOpen && !successKey && !deleteFlow && !prefsFlow && ['dashboard', 'reach', 'week'].includes(nav.current.key),
+  onPull: () => run(reloadCurrent, {retry: true}),
+  indicator: (distance, refreshing) => {
+    pullEl.classList.toggle('is-refreshing', refreshing);
+    pullEl.style.opacity = refreshing ? '1' : String(Math.min(1, distance / PULL_PX));
+    pullEl.style.transform = `translateY(${refreshing ? 0 : distance - 40}px) rotate(${distance * 4}deg)`;
+    if (refreshing) setTimeout(() => { pullEl.style.opacity = '0'; pullEl.classList.remove('is-refreshing'); }, 600);
+  },
 });
+
+// ── ui-ux 6: dhashu:// deep links ───────────────────────────────────────
+function openRoute(route) {
+  navigateTo(route.key, route.params);
+}
+function openLink(url) {
+  const route = deepLinks.parse(url);
+  if (!route) return;
+  if (booting) { pendingLink = route; return; }                 // decided once start-up knows who is signed in
+  const what = deepLinks.decide(route, !!journey && !signupActive);
+  if (what === 'open') openRoute(route);
+  else if (what === 'defer') { pendingLink = route; if (journey && signupActive) return; message = 'Sign in to continue.'; messageKind = 'info'; render(); }
+  else if (what === 'signup') { inviteCode = route.code; authIntent = 'signup'; welcomeOpen = false; codeLogin = false; render(); }
+  else if (what === 'already-member') { message = 'You already have an account, so this invite is not needed.'; messageKind = 'info'; render(); }
+}
+function openPendingLink() {
+  if (!pendingLink || busy || booting) return;
+  const route = pendingLink;
+  if (route.kind === 'invite') { pendingLink = null; openLink('dhashu://invite/' + route.code); return; }
+  if (!journey || signupActive) return;                           // still waiting for sign-in
+  pendingLink = null;
+  setTimeout(() => openRoute(route));
+}
+if (native) import('@capacitor/app').then(async ({App}) => {
+  App.addListener('appUrlOpen', ({url}) => openLink(url));
+  try { const launch = await App.getLaunchUrl(); if (launch?.url) openLink(launch.url); } catch { /* no launch link */ }
+}).catch(() => {});
+// Browser preview / dev only: tests and designers can fire a link without a phone.
+if (preview || import.meta.env.DEV) window.addEventListener('dhashu:link', (e) => openLink(e.detail));
+if (preview || import.meta.env.DEV) window.__dhashuBack = handleBack;
+
 render();
+hideNativeSplash();   // ui-ux 1: the in-app splash is on screen now
 // mon-sentry: crash reporting only when the build sets VITE_SENTRY_DSN (no-op otherwise).
 if(import.meta.env.VITE_SENTRY_DSN)startMonitoring().catch(()=>{});
 // Emulator dev build only (see devLogin.js); removed from all other builds.
@@ -593,9 +946,32 @@ async function loadDevUsers(){
   try{devPicker={users:await devLogin.loadUsers(session),error:''};}
   catch(e){devPicker={users:null,error:(e?.message||'Local users unavailable.')+' Is the backend running with DHASHU_LOCAL_HARNESS=1?'};}
 }
-run(async()=>{if(import.meta.env.MODE==='emulator'){devLogin=await import('./devLogin.js');devLogin.enableHarnessSession(session);}
+// ui-ux 1: start-up. The splash stays until the saved session is checked and the first
+// load has finished. Sign-in appears only after a real refusal; a bad network keeps the
+// saved login and shows "Can't reach DhaShu" with Retry instead.
+async function boot(){
+  booting=true;bootError='';busy=true;message='';render();
   let restored=false;
-  try{restored=await session.restore();}
-  catch(e){if(import.meta.env.MODE!=='emulator')throw e;}  // emulator: a stale local token just shows the picker
-  if(import.meta.env.MODE==='emulator'&&!restored)await loadDevUsers();
-  if(restored){await load();if(!preview&&!localProxy&&import.meta.env.MODE!=='emulator'){const status=await session.get('/api/v1/auth/password/status');if(!status.password_set){if(status.can_set)passwordSetup=true;else{phone=status.phone;codeLogin=true;journey=null;profile=null;message='Set your login password: request a fresh code once.';}return;}}if(!signupActive&&profile?.stats?.signup_version===3&&!profile.stats.signup_submitted){await signup.begin();signupActive=true;}}});
+  // e2e-flow 11/15: the installed version (native app info) and the public minimum version.
+  const versionChecked=(async()=>{
+    appInfo=await versionCheck.installedVersion({native,getInfo:native?async()=>(await import('@capacitor/app')).App.getInfo():null,fallback:appInfo});
+    const result=await versionCheck.check({session,current:appInfo.version});
+    appConfig=result.config;updateRequired=result.update;
+  })().catch(()=>{});
+  try{
+    await versionChecked;
+    if(updateRequired)return;
+    if(import.meta.env.MODE==='emulator'){devLogin=await import('./devLogin.js');devLogin.enableHarnessSession(session);}
+    try{restored=await session.restore();}
+    catch(e){if(import.meta.env.MODE!=='emulator')throw e;}  // emulator: a stale local token just shows the picker
+    if(import.meta.env.MODE==='emulator'&&!restored)await loadDevUsers();
+    if(restored){await load();if(!preview&&!localProxy&&import.meta.env.MODE!=='emulator'){const status=await session.get('/api/v1/auth/password/status');if(!status.password_set){if(status.can_set)passwordSetup=true;else{phone=status.phone;codeLogin=true;journey=null;profile=null;message='Set your login password: request a fresh code once.';}return;}}if(!signupActive&&profile?.stats?.signup_version===3&&!profile.stats.signup_submitted){await signup.begin();signupActive=true;}}
+  }catch(e){
+    const c=classify(e);
+    if(c.kind!=='auth'&&isOfflineError(e)&&(restored||session.tokens)){journey=null;profile=null;bootError=c.message;}   // still signed in
+    else{if(c.kind==='auth'){journey=null;profile=null;signupActive=false;}message=c.message;messageKind='error';}
+  }finally{
+    booting=false;busy=false;render();openPendingLink();
+  }
+}
+boot();

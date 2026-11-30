@@ -9,6 +9,8 @@ export function previewTransport() {
   const workCategories=['Salaried','Self-employed','Freelancer','Business owner','Other'];
   let workPreferences={categories:[],include_undisclosed:true,verified_only:false,max_age_days:0};
   let workIgnored=false;
+  let exitState=null;
+  let notificationPrefs={matches:true,dates:true,partner:true,verification:true,news:false}, reportsSent=0;
 
   let reach = {
     counts: { mutual_open: 1, fits_user_filters: 6, no_realistic_matches: false },
@@ -317,9 +319,11 @@ export function previewTransport() {
     if(path==='/api/v1/signup/state'||path==='/api/v1/signup/state/lite')return ok({modern:false,version:3,next_step:0});
     if(path.startsWith('/api/v1/catalog/')){   // perf-static: public lists, ETag-revalidated like the server
       const lists={'signup-options':{cities:[{code:'BLR',name:'Bangalore',aliases:['Bengaluru'],enabled:true}],fields:{},ranges:{height_cm:[140,210]},neighbourhoods_by_city:{},health:{}},
-        'profile-choices':{chemistry_buckets:[],activity_options:[],min_activities:4},'booking-markets':{enabled:false,markets:[]}};
+        'profile-choices':{chemistry_buckets:[],activity_options:[],min_activities:4},'booking-markets':{enabled:false,markets:[]},
+        // e2e-flow 11/8: public app config (globalThis.__previewMinVersion lets tests force an update)
+        'app-config':{min_version:globalThis.__previewMinVersion||null,latest_version:null,store_url_android:'https://play.google.com/store/apps/details?id=com.dhashu.app',store_url_ios:null,privacy_url:null,terms_url:null,support_email:'hello@dhashu.com',delete_account_url:'/delete-account'}};
       const name=path.slice('/api/v1/catalog/'.length);if(!lists[name])return err('Unknown list.',404);
-      const etag='"preview-'+name+'-1"';
+      const etag='"preview-'+name+'-1'+(name==='app-config'?'-'+(globalThis.__previewMinVersion||''):'')+'"';
       if(extra?.['If-None-Match']===etag)return {status:304,data:null,headers:{ETag:etag}};
       return {...ok(lists[name]),headers:{ETag:etag}};
     }
@@ -336,14 +340,35 @@ export function previewTransport() {
     // Refresh-token rotation, like the server: a signed-in preview member gets new tokens.
     if (path.endsWith('/auth/refresh')) return active ? ok({access_token:'preview-access',refresh_token:'preview-refresh',expires_in:900}) : {status:401,data:{data:null,error:{code:'authentication_required',message:'Sign in to continue.'}}};
     if (path.endsWith('/auth/verify')) {
-      if (body.code !== '123456') return {status:401,data:{error:{message:'Preview code is 123456.'},data:null}};
+      if (body.code !== '123456') return {status:401,data:{error:{code:'invalid_code',message:'Preview code is 123456.'},data:null}};   // same code as the real server (auth.py)
       active=true;
       return ok({access_token:'preview-access',refresh_token:'preview-refresh',expires_in:900});
     }
     if(path.endsWith('/auth/password/login')){active=true;return ok({access_token:'preview-access',refresh_token:'preview-refresh',expires_in:900});}
     if(path.endsWith('/auth/password/status'))return ok({password_set:true,can_set:true,phone:'+15550001111'});
     if(path.endsWith('/auth/password/set'))return ok({access_token:'preview-access',refresh_token:'preview-refresh',expires_in:900});
-    if (path.endsWith('/auth/logout')) { active=false; return ok({logged_out:true}); }
+    // e2e-flow A.3: relationship exit (same shapes and order rules as relationship_service.py).
+    if (active && path.includes('/exits')) {
+      const now = Math.floor(Date.now() / 1000);
+      if (method === 'POST' && path.endsWith('/exits')) exitState = exitState || {id: 'couple-preview:exit', status: 'interview', stage_at_exit: body?.stage || 'relationship', cooloff_ends: null, my_feedback: null, my_interview_complete: false, my_reentry_complete: false};
+      else if (!exitState) return err('Exit not found.', 404);
+      else if (path.endsWith('/interview')) exitState = {...exitState, my_interview_complete: true, status: 'feedback', cooloff_ends: now + 30 * 86400};
+      else if (path.endsWith('/feedback')) { if (!exitState.my_interview_complete) return {status: 409, data: {data: null, error: {code: 'exit_state', message: 'Both interview acknowledgements are required first.'}}}; exitState = {...exitState, my_feedback: body?.declined ? '' : String(body?.text || '')}; }
+      else if (path.endsWith('/reentry')) return {status: 409, data: {data: null, error: {code: 'cooloff_active', message: 'Wait until the recorded cool-off ends.'}}};
+      return ok(exitState);
+    }
+    if (path.endsWith('/auth/logout') || path.endsWith('/auth/logout-all')) { active=false; return ok({logged_out:true}); }
+    // e2e-flow 8/16: notification choices and problem reports (server-confirmed shapes).
+    if (active && path.endsWith('/settings/notifications')) {
+      if (method === 'PUT') notificationPrefs = {...notificationPrefs, ...(body?.preferences || {})};
+      return ok({preferences: notificationPrefs, push_enabled: false});
+    }
+    if (active && path.endsWith('/support/reports') && method === 'POST') {
+      if (String(body?.message || '').trim().length < 10) return err('Tell us a little more (at least 10 characters).', 400);
+      reportsSent += 1;
+      if (reportsSent > 5) return {status: 429, data: {data: null, error: {code: 'rate_limited', message: 'Please wait 60 minutes before sending another report.'}}};
+      return ok({received: true, id: 'preview-report-' + reportsSent});
+    }
     if (active && path.endsWith('/account/deletion/code')) return ok({challenge_id:'local-delete'});
     if (active && path.endsWith('/account/deletion/cancel')) { deletionDue=null; return ok({scheduled:false,due_at:null,grace_days:30}); }
     if (active && path.endsWith('/account/deletion') && method === 'GET') return ok({scheduled:!!deletionDue,due_at:deletionDue,grace_days:30});

@@ -63,8 +63,10 @@ test('phone layout, wrong code, dashboard, and sign out without external calls',
   await openAvatarSheet(page);
   await expect(page.getByRole('button',{name:'Sign out'})).toBeEnabled();
   await page.getByRole('button',{name:'Sign out'}).click();
+  await page.getByRole('alertdialog').getByRole('button',{name:'Sign out'}).click();   // ui-ux 8: confirm sheet
   await expect(page.getByLabel('Phone number')).toBeVisible();
-  expect(await page.evaluate(()=>localStorage.length)).toBe(0);
+  // Nothing about the member on the device: only the non-personal welcome-seen flag (ui-ux 2).
+  expect(await page.evaluate(()=>Object.keys(localStorage).filter(k=>k!=='dhashu.welcomeSeen'))).toEqual([]);
   expect(errors).toEqual([]);expect(external).toEqual([]);
 });
 
@@ -130,6 +132,7 @@ test('mutual interest locks in and REACH disappears from the tab bar live, not j
   await expect(candidate.getByRole('button',{name:'Like'})).toBeVisible();
 
   await page.getByRole('button',{name:'Like'}).click();
+  await page.getByRole('button',{name:'Plan your date'}).click();   // ui-ux 9: the lock-in moment
   await expect(page.getByText('WEEK · LOCKED IN')).toBeVisible();
   await expect(page.getByText('Status')).toBeVisible();
   // The tab bar re-renders from the freshly refetched journey/status —
@@ -148,6 +151,7 @@ test('full date pipeline: calendar overlap, plan, order-enforced ceremony, and t
   await tabbar(page).getByRole('button',{name:'Week'}).click();
   await eventCard(page,'Match 1').click();
   await page.getByRole('button',{name:'Like'}).click();
+  await page.getByRole('button',{name:'Plan your date'}).click();   // ui-ux 9: the lock-in moment
   await page.getByRole('button',{name:'Confirm Date'}).click();
 
   // Submit availability that overlaps the fixture's own match availability,
@@ -211,6 +215,7 @@ test('Week: the fixed weekend meal-slot template never reads as real bookings �
   await tabbar(page).getByRole('button',{name:'Week'}).click();
   await eventCard(page,'Match 1').click();
   await page.getByRole('button',{name:'Like'}).click();
+  await page.getByRole('button',{name:'Plan your date'}).click();   // ui-ux 9: the lock-in moment
 
   // Before any date is confirmed, Friday/Saturday/Sunday show none of the
   // template's Breakfast/Lunch/Coffee/Dinner slots — nothing to see yet.
@@ -502,6 +507,7 @@ test('ROAD: reachable at Relationship entry (now behind the avatar sheet), routi
   await tabbar(page).getByRole('button',{name:'Week'}).click();
   await eventCard(page,'Match 1').click();
   await page.getByRole('button',{name:'Like'}).click();
+  await page.getByRole('button',{name:'Plan your date'}).click();   // ui-ux 9: the lock-in moment
   await page.getByRole('button',{name:'Confirm Date'}).click();
   await page.getByLabel('Fri Dinner').check();
   await page.getByLabel('Sat Dinner').check();
@@ -532,6 +538,11 @@ test('ROAD: reachable at Relationship entry (now behind the avatar sheet), routi
   await openAvatarSheet(page);
   await expect(page.getByRole('button',{name:'Relationship',exact:true})).toBeVisible();
   await page.getByRole('button',{name:'Relationship',exact:true}).click();
+  await expect(page.getByRole('heading',{name:'Stage: relationship'})).toBeVisible();
+  // e2e-flow A.3 (added): the relationship can be ended from the app, and the screen can be left.
+  await page.getByRole('button',{name:'End the relationship'}).click();
+  await expect(page.getByRole('heading',{name:'End the relationship'})).toBeVisible();
+  await page.getByRole('button',{name:'Back to the previous screen'}).click();
   await expect(page.getByRole('heading',{name:'Stage: relationship'})).toBeVisible();
 
   await page.getByRole('button',{name:'Open ROAD'}).click();

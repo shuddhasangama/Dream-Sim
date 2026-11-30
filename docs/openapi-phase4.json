@@ -16367,7 +16367,7 @@
     "/catalog/{name}": {
       "get": {
         "operationId": "getCatalog",
-        "summary": "Public shared lists (signup-options, profile-choices, booking-markets). No member data. ETag + Cache-Control: public, max-age=300, must-revalidate; If-None-Match answers an empty 304.",
+        "summary": "Public shared lists (signup-options, profile-choices, booking-markets). No member data. ETag + Cache-Control: public, max-age=300, must-revalidate; If-None-Match answers an empty 304. Also app-config: minimum app version (off when unset), store and policy links.",
         "security": [],
         "parameters": [
           {
@@ -16597,6 +16597,191 @@
           },
           "429": {
             "description": "Too many attempts.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/settings/notifications": {
+      "get": {
+        "operationId": "getSettingsNotifications",
+        "summary": "Signed in: the member's notification choices (defaults: all on except news) and whether push delivery is enabled (off until Firebase is set up).",
+        "responses": {
+          "200": {
+            "description": "{preferences, push_enabled} in the data/error envelope."
+          },
+          "401": {
+            "description": "Authentication required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "putSettingsNotifications",
+        "summary": "Signed in: save notification choices (only the listed kinds, booleans). Returns the stored copy so the app can confirm the save.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "preferences": {
+                    "type": "object",
+                    "properties": {
+                      "matches": {
+                        "type": "boolean"
+                      },
+                      "dates": {
+                        "type": "boolean"
+                      },
+                      "partner": {
+                        "type": "boolean"
+                      },
+                      "verification": {
+                        "type": "boolean"
+                      },
+                      "news": {
+                        "type": "boolean"
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "preferences"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "{preferences, push_enabled} in the data/error envelope."
+          },
+          "400": {
+            "description": "Invalid choices.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Use application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/support/reports": {
+      "post": {
+        "operationId": "postSupportReports",
+        "summary": "Signed in, rate limited (5 accepted reports a day per member, 20 attempts an hour per device): \"Report a problem\". A typed message only; no screenshots or logs. Listed for the owner in the admin dashboard.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "category": {
+                    "type": "string",
+                    "enum": [
+                      "bug",
+                      "display",
+                      "account",
+                      "payment",
+                      "safety",
+                      "other"
+                    ]
+                  },
+                  "message": {
+                    "type": "string",
+                    "minLength": 10,
+                    "maxLength": 1000
+                  },
+                  "app_version": {
+                    "type": "string",
+                    "maxLength": 20
+                  }
+                },
+                "required": [
+                  "category",
+                  "message"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "{received, id} in the data/error envelope."
+          },
+          "400": {
+            "description": "validation_error with a plain reason.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Use application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "rate_limited, with the wait time.",
             "content": {
               "application/json": {
                 "schema": {
