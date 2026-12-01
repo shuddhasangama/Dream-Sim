@@ -30,6 +30,7 @@ from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
 from flask import abort, current_app, g, jsonify, request
+from paging import page_number
 
 FLAG = 'DHASHU_LOCAL_HARNESS'
 SESSION_PREFIX = 'harness_'
@@ -169,9 +170,17 @@ def register(app, get_db) -> bool:
         _require()
         # Seeded/synthetic profiles only (generate_users.py u_*, fixed test pairs test_*);
         # any other local User row is never offered by the picker.
-        rows = sessions.sql(get_db(), 'SELECT id, journey_state FROM "User" ORDER BY id').fetchall()
-        seeded = [row for row in rows if SEEDED_USER_ID.fullmatch(row['id'])][:200]
-        return jsonify(users=[{'user_id': row['id'], 'journey_state': row['journey_state']} for row in seeded])
+        raw_page = request.args.get('page', '1')
+        try:
+            page = page_number(raw_page)
+        except ValueError:
+            return failure('page must be between 1 and 10000.', 400, 'validation_error')
+        rows = sessions.sql(get_db(), '''SELECT id, journey_state FROM "User"
+            WHERE substr(id,1,2)='u_' OR substr(id,1,5)='test_'
+            ORDER BY id LIMIT ? OFFSET ?''', (101, (page-1)*100)).fetchall()
+        seeded = [row for row in rows[:100] if SEEDED_USER_ID.fullmatch(row['id'])]
+        return jsonify(users=[{'user_id': row['id'], 'journey_state': row['journey_state']} for row in seeded],
+                       page=page, has_more=len(rows)>100)
 
     @app.post('/api/v1/dev/login-as')
     def local_harness_login_as():

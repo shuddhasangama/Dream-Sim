@@ -52,6 +52,58 @@ class AdminDashboardTests(unittest.TestCase):
  def test_no_auth_no_data_and_cross_origin_login_rejected(self):
   r=self.client.get('/api/reports/users');self.assertEqual(r.status_code,401);self.assertNotIn('9000000001',r.text)
   r=self.client.post('/api/login',json={},headers={'Origin':'https://foreign.example'});self.assertEqual(r.status_code,403)
+ def test_activity_report_pages_and_rejects_invalid_page(self):
+  self.assertEqual(self.client.get('/api/reports/activities').status_code,401)
+  for index in range(52):
+   db.insert_row(self.conn,'ActivitySuggestion',{'id':f'suggestion-{index:02d}',
+       'name':f'Activity {index}','state':'pending','updated_at':index})
+  self.login()
+  first=self.client.get('/api/reports/activities')
+  second=self.client.get('/api/reports/activities?page=2')
+  self.assertEqual(first.status_code,200)
+  self.assertEqual(len(first.get_json()['suggestions']),50)
+  self.assertTrue(first.get_json()['has_more'])
+  self.assertEqual(len(second.get_json()['suggestions']),2)
+  self.assertFalse(second.get_json()['has_more'])
+  self.assertFalse({item['id'] for item in first.get_json()['suggestions']} &
+                   {item['id'] for item in second.get_json()['suggestions']})
+  for page in ('0','-1','10001','1 OR 1=1'):
+   self.assertEqual(self.client.get('/api/reports/activities?page='+page).status_code,400)
+ def test_marketing_cities_page_without_repeating_groups(self):
+  for index in range(52):
+   uid=f'city-user-{index:02d}'
+   db.insert_row(self.conn,'User',{'id':uid,'journey_state':'onboarding',
+       'stats_json':json.dumps({'city':f'City {index:02d}'})})
+   db.insert_row(self.conn,'Account',{'id':'account-'+uid,'user_id':uid,
+       'auth_enabled':1,'created_at':'test'})
+  self.login()
+  first=self.client.get('/api/reports/marketing')
+  second=self.client.get('/api/reports/marketing?page=2')
+  self.assertEqual(first.status_code,200)
+  self.assertEqual(len(first.get_json()['cities']),50)
+  self.assertTrue(first.get_json()['has_more'])
+  self.assertEqual(len(second.get_json()['cities']),3)
+  self.assertFalse(second.get_json()['has_more'])
+  self.assertFalse({row['city'] for row in first.get_json()['cities']} &
+                   {row['city'] for row in second.get_json()['cities']})
+ def test_pending_deletions_page_and_owner_only(self):
+  self.assertEqual(self.client.get('/api/reports/deletions').status_code,401)
+  for index in range(51):
+   uid=f'deletion-user-{index:02d}'
+   db.insert_row(self.conn,'User',{'id':uid,'journey_state':'onboarding'})
+   db.insert_row(self.conn,'Account',{'id':'account-'+uid,'user_id':uid,
+       'auth_enabled':1,'created_at':'test','deletion_due_at':index+1,
+       'deletion_requested_at':index+1})
+  self.login()
+  first=self.client.get('/api/reports/deletions')
+  second=self.client.get('/api/reports/deletions?page=2')
+  self.assertEqual(len(first.get_json()['rows']),50)
+  self.assertTrue(first.get_json()['has_more'])
+  self.assertEqual(len(second.get_json()['rows']),1)
+  self.assertFalse(second.get_json()['has_more'])
+  self.assertEqual(self.client.get('/api/reports/deletions?page=-1').status_code,400)
+  self.conn.execute('UPDATE "AdminIdentity" SET role=?',('support',));self.conn.commit()
+  self.assertEqual(self.client.get('/api/reports/deletions').status_code,403)
  def test_owner_reports_mask_sensitive_fields_and_seed_counts(self):
   self.assertEqual(self.login().status_code,200)
   for name in ('overview','users','sessions','checks','marketing','audit'):

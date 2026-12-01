@@ -58,6 +58,7 @@ import next_level
 import onboarding
 import outcomes
 import payments
+from paging import page_number
 import progress
 import stats_edit
 import signup_verification
@@ -884,12 +885,18 @@ def add_exception(couple_id: str, owner_id: str, exc_type: str, title: str, star
 
 @app.route("/pool")
 def picker():
-    pool = load_pool()
-    users = sorted(
-        (with_view_fields(u) for u in pool),
-        key=lambda u: u["user_id"],
-    )
-    return render_template("picker.html", users=users)
+    import match_checks
+    raw_page = request.args.get("page", "1")
+    try:
+        page = page_number(raw_page)
+    except ValueError:
+        abort(400)
+    result = db.fetch_page(get_db(), "User", page=page, page_size=50,
+                           order_by=("id",))
+    users = [with_view_fields(u) for u in match_checks.attach(get_db(),
+             [from_user_row(row) for row in result["rows"]])]
+    return render_template("picker.html", users=users, page=result["page"],
+                           has_more=result["has_more"])
 
 
 @app.route("/login/<user_id>", methods=["POST"])
@@ -4621,18 +4628,30 @@ def admin_errors():
     useless on its own unless the code on it leads somewhere."""
     conn = get_db()
     reference = (request.args.get("ref") or "").strip().upper()
+    raw_page = request.args.get("page", "1")
+    try:
+        page = page_number(raw_page)
+    except ValueError:
+        abort(400)
+    if len(reference) > 120:
+        abort(400)
+    filters = {"reference": reference} if reference else {}
+    result = db.fetch_page(conn, "ErrorReport", page=page, page_size=100,
+                           order_by=("occurred_at", "id"), descending=True, **filters)
+    rows = result["rows"]
+    placeholder = db._placeholder(conn)
+    count_sql = 'SELECT COUNT(*) FROM "ErrorReport"'
     if reference:
-        rows = [dict(r) for r in db.fetch_all(conn, "ErrorReport", reference=reference)]
-    else:
-        rows = [dict(r) for r in db.fetch_all(conn, "ErrorReport")]
-    rows.sort(key=lambda r: r.get("occurred_at") or "", reverse=True)
+        count_sql += f" WHERE reference = {placeholder}"
+    total = next(iter(db._row_to_dict(
+        db._execute(conn, count_sql, (reference,) if reference else ()).fetchone()).values()))
     for row in rows:
         try:
             row["context"] = json.loads(row.get("context_json") or "{}")
         except (ValueError, TypeError):
             row["context"] = {}
-    return render_template("admin_errors.html", rows=rows[:100],
-                           reference=reference, total=len(rows))
+    return render_template("admin_errors.html", rows=rows, reference=reference,
+                           total=total, page=page, has_more=result["has_more"])
 
 
 @app.route("/admin/pairs")

@@ -41,11 +41,17 @@ export class Session {
   async raw(path, method = 'GET', body, token) {
     // IDs contain ':' and '|'; screens may percent-encode those characters.
     // Keep requests within the API namespace, excluding traversal and URL syntax.
+    if (typeof path !== 'string') throw new ApiError('Invalid API path.');
+    const [pathname, query] = path.split('?');
+    const pagingQuery = (/^\/api\/v1\/[a-z]+\/users$/.test(pathname) && /^page=[0-9]+$/.test(query||''))
+      || (pathname === '/api/v1/discovery' && /^(?:passed_page|proposals_page)=[0-9]+(?:&(?:passed_page|proposals_page)=[0-9]+)*$/.test(query||''));
+    if (query !== undefined && (method !== 'GET' || !pagingQuery))
+      throw new ApiError('Invalid API path.');
     let decoded;
-    try { decoded = decodeURIComponent(path); } catch { throw new ApiError('Invalid API path.'); }
-    if (typeof path !== 'string' || !/^\/api\/v1\/[a-zA-Z0-9/_:|%-]+$/.test(path)
+    try { decoded = decodeURIComponent(pathname); } catch { throw new ApiError('Invalid API path.'); }
+    if (!/^\/api\/v1\/[a-zA-Z0-9/_:|%-]+$/.test(pathname)
         || !/^\/api\/v1\/[a-zA-Z0-9/_:|-]+$/.test(decoded)
-        || /%2f/i.test(path)) throw new ApiError('Invalid API path.');
+        || /%2f/i.test(pathname)) throw new ApiError('Invalid API path.');
     let response;
     try { response = await this.send(path, method, body, token); }
     catch { throw new ApiError('Connection unavailable. Check your internet and try again.'); }

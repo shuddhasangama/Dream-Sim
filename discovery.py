@@ -13,6 +13,7 @@ import db
 import auth_sessions
 import launch_cities
 import matching
+from paging import page_number
 import match_checks
 import onboarding
 import week_service
@@ -141,23 +142,33 @@ def preview(user):
         pillars=[v['key'] for v in user.get('visions',[])])
 
 
-def snapshot(conn, uid, cycle):
+def snapshot(conn, uid, cycle, passed_page=1, proposals_page=1):
+    passed_result = db.fetch_page(conn, 'DiscoveryDecision', page=passed_page, page_size=20,
+        order_by=('candidate_id', 'id'), user_id=uid, action='pass')
+    if type(proposals_page) is not int or not 1 <= proposals_page <= 10000:
+        raise ValueError('proposals_page must be between 1 and 10000')
     user = member(conn,uid)
     status = market(conn,user.get('city'))
     profiles = []
     if complete(user) and status['discovery'] and not unavailable(conn,uid,cycle):
-        for row in db.fetch_all(conn,'DiscoveryExposure',user_id=uid,day=day()):
+        for row in db.fetch_page(conn,'DiscoveryExposure',page_size=QUOTA,
+                                 order_by=('created_at','id'),user_id=uid,day=day())['rows']:
             other=member(conn,row['candidate_id'])
             if compatible(conn,user,other,cycle):
                 pick=decision(conn,uid,other['user_id'])
                 profiles.append({**preview(other),'action':pick['action'] if pick else 'none'})
     proposals=[]
-    for row in db.fetch_all(conn,'DiscoveryProposal',state='proposed'):
-        if uid in (row['user_a'],row['user_b']) and row['cycle']==cycle and row['expires_at']>time.time():
-            other=row['user_b'] if uid==row['user_a'] else row['user_a']
-            if compatible(conn,user,member(conn,other),cycle):
-                proposals.append(dict(id=row['id'],profile=preview(member(conn,other)),expires_at=row['expires_at'],
-                    confirmed=bool(row['confirm_a'] if uid==row['user_a'] else row['confirm_b'])))
+    p = db._placeholder(conn)
+    proposal_sql = (f'SELECT * FROM "DiscoveryProposal" WHERE state={p} AND cycle={p} '
+                    f'AND expires_at>{p} AND (user_a={p} OR user_b={p}) '
+                    f'ORDER BY created_at DESC,id DESC LIMIT {p} OFFSET {p}')
+    proposal_rows = [db._row_to_dict(row) for row in db._execute(conn, proposal_sql,
+        ('proposed', cycle, time.time(), uid, uid, 21, (proposals_page - 1) * 20)).fetchall()]
+    for row in proposal_rows[:20]:
+        other=row['user_b'] if uid==row['user_a'] else row['user_a']
+        if compatible(conn,user,member(conn,other),cycle):
+            proposals.append(dict(id=row['id'],profile=preview(member(conn,other)),expires_at=row['expires_at'],
+                confirmed=bool(row['confirm_a'] if uid==row['user_a'] else row['confirm_b'])))
     code='signup_incomplete' if not complete(user) else 'city_waitlist' if not status['discovery'] else 'allocated' if unavailable(conn,uid,cycle) else 'city_not_ready' if not status['ready'] else 'verification_pending' if user['bgv_status']!='verified' else 'ready'
     messages={'signup_incomplete':'Complete Vision, age, gender, city and Chemistry to explore.',
         'city_waitlist':'Your city is on the waitlist. We will open discovery when it is ready.',
@@ -165,8 +176,10 @@ def snapshot(conn, uid, cycle):
         'city_not_ready':'Explore now. Local verification, payments, restaurant and support readiness must be confirmed before dates open.',
         'verification_pending':'You can explore verified and unverified profiles. Complete verification to express interest and arrange dates.',
         'ready':'Up to two profiles each day. Only mutual interest followed by both confirmations creates a pairing.'}
-    passed=sorted({r['candidate_id'] for r in db.fetch_all(conn,'DiscoveryDecision',user_id=uid,action='pass')})
+    passed=[r['candidate_id'] for r in passed_result['rows']]
     return dict(mode='discovery', passed=passed, profiles=profiles, proposals=proposals, status=code,message=messages[code],
+        passed_page=passed_page, passed_has_more=passed_result['has_more'],
+        proposals_page=proposals_page, proposals_has_more=len(proposal_rows)>20,
         empty_message='No mutual match this time. We will check again when new compatible people become available.',
         cycle=cycle,quota=QUOTA,reset_timezone='Asia/Kolkata',date_ready=status['ready'] and user['bgv_status']=='verified',
         prepare_request={'path':'/api/v1/discovery/prepare','body':{}} if code not in ('signup_incomplete','city_waitlist','allocated') else None)
@@ -267,14 +280,21 @@ def confirm(conn, uid, proposal_id, clock):
 
 
 def register(api, get_db, get_clock):
-    from flask import g,jsonify
+    from flask import g,jsonify,request
     from api_contract import json_object
     def ready():
         if not enabled():raise ApiError('not_available','Daily discovery is not enabled.',404)
         return g.api_user['user_id']
     @api.get('/discovery')
     def read_discovery():
-        return jsonify(snapshot(get_db(),ready(),cycle_for(get_clock())))
+        def page_arg(name):
+            value=request.args.get(name,'1')
+            try:
+                return page_number(value)
+            except ValueError:
+                raise ApiError('validation_error',name+' must be between 1 and 10000.',400)
+        return jsonify(snapshot(get_db(),ready(),cycle_for(get_clock()),
+            passed_page=page_arg('passed_page'),proposals_page=page_arg('proposals_page')))
     @api.post('/discovery/prepare')
     def prepare_discovery():
         json_object()
