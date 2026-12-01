@@ -10,10 +10,17 @@ async function preview(page,data=fixture){
 }
 test('compact verification fits a narrow screen and keeps private address collapsed',async({page})=>{
  await preview(page);
+ // ci-fix (B1/B2 replaced the labels): 7 checklist rows (Name, Age, Document address, Employment,
+ // Criminal court, FIR, Identity / live face) under the new 5-step stepper.
  await expect(page.locator('.bgv-row')).toHaveCount(7);
+ await expect(page.locator('.verify-steps > li')).toHaveCount(5);
  await expect(page.getByText('SYNTHETIC DOCUMENT ADDRESS')).not.toBeVisible();
- await expect(page.getByText('Review age',{exact:true})).toBeVisible();
- await expect(page.getByText('Setup needed',{exact:true})).toBeVisible();
+ const row=label=>page.locator('.bgv-row').filter({has:page.locator('.bgv-label',{hasText:new RegExp('^'+label+'$')})});
+ // was 'Review age': the age difference now shows Needs attention with a plain sentence.
+ await expect(row('Age').locator('.bgv-badge')).toHaveText('Needs attention ⚠');
+ await expect(row('Age')).toContainText('Your profile age is different.');
+ // was 'Setup needed': the live face step not started yet is now To do.
+ await expect(row('Identity / live face').locator('.bgv-badge')).toHaveText('To do');
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  await page.screenshot({path:'../outputs/bgv-compact-preview.png',fullPage:true});
  await page.getByText('View document details',{exact:true}).click();
@@ -30,8 +37,15 @@ test('legacy Aadhaar identity asks for screening consent without manual PAN entr
 
 test('exact checks and source employment history have distinct outcomes',async({page})=>{
  await preview(page,{...fixture,results:[{operation:'current_employer',environment:'preproduction',state:'history_available',message:'Last recorded employer: Synthetic Ltd (20 May 2021 to 23 May 2022; 1 year, 3 days). This historical record does not establish your current employment status.'},{operation:'individual_result',environment:'preproduction',state:'verified',message:'Verified: completed exact search returned zero cases.'},{operation:'fir_result',environment:'preproduction',state:'needs_review',message:'Exact search returned 2 case candidate(s). Review is required before this check can be verified.'}]});
- await expect(page.getByText('History found',{exact:true})).toBeVisible();
- await expect(page.getByText('Verified',{exact:true})).toBeVisible();
+ // ci-fix (B2 replaced the labels): the three outcomes stay visibly distinct.
+ const row=label=>page.locator('.bgv-row').filter({has:page.locator('.bgv-label',{hasText:new RegExp('^'+label+'$')})});
+ // was 'History found': the earlier employment record has its own sentence (and is not Done).
+ await expect(row('Employment record')).toContainText('We found an earlier employment record.');
+ await expect(row('Employment record').locator('.bgv-badge')).toHaveText('In progress ⏳');
+ // was 'Verified': the exact zero-result search shows Done.
+ await expect(row('Criminal court').locator('.bgv-badge')).toHaveText('Done ✓');
+ // the result held for review shows Needs attention.
+ await expect(row('FIR check').locator('.bgv-badge')).toHaveText('Needs attention ⚠');
  await expect(page.getByText(/1 year, 3 days/)).toBeVisible();
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  await page.screenshot({path:'../outputs/bgv-exact-history-preview.png',fullPage:true});

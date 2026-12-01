@@ -27,7 +27,12 @@ export function canAutoRefresh(data){return !data?.avatar?._stagedSelfie&&!data?
 export const STATUS={done:['good','Done ✓'],progress:['waiting','In progress ⏳'],attention:['attention','Needs attention ⚠'],locked:['locked','Locked 🔒'],todo:['waiting','To do']};
 const CHECK_STATUS={verified:'done',reviewed_satisfied:'done',waived:'done',
   queued:'progress',processing:'progress',pending:'progress',result_available:'progress',history_available:'progress',record_available:'progress',
-  needs_review:'progress',partially_verified:'progress',reviewed_needs_review:'progress',outcome_unknown:'progress',unavailable:'progress',
+  partially_verified:'progress',outcome_unknown:'progress',unavailable:'progress',
+  // ci-fix: a result held for team review shows "Needs attention" on its row, so it stays visibly
+  // distinct from an earlier employment record (In progress + its own sentence) and from Done.
+  // The sentence still says the member has nothing to do, and the stepper's Background checks
+  // step stays In progress (it only flags attention for states the member must act on).
+  needs_review:'attention',reviewed_needs_review:'attention',
   employment_mismatch:'attention',not_confirmed:'attention',reviewed_not_satisfied:'attention'};
 export const PLAIN={
   history_available:"We found an earlier employment record. Our team reviews it; you don't need to do anything.",
