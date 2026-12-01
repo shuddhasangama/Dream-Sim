@@ -8,3 +8,6 @@
 7a6d3dca6a58547adec4207837c9faac58e4e7e5:mobile/AuthKey_Q43X3LQ2NC.p8:private-key:1
 # 3) Throwaway local-only WAITLIST_ENCRYPTION_KEY in the e2e test server (tools/e2e_server.py), never deployed.
 08d4a39c02532925297e396fa8e6f500995f2cf8:tools/e2e_server.py:generic-api-key:54
+# 4) Synthetic test-only values in the push and provider-status tests (fake tokens/keys, not real secrets).
+188a45256049727c5ab8a01a91924730e693a9eb:test_push_service.py:generic-api-key:44
+188a45256049727c5ab8a01a91924730e693a9eb:test_provider_status.py:generic-api-key:14
