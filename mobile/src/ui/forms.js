@@ -201,12 +201,16 @@ function wireForm(form) {
     setFieldError(e.target, friendlyError(e.target));
     clearTimeout(form._summaryTimer);
     form._summaryTimer = setTimeout(() => {
-      const invalid = [...form.elements].filter((el) => el.willValidate && !el.checkValidity());
+      // ci-73: read validity WITHOUT checkValidity(). checkValidity() fires a new "invalid" event on
+      // every invalid field, which re-ran this handler forever while any field stayed invalid: an
+      // endless focus + scroll back to the first error that also blocked tapping Save.
+      const invalid = [...form.elements].filter((el) => el.willValidate && !el.validity.valid);
       showSummary(form, invalid);
       invalid[0]?.focus(); invalid[0]?.scrollIntoView?.({block: 'center'});
     });
   }, true);
-  form.addEventListener('input', (e) => { if (e.target.getAttribute?.('aria-invalid') && e.target.checkValidity?.()) { setFieldError(e.target, ''); if (![...form.elements].some((el) => el.getAttribute?.('aria-invalid'))) form.querySelector('.form-error-summary')?.remove(); } });
+  // ci-73: validity.valid, not checkValidity(): no event fires (and no handler re-runs) while typing.
+  form.addEventListener('input', (e) => { if (e.target.getAttribute?.('aria-invalid') && e.target.validity?.valid) { setFieldError(e.target, ''); if (![...form.elements].some((el) => el.getAttribute?.('aria-invalid'))) form.querySelector('.form-error-summary')?.remove(); } });
 }
 
 // forms D15: images load lazily below the fold, decode off the main thread, keep their space

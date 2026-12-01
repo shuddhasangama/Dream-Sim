@@ -5,6 +5,7 @@
 // (a device-only draft), and saved answers are there when the member goes Back.
 import {test, expect} from '@playwright/test';
 import {signUpWithCode} from './fixtures/auth.js';
+import {shotPath} from './fixtures/shots.js';
 
 test.use({viewport: {width: 375, height: 812}});
 
@@ -29,12 +30,20 @@ test('required basics come first; optional details sit in one collapsible Option
   await expect(optional).not.toHaveAttribute('open', '');
   await expect(optional.locator('#signup-date-preferences')).toHaveCount(1);
   await expect(optional.locator('#date-preferences-later')).toHaveText('Set up later');   // inside the collapsed section
-  await page.screenshot({path: '../dev-reports/final-2/screens/about-you-375.png', fullPage: true});
+  await page.screenshot({path: shotPath('about-you-375.png'), fullPage: true});
 });
 
 test('the required fields block with the error next to each field, a summary above Save and focus on the first', async ({page}) => {
   // The shared form behaviour (ui/forms.js): inline error under each field, a summary above the
   // main button, focus on the first error, typed values kept.
+  // ci-73: and the page then stays still. The error handler used to re-run itself forever
+  // (checkValidity() fires "invalid" again), focusing and scrolling back to the first error over
+  // and over, so Save could not be tapped (CI #73 timed out on the second Save).
+  await page.addInitScript(() => {
+    window.__scrolls = 0;
+    const scroll = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (...args) { window.__scrolls++; return scroll.apply(this, args); };
+  });
   await toStats(page);
   await form(page).locator('[name="age"]').fill('');
   await form(page).getByRole('button', {name: 'Save and continue'}).click();
@@ -50,10 +59,14 @@ test('the required fields block with the error next to each field, a summary abo
     return !!box && !box.closest('details:not([open])') && !!(box.compareDocumentPosition(save) & Node.DOCUMENT_POSITION_FOLLOWING);
   })).toBe(true);
   await expect(form(page).locator('[name="age"]')).toBeFocused();            // the first error
+  await page.waitForTimeout(1000);                                           // the one-off moves finish (summary + keyboard reveal)…
+  await page.evaluate(() => { window.__scrolls = 0; });
+  await page.waitForTimeout(1000);                                           // …a field is still invalid…
+  expect(await page.evaluate(() => window.__scrolls)).toBe(0);               // …and the page is still: no loop (was hundreds a second)
   await expect(page.getByRole('heading', {name: 'Step 2 of 4 · Stats'})).toBeVisible();   // blocked: still here
-  await page.screenshot({path: '../dev-reports/final-2/screens/about-you-errors-375.png', fullPage: true});
+  await page.screenshot({path: shotPath('about-you-errors-375.png'), fullPage: true});
   await form(page).locator('[name="age"]').fill('17');
-  await form(page).getByRole('button', {name: 'Save and continue'}).click();
+  await form(page).getByRole('button', {name: 'Save and continue'}).click({timeout: 3000});   // Save is tappable at once
   await expect(form(page).locator('[data-live-for="age"]')).toHaveText('Enter 18 or more.');
   await expect(form(page).locator('[name="age"]')).toHaveValue('17');       // typed values are kept
 });

@@ -5,6 +5,7 @@
 // (instant with reduced motion). The server's states are mocked through the preview transport.
 import {test, expect} from '@playwright/test';
 import {signInMember} from './fixtures/auth.js';
+import {shotPath} from './fixtures/shots.js';
 
 test.use({viewport: {width: 375, height: 812}});
 const PATCH = `
@@ -44,7 +45,7 @@ test('one headline with the count and city; selected chips show a filled check; 
   expect((await main.boundingBox()).height).toBeGreaterThanOrEqual(44);
   await main.click();
   await expect(page.locator('.p-chip-sheet')).toBeVisible();
-  await page.screenshot({path: '../dev-reports/final-2/screens/reach-overview-375.png'});
+  await page.screenshot({path: shotPath('reach-overview-375.png')});
 });
 
 test('the main button follows the state: fix, verify, waiting for the city', async ({page}) => {

@@ -4,6 +4,7 @@
 // when something changed; "Saved" appears only after the server confirmed the values.
 import {test, expect} from '@playwright/test';
 import {signInMember} from './fixtures/auth.js';
+import {shotPath} from './fixtures/shots.js';
 
 test.use({viewport: {width: 375, height: 812}});
 const link = (page, url) => page.evaluate((u) => window.dispatchEvent(new CustomEvent('dhashu:link', {detail: u})), url);
@@ -26,7 +27,7 @@ test('a locked filter opens the editor on exactly the field it needs', async ({p
   const field = page.locator('#inline-stats-form [name="height_cm"]');
   await expect(field).toBeFocused();
   await expect(page.locator('#inline-stats-form .is-focus-field')).toHaveCount(1);
-  await page.screenshot({path: '../dev-reports/final-2/screens/reach-add-field-375.png'});
+  await page.screenshot({path: shotPath('reach-add-field-375.png')});
 });
 
 test('errors sit next to the field, the message area is reserved, Save needs a change and a confirmed save', async ({page}) => {
@@ -41,5 +42,5 @@ test('errors sit next to the field, the message area is reserved, Save needs a c
   await expect(form.locator('[name="height_cm"]')).toHaveAttribute('aria-invalid', 'true');
   await expect(form.locator('[data-error-for="height_cm"]')).toBeVisible();
   await expect(form.locator('[data-form-status]')).toContainText('see the message next to each field');
-  await page.screenshot({path: '../dev-reports/final-2/screens/reach-editor-error-375.png'});
+  await page.screenshot({path: shotPath('reach-editor-error-375.png')});
 });
