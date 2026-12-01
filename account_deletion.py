@@ -105,6 +105,7 @@ def request_deletion(conn, uid):
         due = now + grace_days() * DAY
         sessions.sql(conn, 'UPDATE "Account" SET deletion_requested_at = ?, deletion_due_at = ? WHERE id = ?', (now, due, account['id']))
         sessions.sql(conn, 'UPDATE "AuthSession" SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL', (now, uid))
+        sessions.sql(conn, 'DELETE FROM "PushDevice" WHERE user_id = ?', (uid,))   # push batch: no pushes once deletion is asked
         job = provider_jobs.enqueue(conn, JOB_KIND, uid, 'purge', f'purge:{uid}:{now}')
         sessions.sql(conn, 'UPDATE "ProviderJob" SET run_after = ? WHERE id = ?', (due, job))
         sessions.record_security_event(conn, uid, 'deletion_requested', f'due in {grace_days()} days')

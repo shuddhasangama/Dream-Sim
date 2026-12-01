@@ -13,7 +13,7 @@ def account_for(conn, identifier):
     channel = 'phone'
     normalized = auth.normalize(channel, identifier)
     if not normalized:return None
-    matches=[dict(a) for a in db.fetch_all(conn,'Account') if auth.normalize(channel,a.get(channel),stored=True)==normalized]
+    matches=auth.accounts_for_phone(conn,normalized)
     if len(matches)!=1:return None
     a=matches[0]
     return a if a['auth_enabled'] and a['verified_'+channel] else None
@@ -72,14 +72,22 @@ def login(conn, identifier, password, kind="mobile"):
         with sessions.transaction(conn):
             sessions.sql(conn,'UPDATE "Account" SET password_hash=? WHERE id=? AND password_hash=?',(generate_password_hash(value,method='scrypt'),a['id'],a['password_hash']))
         a=account_for(conn,identifier)
+        if not a:   # adithya-merge (found in review): disabled meanwhile; was a TypeError (500)
+            _note_failure(conn,contact)
+            return None,auth.failure('Phone number or password was not accepted.',400,'invalid_credentials')
     # Recheck under the same lock used by password reset to prevent old-password races.
     with sessions.transaction(conn):
         suffix=' FOR UPDATE' if db._is_postgres_connection(conn) else ''
         current=sessions.sql(conn,'SELECT * FROM "Account" WHERE id=?'+suffix,(a['id'],)).fetchone()
-        if not current or not current['auth_enabled'] or current['password_hash']!=a['password_hash'] or not current['verified_'+channel] or auth.normalize(channel,current[channel],stored=True)!=contact:
-            return None,auth.failure('Phone number or password was not accepted.',400,'invalid_credentials')
-        client_ip.note_identity(client_ip.client_ip(request),'member:'+a['user_id'])   # sec-ip safety net
-        return sessions.issue_in_transaction(conn,a['user_id'],kind),None
+        if current and current['auth_enabled'] and current['password_hash']==a['password_hash'] and current['verified_'+channel] and auth.normalize(channel,current[channel],stored=True)==contact:
+            # adithya-merge: one rule for password failures (security 3.2: LOCK_FAILURES in LOCK_SECONDS
+            # per number). From Adithya's back-off work: a good sign-in clears that number's count, and
+            # a failure in this locked re-check counts like any other failure.
+            sessions.sql(conn,'DELETE FROM "AuthThrottle" WHERE id=?',(auth.key('password-fail:'+contact),))
+            client_ip.note_identity(client_ip.client_ip(request),'member:'+a['user_id'])   # sec-ip safety net
+            return sessions.issue_in_transaction(conn,a['user_id'],kind),None
+    _note_failure(conn,contact)
+    return None,auth.failure('Phone number or password was not accepted.',400,'invalid_credentials')
 
 def register(app,get_db,payload):
     @app.post('/api/v1/auth/password/login')

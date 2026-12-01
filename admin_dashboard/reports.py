@@ -66,6 +66,68 @@ def overview(c):
         'Chemistry completion is not inferred from empty/default JSON; its milestone count needs a dedicated event.',
         'Actual matching eligibility is not calculated here because preparation/eligibility workflows can mutate member state.']}
 
+def launch(c):
+    """full-journey (admin fix 13): launch cards. Real counts, each with the page it links to."""
+    import datetime
+    now = int(time.time())
+    ist = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
+    today = int(datetime.datetime.now(ist).replace(hour=0, minute=0, second=0, microsecond=0).timestamp())
+    cards = [
+        ('Verification paid', _safe_count(c, "SELECT COUNT(DISTINCT user_id) n FROM \"BillingPurchase\" WHERE product='verification' AND payment_status='captured' AND refund_status='none'"), 'payments'),
+        ('DigiLocker complete', _safe_count(c, "SELECT COUNT(DISTINCT user_id) n FROM \"DigiLockerSession\" WHERE state='complete'"), 'checks'),
+        ('Face check passed', _safe_count(c, "SELECT COUNT(*) n FROM \"LivenessSession\" WHERE state='matched'"), 'checks'),
+        ('Payments today · test', _safe_count(c, "SELECT COUNT(*) n FROM \"BillingPurchase\" WHERE payment_status='captured' AND refund_status='none' AND mode NOT IN ('live','live_pilot') AND updated_at>=?", (today,)), 'payments'),
+        ('Payments today · live', _safe_count(c, "SELECT COUNT(*) n FROM \"BillingPurchase\" WHERE payment_status='captured' AND refund_status='none' AND mode IN ('live','live_pilot') AND updated_at>=?", (today,)), 'payments'),
+        ('Guru subscribers', _safe_count(c, "SELECT COUNT(DISTINCT user_id) n FROM \"BillingPurchase\" WHERE product='guru' AND payment_status='captured' AND refund_status='none' AND status<>'cancelled' AND paid_until>?", (now,)), 'guru'),
+        ('Open problem reports', _safe_count(c, "SELECT COUNT(*) n FROM \"ProblemReport\" WHERE COALESCE(status,'open')='open'"), 'problems'),
+        ('Push-enabled members', _safe_count(c, 'SELECT COUNT(DISTINCT user_id) n FROM "PushDevice"'), 'users'),
+        ('Signzy pauses active', _safe_count(c, 'SELECT COUNT(*) n FROM "SignzyGuard" WHERE active=1 AND (paused_until=0 OR paused_until>?)', (now,)), 'signzy'),
+    ]
+    return [{'label': a, 'value': b, 'section': s} for a, b, s in cards]
+
+
+def _safe_count(c, sql, args=()):
+    """One launch card's count; None (shown as "—") if it cannot be read, never a broken page."""
+    try:
+        return scalar(c, sql, args)
+    except Exception:
+        try:
+            c.rollback()
+        except Exception:
+            pass
+        return None
+
+
+def member_detail(c, user_id):
+    """full-journey (admin fix 12): one member, read-only and masked: account, sessions, verification
+    steps, payments and problem reports. Never identity documents, phone digits beyond the last 4,
+    message text or provider responses."""
+    account = rows(c, 'SELECT a.user_id,a.phone,a.auth_enabled,a.verified_phone,a.created_at,u.journey_state,u.bgv_status,u.stats_json,v.last_seen_at FROM "Account" a JOIN "User" u ON u.id=a.user_id LEFT JOIN "UserActivity" v ON v.user_id=a.user_id WHERE a.user_id=?', (user_id,))
+    if not account:
+        return None
+    row = account[0]
+    import member_crypto, launch_cities
+    try:
+        stats = json.loads(row.pop('stats_json') or '{}')
+    except (ValueError, TypeError):
+        stats = {}
+    phone = ''.join(x for x in str(member_crypto.open_quiet(row.pop('phone'), '') or '') if x.isdigit())
+    now = int(time.time())
+    sessions_rows = rows(c, 'SELECT id,kind,created_at,expires_at,revoked_at FROM "AuthSession" WHERE user_id=? ORDER BY created_at DESC LIMIT 20', (user_id,))
+    steps = rows(c, 'SELECT operation,state,environment,updated_at FROM "BgvRequest" WHERE user_id=? ORDER BY updated_at DESC LIMIT 30', (user_id,))
+    digilocker = rows(c, 'SELECT state,consent_version,updated_at FROM "DigiLockerSession" WHERE user_id=? ORDER BY created_at DESC LIMIT 5', (user_id,))
+    payments = rows(c, 'SELECT product,amount,currency,mode,status,payment_status,refund_status,updated_at FROM "BillingPurchase" WHERE user_id=? ORDER BY created_at DESC LIMIT 20', (user_id,))
+    problems = rows(c, 'SELECT category,status,app_version,created_at FROM "ProblemReport" WHERE user_id=? ORDER BY created_at DESC LIMIT 20', (user_id,))
+    return {'account': {**row, 'phone': '•••• ' + phone[-4:] if phone else 'Not set', 'auth_enabled': bool(row['auth_enabled']),
+                        'verified_phone': bool(row['verified_phone']), 'city': launch_cities.display(str(stats.get('city') or 'Not set'))[:80],
+                        'signup_flow': 'Current signup' if stats.get('signup_version') == 3 else 'Existing / beta'},
+            'sessions': [{'reference': s['id'][:12], 'type': s['kind'], 'signed_in_at': s['created_at'],
+                          'status': 'Revoked' if s['revoked_at'] is not None else 'Expired' if s['expires_at'] <= now else 'Live'} for s in sessions_rows],
+            'verification': [{'step': 'digilocker', 'state': d['state'], 'detail': d['consent_version'], 'updated_at': d['updated_at']} for d in digilocker] +
+                            [{'step': s['operation'], 'state': s['state'], 'detail': s['environment'], 'updated_at': s['updated_at']} for s in steps],
+            'payments': payments, 'problems': problems}
+
+
 def cohort(c, name):
     allowed={
         'enabled':('a.auth_enabled=1',()),
@@ -84,7 +146,10 @@ def cohort(c, name):
     if name not in allowed:raise ValueError('Invalid account filter')
     return allowed[name]
 
-def users(c, query='', page=1, filter_name=''):
+USER_SORTS = {'created': 'a.created_at DESC', 'active': 'v.last_seen_at DESC', 'oldest': 'a.created_at ASC', 'account': 'a.user_id ASC'}
+
+
+def users(c, query='', page=1, filter_name='', sort=''):
 
     query=str(query).strip()[:128]; args=[]; where=''
     if query:
@@ -98,7 +163,7 @@ def users(c, query='', page=1, filter_name=''):
         condition,values=cohort(c,filter_name)
         where+=(' AND ' if where else ' WHERE ')+condition
         args.extend(values)
-    result=rows(c,'SELECT a.user_id,a.phone,a.auth_enabled,a.verified_phone,a.created_at,u.journey_state,u.bgv_status,u.stats_json,v.last_seen_at FROM "Account" a JOIN "User" u ON u.id=a.user_id LEFT JOIN "UserActivity" v ON v.user_id=a.user_id'+where+' ORDER BY a.created_at DESC,a.user_id LIMIT 51 OFFSET ?',(*args,(page-1)*50))
+    result=rows(c,'SELECT a.user_id,a.phone,a.auth_enabled,a.verified_phone,a.created_at,u.journey_state,u.bgv_status,u.stats_json,v.last_seen_at FROM "Account" a JOIN "User" u ON u.id=a.user_id LEFT JOIN "UserActivity" v ON v.user_id=a.user_id'+where+' ORDER BY '+USER_SORTS.get(sort,'a.created_at DESC,a.user_id')+' LIMIT 51 OFFSET ?',(*args,(page-1)*50))
     output=[]
     for row in result[:50]:
         try: stats=json.loads(row.pop('stats_json') or '{}')
@@ -106,29 +171,45 @@ def users(c, query='', page=1, filter_name=''):
         import member_crypto
         phone=''.join(x for x in str(member_crypto.open_quiet(row.pop('phone'),'') or '') if x.isdigit())
         row['auth_enabled']=bool(row['auth_enabled']);row['verified_phone']=bool(row['verified_phone'])
-        output.append({**row,'phone':'•••• '+phone[-4:] if phone else 'Not set','city':str(stats.get('city') or 'Not set')[:80],
+        import launch_cities
+        output.append({**row,'phone':'•••• '+phone[-4:] if phone else 'Not set','city':launch_cities.display(str(stats.get('city') or 'Not set'))[:80],
             'signup_flow':'Current signup' if stats.get('signup_version')==3 else 'Existing / beta'})
     return {'rows':output,'page':page,'has_more':len(result)>50,'notes':['Search using a full phone number or part of a user ID. Phone values remain masked in results. No identity documents or private profile disclosures are returned.']}
 
-def sessions(c, page=1):
+SESSION_STATUSES=('Access valid','Refresh available','Login required','Expired','Revoked','Account disabled','Tester session disabled')
+
+
+def status_of_row(r, now):
+    if r['revoked_at'] is not None:return 'Revoked'
+    if not r['auth_enabled']:return 'Account disabled'
+    if r['id'].startswith('tester_') and not auth_sessions.tester_allowed(r['user_id']):return 'Tester session disabled'
+    if r['expires_at']<=now:return 'Expired'
+    if r['access_expires_at']<=now:return 'Refresh available' if r['kind']=='mobile' and r['refreshable'] else 'Login required'
+    return 'Access valid'
+
+
+def sessions(c, page=1, member='', status=''):
+    """full-journey (admin fix 5): filters by member and status; each row carries the session id
+    the owner's Revoke action needs (the table shows only its first 12 characters)."""
     now=int(time.time())
+    # One literal query; "every member" passes the '' sentinel (no member id is ever empty).
     result=rows(c,'''SELECT s.id,s.user_id,s.kind,s.created_at,s.access_expires_at,s.expires_at,s.revoked_at,
         a.auth_enabled,v.last_seen_at,
         CASE WHEN EXISTS (SELECT 1 FROM "AuthRefresh" r WHERE r.session_id=s.id AND r.consumed_at IS NULL AND r.expires_at>?) THEN 1 ELSE 0 END AS refreshable
         FROM "AuthSession" s JOIN "Account" a ON a.user_id=s.user_id LEFT JOIN "UserActivity" v ON v.user_id=s.user_id
-        ORDER BY s.created_at DESC,s.id LIMIT 51 OFFSET ?''',(now,(page-1)*50))
+        WHERE (?='' OR s.user_id=?) ORDER BY s.created_at DESC,s.id LIMIT 2000''',(now,member,member))
     output=[]
-    for r in result[:50]:
-        status='Access valid'
-        if r['revoked_at'] is not None:status='Revoked'
-        elif not r['auth_enabled']:status='Account disabled'
-        elif r['id'].startswith('tester_') and not auth_sessions.tester_allowed(r['user_id']):status='Tester session disabled'
-        elif r['expires_at']<=now:status='Expired'
-        elif r['access_expires_at']<=now:status='Refresh available' if r['kind']=='mobile' and r['refreshable'] else 'Login required'
-        output.append({'reference':r['id'][:12],'user_id':r['user_id'],'type':r['kind'],'status':status,'signed_in_at':r['created_at'],
-            'access_expires_at':r['access_expires_at'],'expires_at':r['expires_at'],'revoked_at':r['revoked_at'],'account_last_active_at':r['last_seen_at']})
-    return {'rows':output,'page':page,'has_more':len(result)>50,'notes':['Each row is a successful sign-in, not a unique physical phone. Last activity is account-level, not attributed to an individual session.',
-            'Access valid means credentials can authenticate. It does not mean the person is online. This page cannot revoke sessions.']}
+    for r in result:
+        state=status_of_row(r,now)
+        if status and status!=state:continue
+        output.append({'reference':r['id'][:12],'user_id':r['user_id'],'type':r['kind'],'status':state,'signed_in_at':r['created_at'],
+            'access_expires_at':r['access_expires_at'],'expires_at':r['expires_at'],'revoked_at':r['revoked_at'],'account_last_active_at':r['last_seen_at'],
+            '_session_id':r['id']})
+    window=output[(page-1)*50:page*50]
+    return {'rows':window,'page':page,'has_more':len(output)>page*50,'total':len(output),'statuses':list(SESSION_STATUSES),
+            'notes':['Each row is a successful sign-in, not a unique physical phone. Last activity is account-level, not attributed to an individual session.',
+            "Access valid means credentials can authenticate. It does not mean the person is online. The owner can revoke one session or all of a member's sessions; each revoke is audited with its reason.",
+            "Signing in again on the same phone replaces that phone's older sessions, and a member keeps at most 5 live app sessions."]}
 
 def checks(c):
     results=rows(c,'SELECT operation,environment,state,COUNT(*) AS checks FROM "BgvRequest" GROUP BY operation,environment,state ORDER BY operation,environment,state')
@@ -147,12 +228,13 @@ def checks(c):
         'The existing CLI recovery procedure is still required to clear a provider pause. No paid check can be retriggered here.',
         'Where members are: one row per member still in onboarding, blocked first, then the longest waiting. Internal ids only.']}
 
-def marketing(c):
+def marketing(c, page=1):
     enabled=' FROM "Account" a JOIN "User" u ON u.id=a.user_id WHERE a.auth_enabled=1 '
     city=js(c,'city')
-    cities=rows(c,"SELECT COALESCE(NULLIF("+city+",''),'Not set') AS city,COUNT(*) AS registrations"+enabled+' GROUP BY '+city+' ORDER BY COUNT(*) DESC')
+    city_rows=rows(c,"SELECT COALESCE(NULLIF("+city+",''),'Not set') AS city,COUNT(*) AS registrations"+enabled+
+        ' GROUP BY '+city+' ORDER BY COUNT(*) DESC,city LIMIT 51 OFFSET ?',((page-1)*50,))
     payments=rows(c,'SELECT mode,COUNT(DISTINCT b.user_id) AS users FROM "BillingPurchase" b JOIN "Account" a ON a.user_id=b.user_id WHERE a.auth_enabled=1 AND b.payment_status=? AND b.refund_status=? GROUP BY mode',('captured','none'))
-    return {'cities':cities,'payments':payments,'notes':['City and payment figures cover enabled accounts; they do not establish campaign attribution.',
+    return {'cities':city_rows[:50],'page':page,'has_more':len(city_rows)>50,'payments':payments,'notes':['City and payment figures cover enabled accounts; they do not establish campaign attribution.',
         'Captured sandbox payments are test transactions, not revenue. Live payments are shown separately.',
         'Downloads, first opens, campaign spend, acquisition cost and campaign attribution are not connected in this release.',
         'Brand Meadows billable registrations are not calculated until the contractual definition, billing period and exclusions are confirmed.'],

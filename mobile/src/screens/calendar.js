@@ -20,7 +20,7 @@ export function render(ctx) {
   const neighbourhoods = data.date_neighbourhoods;
   return `<section class="intro"><span class="eyebrow">CALENDAR</span><h1>${preferencesOnly?"Date preferences":"Confirm Date"}</h1><p>${preferencesOnly?"Review your neighbourhoods, budget, diet and cuisines before choosing availability.":"Set preferences, select slots, then confirm an overlap."}</p></section>
 
-    <details class="card" ${preferencesOnly || alignment.my_missing.length ? 'open' : ''}><summary><strong>${alignment.my_missing.length ? 'Date preferences' : '✓ Date preferences saved'}</strong></summary>
+    <details class="card" ${preferencesOnly || alignment.my_missing.length ? 'open' : ''}><summary><strong>${alignment.my_missing.length ? 'Date preferences' : '<i class="icon-slot" data-icon="check" aria-hidden="true"></i> Date preferences saved'}</strong></summary>
       ${alignment.my_missing.length ? `<p class="warn">Still needed: ${alignment.my_missing.map(safe).join(', ')}</p>` : ''}
       ${alignment.partner_missing.length ? `<p class="hint">Waiting on your match for: ${alignment.partner_missing.map(safe).join(', ')}</p>` : ''}
       <form id="alignment-form"><fieldset ${!data.editable ? 'disabled' : ''}>
@@ -42,8 +42,8 @@ export function render(ctx) {
       <p class="hint">This saves your date preferences. It does not reserve a table or collect a restaurant deposit.</p></section>` : ''}
 
     ${payLocked ? payCard.render(offer, safe, {id: 'date-pay', title: 'Plan your date'}) : ''}
-    ${preferencesOnly ? `<p class="hint">Preferences saved here carry into your date calendar. You can edit them until the date is confirmed.</p>${data.preferences_reviewed ? '<button id="choose-availability" class="primary" type="button">Next: choose availability →</button>' : ''}` : `<section class="card">
-      <h2>${my_slots.length ? '✓ Your availability saved' : 'Your weekend availability'}</h2>
+    ${preferencesOnly ? `<p class="hint">Preferences saved here carry into your date calendar. You can edit them until the date is confirmed.</p>${data.preferences_reviewed ? '<button id="choose-availability" class="primary" type="button">Next: choose availability <i class="icon-slot" data-icon="forward" aria-hidden="true"></i></button>' : ''}` : `<section class="card">
+      <h2>${my_slots.length ? '<i class="icon-slot" data-icon="check" aria-hidden="true"></i> Your availability saved' : 'Your weekend availability'}</h2>
       <p class="hint">${data.partner_submitted ? 'Your match has submitted theirs too.' : "Waiting on your match to submit theirs."}</p>
       <form id="availability-form">
         ${payLocked ? `<p class="hint" role="status">${offer.state === 'waiting_for_match' ? 'You have paid. Choosing times opens as soon as your match pays their share.' : 'Choosing times opens once you have both paid for this date.'}</p>` : ''}
@@ -52,7 +52,7 @@ export function render(ctx) {
       </form>
     </section>
 
-    ${data.current_plan_id ? `<section class="card guidance"><p>A time is already set.</p><button id="view-plan" class="primary" type="button">View date plan <span aria-hidden="true">→</span></button></section>`
+    ${data.current_plan_id ? `<section class="card guidance"><p>A time is already set.</p><button id="view-plan" class="primary" type="button">View date plan <i class="icon-slot" data-icon="forward" aria-hidden="true"></i></button></section>`
       : data.editable && overlap.length ? `<section class="card"><h2>You're both free</h2>${overlap.map((s) => `<div class="slot"><span>${safe(s.day)} · ${safe(MEAL_LABELS[s.meal_slot] || s.meal_slot)}</span><button class="primary confirm-slot" data-day="${safe(s.day)}" data-meal="${safe(s.meal_slot)}" type="button" ${booking && !booking.ready ? 'disabled' : ''} style="width:auto;margin:0;">Confirm</button></div>`).join('')}</section>`
       : `<section class="card"><p class="hint">No overlap yet — once you've both submitted availability, matching times show up here.</p></section>`}
     `} `;

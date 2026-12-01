@@ -10,7 +10,7 @@
 <div class="wizard-rail" style="margin-top:18px;">
   {% for s in steps %}
   <div class="wizard-step {{ s.state }}">
-    <span class="wizard-dot">{% if s.state == 'done' %}✓{% else %}{{ s.index }}{% endif %}</span>
+    <span class="wizard-dot">{% if s.state == 'done' %}{{ icon('check', size=14) }}{% else %}{{ s.index }}{% endif %}</span>
     <span class="wizard-label">{{ s.label }}</span>
   </div>
   {% endfor %}

@@ -44,8 +44,10 @@ def transition(conn, *uids, serialize=None):
 
 
 def active_for(conn, uid):
-    return next((r for r in db.fetch_all(conn, 'LockIn', status='active')
-                 if uid in (r['user_a'], r['user_b'])), None)
+    row = sql(conn, '''SELECT * FROM "LockIn"
+        WHERE status = ? AND (user_a = ? OR user_b = ?) LIMIT 1''',
+              ('active', uid, uid)).fetchone()
+    return dict(row) if row else None
 
 
 def status(row, clock):
@@ -150,6 +152,8 @@ def reciprocal_offer(conn, user, pool, locked, recent, clock):
         reveal = max(clock, clock_module.checkpoint(clock.week, clock_module.MATCH_REVEAL_BY_SLOT[slot]))
         sql(conn, 'INSERT INTO "Match" (id,user_id,candidate_id,week,slot,revealed_at,window_closes_at) VALUES (?,?,?,?,?,?,?)',
             (f'{partner}:{clock.week}:{slot}',partner,user['user_id'],clock.week,slot,str(reveal),str(close)))
+        import push_service   # push batch: the other member is not in the app; tell them (no names)
+        push_service.notify(conn, partner, 'new_match', f'{partner}:{clock.week}:{slot}')
         offers.append(dict(candidate_id=partner,slot=slot,revealed_at=reveal,window_closes_at=close))
         chosen.add(partner)
     return offers
@@ -210,6 +214,8 @@ def decide(conn, uid, match_id, action, pass_reason, clock):
             sql(conn, '''INSERT INTO "LockIn" (id,user_a,user_b,week,created_at,status)
                         VALUES (?,?,?,?,?,?)''',
                 (lid, pair['user_a'], pair['user_b'], pair['week'], pair['created_at'], pair['status']))
+            import push_service   # push batch: the partner learns it on their phone (no names)
+            push_service.notify(conn, row['candidate_id'], 'mutual_interest', lid)
             if async_rehearsal.enabled():
                 async_rehearsal.transfer_drafts(conn, lid, (uid, row['candidate_id']), row['week'])
             for owner, partner in ((uid, row['candidate_id']), (row['candidate_id'], uid)):

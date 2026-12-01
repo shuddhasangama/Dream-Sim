@@ -4,7 +4,7 @@
 // then "Check again" — never stuck) | Waiting for your match | Already paid (no second charge).
 // After a result, "Continue" goes back to where the member came from (date planning, Guru, …).
 import * as payments from '../payments.js';
-import {policyLinks, testLabel} from '../ui/payCard.js';
+import {policyLinks, testLabel, bindLinks} from '../ui/payCard.js';
 
 let pollTimer = null;
 let browserListener = null;
@@ -26,7 +26,7 @@ export function render({data, safe, busy = false}) {
   const head = `<section class="intro"><span class="eyebrow">PAYMENT</span><h1 id="pay-title" tabindex="-1">${safe(data.label)}</h1></section>`;
   if (done && v.state !== 'waiting_for_match') {
     return `${head}<section class="card pay-result is-done" aria-labelledby="pay-result-title">${ICON}
-      <h2 id="pay-result-title">${safe(v.title)} ✓</h2>${testLabel(data, safe)}<p role="status">${safe(v.body)}</p>
+      <h2 id="pay-result-title">${safe(v.title)} <i class="icon-slot" data-icon="success" aria-hidden="true"></i></h2>${testLabel(data, safe)}<p role="status">${safe(v.body)}</p>
       <p class="pay-price">${safe(price)}</p>
       ${data.purchase_id && v.state !== 'not_required' ? `<button type="button" class="secondary" id="pay-receipt" data-purchase="${safe(data.purchase_id)}">View receipt</button>` : ''}
       <button type="button" class="primary" id="pay-continue">${safe(CONTINUE[data.product] || 'Continue')}</button></section>`;
@@ -85,7 +85,8 @@ export function bind(root, ctx) {
   });
   root.querySelector('#pay-back')?.addEventListener('click', () => goBack());
   root.querySelector('#pay-receipt')?.addEventListener('click', (e) => navigateTo('payments', {receipt: e.currentTarget.dataset.purchase}));
-  root.querySelectorAll('[data-policy="refund"]').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); helpers.openPolicy?.(); }));
+  root.querySelectorAll('[data-policy="refund"]').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); run(async () => { await helpers.openPolicy(); }); }));
+  bindLinks(root, helpers.openLink && ((url) => run(async () => { await helpers.openLink(url); })));
   // Pending: refresh on its own every few seconds, quietly (no loader), then stop with "Check again".
   const polls = data._polls || 0;
   if (data.state === 'pending' && polls < payments.PENDING_POLL_LIMIT) {

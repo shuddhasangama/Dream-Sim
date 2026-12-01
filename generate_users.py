@@ -412,6 +412,12 @@ def from_user_row(row: dict[str, Any]) -> dict[str, Any]:
     # every other user whose pool contained it. Normalising here fixes
     # every read path at once and needs no migration.
     stats = onboarding.normalise_stats(stats)
+    # bug-age (Dec): one source of truth for "which REACH filters exist" = the member's own
+    # Stats. A filter whose stat is filled is open on every read, whichever path wrote the stat
+    # (sign-up, the editor, DigiLocker's verified age, an import). Before, only two save paths
+    # opened it, so REACH said "add your age" to members whose age was already set.
+    import matching
+    preferences = matching.unlock_levers_for(json.loads(row["preferences_json"]), stats)
     return {
         "user_id": row["id"],
         "city": stats_all.get("city"),
@@ -420,7 +426,7 @@ def from_user_row(row: dict[str, Any]) -> dict[str, Any]:
         "bgv_status": row["bgv_status"],
         "stats": stats,
         "visions": json.loads(row["vision_json"]),
-        "preferences": json.loads(row["preferences_json"]),
+        "preferences": preferences,
         "journey_state": row["journey_state"],
     }
 

@@ -1,7 +1,6 @@
 """Post-Dating actions, serialized against membership and stage transitions."""
-from datetime import date
 import json
-import db,journey,ceremony,payments,guru_relationship,billing_catalog,billing_service
+import db,journey,ceremony,guru_relationship,billing_catalog,billing_service
 import after_date_service
 from evolution_service import transaction,text
 from api_contract import ApiError
@@ -285,6 +284,9 @@ def exit_start(conn,uid,cid,body,clock):
         # Starting IS the starter's acknowledgement; the other partner cannot block it.
         _audit(conn,cid,uid,eid,'interview',{'started':True},clock)
         _audit(conn,cid,uid,eid,'exit_started',{'reason_given':bool(reason)},clock)
+        import push_service   # push batch: "There is an update about your match." (no reason, no name)
+        other=row['partner_b_id'] if row['partner_a_id']==uid else row['partner_a_id']
+        push_service.notify(conn,other,'partner_exit',eid)
         return eid
 
 

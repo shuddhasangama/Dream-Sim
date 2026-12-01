@@ -87,10 +87,6 @@ def milestones_for(
     return {name for name in ORDER if _RANK[name] <= highest}
 
 
-def has_reached(milestones: set[str], milestone: str) -> bool:
-    return milestone in milestones
-
-
 # ── the surfaces ──────────────────────────────────────────────────────────
 # ONE table. `unlocks_at` is the milestone that opens it; `retires_at`, if
 # set, is the milestone that closes it again (Verify is pointless once you

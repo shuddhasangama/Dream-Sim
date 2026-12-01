@@ -7,7 +7,6 @@ import json
 import os
 from datetime import datetime,timezone,timedelta
 import auth_sessions
-import db
 from api_contract import ApiError
 CATEGORIES=['Salaried','Self-employed','Freelancer','Business owner','Other']
 DEFAULT={'categories':[],'include_undisclosed':True,'verified_only':False,'max_age_days':0}

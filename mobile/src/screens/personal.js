@@ -17,7 +17,7 @@ export function render({data,safe,statsOnly=false}) {
  <p class="hint">You can withdraw disclosure at any time. Previously viewed information cannot be recalled.</p>
  <p>Partner preferences are managed privately in REACH.</p>
  </details><button type="submit" class="primary">${statsOnly?'Save background & health':'Save Bio'}</button></form>
- ${data._saved?'<p role="status">Saved ✓</p>':''}${data._error?`<p role="alert" class="warn">${safe(data._error)}</p>`:''}`;
+ ${data._saved?'<p role="status"><i class="icon-slot" data-icon="check" aria-hidden="true"></i> Saved</p>':''}${data._error?`<p role="alert" class="warn">${safe(data._error)}</p>`:''}`;
 }
 export function bind(root,ctx) {
  const {session,run,patch,data}=ctx;

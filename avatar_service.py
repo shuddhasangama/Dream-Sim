@@ -18,6 +18,9 @@ VERSION='selfie-avatar-v1'
 CONSENT='I consent to sending only my latest captured selfie to OpenAI to generate two fictional avatar options. My Aadhaar/PAN images and identity details will not be sent. I understand there is one generation run per account, including failed or uncertain requests. When I accept an avatar it can appear on my profile, to my matches and in comparisons, marked Verification pending. This does not prove liveness, identity or anonymity.'
 PROMPT='Create one fictional adult profile avatar as a bold, polished editorial illustration. Use the supplied consenting adult selfie only for broad non-identifying inspiration. Invent facial geometry and distinctive details; do not reproduce a recognizable face, marks, text or the background. Warm cream background, friendly expression, shoulders-up, tasteful clothing, simple graphic shapes, no text. Each output should offer a distinct fictional design. Do not infer ethnicity, personality or sensitive traits. This is not identity evidence and does not guarantee anonymity.'
 MODEL='gpt-image-2'
+def model():
+    # full-journey: the image model is a setting (DHASHU_AVATAR_MODEL), default gpt-image-2 as before.
+    return (os.getenv('DHASHU_AVATAR_MODEL') or MODEL).strip()
 
 def stamp():return datetime.now(timezone.utc).isoformat()
 def enabled():return os.getenv('DHASHU_AVATAR_ENABLED')=='1'
@@ -99,7 +102,7 @@ def clear(conn,uid):
         import face_match_service
         face_match_service.clear_in_transaction(conn,uid)
 def generate(key,selfie):
-    payload={'model':MODEL,'images':[{'image_url':data_url(selfie)}],'prompt':PROMPT,'n':2,'size':'1024x1024','quality':'low','output_format':'png',
+    payload={'model':model(),'images':[{'image_url':data_url(selfie)}],'prompt':PROMPT,'n':2,'size':'1024x1024','quality':'low','output_format':'png',
              'safety_identifier':hashlib.sha256(selfie).hexdigest()}
     req=urllib.request.Request('https://api.openai.com/v1/images/edits',data=json.dumps(payload).encode(),headers={'Authorization':'Bearer '+key,'Content-Type':'application/json'},method='POST')
     with resilience.call('openai-images', urllib.request.urlopen, req, timeout=240) as response:body=json.loads(response.read(48_000_000))

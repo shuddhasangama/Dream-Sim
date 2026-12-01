@@ -32,10 +32,11 @@ test('invite -> sign-up -> Vision Custom -> Chemistry 4+ -> REACH reason -> date
   const invite = await (await api.post('/__e2e/waitlist-invite')).json();
   expect(invite.code).toMatch(/^[A-Z2-9]{5}-[A-Z2-9]{5}$/);
   const check = await api.post('/api/v1/invites/check', {data: {code: invite.code.toLowerCase()}});
-  expect((await check.json()).data).toMatchObject({valid: true, city: 'Bengaluru'});
+  // full-journey (admin fix 3; deliberately changed): one display name per city, Bangalore (Bengaluru is an alias).
+  expect((await check.json()).data).toMatchObject({valid: true, city: 'Bangalore'});
   const fresh = await (await api.post('/__e2e/signup')).json();
   const me = new Member(api, fresh.user_id, fresh.access_token);
-  expect(await me.post('/invites/redeem', {code: invite.code})).toEqual({linked: true, city: 'Bengaluru'});
+  expect(await me.post('/invites/redeem', {code: invite.code})).toEqual({linked: true, city: 'Bangalore'});
   const reused = await me.call('POST', '/invites/redeem', {code: invite.code}, 404);
   expect(reused.error.code).toBe('invite_invalid');                       // single use
 

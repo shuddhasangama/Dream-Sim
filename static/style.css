@@ -1951,3 +1951,23 @@ label, input, select, textarea, button, .btn, .btn-secondary { font-family: var(
 .password-wrap input{padding-right:72px;width:100%;box-sizing:border-box}
 .password-eye{position:absolute;right:4px;top:50%;transform:translateY(-50%);min-width:56px;min-height:44px;border:0;background:transparent;color:var(--brand-terracotta,#9E4F35);font:inherit;font-weight:600;cursor:pointer}
 .password-eye:focus-visible{outline:3px solid var(--brand-terracotta,#9E4F35);outline-offset:2px}
+
+/* signup-pay: the filter a REACH zero-reason fix points at. Outline + "Your filter" tag, never colour alone. */
+.filter.is-highlighted{outline:3px solid #9E4F35;outline-offset:3px;border-radius:12px}
+.filter.is-highlighted .filter-name::after{content:" · the filter to change";font-weight:600}
+
+/* signup-pay (owner, 1 Dec): Chemistry chosen state, same as the app. Filled row + check mark +
+   bold name; never colour alone. app.js keeps it live as answers change. */
+.activity-row.is-chosen{background:#F3DFD5;border:2px solid #9E4F35;border-radius:12px}
+.activity-row.is-chosen .activity-name{font-weight:700}
+.activity-mark{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;border:2px solid #94847B;font-size:13px;font-weight:700;color:#FCFBF9;vertical-align:middle;margin-right:6px;box-sizing:border-box}
+.activity-mark.is-on{background:#9E4F35;border-color:#9E4F35}
+
+/* owner icon rule: our SVG icons follow the text colour */
+.icon{display:inline-block;width:1.15em;height:1.15em;vertical-align:-.2em;flex:none}
+.icon .dot{fill:currentColor;stroke:none}
+
+/* bug-age: the field a REACH fix points at (stats#field-age) is outlined and scrolled to */
+.field-cell:target{outline:2px solid var(--brand-terracotta);outline-offset:4px;border-radius:10px;scroll-margin-top:96px}
+@media (prefers-reduced-motion:no-preference){.field-cell:target{animation:field-pulse .22s ease-out}}
+@keyframes field-pulse{from{outline-offset:10px}to{outline-offset:4px}}

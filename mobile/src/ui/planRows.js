@@ -31,7 +31,7 @@ export function render({selected, safe, attr = 'data-signup-plan', disabled = fa
       aria-labelledby="plan-${safe(p.key)}-label" aria-describedby="plan-${safe(p.key)}-desc" ${disabled || readOnly ? 'disabled' : ''}>
       <svg class="plan-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">${p.icon}</svg>
       <span class="plan-row-text"><span class="plan-row-label" id="plan-${safe(p.key)}-label">${safe(p.label)}</span><span class="plan-row-desc" id="plan-${safe(p.key)}-desc">${safe(p.desc)}</span></span>
-      <span class="plan-selection" aria-hidden="true">${on ? '<svg viewBox="0 0 24 24" class="plan-check"><circle cx="12" cy="12" r="11"/><path d="m7 12.5 3.2 3.2L17 9"/></svg>' : '<span class="plan-ring"></span>'}</span></button>
+      <span class="plan-selection" aria-hidden="true">${on ? '<i class="icon-slot plan-check" data-icon="success" data-filled data-size="26" aria-hidden="true"></i>' : '<span class="plan-ring"></span>'}</span></button>
       ${on && note(p.key) && !readOnly ? `<p class="plan-follow-up hint" role="status">${safe(note(p.key))}</p>` : ''}</div>`;
   }).join('')}</div>`;
 }

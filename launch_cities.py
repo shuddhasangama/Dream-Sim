@@ -13,6 +13,15 @@ CITIES=[
     {'code':'AMD','name':'Ahmedabad','aliases':[],'enabled':False},
 ]
 def active():return [dict(c) for c in CITIES if c['enabled']]
+def display(value):
+    """full-journey (admin fix 3): ONE display name per city everywhere (waitlist, users, city
+    readiness, invites). Any spelling we know (code, name or alias, e.g. "Bengaluru") shows as the
+    canonical name ("Bangalore"); an unknown value is shown as it is. Stored values are not changed."""
+    city=find(value)
+    return city['name'] if city else value
+def code(value):
+    city=find(value)
+    return city['code'] if city else None
 def find(value):
     if not isinstance(value,str):return None
     value=value.strip().casefold()

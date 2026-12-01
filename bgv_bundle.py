@@ -116,6 +116,31 @@ def schedule(conn, user_id=None, employment_only=False):
                 bgv_app.check_again(conn,row['user_id'],row['id'])
         except ApiError:continue
 
+PAN_RETRY_LIMIT = (3, 3600)   # signup-pay: "Try again" after adding PAN in DigiLocker, 3 an hour
+
+
+def pan_retry(conn, uid):
+    """signup-pay (owner, 1 Dec): the member's DigiLocker had no PAN document. After they add it
+    in DigiLocker ("PAN Verification Record"), Try again reads the documents of their completed
+    consent session again. No new DigiLocker link is created, so none of the 5 daily tries is used,
+    and the verified Aadhaar identity stays as it is. Only when PAN really was missing; rate-limited."""
+    cfg = bgv_app.config()
+    row = latest(conn, uid, cfg.environment)
+    if not row or row['state'] != 'complete':
+        raise ApiError('not_found', 'Finish DigiLocker first.', 404)
+    detail = db.fetch_one(conn, 'BgvRequest', id=request_id(row['id'], 'digilocker_details'), user_id=uid)
+    data = detail_data(detail, bgv_app.Protection())
+    if not data or data['pan_state'] != 'not_shared':
+        raise ApiError('not_pending', 'Your PAN does not need to be fetched again.', 409)
+    if not auth_sessions.throttle(conn, ['pan-retry:' + uid], *PAN_RETRY_LIMIT):
+        raise ApiError('rate_limited', 'Please wait a little before trying again.', 429)
+    with auth_sessions.transaction(conn):
+        changed = auth_sessions.sql(conn, 'UPDATE "BgvRequest" SET state=?,updated_at=? WHERE id=? AND user_id=? AND state=?',
+                                    ('queued', bgv_app.stamp(), detail['id'], uid, detail['state']))
+        if changed.rowcount != 1:
+            raise ApiError('request_conflict', 'Your PAN is already being fetched.', 409)
+
+
 def queue(conn,session,bundle,operation,inputs,declared):
     key={'individual_search':'criminal_court','fir_search':'fir','current_employer':'current_employer'}[operation]
     try:case_check=bgv_policy.check_for(conn,session['user_id'],key,session['environment'])
@@ -152,6 +177,8 @@ def view(conn,uid):
     data=detail_data(detail,bgv_app.Protection())
     if data:
         result['pan_state']=data['pan_state']; result['mobile_available']=bool(data['mobile'])
+        # signup-pay: DigiLocker had no PAN document; the member can add it there and try again.
+        result['pan_retry_available']=data['pan_state']=='not_shared'
         result['identity_name_match']=' '.join((data['name'] or '').casefold().split())==' '.join(value['name'].casefold().split())
     elif detail:result['pan_state']='pending' if detail['state'] in ('queued','processing','pending') else 'unavailable'
     elif bundle.get('pan_scope'):result['pan_state']='pending'

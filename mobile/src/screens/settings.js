@@ -62,8 +62,16 @@ export function securityNotices(list, safe) {
 function group(title, id, inner) {
   return `<section class="card settings-group" aria-labelledby="${id}"><h2 id="${id}">${title}</h2>${inner}</section>`;
 }
-const row = (id, label, hint = '', cls = 'settings-row') => `<button type="button" id="${id}" class="${cls}"><span>${label}</span>${hint ? `<small>${hint}</small>` : ''}<span aria-hidden="true" class="settings-chevron">›</span></button>`;
-const link = (href, label) => `<a class="settings-row" href="${href}" target="_blank" rel="noopener"><span>${label}</span><span aria-hidden="true" class="settings-chevron">↗</span></a>`;
+const row = (id, label, hint = '', cls = 'settings-row') => `<button type="button" id="${id}" class="${cls}"><span>${label}</span>${hint ? `<small>${hint}</small>` : ''}<span aria-hidden="true" class="settings-chevron"><i class="icon-slot" data-icon="chevron" aria-hidden="true"></i></span></button>`;
+const link = (href, label) => `<a class="settings-row" href="${href}" target="_blank" rel="noopener"><span>${label}</span><span aria-hidden="true" class="settings-chevron"><i class="icon-slot" data-icon="external" aria-hidden="true"></i></span></a>`;
+
+// push batch: this phone's push state, one line and at most one action.
+export function pushLine(s, safe) {
+  const state = s.push || {text: s.pushAvailable ? 'Push notifications are on for this phone.' : 'Push notifications are not switched on in this version yet. Your choices are saved and will be used as soon as they are.', action: null};
+  const action = state.action === 'open_settings' ? '<button type="button" class="secondary" id="settings-push-open">Open settings</button>'
+    : state.action === 'enable' ? '<button type="button" class="secondary" id="settings-push-enable">Turn on notifications</button>' : '';
+  return `<p class="hint" id="settings-push-state" role="status">${safe(state.text)}</p>${action}`;
+}
 
 export function render(ctx) {
   const {data, safe, settings: s = {}} = ctx;
@@ -79,7 +87,7 @@ export function render(ctx) {
       ${row('settings-signout-all', 'Sign out of all devices', 'Every phone signed in to your account')}`)}
     ${group('Payments', 'set-payments', `
       ${row('settings-payments', 'Payments and receipts', 'History, receipts and your Guru subscription')}
-      <a class="settings-row" href="#" id="settings-refund-policy"><span>Refund &amp; cancellation policy</span><span aria-hidden="true" class="settings-chevron">›</span></a>`)}
+      <a class="settings-row" href="#" id="settings-refund-policy"><span>Refund &amp; cancellation policy</span><span aria-hidden="true" class="settings-chevron"><i class="icon-slot" data-icon="chevron" aria-hidden="true"></i></span></a>`)}
     ${group('Security', 'set-security', `
       ${s.lockAvailable ? `<label class="settings-switch"><span><strong>App lock</strong><small>Fingerprint, face or device PIN when you open DhaShu</small></span><input type="checkbox" id="settings-app-lock" role="switch" ${s.lockEnabled ? 'checked' : ''}></label>`
         : '<p class="hint">App lock needs fingerprint, face or a device PIN set up on this phone.</p>'}
@@ -98,10 +106,10 @@ export function render(ctx) {
       <form id="settings-notifications">${NOTIFICATION_KINDS.map((k) => `<label class="settings-switch"><span><strong>${safe(k.label)}</strong><small>${safe(k.hint)}</small></span><input type="checkbox" role="switch" name="notify_${k.key}" ${prefs[k.key] ? 'checked' : ''}></label>`).join('')}
       <button type="submit" class="primary">Save notification choices</button>
       ${data._notificationsSaved ? '<p role="status" class="save-note form-status">Saved.</p>' : ''}${data._notificationsErrorText ? `<p role="alert" class="warn">${safe(data._notificationsErrorText)}</p>` : ''}</form>
-      <p class="hint">${s.pushAvailable ? 'Push notifications are on for this phone.' : 'Push notifications are not switched on in this version yet. Your choices are saved and will be used as soon as they are.'}</p>`)}
+      ${pushLine(s, safe)}`)}
     ${group('Help', 'set-help', `
       <div class="settings-faq">${FAQ.map(([q, a]) => `<details><summary>${safe(q)}</summary><p>${safe(a)}</p></details>`).join('')}</div>
-      <a class="settings-row" href="mailto:${safe(s.support || 'hello@dhashu.com')}"><span>Contact support</span><small>${safe(s.support || 'hello@dhashu.com')}</small><span aria-hidden="true" class="settings-chevron">✉</span></a>
+      <a class="settings-row" href="mailto:${safe(s.support || 'hello@dhashu.com')}"><span>Contact support</span><small>${safe(s.support || 'hello@dhashu.com')}</small><span aria-hidden="true" class="settings-chevron"><i class="icon-slot" data-icon="mail" aria-hidden="true"></i></span></a>
       ${row('settings-report', 'Report a problem', 'Tell us what went wrong')}`)}
     ${group('About', 'set-about', `
       <p class="settings-fact"><span>Version</span><strong id="settings-version">${safe(s.version || '—')}</strong></p>
@@ -114,6 +122,9 @@ export function render(ctx) {
 }
 
 export function bind(root, ctx) {
+  // push batch: this phone's push actions (Open phone settings / turn notifications on).
+  root.querySelector('#settings-push-open')?.addEventListener('click', () => ctx.settings?.openPushSettings?.());
+  root.querySelector('#settings-push-enable')?.addEventListener('click', () => ctx.settings?.enablePush?.());
   const s = ctx.settings || {};
   root.querySelector('#settings-password')?.addEventListener('click', () => s.changePassword?.());
   root.querySelector('#settings-signout')?.addEventListener('click', () => s.signOut?.());

@@ -120,7 +120,8 @@ def statistics(conn):
     states={r['id']:r['state'] for r in db.fetch_all(conn,'WaitlistMarket')}
     metadata={r['id']:r for r in markets()}
     for key,item in counts.items():
-        item['city']=metadata.get(key,{}).get('city',key)
+        import launch_cities
+        item['city']=launch_cities.display(metadata.get(key,{}).get('city',key))   # one display name (admin fix 3)
         item['launch_status']=states.get(key,'collecting')
         item['non_test_registrations']=item['registrations']-item['synthetic_test_registrations']
     return {'total_registrations':len(rows),'markets':counts,'daily_registrations_utc':daily,'survey_answers':surveys,

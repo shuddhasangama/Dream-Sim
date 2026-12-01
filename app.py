@@ -16,7 +16,7 @@ import json
 import os
 import random
 import uuid
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
 from functools import wraps
 from pathlib import Path
 
@@ -52,12 +52,11 @@ import invite_home
 import journey
 import journey_api
 import locale_defaults
-import lockin
 import matching
 import next_level
 import onboarding
-import outcomes
 import payments
+from paging import page_number
 import progress
 import stats_edit
 import signup_verification
@@ -115,6 +114,8 @@ VISION_STANCE_OPTIONS = {
 }
 
 app = Flask(__name__)
+import web_icons as _web_icons   # owner icon rule: DhaShu's own SVG icons in every web template
+app.jinja_env.globals['icon'] = _web_icons.icon
 # c-scale-budget: registered first so it runs last (after the API envelope).
 import compression
 compression.register(app)
@@ -364,26 +365,44 @@ def display_name(user_id: str, gender: str) -> str:
     return f"{first} {last}"
 
 
+def _page_cacheable() -> bool:
+    """Only read-only page requests reuse values; any write clears them (page_cache.py)."""
+    import page_cache
+    return page_cache.enabled()
+
+
 def own_display_name(user_id,gender):
+    if _page_cacheable():
+        names = getattr(g, '_cached_display_names', None)
+        if names is None:
+            names = g._cached_display_names = {}
+    else:
+        names = {}
+    key = (user_id, gender)
+    if key in names:
+        return names[key]
     import verified_identity
     identity=verified_identity.owner_identity(get_db(),user_id)
     if identity:
-        return identity['name']
-    row=db.fetch_one(get_db(),'User',id=user_id)
-    stats=db.load_json_field(row['stats_json'],{}) if row else {}
-    if stats.get('signup_version')==3:
-        draft=db.fetch_one(get_db(),'EnrollmentDraft',id=user_id)
-        payload=db.load_json_field(draft['payload_json'],{}) if draft else {}
-        if payload.get('identity_claims'):
-            from bgv_app import Protection
-            claims=Protection().open(payload['identity_claims'])
-            if claims.get('name'):
-                return claims['name']
-        return 'Your profile'
-    # Real login accounts must never inherit a fictional simulation identity.
-    if db.fetch_one(get_db(),'Account',user_id=user_id):
-        return 'Your profile'
-    return display_name(user_id,gender)
+        name = identity['name']
+    else:
+        row=db.fetch_one(get_db(),'User',id=user_id)
+        stats=db.load_json_field(row['stats_json'],{}) if row else {}
+        if stats.get('signup_version')==3:
+            draft=db.fetch_one(get_db(),'EnrollmentDraft',id=user_id)
+            payload=db.load_json_field(draft['payload_json'],{}) if draft else {}
+            name = 'Your profile'
+            if payload.get('identity_claims'):
+                from bgv_app import Protection
+                claims=Protection().open(payload['identity_claims'])
+                name = claims.get('name') or name
+        # Real login accounts must never inherit a fictional simulation identity.
+        elif db.fetch_one(get_db(),'Account',user_id=user_id):
+            name = 'Your profile'
+        else:
+            name = display_name(user_id,gender)
+    names[key] = name
+    return name
 
 
 # ── when a match's name becomes visible ───────────────────────────────────
@@ -411,9 +430,9 @@ def _have_met(viewer_id: str, other_id: str) -> bool:
     """Whether these two have had a date with feedback recorded."""
     if viewer_id == other_id:
         return True
-    for lock in db.fetch_all(get_db(), "LockIn"):
-        if {lock["user_a"], lock["user_b"]} != {viewer_id, other_id}:
-            continue
+    pairs = db.fetch_all(get_db(), "LockIn", user_a=viewer_id, user_b=other_id)
+    pairs += db.fetch_all(get_db(), "LockIn", user_a=other_id, user_b=viewer_id)
+    for lock in pairs:
         plan = _dateplan_for_lockin(lock["id"])
         if plan and db.fetch_one(get_db(), "DateOutcome", dateplan_id=plan["id"]):
             return True
@@ -471,16 +490,24 @@ def partner_id_in(couple: dict, user_id: str) -> str:
 
 
 def current_user() -> dict | None:
+    cacheable = _page_cacheable()
+    if cacheable and hasattr(g, '_cached_current_user'):
+        return g._cached_current_user
     if auth.enabled():
         active = auth.resolve(get_db)
-        return load_user(active["user_id"]) if active else None
-    # Local harness only (local_harness.py): a harness bearer token from the
-    # emulator. Inert unless DHASHU_LOCAL_HARNESS is active for this request.
-    handled, harness_user_id = local_harness.bearer_user_id(get_db)
-    if handled:
-        return load_user(harness_user_id) if harness_user_id else None
-    user_id = session.get("user_id")
-    return load_user(user_id) if user_id else None
+        user = load_user(active["user_id"]) if active else None
+    else:
+        # Local harness only (local_harness.py): a harness bearer token from the
+        # emulator. Inert unless DHASHU_LOCAL_HARNESS is active for this request.
+        handled, harness_user_id = local_harness.bearer_user_id(get_db)
+        if handled:
+            user = load_user(harness_user_id) if harness_user_id else None
+        else:
+            user_id = session.get("user_id")
+            user = load_user(user_id) if user_id else None
+    if cacheable:
+        g._cached_current_user = user
+    return user
 
 
 def login_required(view):
@@ -498,16 +525,23 @@ def _milestones_for(user: dict) -> set:
     reasons about. The only place that maps database facts onto them."""
     if user is None:
         return set()
+    cacheable = _page_cacheable()
+    cached = getattr(g, '_cached_milestones', None) if cacheable else None
+    if cached is not None and cached[0] is user:
+        return cached[1]
     active = _my_active_lockin(user["user_id"])
     plan = _dateplan_for_lockin(active["id"]) if active else None
     outcome = db.fetch_one(get_db(), "DateOutcome", dateplan_id=plan["id"]) if plan else None
-    return disclosure.milestones_for(
+    reached = disclosure.milestones_for(
         bgv_status=user["bgv_status"],
         journey_state=user["journey_state"],
         has_active_lockin=active is not None,
         has_dateplan=plan is not None,
         has_date_outcome=bool(active and active.get('dates_completed',0)>0) or outcome is not None,
     )
+    if cacheable:
+        g._cached_milestones = (user, reached)
+    return reached
 
 
 def unlocked_or_redirect(key: str):
@@ -549,8 +583,10 @@ def _bottom_tabs(milestones: set[str], active_endpoint: str | None) -> list[dict
 
 @app.context_processor
 def inject_globals():
+    # Route guards may already have populated these request-local g caches.
     user = current_user()
     reached = _milestones_for(user) if user else set()
+    locked = reach_locked(user) if user else False
     return {
         "session_user": user,
         "brand_name": brand.NAME,
@@ -561,13 +597,13 @@ def inject_globals():
         "bottom_tabs": _bottom_tabs(reached, request.endpoint) if user else [],
         "session_user_name": own_display_name(user["user_id"], user["gender"]) if user else None,
         "week_number": get_week_number(),
-        "reach_locked": reach_locked(user) if user else False,
+        "reach_locked": locked,
         "demo_enabled": demo.is_enabled(),
         "demo_clock": demo.clock_view(get_clock()) if demo.is_enabled() else None,
         "payment_bypass": billing_catalog.payment_bypass(),
         "needs_verification": bool(user) and user["bgv_status"] != "verified",
         "health_labels": __import__("profile_choices").HEALTH,
-        "nav_links": disclosure.nav_for(reached, reach_locked=reach_locked(user) if user else False),
+        "nav_links": disclosure.nav_for(reached, reach_locked=locked),
         "milestones": reached,
         # 2026-09-04: a stage, not a step count. "Step 11 of 12" invited
         # the question "what are the other eleven?", which is the very
@@ -640,11 +676,6 @@ def _link_to(endpoint: str) -> dict | None:
         return None
 
 
-def deterministic_couple_id(user_a_id: str, user_b_id: str) -> str:
-    a, b = sorted([user_a_id, user_b_id])
-    return f"couple_{a}_{b}"
-
-
 @app.template_filter("height")
 def height_filter(cm):
     """Client answer 6: '170 cm (5′ 7″)'; empty when no height is set."""
@@ -692,12 +723,6 @@ def humanise_slot(value):
 def save_preferences(user_id: str, preferences: dict) -> None:
     row = dict(db.fetch_one(get_db(), "User", id=user_id))
     row["preferences_json"] = json.dumps(preferences, ensure_ascii=False)
-    db.insert_row(get_db(), "User", row)
-
-
-def save_visions(user_id: str, visions: list[dict]) -> None:
-    row = dict(db.fetch_one(get_db(), "User", id=user_id))
-    row["vision_json"] = json.dumps(visions, ensure_ascii=False)
     db.insert_row(get_db(), "User", row)
 
 
@@ -856,12 +881,18 @@ def add_exception(couple_id: str, owner_id: str, exc_type: str, title: str, star
 
 @app.route("/pool")
 def picker():
-    pool = load_pool()
-    users = sorted(
-        (with_view_fields(u) for u in pool),
-        key=lambda u: u["user_id"],
-    )
-    return render_template("picker.html", users=users)
+    import match_checks
+    raw_page = request.args.get("page", "1")
+    try:
+        page = page_number(raw_page)
+    except ValueError:
+        abort(400)
+    result = db.fetch_page(get_db(), "User", page=page, page_size=50,
+                           order_by=("id",))
+    users = [with_view_fields(u) for u in match_checks.attach(get_db(),
+             [from_user_row(row) for row in result["rows"]])]
+    return render_template("picker.html", users=users, page=result["page"],
+                           has_more=result["has_more"])
 
 
 @app.route("/login/<user_id>", methods=["POST"])
@@ -908,7 +939,14 @@ REACH_LOCKED_STATES = {"relationship", "engaged", "married"}
 
 def reach_locked(user: dict) -> bool:
     import reach_access
-    return reach_access.state(get_db(),user,get_clock())['locked']
+    cacheable = _page_cacheable()
+    cached = getattr(g, '_cached_reach_locked', None) if cacheable else None
+    if cached is not None and cached[0] is user:
+        return cached[1]
+    locked = reach_access.state(get_db(),user,get_clock())['locked']
+    if cacheable:
+        g._cached_reach_locked = (user, locked)
+    return locked
 
 
 # Age/height/weight/waist/distance get a drag-both-ends slider bar instead
@@ -957,6 +995,9 @@ def build_sliders(user: dict, pool: list[dict]) -> list[dict]:
 
 
 _STAT_PROMPTS = {
+    "age": "your age",
+    "nationality": "your nationality",
+    "education": "your education",
     "height_cm": "your height",
     "weight_kg": "your weight",
     "waist_in": "your waist measurement",
@@ -979,6 +1020,7 @@ def locked_lever_view(user: dict) -> list[dict]:
             "lever": entry["lever"],
             "label": labels.get(entry["lever"], entry["lever"]),
             "needs": _STAT_PROMPTS.get(entry["needs"], entry["needs"]),
+            "stat": entry["needs"],   # bug-age: the Stats field the fix opens
         }
         for entry in matching.locked_levers(user)
     ]
@@ -1106,13 +1148,31 @@ def zero_reason(user: dict, pool: list[dict], counts: dict, counting_unverified:
         return {"code": "no_one_in_city",
                 "message": f"No one else in {city} is on DhaShu yet." if not others else f"No one else in {city} yet; people elsewhere are outside your distance.",
                 "fixes": [{"action": "open_filters", "filter": "distance_km", "label": "Widen your distance"}] + fixes_tail}
+    # signup-pay (owner, 1 Dec): say exactly WHOSE filter stops the matches, name it as a filter
+    # ("Your nationality filter"), never as a profile field to fill, and only offer a fix the
+    # member can actually make. side = "yours" | "theirs" | "both".
     loosen = max((f for f in (filters or []) if not f.get("ignored") and (f.get("delta_if_ignored") or 0) > 0),
                  key=lambda f: f["delta_if_ignored"], default=None)
-    fix = ({"action": "open_filters", "filter": loosen["name"], "label": "Loosen " + str(loosen.get("label", loosen["name"])).lower(),
-            "adds": loosen["delta_if_ignored"]} if loosen else {"action": "open_filters", "label": "Review your filters"})
-    return {"code": "filters_too_narrow",
-            "message": "There are people here, but none fit your filters and theirs at the same time.",
-            "fixes": [fix] + fixes_tail}
+    widen = {"action": "open_filters", "filter": "distance_km", "label": "Widen your distance"}
+    if loosen:
+        name = str(loosen.get("label", loosen["name"])).lower()
+        n = loosen["delta_if_ignored"]
+        people = "person" if n == 1 else "people"
+        return {"code": "filters_too_narrow", "side": "yours", "filter": loosen["name"],
+                "message": f"Your {name} filter is what stops your matches here. Setting your {name} filter to Any would add {n} {people} whose filters also include you.",
+                "fixes": [{"action": "open_filters", "filter": loosen["name"], "label": f"Change your {name} filter", "adds": n}] + fixes_tail}
+    mine = [u for u in others if matching.fits_filters(user, u)]
+    if mine:
+        n = len(mine)
+        return {"code": "filters_too_narrow", "side": "theirs",
+                "message": (f"Members here have filters that don't include you. {n} {'member' if n == 1 else 'members'} here "
+                            f"{'fits' if n == 1 else 'fit'} your filters, but only they can change their own filters. "
+                            "Widening your distance can bring in more people."),
+                "fixes": [widen] + fixes_tail}
+    return {"code": "filters_too_narrow", "side": "both",
+            "message": ("No one here fits all of your filters, and setting any single one of your filters to Any would not help: "
+                        "the members it would add have filters that don't include you. You can review your filters or widen your distance."),
+            "fixes": [{"action": "open_filters", "label": "Review your filters"}, widen] + fixes_tail}
 
 
 def _ignored_summary(user: dict, filters: list[dict]) -> dict:
@@ -1243,6 +1303,7 @@ def _reach_state(user_id: str) -> dict:
     counts = matching.reciprocity_counts(fresh, pool)
     return {
         "zero_reason": zero_reason(fresh, pool, counts, counting_unverified, filters),   # bug-zero
+        "city": fresh.get("city"),   # vis-reachov: the member's own city, for "28 people fit you in Bangalore"
         "health_filter": profile_choices.reach_health(fresh),
         "work_verification_filter": match_checks.reach(fresh),
         "counts": counts,
@@ -1334,6 +1395,8 @@ def _active_lockin_ids(active: list[dict] | None = None) -> set[str]:
 
 
 def _my_active_lockin(user_id: str, active: list[dict] | None = None) -> dict | None:
+    if active is None:
+        return week_service.active_for(get_db(), user_id)
     rows = _active_lockins() if active is None else active
     for row in rows:
         if user_id in (row["user_a"], row["user_b"]):
@@ -1352,15 +1415,6 @@ def _released_this_week(user_id: str, week: int) -> bool:
     Relationship), both answer False; only an actual release does."""
     return bool(db.fetch_all(get_db(), "LockIn", user_a=user_id, status="released", week=week)) or \
         bool(db.fetch_all(get_db(), "LockIn", user_b=user_id, status="released", week=week))
-
-
-def _recent_match_ids(user_id: str, week: int, weeks_back: int = 8) -> set[str]:
-    """Every candidate this user has been shown a Match for in the last
-    `weeks_back` weeks (docs/dating-stage-spec.md §2's 8-week exclusion)."""
-    ids: set[str] = set()
-    for w in range(max(1, week - weeks_back), week):
-        ids.update(r["candidate_id"] for r in db.fetch_all(get_db(), "Match", user_id=user_id, week=w))
-    return ids
 
 
 def _get_or_generate_matches(user: dict, pool: list[dict], week: int, clock: clock_module.SimulationClock) -> list[dict]:
@@ -1389,24 +1443,6 @@ def _interested_in_me(user_id: str, week: int) -> set[str]:
     shown that fact")."""
     rows = db.fetch_all(get_db(), "Match", candidate_id=user_id, week=week, action="interest")
     return {r["user_id"] for r in rows}
-
-
-def _create_lockin(user_a_id: str, user_b_id: str, week: int, clock: clock_module.SimulationClock) -> dict:
-    row = lockin.on_mutual_interest(user_a_id, user_b_id, week, clock)
-    lockin_id = f"lockin:{'|'.join(sorted([user_a_id, user_b_id]))}:{week}"
-    db.insert_row(get_db(), "LockIn", {"id": lockin_id, **row})
-
-    a_matches = db.fetch_all(get_db(), "Match", user_id=user_a_id, week=week)
-    b_matches = db.fetch_all(get_db(), "Match", user_id=user_b_id, week=week)
-    clear = lockin.candidates_to_clear(a_matches, b_matches, locked_a_id=user_a_id, locked_b_id=user_b_id)
-    for candidate_id in clear["user_a"]:
-        match = next(m for m in a_matches if m["candidate_id"] == candidate_id)
-        db.delete_row(get_db(), "Match", match["id"])
-    for candidate_id in clear["user_b"]:
-        match = next(m for m in b_matches if m["candidate_id"] == candidate_id)
-        db.delete_row(get_db(), "Match", match["id"])
-
-    return db.fetch_one(get_db(), "LockIn", id=lockin_id)
 
 
 def _dateplan_for_lockin(lockin_id: str) -> dict | None:
@@ -1467,16 +1503,6 @@ def _outcome_from_row(row: dict) -> dict:
     for field in _OUTCOME_FLAG_FIELDS:
         outcome[field] = db.load_json_field(outcome.pop(f"{field}_json", None), [])
     return outcome
-
-
-def _outcome_to_row(outcome: dict) -> dict:
-    row = dict(outcome)
-    for field in _OUTCOME_FLAG_FIELDS:
-        row[f"{field}_json"] = db.json_field(row.pop(field, []))
-    row["happened"] = int(row.get("happened", True))
-    row["together_photo"] = int(row.get("together_photo", False))
-    row["bill_photo"] = int(row.get("bill_photo", False))
-    return row
 
 
 def _bool_ints(row: dict) -> dict:
@@ -1814,7 +1840,6 @@ def plan_view():
     my_role = "a" if active["user_a"] == user["user_id"] else "b"
     partner_role = "b" if my_role == "a" else "a"
     my_selections = db.load_json_field(plan[f"selections_{my_role}_json"], {})
-    partner_selections = db.load_json_field(plan[f"selections_{partner_role}_json"], {})
 
     signatures = db.fetch_all(get_db(), "Signature", dateplan_id=plan["id"])
     my_signature = next((s for s in signatures if s["user_id"] == user["user_id"]), None)
@@ -2428,7 +2453,6 @@ def _stats_situation(user: dict) -> dict:
     week = get_week_number()
     mine = db.fetch_all(get_db(), "Match", user_id=user["user_id"], week=week)
     theirs = db.fetch_all(get_db(), "Match", candidate_id=user["user_id"], week=week)
-    clock = str(get_clock())
 
     keenness = (
         any(m["action"] == "interest" for m in mine)
@@ -2511,16 +2535,6 @@ def stats_save():
         if result['reopened']:
             session['stats_reopened']=result['reopened']
     return redirect(url_for('stats_view'))
-
-
-def _same_stat(before, after) -> bool:
-    """Whether a submitted value actually differs from what is stored.
-
-    Compared as text on purpose: the form sends "70" for a stored 70, and
-    without this every submit would look like a change to every field —
-    which in a relationship would file a StatChange row for each of them.
-    """
-    return ("" if before is None else str(before)) == ("" if after is None else str(after))
 
 
 @app.route("/stats/reverify", methods=["POST"])
@@ -3435,12 +3449,19 @@ def _identifier_clash(email: str | None, phone: str | None,
     is the backstop, and a constraint violation surfaces as a 500 rather
     than as a sentence the person can act on.
     """
-    rows = [r for r in db.fetch_all(get_db(), "Account")
-            if r["user_id"] != exclude_user_id]
+    rows = []
+    if email:
+        rows.extend(db.fetch_all(get_db(), "Account", email=email))
+    if phone:
+        rows.extend(db.fetch_all(get_db(), "Account", phone=phone))
+        rows.extend(db.fetch_all(get_db(), "Account", phone='+' + phone))
+    rows = [r for r in rows if r["user_id"] != exclude_user_id]
     return onboarding.duplicate_identifier(
         email, phone,
         {r["email"] for r in rows if r["email"]},
-        {r["phone"] for r in rows if r["phone"]},
+        # adithya-merge (found in review): compare digits, as the docstring of duplicate_identifier
+        # promises ("+91 98765 43210 and 919876543210 the same number"); the "+" lookup could never match.
+        {"".join(ch for ch in r["phone"] if ch.isdigit()) for r in rows if r["phone"]},
     )
 
 
@@ -4680,18 +4701,30 @@ def admin_errors():
     useless on its own unless the code on it leads somewhere."""
     conn = get_db()
     reference = (request.args.get("ref") or "").strip().upper()
+    raw_page = request.args.get("page", "1")
+    try:
+        page = page_number(raw_page)
+    except ValueError:
+        abort(400)
+    if len(reference) > 120:
+        abort(400)
+    filters = {"reference": reference} if reference else {}
+    result = db.fetch_page(conn, "ErrorReport", page=page, page_size=100,
+                           order_by=("occurred_at", "id"), descending=True, **filters)
+    rows = result["rows"]
+    placeholder = db._placeholder(conn)
+    count_sql = 'SELECT COUNT(*) FROM "ErrorReport"'
     if reference:
-        rows = [dict(r) for r in db.fetch_all(conn, "ErrorReport", reference=reference)]
-    else:
-        rows = [dict(r) for r in db.fetch_all(conn, "ErrorReport")]
-    rows.sort(key=lambda r: r.get("occurred_at") or "", reverse=True)
+        count_sql += f" WHERE reference = {placeholder}"
+    total = next(iter(db._row_to_dict(
+        db._execute(conn, count_sql, (reference,) if reference else ()).fetchone()).values()))
     for row in rows:
         try:
             row["context"] = json.loads(row.get("context_json") or "{}")
         except (ValueError, TypeError):
             row["context"] = {}
-    return render_template("admin_errors.html", rows=rows[:100],
-                           reference=reference, total=len(rows))
+    return render_template("admin_errors.html", rows=rows, reference=reference,
+                           total=total, page=page, has_more=result["has_more"])
 
 
 @app.route("/admin/pairs")
@@ -4927,6 +4960,13 @@ import relationship_service
 import road_service
 
 # ── feat-delete: web account deletion + the public explanation page ──────
+
+@app.get("/favicon.ico")
+def favicon():
+    """full-journey: browsers ask for the icon at the root (pages link favicon.svg / -32.png too)."""
+    from flask import send_from_directory
+    return send_from_directory(app.static_folder, "favicon.ico", mimetype="image/x-icon", max_age=86400)
+
 
 @app.get("/delete-account")
 def delete_account_info():

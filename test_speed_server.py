@@ -47,6 +47,34 @@ class ExclusionAndCacheTests(_Week):
         self.assertEqual(discovery.excluded_ids(self.conn, me) & set(OTHERS + ['partner', 'stranger']), expected)
         self.assertEqual(expected, {'u_a', 'u_b', 'u_c', 'u_f', 'partner'})                              # the rules, spelled out
 
+    def test_batched_compatibility_gives_the_per_pair_answer_for_every_member(self):
+        # adithya-merge (scale): discovery.prepare() reads its facts once (discovery.Batch). For every
+        # member, with blocks, passes, a reopened pass, a past lock-in, an active lock-in, an allocation
+        # and a deletion request, compatible() with the batch equals the per-pair answer.
+        me = 'owner'
+        self.add('DiscoveryBlock', {'id': 'b1', 'user_id': me, 'candidate_id': 'u_a'})
+        self.add('DiscoveryDecision', {'id': 'd1', 'user_id': 'u_b', 'candidate_id': me, 'action': 'pass', 'updated_at': 1})
+        match = {'week': 1, 'slot': 1, 'revealed_at': 't', 'window_closes_at': 't', 'action': 'pass'}
+        self.add('Match', {'id': 'm1', 'user_id': me, 'candidate_id': 'u_c', **match})
+        self.add('DiscoveryDecision', {'id': 'd3', 'user_id': me, 'candidate_id': 'u_c', 'action': 'reset', 'updated_at': 2})
+        self.add('LockIn', {'id': 'l2', 'user_a': 'u_d', 'user_b': 'u_e', 'week': 1, 'created_at': 't', 'status': 'active'})
+        self.conn.execute('UPDATE "Account" SET deletion_due_at = 1 WHERE user_id = ?', ('u_f',))
+        self.conn.commit()
+        with app_module.app.test_request_context():
+            cycle = discovery.cycle_for(app_module.get_clock())
+        rows = db.fetch_all(self.conn, 'User')
+        people = discovery.members_from_rows(self.conn, rows)
+        user = discovery.member(self.conn, me)
+        batch = discovery.Batch(self.conn, me, cycle)
+        for other in people:
+            with self.subTest(other=other['user_id']):
+                self.assertEqual(discovery.compatible(self.conn, user, other, cycle, batch),
+                                 discovery.compatible(self.conn, user, other, cycle))
+                self.assertEqual(other, discovery.member(self.conn, other['user_id']))    # same member view
+        other_batch = discovery.Batch(self.conn, 'u_a', cycle)                         # another member's batch is ignored
+        self.assertEqual(discovery.compatible(self.conn, user, people[0], cycle, other_batch),
+                         discovery.compatible(self.conn, user, people[0], cycle))
+
     def candidates(self, uid='owner'):
         with app_module.app.test_request_context():          # the app opens its own connection to the test database
             return app_module._reach_candidates(app_module.load_user(uid))

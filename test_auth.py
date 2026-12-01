@@ -127,6 +127,17 @@ class AuthenticationTests(RouteTestCase):
         self.assertEqual(db.fetch_one(self.conn, 'Account', user_id='owner')['verified_phone'], 1)
         self.assertEqual(db.fetch_one(self.conn, 'Account', user_id='owner')['verified_email'], 0)
 
+    def test_phone_auth_routes_use_bounded_account_queries(self):
+        with mock.patch.object(auth.db, 'fetch_all', wraps=auth.db.fetch_all) as fetch:
+            challenge = self.challenge()
+            self.assertEqual(self.post('verify', {'challenge_id': challenge, 'code': '123456'}).status_code, 200)
+            with mock.patch.dict('os.environ', {'DHASHU_TESTER_NO_OTP': 'true',
+                                                'DHASHU_TESTER_USER_IDS': 'owner'}):
+                self.assertEqual(self.post('tester', {'phone': '+919876543210'}).status_code, 200)
+        account_reads = [call for call in fetch.call_args_list if call.args[1] == 'Account']
+        self.assertTrue(account_reads)
+        self.assertTrue(all('phone' in call.kwargs for call in account_reads), account_reads)
+
     def test_unknown_and_unapproved_accounts_never_issue_tokens(self):
         self.conn.execute('UPDATE Account SET auth_enabled = 0 WHERE user_id = ?', ('other',))
         self.conn.commit()

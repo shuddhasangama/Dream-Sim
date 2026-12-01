@@ -47,7 +47,7 @@
 
 {% if is_verified %}
 <div class="action-row">
-  <a class="btn-primary" href="{{ url_for('week') }}">Go to your week →</a>
+  <a class="btn-primary" href="{{ url_for('week') }}">Go to your week {{ icon('forward') }}</a>
 </div>
 {% endif %}
 {% endblock %}

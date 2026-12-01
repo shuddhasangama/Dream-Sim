@@ -10,11 +10,21 @@ from werkzeug.exceptions import HTTPException
 import auth_sessions
 import billing_catalog
 import db
+from paging import page_number
 from . import reports, security
 
 # problems/guru/signzy are owner sections with their own owner-only routes (they were missing here, so their tabs never showed).
-SECTIONS = {'overview','users','sessions','checks','marketing','audit','activities','markets','waitlist','problems','guru','signzy','payments','resets'}
+SECTIONS = {'overview','users','sessions','checks','marketing','audit','activities','markets','waitlist','problems','guru','signzy','payments','resets','providers'}
 PERMISSIONS = {'owner':SECTIONS,'support':{'overview','users','sessions','checks'},'marketing':{'marketing'}}
+
+def payment_mode_label():
+    """full-journey (admin fix 8): the header chip says the real payment mode, the same words as
+    the Payments page: Test payments / Live payments / Payments off / Bypass (dev)."""
+    if billing_catalog.payment_bypass():
+        return 'Bypass (dev)'
+    mode = os.getenv('DHASHU_BILLING_MODE', 'disabled')
+    return {'test': 'Test payments', 'sandbox': 'Test payments', 'live': 'Live payments', 'live_pilot': 'Live payments'}.get(mode, 'Payments off')
+
 
 def create_app():
     billing_catalog.validate_bypass()   # same bypass rule as the member service
@@ -75,6 +85,11 @@ def create_app():
     @app.get('/')
     def index():return render_template('dashboard.html')
 
+    @app.get('/favicon.ico')
+    def favicon():                             # full-journey: browsers ask for it at the root
+        from flask import send_from_directory
+        return send_from_directory(app.static_folder, 'favicon.ico', mimetype='image/x-icon', max_age=86400)
+
     @app.get('/robots.txt')
     def robots():return 'User-agent: *\nDisallow: /\n',200,{'Content-Type':'text/plain'}
 
@@ -90,7 +105,7 @@ def create_app():
         return response
 
     @app.get('/api/session')
-    def session():return jsonify(email=g.admin['email'],role=g.admin['role'],sections=sorted(PERMISSIONS.get(g.admin['role'],set())),csrf=request.cookies.get(csrf_cookie,''),expires_at=g.admin['expires_at'],demo=local and os.getenv('ADMIN_LOCAL_DEMO')=='1',payment_bypass=billing_catalog.payment_bypass())
+    def session():return jsonify(email=g.admin['email'],role=g.admin['role'],sections=sorted(PERMISSIONS.get(g.admin['role'],set())),csrf=request.cookies.get(csrf_cookie,''),expires_at=g.admin['expires_at'],demo=local and os.getenv('ADMIN_LOCAL_DEMO')=='1',payment_bypass=billing_catalog.payment_bypass(),payment_mode=payment_mode_label())
 
     @app.post('/api/logout')
     def logout():
@@ -124,9 +139,15 @@ def create_app():
     @app.get('/api/reports/activities')
     def activity_report():
         if g.admin['role']!='owner':return jsonify(error='Owner access required.'),403
+        try:page=page_number(request.args.get('page','1'))
+        except ValueError:
+            return jsonify(error='Invalid page.'),400
         with auth_sessions.transaction(get_db()):security.audit(get_db(),g.admin['admin_id'],'report_view','activities')
         import activity_catalog,onboarding
-        return jsonify(suggestions=db.fetch_all(get_db(),'ActivitySuggestion'),activity_options=onboarding.ACTIVITIES,generated_at=int(time.time()))
+        result=db.fetch_page(get_db(),'ActivitySuggestion',page=page,page_size=50,
+                             order_by=('updated_at','id'),descending=True)
+        return jsonify(suggestions=result['rows'],page=result['page'],has_more=result['has_more'],
+                       activity_options=onboarding.ACTIVITIES,generated_at=int(time.time()))
 
     @app.post('/api/activities/review')
     def activity_review():
@@ -145,9 +166,8 @@ def create_app():
     @app.get('/api/reports/<section>')
     def report(section):
         if section not in PERMISSIONS.get(g.admin['role'],set()):return jsonify(error='This section is not available for your role.'),403
-        try: page=int(request.args.get('page','1'))
+        try: page=page_number(request.args.get('page','1'))
         except ValueError:return jsonify(error='Invalid page.'),400
-        if not 1<=page<=10000:return jsonify(error='Invalid page.'),400
         with auth_sessions.transaction(get_db()):security.audit(get_db(),g.admin['admin_id'],'report_view',section)
         with reports.connection() as conn:
             if section=='users':
@@ -156,15 +176,26 @@ def create_app():
                 if filter_name:
                     try:reports.cohort(conn,filter_name)
                     except ValueError:return jsonify(error='Invalid account filter.'),400
-                value=reports.users(conn,'',page,filter_name)
-            elif section=='sessions':value=reports.sessions(conn,page)
-            else:value={'overview':reports.overview,'checks':reports.checks,'marketing':reports.marketing,'audit':reports.audit_log}[section](conn)
+                sort=request.args.get('sort','')
+                if sort and sort not in reports.USER_SORTS:return jsonify(error='Invalid sort.'),400
+                value=reports.users(conn,'',page,filter_name,sort)
+            elif section=='sessions':
+                member=request.args.get('member','').strip(); status=request.args.get('status','').strip()
+                if len(member)>128 or (status and status not in reports.SESSION_STATUSES):return jsonify(error='Invalid filter.'),400
+                value=reports.sessions(conn,page,member,status)
+                if g.admin['role']!='owner':
+                    for row in value['rows']:row.pop('_session_id',None)      # the full id is for the owner's Revoke only
+            elif section=='marketing':value=reports.marketing(conn,page)   # perf-limit (Adithya): the city list is paged
+            else:value={'overview':reports.overview,'checks':reports.checks,'audit':reports.audit_log}[section](conn)
+            # admin fix 13: counts only, through the admin's own connection (the limited reporting user
+            # cannot read every table these cards count); an unreadable count shows as "—".
+            if section=='overview' and g.admin['role']=='owner':value['launch']=reports.launch(get_db())
         return jsonify({**value,'generated_at':int(time.time()),'timezone':'Asia/Kolkata'})
 
     @app.get('/api/check-records')
     def check_records():
         if 'checks' not in PERMISSIONS.get(g.admin['role'],set()):return jsonify(error='This section is not available for your role.'),403
-        try:page=int(request.args.get('page','1'))
+        try:page=page_number(request.args.get('page','1'))
         except ValueError:return jsonify(error='Invalid page.'),400
         values=[request.args.get(k,'') for k in ('operation','environment','state')]
         if not 1<=page<=10000 or any(not 1<=len(v)<=100 for v in values):return jsonify(error='Invalid filter.'),400
@@ -185,6 +216,21 @@ def create_app():
         with auth_sessions.transaction(get_db()):security.audit(get_db(),g.admin['admin_id'],'report_search','users')
         with reports.connection() as conn:value=reports.users(conn,body.get('q',''),page)
         return jsonify({**value,'generated_at':int(time.time()),'timezone':'Asia/Kolkata'})
+
+    @app.get('/api/members/<user_id>')
+    def member_detail(user_id):
+        # full-journey (admin fix 12): owner/support, read-only, masked, audited.
+        if 'users' not in PERMISSIONS.get(g.admin['role'], set()):
+            return jsonify(error='This section is not available for your role.'), 403
+        if not 1 <= len(user_id) <= 128:
+            return jsonify(error='Invalid member.'), 400
+        with reports.connection() as conn:
+            value = reports.member_detail(conn, user_id)
+        if value is None:
+            return jsonify(error='Member not found.'), 404
+        with auth_sessions.transaction(get_db()):
+            security.audit(get_db(), g.admin['admin_id'], 'member_detail_view', 'users')
+        return jsonify({**value, 'generated_at': int(time.time())})
 
     @app.post('/api/user-summary')
     def user_summary():
@@ -220,12 +266,16 @@ def create_app():
         # feat-delete: owner only, audited; ids and dates only.
         if g.admin['role'] != 'owner':
             return jsonify(error='Owner access required.'), 403
+        try:page=page_number(request.args.get('page','1'))
+        except ValueError:
+            return jsonify(error='Invalid page.'),400
         rows = auth_sessions.sql(get_db(), '''SELECT user_id, deletion_requested_at, deletion_due_at FROM "Account"
-            WHERE deletion_due_at IS NOT NULL ORDER BY deletion_due_at''').fetchall()
+            WHERE deletion_due_at IS NOT NULL ORDER BY deletion_due_at,user_id LIMIT ? OFFSET ?''',
+            (51,(page-1)*50)).fetchall()
         with auth_sessions.transaction(get_db()):
             security.audit(get_db(), g.admin['admin_id'], 'report_view', 'deletions')
-        return jsonify(rows=[{'user_id': r['user_id'], 'requested_at': r['deletion_requested_at'], 'due_at': r['deletion_due_at']} for r in rows],
-                       generated_at=int(time.time()))
+        return jsonify(rows=[{'user_id': r['user_id'], 'requested_at': r['deletion_requested_at'], 'due_at': r['deletion_due_at']} for r in rows[:50]],
+                       page=page,has_more=len(rows)>50,generated_at=int(time.time()))
 
     @app.post('/api/deleted-contacts/lookup')
     def deleted_contact_lookup():
@@ -347,6 +397,104 @@ def create_app():
         with auth_sessions.transaction(get_db()):
             security.audit(get_db(), g.admin['admin_id'], 'guru_ai_test_' + result['result'], 'guru')
         return jsonify(result)
+
+    # full-journey: Provider status. Owner only; a live check runs only on "Check now"; 5 checks per
+    # 10 minutes (shared by every check and test button); each run audited with its result. Never a
+    # key, never member data.
+    PROVIDER_LIMIT = (5, 600)
+
+    def provider_gate(kind):
+        if owner_only(): return owner_only()
+        if not auth_sessions.throttle(get_db(), ['admin-provider-check:' + auth_sessions.digest(g.admin['admin_id'])], *PROVIDER_LIMIT):
+            return jsonify(error='Five checks per 10 minutes. Please wait a few minutes.', code='rate_limited'), 429
+        return None
+
+    @app.get('/api/reports/providers')
+    def providers_report():
+        if owner_only(): return owner_only()
+        import provider_status
+        with auth_sessions.transaction(get_db()):
+            security.audit(get_db(), g.admin['admin_id'], 'report_view', 'providers')
+        return jsonify(providers=list(provider_status.CHECKS), owner_member_set=bool(os.getenv('DHASHU_OWNER_MEMBER_ID')),
+                       generated_at=int(time.time()))
+
+    @app.post('/api/providers/check')
+    def providers_check():
+        body = request.get_json(silent=True)
+        import provider_status
+        if type(body) is not dict or set(body) != {'provider'} or body['provider'] not in provider_status.CHECKS:
+            return jsonify(error='Choose a provider to check.'), 400
+        refused = provider_gate('check')
+        if refused: return refused
+        result = provider_status.run(body['provider'], get_db(), os.getenv('DHASHU_OWNER_FIRST_NAME', ''))
+        with auth_sessions.transaction(get_db()):
+            security.audit(get_db(), g.admin['admin_id'], f"provider_check_{body['provider']}_{result['status']}", 'providers')
+        return jsonify({**result, 'checked_at': int(time.time())})
+
+    @app.post('/api/providers/test-push')
+    def providers_test_push():
+        refused = provider_gate('push')
+        if refused: return refused
+        import push_service
+        owner = os.getenv('DHASHU_OWNER_MEMBER_ID', '').strip()
+        if not owner:
+            return jsonify(error="Set DHASHU_OWNER_MEMBER_ID to your own member id so the test goes to your phone only.", code='owner_member_missing'), 409
+        result = push_service.send_test(get_db(), owner)
+        with auth_sessions.transaction(get_db()):
+            security.audit(get_db(), g.admin['admin_id'], 'provider_test_push_' + result['result'], 'providers')
+        return jsonify(result)
+
+    @app.post('/api/providers/sentry-test')
+    def providers_sentry_test():
+        refused = provider_gate('sentry')
+        if refused: return refused
+        import provider_status
+        result = provider_status.sentry_test()
+        with auth_sessions.transaction(get_db()):
+            security.audit(get_db(), g.admin['admin_id'], 'provider_sentry_test_' + ('sent' if result.get('sent') else 'not_sent'), 'providers')
+        return jsonify(result)
+
+    @app.post('/api/providers/test-avatar')
+    def providers_test_avatar():
+        refused = provider_gate('avatar')
+        if refused: return refused
+        import provider_status
+        result = provider_status.avatar_test()
+        with auth_sessions.transaction(get_db()):
+            security.audit(get_db(), g.admin['admin_id'], 'provider_avatar_test_' + result['result'], 'providers')
+        return jsonify(result)
+
+    # full-journey (admin fix 5): the owner revokes one session, or every session of a member.
+    # A reason is required; each revoke is audited; a revoked session's refresh token stops working.
+    def revoke_body(keys):
+        body = request.get_json(silent=True)
+        if type(body) is not dict or set(body) != keys or not isinstance(body.get('reason'), str) or not 3 <= len(body['reason'].strip()) <= 300:
+            return None
+        return body
+
+    @app.post('/api/sessions/revoke')
+    def session_revoke():
+        if owner_only(): return owner_only()
+        body = revoke_body({'session_id', 'reason'})
+        if not body or not isinstance(body['session_id'], str) or not 8 <= len(body['session_id']) <= 128:
+            return jsonify(error='Choose a session and give a reason.'), 400
+        now = int(time.time())
+        with auth_sessions.transaction(get_db()):
+            changed = auth_sessions.sql(get_db(), 'UPDATE "AuthSession" SET revoked_at=? WHERE id=? AND revoked_at IS NULL', (now, body['session_id'])).rowcount
+            security.audit(get_db(), g.admin['admin_id'], 'session_revoke' + ('' if changed else '_noop'), 'sessions')
+        return jsonify(revoked=bool(changed))
+
+    @app.post('/api/sessions/revoke-member')
+    def session_revoke_member():
+        if owner_only(): return owner_only()
+        body = revoke_body({'user_id', 'reason'})
+        if not body or not isinstance(body['user_id'], str) or not 1 <= len(body['user_id']) <= 128:
+            return jsonify(error='Choose a member and give a reason.'), 400
+        now = int(time.time())
+        with auth_sessions.transaction(get_db()):
+            changed = auth_sessions.sql(get_db(), 'UPDATE "AuthSession" SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL', (now, body['user_id'])).rowcount
+            security.audit(get_db(), g.admin['admin_id'], 'session_revoke_all', 'sessions')
+        return jsonify(revoked=changed or 0)
 
     # e2e-flow 16: "Report a problem" messages from the app. Owner only, every view audited;
     # members appear by an opaque id, never phone or email.

@@ -1,6 +1,7 @@
 """prd-waitlist: invite codes per waitlist entry and city, single use, expiring, hashed;
 owner-only audited admin view; SMS only when switched on; signup redeems the code;
 rate limited; never reveals whether a contact is on the waitlist."""
+import unittest
 import io
 import json
 import os
@@ -52,7 +53,8 @@ class InviteServiceTests(_Signup):
         self.assertEqual(row['code_hash'], service.digest('invite:' + code.replace('-', '')))
         self.assertEqual((row['entry_id'], row['market_id'], row['status']), (self.entry, 'IN-BLR', 'pending'))
         self.assertEqual(db.fetch_one(self.conn, 'WaitlistEntry', id=self.entry)['status'], 'invited')
-        self.assertEqual(invites.check(self.conn, code.lower())['city'], 'Bengaluru')   # typed in any case
+        # full-journey (admin fix 3; behaviour deliberately changed): one display name per city, Bangalore (Bengaluru is an alias).
+        self.assertEqual(invites.check(self.conn, code.lower())['city'], 'Bangalore')   # typed in any case
         uid, _ = self.signup()
         self.assertEqual(invites.redeem(self.conn, code, uid)['linked'], True)
         entry = db.fetch_one(self.conn, 'WaitlistEntry', id=self.entry)
@@ -141,7 +143,7 @@ class InviteServiceTests(_Signup):
         made = invites.create(self.conn, self.entry, 'owner-1')
         r = self.client.post('/api/v1/invites/check', json={'code': made['code']})
         self.assertEqual(r.status_code, 200, r.json)
-        self.assertEqual(r.json['data'], {'valid': True, 'city': 'Bengaluru', 'expires_at': r.json['data']['expires_at']})
+        self.assertEqual(r.json['data'], {'valid': True, 'city': 'Bangalore', 'expires_at': r.json['data']['expires_at']})   # one display name (admin fix 3)
         self.assertEqual(self.client.post('/api/v1/invites/check', json={'code': 'nope'}).json['error']['code'], 'invite_invalid')
         # Not signed in: refused (cross-site guard first, then sign-in), and the code stays usable.
         self.assertIn(self.client.post('/api/v1/invites/redeem', json={'code': made['code']}).status_code, (401, 403))
@@ -183,7 +185,8 @@ class InviteAdminTests(_Admin):
     def test_owner_creates_sees_status_and_every_step_is_audited(self):
         self.login()
         report = self.client.get('/api/reports/waitlist').get_json()
-        self.assertEqual(report['entries'][0]['contact'], 'in•••@example.invalid')
+        # full-journey (admin fix 4; deliberately changed): who they are, masked: first name + last initial and the masked email.
+        self.assertEqual(report['entries'][0]['contact'], 'Private N. · in•••@example.invalid')
         self.assertNotIn('invitee@example.invalid', json.dumps(report))
         self.assertFalse(report['can_send'])
         self.assertEqual(report['invite_days'], 30)
@@ -212,3 +215,14 @@ class InviteAdminTests(_Admin):
             r = self.client.post('/api/waitlist/invites', json={'entry_id': self.entry}, headers=headers)
             self.assertEqual(r.status_code, 403, role)
         self.assertIsNone(self.conn.execute('SELECT 1 FROM "WaitlistInvite"').fetchone())
+
+
+class CityDisplayTests(unittest.TestCase):
+    """full-journey (admin fix 3): one canonical city everywhere; both spellings accepted on input."""
+    def test_aliases_show_one_name_and_one_code(self):
+        import launch_cities
+        for value in ('Bengaluru', 'bangalore', ' BLR ', 'Bangalore'):
+            self.assertEqual(launch_cities.display(value), 'Bangalore')
+            self.assertEqual(launch_cities.code(value), 'BLR')
+        self.assertEqual(launch_cities.display('Atlantis'), 'Atlantis')        # unknown: shown as it is
+        self.assertIsNone(launch_cities.code('Atlantis'))

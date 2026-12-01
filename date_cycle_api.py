@@ -1,6 +1,5 @@
 """Date-scoped JSON debrief. Only the actor's private feedback is returned."""
 from flask import g, jsonify
-import db
 import guru_dating
 import dateplan
 import payments

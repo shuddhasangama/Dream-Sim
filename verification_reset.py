@@ -68,10 +68,37 @@ def candidates(conn, now=None):
     for item in out:
         source = _latest_digilocker(conn, item['user_id']) if item['step'] == 'digilocker' else db.fetch_one(conn, 'LivenessSession', id=item['user_id'])
         since = _epoch(source['updated_at']) if source else None
-        item.update(label=STEPS[item['step']][0], provider=STEPS[item['step']][1],
+        item.update(label=STEPS[item['step']][0], provider=STEPS[item['step']][1], resettable=True,
+                    next_action='Check with Signzy that nothing completed, then Reset this step',
                     age_hours=None if since is None else round((now - since) / 3600, 1))
-    out.sort(key=lambda m: -(m['age_hours'] or 0))
+    # full-journey (admin fix 7): every stuck or unknown background-check step is listed here too, one
+    # row per member and step, so this page and Verification & errors agree. These are NOT reset here:
+    # an unknown court/FIR search may already have been charged and a reset could re-run a paid search.
+    # The row says why and what to do instead.
+    seen = {(i['user_id'], i['step']) for i in out}
+    for row in auth_sessions.sql(conn, '''SELECT user_id, operation, state, updated_at FROM "BgvRequest"
+                                          WHERE state IN ('outcome_unknown','needs_review')''').fetchall():
+        row = dict(row)
+        key = (row['user_id'], row['operation'])
+        if key in seen:
+            continue
+        seen.add(key)
+        since = _epoch(row['updated_at'])
+        unknown = row['state'] == 'outcome_unknown'
+        out.append({'user_id': row['user_id'], 'step': row['operation'], 'state': row['state'],
+                    'label': BGV_LABELS.get(row['operation'], row['operation'].replace('_', ' ')), 'provider': 'Signzy',
+                    'resettable': False,
+                    'why_not': ('The provider may already have run and charged this search; a reset could repeat a paid search.' if unknown
+                                else 'This result is waiting for a person to review it, not stuck.'),
+                    'next_action': ('Ask Signzy for the result of this request, then record it (Verification & errors › Check again)' if unknown
+                                    else 'Review it on Verification & errors (satisfied / not satisfied)'),
+                    'age_hours': None if since is None else round((now - since) / 3600, 1)})
+    out.sort(key=lambda m: (not m.get('resettable'), -(m['age_hours'] or 0)))
     return out[:200]
+
+
+BGV_LABELS = {'individual_search': 'Criminal court search', 'individual_result': 'Criminal court result', 'fir_search': 'FIR search',
+              'fir_result': 'FIR result', 'digilocker_details': 'DigiLocker documents (PAN)', 'current_employer': 'Employment'}
 
 
 def history(conn, limit=50):

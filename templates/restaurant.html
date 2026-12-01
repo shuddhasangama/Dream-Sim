@@ -17,7 +17,7 @@
 {% if q.estimated_total_minor is defined %}<p>Estimated total for two: {{ q.estimated_total_minor / (10 ** q.currency_exponent) }} {{ q.currency }} · Pay upfront: {{ q.upfront_minor / (10 ** q.currency_exponent) }} {{ q.currency }}.</p>{% endif %}
 <p>Table deposit: {{ q.currency }} {{ q.deposit_minor / (10 ** q.currency_exponent) }} total; food credit: {{ q.food_credit_minor / (10 ** q.currency_exponent) }}; booking fee: {{ q.booking_fee_minor / (10 ** q.currency_exponent) }}.</p>
 <p>DhaShu stage fees are separate. {{ q.cancellation }}</p>
-{% if r.my_approval == q.quote_id %}<p>✓ You approved</p>{% endif %}
+{% if r.my_approval == q.quote_id %}<p>{{ icon('check') }} You approved</p>{% endif %}
 {% if r.partner_approval == q.quote_id %}<p>Your match approved this option.</p>{% endif %}
 {% if r.date_open %}{{ action('approve','Approve this option',q.quote_id) }}{% endif %}</section>
 {% endfor %}{% endif %}

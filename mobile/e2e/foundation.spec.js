@@ -54,7 +54,7 @@ test('phone layout, wrong code, dashboard, and sign out without external calls',
   // reachable via the tab bar itself, with no "← Back" ever appearing
   // between two primary tabs.
   await tabbar(page).getByRole('button',{name:'Week'}).click();
-  await expect(page.getByRole('button',{name:'← Back'})).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'Back to the previous screen'})).toHaveCount(0);
   await tabbar(page).getByRole('button',{name:'Home'}).click();
   await expect(page.getByRole('heading',{name:'Hi, Preview'})).toBeVisible();
 
@@ -73,7 +73,7 @@ test('navigation: the floating tab bar, no back button between primary tabs, and
   await signIn(page);
 
   // No back button on the root screen.
-  await expect(page.getByRole('button',{name:'← Back'})).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'Back to the previous screen'})).toHaveCount(0);
   // The tab bar shows exactly the four fixed keys, filtered by what
   // journey/status marked eligible — Verify and Relationship are
   // ineligible in the preview fixture and must never appear there
@@ -88,7 +88,7 @@ test('navigation: the floating tab bar, no back button between primary tabs, and
 
   await tabbar(page).getByRole('button',{name:'Week'}).click();
   await expect(page.getByText('This week',{exact:true})).toBeVisible();
-  await expect(page.getByRole('button',{name:'← Back'})).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'Back to the previous screen'})).toHaveCount(0);
   await expect(tabbar(page).getByRole('button',{name:'Week'})).toHaveClass(/is-active/);
 
   await tabbar(page).getByRole('button',{name:'Home'}).click();
@@ -311,7 +311,8 @@ test('Home: three rings reflect real Vision/Stats/Chemistry progress, and each o
   await page.locator('[data-ring="stats"]').click();
   await expect(page.locator('.p-detail-title')).toHaveText('Stats');
   await expect(page.locator('[data-ring="stats"] .p-ring-inner')).toHaveText('S');
-  await expect(page.locator('.p-fact-tile',{hasText:'Age'})).toContainText('✓');
+  // owner icon rule (1 Dec; deliberately changed): our SVG icon + the word, never emoji.
+  await expect(page.locator('.p-fact-tile',{hasText:'Age'}).locator('svg.icon-verified')).toHaveCount(1);
   await page.locator('[data-open-editor]').click(); // "Edit stats →"
   await expect(page.locator('#dashboard-stats-form')).toBeVisible();
   await page.locator('input[name="waist_in"]').fill('30');

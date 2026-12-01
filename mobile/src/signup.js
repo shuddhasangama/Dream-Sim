@@ -3,39 +3,165 @@ import * as reach from './screens/reach.js';
 import * as vision from './signupVision.js';
 import * as chemistry from './screens/chemistry.js';
 import * as signupStats from './signupStats.js';
-import {confirmAction} from './ui/confirmSheet.js';
+import * as payScreen from './screens/pay.js';
+import {skeleton} from './ui/skeleton.js';
+import {confirmAction, PRESETS} from './ui/confirmSheet.js';
 import { editableFieldsForm, changedFields, fieldErrorsFromServer, fieldsEqual, withSubmittedValues } from './statsFields.js';
 
 export const needsSignup = user => !!user && ['onboarding','dating'].includes(user.journey_state) && user.bgv_status !== 'verified';
 
 export const SIGNUP_STEPS = ['Vision', 'Stats', 'Chemistry', 'Verification'];
 
+// signup-pay: every helper the screens embedded in sign-up read from their ctx. Sign-up's ctx
+// must provide all of them (tests/signupCtx.test.js), so a missing helper is caught by a test,
+// not by a member tapping a button that does nothing.
+export const CTX_HELPERS = {
+  verification: ['session', 'run', 'patch', 'data', 'busy', 'navigateTo', 'payments'],
+  payCard: ['navigateTo', 'payments'],
+  pay: ['session', 'run', 'data', 'patch', 'rerender', 'goBack', 'navigateTo', 'payments', 'params', 'navDepth'],
+  payments: ['browser', 'apiOrigin', 'openPolicy', 'openLink', 'haptic', 'toast'],
+  reach: ['session', 'run', 'safe', 'data', 'patch', 'navigateTo'],
+  chemistry: ['session', 'run', 'safe', 'data', 'patch'],
+  vision: ['data', 'run', 'patch'],
+  stats: ['session', 'run', 'patch', 'data', 'safe', 'onSaved'],
+};
+// A pay result that ends the payment attempt: sign-up returns to its Verification step.
+const PAY_RESULTS = ['paid', 'already_paid', 'failed', 'cancelled'];
+
 // Signup presentation for authenticated onboarding accounts.
 // Initial persistence still uses the existing protected profile APIs.
-export function createSignup({session, run, safe, finish, getBusy=()=>false, later=()=>{}}) {
+import * as signupDraft from './ui/signupDraft.js';
+
+export function createSignup({session, run, safe, finish, getBusy=()=>false, later=()=>{}, helpers=()=>({})}) {
   let step = 0, data = null, dirty = false, error = '', draft = [];
   let visionDraft = null, modern=false, reachData=null, showingReach=false, pausedNote='', submitRetryAt=0;
+  // signup-pay: the pay screen runs INSIDE sign-up (the member never sees Home or the tab bar).
+  // reached = the furthest step opened, for the tappable progress numbers.
+  let paying = null, lastPayState = '', reached = 0, stepNote = '';
+  const STEP_KEYS = {vision: 0, stats: 1, chemistry: 2, verify: 3};
+  const h = () => helpers() || {};
+  const member = () => h().memberId?.() || 'member';   // bug-setup: drafts are per member
   const key = () => SIGNUP_STEPS[step].toLowerCase();
-  async function load() {
-    data = step===3 ? await verification.load(session) : step===1&&modern?{...await session.get('/api/v1/signup/state/lite'),options:await session.catalog('signup-options')}:await session.get(`/api/v1/profile/${key()}`);
+  async function openStep(target, params) {
+    paying = null; showingReach = false; stepNote = '';
+    const previous = step; step = target;
+    try { await load(params); } catch (e) { step = previous; throw e; }
+  }
+  // navigateTo/goBack as the embedded screens expect them, scoped to sign-up: 'pay' opens the pay
+  // screen here; 'verify' and every pay Continue/Back return to step 4, never to Home.
+  function navigateTo(key, params) {
+    return run(async () => {
+      if (key === 'pay') { paying = {params: {...(params || {}), returnTo: 'verify'}, data: await payScreen.load(session, params || {})}; stepNote = ''; return; }
+      if (key in STEP_KEYS) { await openStep(STEP_KEYS[key]); return; }
+      if (key === 'payments') { h().notice?.('Your receipt is saved. You can see it in Settings › Payments once sign-up is finished.'); return; }
+      if (paying) { await openStep(3); return; }
+      throw new Error('Finish creating your profile first. This opens after sign-up.');
+    });
+  }
+  const goBack = () => run(async () => { await openStep(3); });
+  // The checkout finished (return link, browser closed, or already paid): back to step 4 with the
+  // server's result shown there. A failed or cancelled try keeps its status on the pay card.
+  const withPay = d => (d?.payment && ['failed', 'cancelled'].includes(lastPayState) && !d.payment.can_begin && [undefined, 'not_paid'].includes(d.payment.state)) ? {...d, payment: {...d.payment, state: lastPayState}} : d;
+  async function exitPay(state) {
+    paying = null; lastPayState = state; stepNote = ''; step = 3; reached = Math.max(reached, 3);
+    try { data = withPay(await verification.load(session)); } catch (e) { if (e?.status === 401) throw e; error = 'Could not refresh your verification. Pull down to try again.'; }
+    if (state === 'paid' || state === 'already_paid') h().notice?.('Payment confirmed'); else h().rerender?.();
+  }
+  function payCtx() {
+    const x = h();
+    return {session, run, safe, busy: getBusy(), data: paying.data, params: paying.params, navDepth: 2, rerender: x.rerender, goBack, navigateTo,
+      payments: x.payments, celebrate: x.celebrate, platform: x.platform,
+      patch(next) {
+        if (!paying) return;
+        const was = paying.data?.state;
+        paying.data = next;
+        if (PAY_RESULTS.includes(next.state) && (['checkout', 'pending'].includes(was) || next.state === 'already_paid')) exitPay(next.state).catch(() => {});
+      }};
+  }
+  // signup-pay (owner, 1 Dec): Verification opens at once. While the member is on Chemistry its
+  // data is fetched in the background (one summary request); step 4 then shows it immediately and
+  // the usual status poller refreshes it. Without a fresh copy, the Verification skeleton shows
+  // at once (the one-loader rule: a skeleton, no second spinner).
+  let prefetched = null;
+  const PREFETCH_MS = 60000;
+  function prefetchVerification() {
+    if (prefetched && Date.now() - prefetched.at < PREFETCH_MS) return;
+    const at = Date.now();
+    prefetched = {at, promise: verification.load(session).then(d => (prefetched?.at === at ? (prefetched.data = d) : d)).catch(() => { if (prefetched?.at === at) prefetched = null; return null; })};
+  }
+  async function load(params) {
+    reached = Math.max(reached, step);
+    if (step === 3 && !params?.digilockerReturn) {
+      const copy = prefetched && Date.now() - prefetched.at < PREFETCH_MS ? prefetched : null;
+      prefetched = null;
+      if (copy?.data) { data = withPay(copy.data); dirty = false; error = ''; draft = []; return; }
+      if (copy) { const got = await copy.promise; if (got) { data = withPay(got); dirty = false; error = ''; draft = []; return; } }
+      data = null; h().rerender?.();                                   // skeleton now, data next
+    }
+    data = step===3 ? withPay(await verification.load(session, params)) : step===1&&modern?{...await session.get('/api/v1/signup/state/lite'),options:await session.catalog('signup-options')}:await session.get(`/api/v1/profile/${key()}`);
     if(step===0){
       if(modern&&!visionDraft&&data.schema_version===2&&Array.isArray(data.goals)&&data.goals.length)visionDraft={plan:data.template_key,pillars:Object.fromEntries(data.goals.map(g=>[g.key,g.stance||[]])),focus:'Intimacy',kids_intent:data.kids_intent};
       data={...data,_signupVision:visionDraft||vision.empty()};
     }
     dirty = false; error = ''; draft = [];
+    if(step===0&&!visionDraft){const kept=signupDraft.load(member(),0);if(kept?.vision){visionDraft=kept.vision;data={...data,_signupVision:kept.vision};dirty=true;stepNote='Restored the answers you had not saved yet.';}}
+    if (step === 2) prefetchVerification();                           // the step before Verification
   }
   function ctx() {
-    return {session, run, safe, data, busy:getBusy(), onboarding:true, onSaved: async()=>{step=2;await load();}, patch(next) {
+    const x = h();
+    return {session, run, safe, data, busy:getBusy(), onboarding:true, onSaved: async()=>{signupDraft.clear(member(),1);step=2;await load();},
+      navigateTo, goBack, payments: x.payments, celebrate: x.celebrate, platform: x.platform, rerender: x.rerender,
+      params: {}, navDepth: 1, refreshJourney: async () => {}, patch(next) {
       data = next;
-      if(step===0&&next._signupVision){visionDraft=next._signupVision;dirty=!!next._signupDirty;draft=[];}
+      if(step===0&&next._signupVision){visionDraft=next._signupVision;dirty=!!next._signupDirty;draft=[];if(dirty)signupDraft.save(member(),0,{vision:visionDraft});}
       if(step===2){dirty=!next._saved;draft=[];}
-      if (next._saved) { dirty = false; error = ''; draft = []; }
+      if (next._saved) { dirty = false; error = ''; draft = []; signupDraft.clear(member(), step); }
     }};
   }
+  // signup-pay owner request: the progress numbers are buttons. A reached step opens with its
+  // saved answers; the current one is marked (aria-current) and does nothing; a step not reached
+  // yet is locked (aria-disabled) and says "Finish this step first".
+  function header() {
+    const at = paying ? 3 : step;
+    const item = (label, i) => {
+      const current = i === at, locked = i > reached;
+      const state = current ? 'Current step' : locked ? 'Locked. Finish this step first' : i < step ? 'Done, open to review' : 'Open';
+      return `<li class="${i<at?'is-complete':''}${locked?' is-locked':''}"><button type="button" class="signup-step-btn" data-signup-go="${i}" ${current?'aria-current="step"':''} ${locked?'aria-disabled="true"':''} aria-label="Step ${i+1}, ${label}. ${state}"><span class="signup-step-number">${i<at?'<i class="icon-slot" data-icon="check" aria-hidden="true"></i>':i+1}</span><span>${label}</span></button></li>`;
+    };
+    return `<section class="card signup-intro" data-signup-step="${at}"><span class="eyebrow">CREATE YOUR PROFILE</span>
+        <h2>Step ${at + 1} of 4 · ${SIGNUP_STEPS[at]}</h2>
+        <p>Choose what matters to you, then complete your details and verification.</p>
+        <div class="signup-meter" role="progressbar" aria-label="Profile setup progress" aria-valuemin="1" aria-valuemax="4" aria-valuenow="${at + 1}" aria-valuetext="Step ${at + 1} of 4, ${SIGNUP_STEPS[at]}"><span class="w${at}"></span></div>
+        <ol class="signup-progress">${SIGNUP_STEPS.map(item).join('')}</ol>
+        <p class="hint signup-step-note" role="status" aria-live="polite">${stepNote?safe(stepNote):''}</p></section>`;
+  }
+  async function goToStep(target, root) {
+    const at = paying ? 3 : step;
+    if (target === at && !paying) return;
+    if (target > reached) { stepNote = 'Finish this step first.'; h().rerender?.(); root?.querySelector?.(`[data-signup-go="${target}"]`)?.focus?.(); return; }
+    if (dirty && !(await confirmAction(PRESETS.discard))) return;
+    dirty = false; draft = [];
+    run(async () => { await openStep(target); });
+  }
   return {
+    goToStep, reachedStep: () => reached,
     // ui-ux 5: hardware back on signup steps (0 = first step, nothing to go back to).
-    currentStep() { return showingReach ? 1 : step; },
-    async begin() { showingReach=false;reachData=null;step=0;data=null;visionDraft=null;const status=await session.get('/api/v1/signup/state/lite');modern=!!status.modern;if(modern)step=status.next_step;await load(); },
+    currentStep() { return showingReach ? 1 : paying ? 3 : step; },
+    ctx, payCtx: () => paying ? payCtx() : null, isPaying: () => !!paying,
+    // dhashu://pay/return during sign-up: read the result from the server (the link proves nothing).
+    async onPayReturn() {
+      if (paying) {
+        const was = paying.data?.state;
+        const next = await payScreen.load(session, paying.params);
+        if (was === 'checkout' && next.state === 'not_paid') next.state = 'cancelled';
+        if (PAY_RESULTS.includes(next.state)) { await exitPay(next.state); return; }
+        paying.data = next; return;
+      }
+      if (step === 3) data = withPay(await verification.load(session));
+    },
+    // dhashu://verify/digilocker during sign-up: stay in sign-up on step 4 and fetch the result.
+    async onDigilockerReturn() { await openStep(3, {digilockerReturn: true}); },
+    async begin() { showingReach=false;reachData=null;step=0;data=null;visionDraft=null;paying=null;reached=0;stepNote='';lastPayState='';const status=await session.get('/api/v1/signup/state/lite');modern=!!status.modern;if(modern)step=status.next_step;await load(); },
     // speed-verify Part B: the automatic signup -> Home handoff. On the Verification step the
     // poller asks the server (which re-checks every requirement itself) whether the member is
     // admitted. Once identity is confirmed it submits the signup the member already filled in,
@@ -59,8 +185,9 @@ export function createSignup({session, run, safe, finish, getBusy=()=>false, lat
       data={...next,_verificationFolds:folds};return true;}catch(error){if(error?.status===401)throw error;data={...data,_statusError:'Status updates paused. Check your connection.'};return step===3;}
     },
     render() {
+      if(paying)return `${header()}<button id="signup-pay-back" class="secondary" type="button"><i class="icon-slot" data-icon="back" aria-hidden="true"></i> Back to verification</button>${payScreen.render({data:paying.data,safe,busy:getBusy()})}`;
       if(showingReach)return `<button id="signup-reach-back" class="primary" type="button">Continue setup</button>${reach.render({data:reachData,safe,onboarding:true,signupStep:step})}`;
-      const body = !data ? '<p>Loading your profile…</p>'
+      const body = !data ? (step === 3 ? skeleton('verify') : '<p>Loading your profile…</p>')
         : step === 0 ? vision.render(ctx())
         : step === 2 ? chemistry.render(ctx())
         : step === 3 ? verification.render(ctx())
@@ -69,11 +196,7 @@ export function createSignup({session, run, safe, finish, getBusy=()=>false, lat
           ${editableFieldsForm(data, safe, 'signup-stats')}
           ${(data.rows || []).filter(r=>!r.editable).map(r=>`<p class="hint">${safe(r.key.replaceAll('_',' '))}: ${safe(r.value)} · locked by your current journey</p>`).join('')}
           </section>`;   // bug-reach: "Saved." and errors show by the Save button (editableFieldsForm)
-      return `<section class="card signup-intro" data-signup-step="${step}"><span class="eyebrow">CREATE YOUR PROFILE</span>
-        <h2>Step ${step + 1} of 4 · ${SIGNUP_STEPS[step]}</h2>
-        <p>Choose what matters to you, then complete your details and verification.</p>
-        <div class="signup-meter" role="progressbar" aria-label="Profile setup progress" aria-valuemin="1" aria-valuemax="4" aria-valuenow="${step + 1}" aria-valuetext="Step ${step + 1} of 4, ${SIGNUP_STEPS[step]}"><span class="w${step}"></span></div>
-        <ol class="signup-progress">${SIGNUP_STEPS.map((label,i)=>`<li class="${i<step?'is-complete':''}" ${i===step?'aria-current="step"':''}><span class="signup-step-number">${i<step?'✓':i+1}</span><span>${label}</span></li>`).join('')}</ol></section>
+      return `${header()}
         ${body}${error ? `<p class="warn" role="alert">${safe(error)}</p>` : ''}
         <div class="signup-actions">
           ${step>1?'<button id="signup-reach" type="button" class="secondary">Explore REACH</button>':''}
@@ -85,8 +208,15 @@ export function createSignup({session, run, safe, finish, getBusy=()=>false, lat
         </div>`;
     },
     bind(root) {
+      root.querySelectorAll('[data-signup-go]').forEach(b=>b.addEventListener('click',()=>goToStep(Number(b.dataset.signupGo),root)));
+      if(paying){
+        payScreen.bind(root,payCtx());
+        root.querySelector('#signup-pay-back')?.addEventListener('click',goBack);
+        return;
+      }
       if(showingReach){
-        reach.bind(root,{session,run,safe,data:reachData,patch:next=>{reachData=next;}});
+        // REACH inside sign-up: its "Finish verification"/"Complete profile" fixes open the sign-up step.
+        reach.bind(root,{session,run,safe,data:reachData,onboarding:true,navigateTo,patch:next=>{reachData=next;}});
         root.querySelector('#signup-reach-back')?.addEventListener('click',()=>run(async()=>{showingReach=false;}));
         return;
       }
@@ -98,9 +228,22 @@ export function createSignup({session, run, safe, finish, getBusy=()=>false, lat
       if (dirty && draft.length) inputs().forEach((input,i)=>{
         if(draft[i]) { input.value=draft[i].value; input.checked=draft[i].checked; }
       });
+      // bug-setup: unsaved answers also go to a device-only draft, so an app close, a crash or a
+      // network drop never loses them; they come back on this step and leave when it saves.
+      const draftForm = ()=>root.querySelector('form:not(#digilocker-start):not(#digilocker-complete):not(#signup-vision-form)');
+      if ((step===1||step===2) && !dirty && draftForm()) {
+        const kept = signupDraft.load(member(), step);
+        if (kept && signupDraft.apply(draftForm(), kept)) {
+          dirty = true;
+          draft = inputs().map(input=>({value:input.value,checked:input.checked}));
+          draftForm().insertAdjacentHTML('afterbegin', '<p class="hint draft-note" role="status">Restored the answers you had not saved yet.</p>');
+          draftForm().dispatchEvent(new Event('change', {bubbles: true}));
+        }
+      }
       const remember = ()=>{
         dirty = true;
         draft = inputs().map(input=>({value:input.value,checked:input.checked}));
+        if (draftForm()) signupDraft.save(member(), step, signupDraft.capture(draftForm()));
       };
       if(step===1||step===2)root.querySelectorAll('form:not(#digilocker-start):not(#digilocker-complete):not(#signup-vision-form)').forEach(form=>{
         form.addEventListener('input', remember);
@@ -123,7 +266,7 @@ export function createSignup({session, run, safe, finish, getBusy=()=>false, lat
             const confirmed = await session.get('/api/v1/profile/stats');
             const values = Object.fromEntries(confirmed.rows.map(r=>[r.key,r.value]));
             if (!Object.keys(fields).every(k=>fieldsEqual(values[k],fields[k]))) throw new Error('Could not confirm your saved values. Reload and check.');
-            data = {...confirmed, _saved:true}; dirty = false; error = ''; draft = [];
+            data = {...confirmed, _saved:true}; dirty = false; error = ''; draft = []; signupDraft.clear(member(), step);
           } catch (e) {
             const parsed = fieldErrorsFromServer(e.message, data);
             data = {...withSubmittedValues(data, entered), _saved:false, _fieldErrors:parsed.byField, _error:parsed.general || e.message};
@@ -132,7 +275,7 @@ export function createSignup({session, run, safe, finish, getBusy=()=>false, lat
       });
       async function move(delta) {
         if(step===0&&delta===1){
-          try{await vision.save(session,data);dirty=false;draft=[];error='';}
+          try{await vision.save(session,data);dirty=false;draft=[];error='';signupDraft.clear(member(),0);}
           catch(e){data={...data,_error:e.message};return;}
         }
         if (dirty) { error = 'Save your edits before continuing, or discard them using the link below.'; return; }
@@ -147,13 +290,14 @@ export function createSignup({session, run, safe, finish, getBusy=()=>false, lat
       }));
       root.querySelector('#signup-next')?.addEventListener('click', ()=>run(()=>move(1)));
       root.querySelector('#signup-back')?.addEventListener('click', ()=>run(()=>move(-1)));
-      root.querySelector('#signup-reload')?.addEventListener('click', ()=>run(load));
+      // dead-button audit: with nothing to discard the reload looked like nothing happened; say so.
+      root.querySelector('#signup-reload')?.addEventListener('click', ()=>run(async()=>{signupDraft.clear(member(),step);if(step===0)visionDraft=null;await load();stepNote='Reloaded your saved answers.';}));
       // ui-ux 3: "Save and continue later". Vision is saved here; Stats and Chemistry are
       // saved by their own Save buttons (unsaved typing is never silently dropped: the
       // member is asked first). The server remembers the step (signup/state next_step),
       // so the next sign-in opens this same step.
       root.querySelector('#signup-later')?.addEventListener('click', async ()=>{
-        if(step!==0&&dirty&&!(await confirmAction({title:'Leave with unsaved edits?',body:'Your saved answers are kept. Edits on this step that you have not saved yet will be lost.',confirm:'Leave for now',cancel:'Keep editing',danger:true})))return;
+        if(step!==0&&dirty&&!(await confirmAction({title:'Leave with unsaved edits?',body:'Your saved answers are kept. Edits on this step that you have not saved yet stay on this phone and come back when you return here.',confirm:'Leave for now',cancel:'Keep editing'})))return;
         run(async()=>{
           // Vision: save a chosen plan; with nothing chosen yet there is nothing to keep.
           if(step===0&&data?._signupVision?.plan){

@@ -3,6 +3,7 @@ import { renderSlides, bindSlides } from '../ui/welcome.js';
 import { confirmAction } from '../ui/confirmSheet.js';
 import * as voice from '../ui/voice.js';
 import * as payCard from '../ui/payCard.js';
+import {icon as sharedIcon} from '../icons.js';   // Dec: one icon set
 
 // guru-batch: the redesigned Guru tab. Top to bottom: header (breathing G, stage pill,
 // "Need help?"), your next step, quick actions, Ask Guru topic chips, daily tip, date-prep
@@ -81,21 +82,10 @@ export const STAGE_LABELS = {
 };
 
 // ── Part 2.3: quick actions (only when their screen is eligible) ────────
-const ICONS = {
-  vision: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/>',
-  stats: '<path d="M5 19V11M12 19V5M19 19v-6"/>',
-  chemistry: '<path d="M12 3l2.2 5.3L20 9l-4.4 3.8L17 18.5 12 15.5 7 18.5l1.4-5.7L4 9l5.8-.7z"/>',
-  matching: '<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>',
-  plan: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M8 3v4M16 3v4M4 10h16"/>',
-  checklist: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="m8 12 3 3 5-6"/>',
-  reflect: '<path d="M4 20h4l10-10-4-4L4 16z"/>',
-  share: '<path d="M7 4h4l1 5-2.5 1.5a11 11 0 0 0 4 4L15 12l5 1v4a2 2 0 0 1-2 2A15 15 0 0 1 5 6a2 2 0 0 1 2-2z"/>',
-  together: '<path d="M4 6h10v7H8l-4 3z"/><path d="M14 9h6v7l-3-2h-5v-2"/>',
-  clear: '<path d="M5 7h14M10 7V5h4v2M7 7l1 13h8l1-13"/>',
-  help: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5"/><path d="M5.6 5.6l3.9 3.9M14.5 14.5l3.9 3.9M18.4 5.6l-3.9 3.9M9.5 14.5l-3.9 3.9"/>',
-  question: '<path d="M4 5h16v11H9l-5 4z"/><path d="M10 9a2 2 0 1 1 2.5 1.9c-.4.1-.5.4-.5.8V12"/>',
-};
-const icon = (k) => `<svg class="guru-chip-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[k] || ICONS.question}</svg>`;
+// Dec (one icon set): Guru's chips use the shared icons (mobile/src/icons.js), one name per meaning.
+const GURU_ICON = {vision: 'vision', stats: 'stats', chemistry: 'star', matching: 'heart', plan: 'calendar', checklist: 'success',
+  reflect: 'edit', share: 'phone', together: 'together', clear: 'trash', help: 'help', question: 'maybe'};
+const icon = (k) => sharedIcon(GURU_ICON[k] || 'maybe', {size: 18, className: 'guru-chip-icon'});
 
 export const QUICK_ACTIONS = {
   vision: {label: 'Open my Vision', icon: 'vision', go: 'vision'},
@@ -228,7 +218,7 @@ export function render(ctx) {
       <span class="eyebrow">YOUR NEXT STEP</span>
       <h2 id="guru-next-title">${safe(data.headline || 'Your next step')}</h2>
       ${data.body ? `<p>${safe(data.body)}</p>` : ''}
-      ${canOpen ? `<button type="button" class="primary" id="guru-next-open">${safe(data.cta || 'Open')} <span aria-hidden="true">→</span></button>` : ''}
+      ${canOpen ? `<button type="button" class="primary" id="guru-next-open">${safe(data.cta || 'Open')} <i class="icon-slot" data-icon="forward" aria-hidden="true"></i></button>` : ''}
     </section>
     ${stage === 'matching' ? '<p class="hint guru-grows">Guru grows with your journey. Here’s what you can do now…</p>' : ''}
     <div class="guru-quick" role="group" aria-label="Quick actions">${actions.map((a) => `<button type="button" class="guru-chip" data-quick="${safe(a.id)}">${icon(a.icon)}<span>${safe(a.label)}</span></button>`).join('')}</div>
@@ -241,7 +231,7 @@ export function render(ctx) {
       ${!qa && !n?.enabled ? `<div class="p-bubble-guru"><span>${safe(data.headline || 'Your next step')} · ${safe(data.body || 'Choose a topic below.')}</span></div>` : ''}
       ${qa ? `<div class="p-bubble-user">${safe(qa.question)}</div>
         <div class="p-bubble-guru"><span>${safe(qa.answer)}</span>
-          ${qa.actionLabel ? `<button type="button" class="p-bubble-action" data-goto>${safe(qa.actionLabel)} <span aria-hidden="true">→</span></button>` : ''}
+          ${qa.actionLabel ? `<button type="button" class="p-bubble-action" data-goto>${safe(qa.actionLabel)} <i class="icon-slot" data-icon="forward" aria-hidden="true"></i></button>` : ''}
         </div>` : ''}
     </div>
     ${(data.date_context?.prompts||[]).filter(p=>['Your partner appreciated','Something to reflect on'].includes(p.title)).map(p=>`<section class="card"><h3>${safe(p.title)}</h3><p>${safe(p.body)}</p></section>`).join('')}

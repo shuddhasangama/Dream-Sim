@@ -17,7 +17,7 @@ test('compact verification fits a narrow screen and keeps private address collap
  await expect(page.getByText('SYNTHETIC DOCUMENT ADDRESS')).not.toBeVisible();
  const row=label=>page.locator('.bgv-row').filter({has:page.locator('.bgv-label',{hasText:new RegExp('^'+label+'$')})});
  // was 'Review age': the age difference now shows Needs attention with a plain sentence.
- await expect(row('Age').locator('.bgv-badge')).toHaveText('Needs attention ⚠');
+ await expect(row('Age').locator('.bgv-badge')).toHaveText('Needs attention');
  await expect(row('Age')).toContainText('Your profile age is different.');
  // was 'Setup needed': the live face step not started yet is now To do.
  await expect(row('Identity / live face').locator('.bgv-badge')).toHaveText('To do');
@@ -41,11 +41,11 @@ test('exact checks and source employment history have distinct outcomes',async({
  const row=label=>page.locator('.bgv-row').filter({has:page.locator('.bgv-label',{hasText:new RegExp('^'+label+'$')})});
  // was 'History found': the earlier employment record has its own sentence (and is not Done).
  await expect(row('Employment record')).toContainText('We found an earlier employment record.');
- await expect(row('Employment record').locator('.bgv-badge')).toHaveText('In progress ⏳');
+ await expect(row('Employment record').locator('.bgv-badge')).toHaveText('In progress');
  // was 'Verified': the exact zero-result search shows Done.
- await expect(row('Criminal court').locator('.bgv-badge')).toHaveText('Done ✓');
+ await expect(row('Criminal court').locator('.bgv-badge')).toHaveText('Done');
  // the result held for review shows Needs attention.
- await expect(row('FIR check').locator('.bgv-badge')).toHaveText('Needs attention ⚠');
+ await expect(row('FIR check').locator('.bgv-badge')).toHaveText('Needs attention');
  await expect(page.getByText(/1 year, 3 days/)).toBeVisible();
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  await page.screenshot({path:'../outputs/bgv-exact-history-preview.png',fullPage:true});

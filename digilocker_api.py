@@ -51,6 +51,14 @@ def register(api, get_db):
         body=json_object(required={'request_id','consent','consent_version'})
         service.create(get_db(),uid,body)
         return response(uid)
+    @api.post('/verification/digilocker/pan-retry')
+    def digilocker_pan_retry():
+        # signup-pay: read the DigiLocker documents again after the member added PAN there.
+        import bgv_bundle
+        uid=actor(); request.max_content_length=1024
+        json_object()
+        bgv_bundle.pan_retry(get_db(),uid)
+        return response(uid),202
     @api.post('/verification/digilocker/sessions/<sid>/complete')
     def digilocker_complete(sid):
         uid=actor(); request.max_content_length=2048

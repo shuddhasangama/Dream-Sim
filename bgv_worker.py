@@ -13,6 +13,7 @@ import digilocker_signup  # noqa: F401 — registers the digilocker_create job k
 import guru_navigator  # noqa: F401 — registers the guru_reply job kind (DHASHU_ASYNC_GURU)
 import account_deletion  # noqa: F401 — registers the account_purge job kind (feat-purge)
 import billing_service  # noqa: F401 — registers the billing_reconcile job kind (sec-pay, DHASHU_ASYNC_BILLING)
+import push_service  # noqa: F401 — registers the push_send job kind (push batch)
 
 def avatar_step():
     """Own connection: a slow image call must not block legal/identity checks."""
@@ -43,6 +44,15 @@ def _exit_deadlines(conn):
         logging.error('Exit deadline sweep failed: %s',type(error).__name__)
 
 
+def _guru_reminders(conn):
+    # push batch: "Guru renews in 2 days", once per paid month (no-op while push is off).
+    try:
+        push_service.guru_renewal_reminders(conn)
+    except Exception as error:
+        import logging
+        logging.error('Guru renewal reminders failed: %s',type(error).__name__)
+
+
 def bgv_step(once=False):
     conn=db.acquire()
     try:
@@ -54,6 +64,7 @@ def bgv_step(once=False):
         processed=provider_jobs.work_one(conn) or processed   # perf-worker: background provider calls
         _signzy_recheck(conn)
         _exit_deadlines(conn)
+        _guru_reminders(conn)
         return bgv_app.work_one(conn) or processed
     finally:db.release(conn)
 

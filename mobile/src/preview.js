@@ -55,7 +55,7 @@ export function previewTransport() {
   // this fixture (a slider or filter entry exists for all seven), so
   // there is nothing to list here — matches the real API always
   // including the key, empty or not.
-  function reachState() { return { ...reach, work_verification_filter:{categories:workCategories,preferences:workPreferences,ignored:workIgnored}, locked_levers: [], ...reachIgnoredSummary() }; }
+  function reachState() { return { ...reach, work_verification_filter:{categories:workCategories,preferences:workPreferences,ignored:workIgnored}, locked_levers: globalThis.__previewLockedLevers || [] /* tests may set the filters a member has not unlocked */, ...reachIgnoredSummary() }; }
 
   // "The week" grid, mirroring week_map.py's own algorithm (BANDS/MOMENTS)
   // against a fixed clock — a faithful preview fixture, not a second copy
@@ -263,7 +263,7 @@ export function previewTransport() {
   const visionMap = () => Object.fromEntries(visionGoals.map((g) => [g.key, Array.isArray(g.stance) ? [...g.stance] : []]));
   const visionCommit = (map) => { visionGoals = visionElementKeys.filter((k) => k in map).map((k) => ({ key: k, stance: map[k].length ? [...map[k]].sort() : null })); };
 
-  const chemistryBuckets = [['good', '★', 'Already good at it'], ['improve', '↑', 'Want to improve'], ['maybe', '?', 'Never considered, so maybe'], ['no', '✕', 'Not my cup of tea']];
+  const chemistryBuckets = [['good', 'star', 'Already good at it'], ['improve', 'improve', 'Want to improve'], ['maybe', 'maybe', 'Never considered, so maybe'], ['no', 'no', 'Not my cup of tea']];
   const chemistryActivities = ['Cooking', 'Hiking', 'Salsa', 'Tennis', 'Yoga', 'Photography', 'Board games', 'Live gigs', 'Cycling', 'Pottery', 'Stand-up', 'Scuba diving'];
   let chemistryCustom=[],chemistryPartnerAny=[];
   let chemistryPicks = { Cooking: 'good', Hiking: 'good', Salsa: 'improve', Tennis: 'improve', Yoga: 'no', Photography: 'maybe' };
@@ -309,16 +309,33 @@ export function previewTransport() {
   const ok = (data, status=200) => ({status, data:{data,error:null}});
   const err = (message, status) => ({status, data:{error:{message},data:null}});
 
+  const modernState={next_step:0,values:{}};   // bug-setup: the modern sign-up's server copy (preview)
   let avatarPreview={enabled:true,state:'not_started',can_capture:true,can_generate:false,consent_version:'selfie-avatar-v1',consent_text:'Preview only: send only the latest selfie for two avatars. No real provider call in local preview.',options:[],selected:null,avatar:{},message:'Capture your latest selfie. Two choices, one run.'};
   return async (path, method, body, _token, extra) => {
+    // signup-pay: the real server answers the Verification summary in one request. Preview says
+    // "not here" so the app uses the per-part requests, which preview specs override one by one.
+    if (path === '/api/v1/verification/summary') return err('Not found.', 404);
     if (path === '/api/v1/profile/face-match' || path === '/api/v1/profile/liveness') return ok({enabled:true,state:'not_started',reference_ready:false,selfie_ready:false,can_request:false,liveness:'not_checked',consent_text:'Compare the original selfie with Aadhaar using Signzy.',consent_version:'selfie-aadhaar-face-match-v1',message:'Face comparison has not been requested.'});
     if(path==='/api/v1/invites/check'||path==='/api/v1/invites/redeem'){   // prd-waitlist: one synthetic preview code
       const code=String(body?.code||'').replace(/[\s-]/g,'').toUpperCase();
       return code==='ABCDE23456'?ok(path.endsWith('check')?{valid:true,city:'Bengaluru',expires_at:4102444800}:{linked:true,city:'Bengaluru'}):{status:404,data:{data:null,error:{code:'invite_invalid',message:'This invite code is not valid or has expired.'}}};
     }
+    // bug-setup / vis-about: real members get the MODERN sign-up (About you). Preview keeps the older
+    // form by default (existing specs) and switches to the modern one with ?modern=1 or
+    // window.__previewModernSignup, so the screens members actually see are tested too.
+    const modernSignup=globalThis.__previewModernSignup||(typeof location!=='undefined'&&/[?&]modern=1\b/.test(location.search));
+    if(modernSignup&&(path==='/api/v1/signup/state'||path==='/api/v1/signup/state/lite'))return ok({modern:true,version:3,next_step:modernState.next_step,values:modernState.values,identity_confirmed:false,submitted:false});
     if(path==='/api/v1/signup/state'||path==='/api/v1/signup/state/lite')return ok({modern:false,version:3,next_step:0});
+    if(modernSignup&&path==='/api/v1/profile/vision/template'&&method==='PUT')modernState.next_step=Math.max(modernState.next_step,1);
+    if(modernSignup&&path==='/api/v1/signup/stats'&&method==='PUT'){
+      if(!Number.isInteger(body?.age)||body.age<18||body.age>120)return {status:400,data:{data:null,error:{code:'validation_error',message:'Enter your age as a whole number from 18 to 120.'}}};
+      if(!body?.gender||!body?.city)return {status:400,data:{data:null,error:{code:'validation_error',message:'Choose your gender and city.'}}};
+      modernState.values={...(body.fields||{}),age:body.age,gender:body.gender,city:body.city};
+      modernState.next_step=Math.max(modernState.next_step,2);
+      return ok({modern:true,version:3,next_step:modernState.next_step,values:modernState.values});
+    }
     if(path.startsWith('/api/v1/catalog/')){   // perf-static: public lists, ETag-revalidated like the server
-      const lists={'signup-options':{cities:[{code:'BLR',name:'Bangalore',aliases:['Bengaluru'],enabled:true}],fields:{},ranges:{height_cm:[140,210]},neighbourhoods_by_city:{},health:{}},
+      const lists={'signup-options':{cities:[{code:'BLR',name:'Bangalore',aliases:['Bengaluru'],enabled:true}],gender:['Woman','Man'],fields:{},ranges:{height_cm:[140,210]},neighbourhoods_by_city:{},health:{}},
         'profile-choices':{chemistry_buckets:[],activity_options:[],min_activities:4},'booking-markets':{enabled:false,markets:[]},
         // e2e-flow 11/8: public app config (globalThis.__previewMinVersion lets tests force an update)
         'app-config':{min_version:globalThis.__previewMinVersion||null,latest_version:null,store_url_android:'https://play.google.com/store/apps/details?id=com.dhashu.app',store_url_ios:null,privacy_url:null,terms_url:null,support_email:'hello@dhashu.com',delete_account_url:'/delete-account'}};

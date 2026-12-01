@@ -79,10 +79,48 @@ def prepare_pilot():
         print('BGV sandbox pilot schema and account policy ready; public profile and overall BGV unchanged.',flush=True)
     finally: conn.close()
 
+def start_sentry():
+    """full-journey: Sentry starts BEFORE the database setup step (web, admin and worker), so a
+    startup crash is reported with its error code (scrubbed, no personal data), then re-raised."""
+    try:
+        import observability
+        return observability.init_sentry()
+    except Exception as error:                 # monitoring must never stop the service starting
+        print(f'sentry: not started ({type(error).__name__})')
+        return False
+
+
+def report_startup_crash(error):
+    try:
+        import sentry_sdk
+        with sentry_sdk.new_scope() as scope:
+            scope.set_tag('startup', os.getenv('DHASHU_PROCESS_ROLE', 'web'))
+            scope.set_tag('error_code', getattr(error, 'code', None) or type(error).__name__)
+            sentry_sdk.capture_exception(error)
+        sentry_sdk.flush(5)
+    except Exception:
+        pass
+
+
 def main():
+    start_sentry()
+    try:
+        _main()
+    except BaseException as error:
+        if not isinstance(error, SystemExit):
+            report_startup_crash(error)
+        raise
+
+
+def _main():
     prod_guard.assert_safe_startup()
     import security_config
     security_config.require_secret_key()
+    try:                                     # push batch: one line saying whether push is on (no secrets)
+        import push_service
+        push_service.log_startup()
+    except Exception as error:
+        print(f'push: status unavailable ({type(error).__name__})')
     role=os.getenv('DHASHU_PROCESS_ROLE','web')
     argv=command(role)
     if role=='web':

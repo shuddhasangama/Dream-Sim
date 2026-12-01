@@ -36,7 +36,7 @@ import random
 from typing import Any
 
 from clock import MATCH_CLOSE_BY_SLOT, MATCH_REVEAL_BY_SLOT, SimulationClock, checkpoint
-from matching import determine_match_count, eligible_candidates
+from matching import eligible_candidates
 
 
 def generate_week_matches(

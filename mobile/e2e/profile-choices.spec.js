@@ -22,7 +22,8 @@ test('new Vision templates and optional personal profile persist in preview',asy
  await page.locator('input[name=share_health]').check();
  await page.locator('textarea[name=note]').fill('Happy to discuss what helps.');
  await page.getByRole('button',{name:'Save background & health'}).click();
- await expect(page.getByRole('status').filter({hasText:'Saved ✓'})).toHaveText('Saved ✓');
+ // owner icon rule (1 Dec; deliberately changed): our SVG icon + the word, never emoji.
+ await expect(page.getByRole('status').filter({hasText:'Saved'}).first()).toContainText('Saved');
  await page.locator('#p-close-editor').click();await openBackgroundAndHealth(page);
  await expect(page.locator('input[name=categories][value=diabetes]')).toBeChecked();
  await expect(page.locator('input[name=share_health]')).toBeChecked();

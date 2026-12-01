@@ -24,10 +24,11 @@ test('Week shows persisted completion and puts the planning action before the sc
     activity_status:{calendar_closes:'Completed'},schedule:{grid:{days:[{day:'Thu',is_today:true}],rows:[{days:[{day:'Thu',moments:[{key:'calendar_closes',label:'Publish',hour:12,tone:'publish'}]}]}]}}},
     journey:{surfaces:[{key:'calendar',eligible:true,request:{path:'/calendar'}}]}};
   const html=week(ctx);
-  assert.match(html,/✓ Completed/);
+  // owner icon rule (1 Dec; deliberately changed): status labels are the word + our SVG icon, never emoji.
+  assert.match(html,/data-icon="check" aria-hidden="true"><\/i> Completed/);
   assert.ok(html.indexOf('id="to-calendar"') < html.indexOf('p-week-header'));
   assert.doesNotMatch(week({...ctx,data:{...ctx.data,date_plan:{status:'confirmed'}}}),/id="to-calendar"/);
-  assert.doesNotMatch(week({...ctx,data:{...ctx.data,activity_status:{}}}),/✓ Completed/);
+  assert.doesNotMatch(week({...ctx,data:{...ctx.data,activity_status:{}}}),/data-icon="check" aria-hidden="true"><\/i> Completed/);
 });
 
 test('Debrief distinguishes another date from a mutual Relationship choice', () => {

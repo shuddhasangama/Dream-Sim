@@ -63,10 +63,19 @@ class ApiTests(RouteTestCase):
         locked_levers entirely — a filter whose stat was not filled in
         (e.g. height) just had no representation at all in the response,
         so the mobile screen could not say why it was missing."""
+        # bug-age (Dec, deliberate): a filter exists whenever its stat is filled (one source: the
+        # member's Stats), so "locked" now means the height itself is missing, not just the range.
         row = dict(db.fetch_one(self.conn, "User", id="owner"))
+        self.assertIsNotNone(json.loads(row["stats_json"]).get("height_cm"))
         prefs = json.loads(row["preferences_json"])
         del prefs["adjustable"]["height_cm"]
         row["preferences_json"] = json.dumps(prefs)
+        db.insert_row(self.conn, "User", row)
+        self.conn.commit()
+        api = self.client.get("/api/v1/reach")
+        self.assertNotIn("height_cm", {l["lever"] for l in api.json["data"]["locked_levers"]})   # height filled: open
+        stats = json.loads(row["stats_json"]); stats.pop("height_cm", None)
+        row["stats_json"] = json.dumps(stats)
         db.insert_row(self.conn, "User", row)
         self.conn.commit()
         api = self.client.get("/api/v1/reach")
@@ -162,8 +171,9 @@ class ApiTests(RouteTestCase):
         row = db.fetch_one(self.conn, "User", id="owner")
         preferences = json.loads(row["preferences_json"])
         preferences["adjustable"].pop("height_cm", None)
-        self.conn.execute("UPDATE User SET preferences_json = ? WHERE id = ?",
-                          (json.dumps(preferences), "owner"))
+        stats = json.loads(row["stats_json"]); stats.pop("height_cm", None)   # bug-age (deliberate): unavailable = no height stat
+        self.conn.execute("UPDATE User SET preferences_json = ?, stats_json = ? WHERE id = ?",
+                          (json.dumps(preferences), json.dumps(stats), "owner"))
         self.conn.commit()
         for action, payload in (("widen", {"lever": "height_cm"}),
                                 ("set-range", {"lever": "height_cm", "min": 160, "max": 190})):

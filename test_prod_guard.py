@@ -21,6 +21,7 @@ TEST_SWITCH_VALUES = {
     "DHASHU_ACCELERATED_TEST": "true",
     "DHASHU_ASYNC_TEST": "true",
     "DHASHU_FIXED_TEST_PAIRS": "01",
+    "DEMO_MODE": "1",            # cq-legacy: the simulator/demo panel is local-only
 }
 
 

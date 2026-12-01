@@ -57,10 +57,27 @@ class ZeroReasonTests(RouteTestCase):
                    {'name': 'religion', 'label': 'Religion', 'ignored': True, 'delta_if_ignored': 9}]
         r = self.reason(_user(), [_user('a')], filters)
         self.assertEqual(r['code'], 'filters_too_narrow')
-        self.assertEqual(r['fixes'][0], {'action': 'open_filters', 'filter': 'height_cm', 'label': 'Loosen height', 'adds': 5})
-        # No invented numbers: with no filter that adds anyone, no count is promised.
-        r = self.reason(_user(), [_user('a')], [{'name': 'age', 'label': 'Age', 'ignored': False, 'delta_if_ignored': 0}])
+        # signup-pay (owner, 1 Dec; behaviour deliberately changed): the fix names the filter AS a
+        # filter ("Change your height filter", was "Loosen height", which read like a profile field
+        # to fill), and the reason says it is YOUR filter.
+        self.assertEqual(r['fixes'][0], {'action': 'open_filters', 'filter': 'height_cm', 'label': 'Change your height filter', 'adds': 5})
+        self.assertEqual(r['side'], 'yours')
+        self.assertIn('Your height filter', r['message'])
+        self.assertNotRegex(r['message'].lower(), r'(fill|missing|complete your)')
+        # No invented numbers: with no filter of yours that adds anyone, no count is promised, and
+        # the reason says whose filters block it. Only other members' filters: no fix the member
+        # cannot make, just widening distance.
+        none_help = [{'name': 'age', 'label': 'Age', 'ignored': False, 'delta_if_ignored': 0}]
+        with mock.patch('matching.fits_filters', side_effect=lambda a, b: a['user_id'] == 'me'):
+            r = self.reason(_user(), [_user('a')], none_help)
+        self.assertEqual(r['side'], 'theirs')
+        self.assertIn("Members here have filters that don't include you", r['message'])
+        self.assertEqual(r['fixes'], [{'action': 'open_filters', 'filter': 'distance_km', 'label': 'Widen your distance'}])
+        with mock.patch('matching.fits_filters', return_value=False):
+            r = self.reason(_user(), [_user('a')], none_help)
+        self.assertEqual(r['side'], 'both')
         self.assertEqual(r['fixes'][0], {'action': 'open_filters', 'label': 'Review your filters'})
+        self.assertNotIn('adds', r['fixes'][0])
 
     def test_reach_api_and_page_carry_the_reason(self):
         import generate_users
@@ -77,6 +94,26 @@ class ZeroReasonTests(RouteTestCase):
             self.assertIn(data['zero_reason']['code'], {'profile_incomplete', 'others_not_verified', 'no_one_in_city', 'filters_too_narrow'})
             page = self.client.get('/reach').get_data(as_text=True)
             self.assertIn('data-zero-reason="' + data['zero_reason']['code'] + '"', page)
+
+    def test_web_reach_fix_links_land_on_a_real_filter(self):
+        # signup-pay (owner, 1 Dec): every filter on the web REACH page has an anchor, so a zero-reason
+        # fix (#filter-<name>) always lands on (and app.js highlights) that exact filter.
+        import generate_users
+        u = generate_users.generate_users(1, seed=5)[0]
+        row = app_module.onboarding.build_user_row(user_id=u['user_id'], city=u['city'], gender=u['gender'],
+                                                   stats=u['stats'], visions=u['visions'], activities={})
+        row.update(bgv_status='verified', journey_state='dating', preferences_json=json.dumps(u['preferences']))
+        db.insert_row(self.conn, 'User', row)
+        self.conn.commit()
+        self.login(u['user_id'])
+        data = self.client.get('/api/v1/reach').json['data']
+        page = self.client.get('/reach').get_data(as_text=True)
+        for f in data['filters']:
+            self.assertIn(f'id="filter-{f["name"]}"', page, f['name'])
+        self.assertIn('id="filters"', page)
+        for fix in (data.get('zero_reason') or {}).get('fixes', []):
+            if fix['action'] == 'open_filters' and fix.get('filter'):
+                self.assertIn(f'id="filter-{fix["filter"]}"', page)
 
 
 class SignupChildrenTests(_SignupFixture):

@@ -358,8 +358,8 @@ body.keyboard-open main.container{padding-bottom:16px!important}
 .field-clear:focus-visible{outline:2px solid var(--brand-terracotta)}
 .field-counter{display:block;text-align:right;font-size:12px;color:var(--muted,#6B5E56);margin-top:4px}
 .field-counter.is-near{color:#9A3412;font-weight:600}
-.live-error,.field-error{color:#A8201A;font-size:14px;margin:6px 0 0}
-.form-error-summary{background:#F7E1DC;color:#7A2E1C;border-radius:12px;padding:10px 12px;margin:12px 0;font-weight:600}
+.live-error,.field-error{color:var(--brand-terracotta);font-size:14px;margin:6px 0 0}   /* vis-about: brand colours (AA on warm white) */
+.form-error-summary{background:var(--brand-clay);color:var(--brand-charcoal);border-radius:12px;padding:10px 12px;margin:12px 0;font-weight:600}
 .required-mark{display:block;font-size:12px;font-weight:600;color:var(--muted,#6B5E56);margin:-2px 0 6px}
 .password-meter{display:grid;gap:4px;margin:6px 0 10px;font-size:13px}
 .meter-bar{display:block;height:6px;border-radius:3px;background:var(--brand-clay);overflow:hidden}
@@ -374,3 +374,129 @@ img.img-loading{background:var(--brand-clay);color:transparent}
 img.profile-portrait{aspect-ratio:4/5;object-fit:cover;width:100%;height:auto}
 img.avatar-mini{width:48px;height:48px;object-fit:cover;border-radius:50%}
 .avatar-options img{aspect-ratio:1/1;object-fit:cover;width:100%;height:auto}
+
+/* signup-pay owner request: tappable progress. Steps are buttons that keep the old look, with a
+   44 px tap target and a visible keyboard focus ring. */
+.signup-step-btn,.verify-step-btn{all:unset;box-sizing:border-box;cursor:pointer;min-height:44px;-webkit-tap-highlight-color:transparent}
+.signup-step-btn{display:grid;justify-items:center;gap:6px;width:100%;min-width:44px;padding:4px 0;border-radius:10px;text-align:center}
+.verify-step-btn{display:flex;gap:12px;align-items:flex-start;width:100%;border-radius:10px}
+.verify-step-body{display:block;min-width:0;flex:1}
+.verify-step-name{display:flex}
+.verify-step-text{display:block}
+.signup-step-btn:focus-visible,.verify-step-btn:focus-visible{outline:2px solid var(--brand-terracotta,#C2603F);outline-offset:3px}
+.signup-step-btn[aria-current=step]{cursor:default}
+.signup-step-btn[aria-disabled=true],.verify-step-btn[aria-disabled=true]{cursor:not-allowed}
+.signup-progress li.is-locked{opacity:.6}
+.signup-step-note:empty,#verify-step-note:empty{display:none}
+
+/* signup-pay owner request: bottom gap = safe-area inset + one spacing step (the container's
+   16 px). The tab bar's space is added only on screens that show it (.has-tabbar), measured from
+   the bar itself: its top sits 90 px + inset above the bottom (12 px offset + 78 px bar), plus 16 px air.
+   Before: #app added 24 px + inset on every screen, sign-up's actions had a 30 px bottom margin
+   and a decorative tagline sat under the last card, so ~133 px of empty space was left. */
+#app{padding-bottom:env(safe-area-inset-bottom)}
+.signup-actions{margin-bottom:0}
+main.container.has-tabbar{padding-bottom:calc(106px + env(safe-area-inset-bottom))}
+
+/* signup-pay: the REACH filter a zero-reason fix opened. Outline + note + title, never colour alone. */
+.p-chip-sheet.is-highlighted{outline:3px solid var(--brand-terracotta,#9E4F35);outline-offset:-3px}
+.zero-focus-note{margin:0 0 10px;font-weight:600;color:var(--brand-charcoal,#25211F)}
+
+/* signup-pay (owner, real phone, 1 Dec): choice lists on a phone.
+   Causes found: (1) no text-size-adjust, so Android's WebView boosted text inside the fixed
+   2-column grid; (2) the grid used fixed px columns while Android's system font size scales text;
+   (3) overflow-wrap:anywhere broke words mid-letter; (4) the selected look used :has(), which older
+   Android WebViews ignore. Fixes: no boosting (the system font size still applies), a grid whose
+   column width is in rem (large text drops to one column), normal word wrapping, and one shared
+   .is-selected state set by ui/choices.js. */
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+.signup-stats-modern .signup-stats-multi>div{grid-template-columns:repeat(auto-fill,minmax(min(100%,10.5rem),1fr))}
+label.choice-row{display:flex!important;align-items:center;gap:10px;min-height:44px;overflow-wrap:break-word;word-break:normal;
+  padding:8px 12px;border:1px solid #CDBFB6;border-radius:12px;background:var(--brand-warm-white,#FCFBF9);color:var(--brand-charcoal,#25211F);
+  box-sizing:border-box;max-width:100%;cursor:pointer;transition:background var(--ui-fast,.15s) ease,border-color var(--ui-fast,.15s) ease,transform var(--ui-fast,.15s) ease}
+label.choice-row input[type=checkbox],label.choice-row input[type=radio]{flex:0 0 22px;width:22px!important;height:22px;margin:0!important;accent-color:var(--brand-terracotta,#9E4F35)}
+label.choice-row.is-selected{background:var(--brand-clay,#F3DFD5);border-color:var(--brand-terracotta,#9E4F35);border-width:2px;font-weight:700}
+label.choice-row:active{transform:scale(.98)}
+label.choice-row:focus-within{outline:2px solid var(--brand-terracotta,#9E4F35);outline-offset:2px}
+.signup-stats-modern fieldset>label.choice-row,.date-preferences fieldset>label.choice-row{margin:6px 0!important}
+.signup-stats-modern .signup-stats-multi>div>label.choice-row{margin:0!important}
+.date-preferences fieldset .checkbox-row.choice-row{display:flex!important;width:100%}
+@media (prefers-reduced-motion:reduce){label.choice-row{transition:none}label.choice-row:active{transform:none}}
+
+/* signup-pay (owner, 1 Dec): Chemistry chosen state, same pattern as the Vision plan rows. */
+.activity-row{border:1px solid #E3D9D2;border-radius:12px;margin:6px 0;background:var(--brand-warm-white,#FCFBF9);transition:background var(--ui-fast,.15s) ease,border-color var(--ui-fast,.15s) ease}
+.activity-row>summary{display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px;min-height:44px;padding:10px 12px;cursor:pointer;list-style:none}
+.activity-row>summary::-webkit-details-marker{display:none}
+.activity-row:not([open])>summary small[data-activity-answer]{display:none}
+.activity-row.is-chosen>summary small[data-activity-answer]{display:inline;font-weight:600}
+.activity-row.is-chosen{background:var(--brand-clay,#F3DFD5);border:2px solid var(--brand-terracotta,#9E4F35)}
+.activity-row.is-chosen .activity-name{font-weight:700}
+.activity-mark{flex:0 0 22px;width:22px;height:22px;border-radius:50%;border:2px solid #94847B;display:inline-grid;place-items:center;font-size:13px;font-weight:700;line-height:1;color:var(--brand-warm-white,#FCFBF9);box-sizing:border-box}
+.activity-mark.is-on{background:var(--brand-terracotta,#9E4F35);border-color:var(--brand-terracotta,#9E4F35)}
+.activity-row>summary:active{transform:scale(.99)}
+.activity-row[open]{padding-bottom:8px}
+.activity-row[open]>*:not(summary){margin-left:12px;margin-right:12px}
+.chem-summary{margin:0 0 12px}
+.chem-counter{margin:0 0 6px;font-weight:700;color:var(--brand-charcoal,#25211F)}
+.chem-counter.is-under{color:#8A3B12}
+.chem-counter.is-under::before{content:"⚠ ";}
+.chem-selected{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.chem-selected-label{font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;margin-right:4px}
+.chem-selected-item{display:inline-flex;align-items:center;min-height:32px;padding:4px 10px;border-radius:16px;background:var(--brand-clay,#F3DFD5);border:1px solid var(--brand-terracotta,#9E4F35);font-size:13px;font-weight:600;overflow-wrap:break-word;max-width:100%}
+.chem-clear{min-height:44px}
+@media (prefers-reduced-motion:reduce){.activity-row{transition:none}.activity-row>summary:active{transform:none}}
+
+/* full-journey (layout check): the profile-picture prompt sat 4 px under the 52 px avatar at 320 px
+   (a -4 px top margin); a small positive gap keeps them apart at every width and text size. */
+.ui-avatar-prompt{margin-top:4px}
+
+/* Owner rule (1 Dec): DhaShu's own icon set (src/icons.js). currentColor only, so icons follow the
+   text, active and disabled colours (light and dark) and keep WCAG AA; the filled variant only for a
+   selected / active state. Decorative icons are aria-hidden; icon-only buttons carry aria-label. */
+.icon{display:inline-block;width:1.25em;height:1.25em;vertical-align:-.25em;flex:none;color:currentColor}
+.icon .dot{fill:currentColor;stroke:none}
+.icon.is-filled .f{fill:currentColor}
+/* the cut-out is the surface colour: warm white by default, charcoal on dark surfaces (--icon-cut) */
+.icon.is-filled .cut{stroke:var(--icon-cut,var(--brand-warm-white))}
+.icon.is-filled .dot.cut{fill:var(--icon-cut,var(--brand-warm-white))}
+.icon.is-filled:not(:has(.f)){stroke-width:2.6}
+.icon.is-filled.icon-check,.icon.is-filled.icon-back,.icon.is-filled.icon-forward,.icon.is-filled.icon-chevron,.icon.is-filled.icon-close,.icon.is-filled.icon-improve,.icon.is-filled.icon-external{stroke-width:2.6}
+.icon-slot{display:inline-flex;align-items:center;font-style:normal;line-height:0}
+.bgv-badge .icon-slot,.pay-state .icon-slot{margin-right:4px}
+.verify-step-num .icon,.signup-step-number .icon{width:16px;height:16px}
+.settings-chevron .icon{width:18px;height:18px}
+.activity-mark .icon{width:14px;height:14px;stroke-width:2.6}
+#guru-note .icon{width:15px;height:15px}
+
+/* bug-age: the Stats field a locked REACH filter needs, opened from its "Add your …" button */
+.locked-levers li{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.locked-levers li button{min-height:44px}
+.is-focus-field{outline:2px solid var(--brand-terracotta);outline-offset:4px;border-radius:10px}
+@media (prefers-reduced-motion:no-preference){.is-focus-field{animation:field-pulse .22s ease-out}}
+@keyframes field-pulse{from{outline-offset:10px}to{outline-offset:4px}}
+
+/* vis-about (Dec): the shared form errors (ui/forms.js) get the brand outline; the message area above
+   Save is reserved so the button does not jump; a short shake marks the first error. */
+.form-message-area{min-height:4px}
+input[aria-invalid="true"],select[aria-invalid="true"],textarea[aria-invalid="true"]{outline:2px solid var(--brand-terracotta);outline-offset:2px}
+@media (prefers-reduced-motion:no-preference){input[aria-invalid="true"]:focus,select[aria-invalid="true"]:focus{animation:field-shake .2s ease-out}}
+@keyframes field-shake{0%,100%{transform:translateX(0)}30%{transform:translateX(-3px)}60%{transform:translateX(3px)}}
+.setup-later h2{margin:0 0 4px;font-size:17px}
+.optional-section{margin-top:12px;border-top:1px solid var(--brand-clay);padding-top:8px}
+.optional-section>summary{font-weight:600;min-height:44px;display:flex;align-items:center}
+.form-status-empty{min-height:22px;margin:8px 0}
+/* vis-reachov (Dec): one headline, one main button by state, chips that say "selected" with a
+   filled check (never colour alone), a count that moves to its new value. */
+.reach-headline{font-family:'Newsreader',serif;font-size:24px;line-height:1.25;margin:6px 0 4px;color:var(--brand-charcoal)}
+.reach-primary{margin:12px 0}
+.reach-primary .primary{width:100%;min-height:48px}
+.reach-primary .primary[disabled]{opacity:.7;cursor:not-allowed}
+.filter-chip .chip-check{display:inline-flex;color:var(--brand-terracotta);margin-right:4px}
+.filter-chip .chip-check svg{width:16px;height:16px}
+.filter-chip.is-active .chip-label{font-weight:600}
+.chip-more svg{width:18px;height:18px}
+.reach-count{font-variant-numeric:tabular-nums}
+@media (prefers-reduced-motion:no-preference){.reach-count.is-changing{transition:color .2s ease;color:var(--brand-terracotta)}}
+/* Dec (one icon set): the shared icons inside the Guru buttons and the plan check */
+.guru-icon-btn .icon{width:20px;height:20px}
+.plan-check .icon{color:var(--brand-terracotta);--icon-cut:var(--brand-warm-white)}

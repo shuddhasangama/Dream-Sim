@@ -20,6 +20,9 @@ TEST_SWITCHES = {
     "DHASHU_ACCELERATED_TEST": "truthy",
     "DHASHU_ASYNC_TEST": "truthy",
     "DHASHU_FIXED_TEST_PAIRS": "nonempty",
+    # cq-legacy (clean-up): the simulator / demo panel is local-only (DEMO_MODE defaults to off);
+    # production now refuses it like the other test switches.
+    "DEMO_MODE": "truthy",
 }
 PRODUCTION_ENVIRONMENTS = (
     "RAILWAY_ENVIRONMENT", "RAILWAY_ENVIRONMENT_NAME", "DHASHU_ENVIRONMENT",

@@ -29,22 +29,46 @@ class Razorpay:
         try:
             with resilience.call('razorpay', urllib.request.urlopen, request, timeout=20) as response:
                 return json.load(response)
-        except (HTTPError, URLError, TimeoutError, ValueError, resilience.CircuitOpen):
+        except (HTTPError, URLError, TimeoutError, ValueError, resilience.CircuitOpen) as failure:
             # A failed response to a write is ambiguous: do not automatically repeat it.
-            raise ApiError('provider_unavailable', 'Payment provider response unavailable. Check status before retrying.', 503) from None
+            error = ApiError('provider_unavailable', 'Payment provider response unavailable. Check status before retrying.', 503)
+            error.http_status = getattr(failure, 'code', None)     # for read-only callers (never shown to members)
+            raise error from None
 
     def create_order(self, purchase):
         return self.call('POST', 'orders', {'amount': purchase['amount'], 'currency': purchase['currency'],
             'receipt': purchase['id'], 'notes': {'purchase_id': purchase['id']}})
 
     def create_subscription(self, purchase):
-        plan_id = plan_setting()
-        plan = self.call('GET', 'plans/'+plan_id)
+        # full-journey (owner, 1 Dec): Razorpay Subscriptions is OFF on the account today (the plans
+        # API answers 401). That, a missing plan or no plan setting means Guru cannot be sold yet: a
+        # clear "opening soon" for the member, never a provider error. The plan read is safe to make.
+        try:
+            plan_id = plan_setting()
+        except ApiError:
+            raise ApiError(GURU_CLOSED, GURU_CLOSED_MESSAGE, 503) from None
+        plan = self.read_plan(plan_id)
         item = plan.get('item', {})
         if (plan.get('period'), plan.get('interval'), item.get('amount'), item.get('currency')) != ('monthly', 1, purchase['amount'], purchase['currency']):
             raise ApiError('plan_mismatch', 'Guru provider plan must match the quoted monthly price.', 409)
         return self.call('POST', 'subscriptions', {'plan_id': plan_id, 'total_count': billing_catalog.GURU_CYCLES,
             'quantity': 1, 'customer_notify': 1, 'notes': {'purchase_id': purchase['id']}})
+
+
+GURU_CLOSED = 'guru_subscriptions_closed'
+GURU_CLOSED_MESSAGE = 'Guru subscriptions are opening soon. We will let you know as soon as you can subscribe.'
+
+
+def _read_plan(self, plan_id):
+    try:
+        return self.call('GET', 'plans/' + plan_id)
+    except ApiError as error:
+        if getattr(error, 'http_status', None) in (400, 401, 404):   # Subscriptions off / plan missing
+            raise ApiError(GURU_CLOSED, GURU_CLOSED_MESSAGE, 503) from None
+        raise
+
+
+Razorpay.read_plan = _read_plan
 
 
 def plan_setting():

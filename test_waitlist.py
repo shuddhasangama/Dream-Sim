@@ -54,7 +54,8 @@ class WaitlistTests(unittest.TestCase):
         self.assertEqual(totals['with_name'],1)
         self.assertEqual(totals['with_email'],2)
         self.assertEqual(result['markets']['IN-BLR']['genders'],totals['genders'])
-        self.assertEqual(result['markets']['IN-BLR']['city'],'Bengaluru')
+        # full-journey (admin fix 3; behaviour deliberately changed): one display name per city, Bangalore (Bengaluru is an alias).
+        self.assertEqual(result['markets']['IN-BLR']['city'],'Bangalore')
         self.assertNotIn('Private Name',json.dumps(result))
         self.assertNotIn('test@example.invalid',json.dumps(result))
         self.assertEqual(before,list(self.conn.iterdump()))

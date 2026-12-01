@@ -89,16 +89,6 @@ export function createNav(onChange) {
   };
 }
 
-// Only registers on a native platform — there is no hardware back button in
-// the browser preview, and @capacitor/app's web shim has nothing to fire.
-export async function wireHardwareBack(native, nav, onExitAttempt) {
-  if (!native) return;
-  const { App } = await import('@capacitor/app');
-  App.addListener('backButton', () => {
-    if (!nav.pop()) onExitAttempt();
-  });
-}
-
 // Inputs must not be obscured by the on-screen keyboard (§1), and (speed-verify Part C)
 // neither must the form's main button: when the field and its button fit above the
 // keyboard together, both are shown; otherwise the field is centred. While the keyboard is

@@ -6,7 +6,6 @@ import os
 from pathlib import Path
 import secrets
 import time
-from urllib.parse import quote
 import auth_sessions
 import db
 from . import security

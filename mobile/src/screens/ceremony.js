@@ -37,16 +37,16 @@ export function render(ctx) {
 
   if (data.complete || data.step === 'done') {
     return `<section class="intro"><span class="eyebrow">AGREEMENT</span><h1>All set</h1></section>${pairContext(ctx)}${track}
-      <section class="card guidance"><p>${data.partner_complete ? '✓ Both partners have completed this agreement.' : '✓ Your steps are complete. Waiting for your partner.'}</p>
+      <section class="card guidance"><p>${data.partner_complete ? '<i class="icon-slot" data-icon="check" aria-hidden="true"></i> Both partners have completed this agreement.' : '<i class="icon-slot" data-icon="check" aria-hidden="true"></i> Your steps are complete. Waiting for your partner.'}</p>
       <details><summary>Read your signed playbook</summary>${(data.clauses||[]).map(c=>`<p>${safe(typeof c==='string'?c:c.text||[c.title,c.body].filter(Boolean).join(' — '))}</p>`).join('')}</details>
       ${data.signature_receipt ? `<p>Signed on ${safe(data.signature_receipt.signed_at_utc)}. Your signature and agreed terms are recorded.</p>` : ''}
       ${ctx.params?.coupleId ? `<button id="advance-stage" class="primary" ${data.partner_complete?'':'disabled'}>Continue to ${safe(data.to_stage)}</button>` : ''}
-      <button id="to-debrief" class="primary" type="button">Return to your journey <span aria-hidden="true">→</span></button></section>`;
+      <button id="to-debrief" class="primary" type="button">Return to your journey <i class="icon-slot" data-icon="forward" aria-hidden="true"></i></button></section>`;
   }
   if (data.step === 'playbook') {
     return `<section class="intro"><span class="eyebrow">AGREEMENT · 1 of 3</span><h1>Rules of engagement</h1></section>${pairContext(ctx)}${track}
       <section class="card">${(data.clauses || []).map((c) => `<div class="clause">${safe(typeof c === 'string' ? c : c.text || c.label || c.term || [c.title,c.body].filter(Boolean).join(' — '))}</div>`).join('') || '<p class="hint">Nothing further to review — continue when ready.</p>'}</section>
-      <button id="do-playbook" class="primary" type="button">I've read this <span aria-hidden="true">→</span></button>`;
+      <button id="do-playbook" class="primary" type="button">I've read this <i class="icon-slot" data-icon="forward" aria-hidden="true"></i></button>`;
   }
   if (data.step === 'sign') {
     return `<section class="intro"><span class="eyebrow">AGREEMENT · 2 of 3</span><h1>Sign</h1></section>${pairContext(ctx)}${track}
@@ -63,7 +63,7 @@ export function render(ctx) {
       ${(data.identity.verified || data.identity.can_complete) ? `<p>${data.identity.test_approved?'Use your test-approved capture':'Use your valid identity check'} for this agreement. This does not capture a new photo or rerun BGV.</p><button id="do-face" class="primary" type="button">Complete this agreement’s identity step</button>` : '<p>Your signature is saved. Return here once your identity check is approved.</p>'}`;
     return `<section class="intro"><span class="eyebrow">AGREEMENT · 3 of 3</span><h1>Verify it's you</h1></section>${pairContext(ctx)}${track}
       <section class="card"><p>${data.face_simulation_available ? "This is a beta simulation — it doesn't run a real biometric check." : 'Verification is not available in this build yet.'}</p>
-      <button id="do-face" class="primary" type="button" ${data.face_simulation_available ? '' : 'disabled'}>Verify <span aria-hidden="true">→</span></button></section>`;
+      <button id="do-face" class="primary" type="button" ${data.face_simulation_available ? '' : 'disabled'}>Verify <i class="icon-slot" data-icon="forward" aria-hidden="true"></i></button></section>`;
   }
   return `<section class="intro"><h1>Agreement</h1></section>${pairContext(ctx)}${track}`;
 }

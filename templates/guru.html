@@ -44,7 +44,7 @@
 
 {% if more %}
 <div class="hint" style="margin-top:12px;">
-  <a href="{{ url_for('guru_all_view') }}">Everything else that is open ({{ more }}) →</a>
+  <a href="{{ url_for('guru_all_view') }}">Everything else that is open ({{ more }}) {{ icon('forward') }}</a>
 </div>
 {% endif %}
 {% endblock %}

@@ -520,6 +520,7 @@ WITH expected(table_name, column_name) AS (VALUES
   ('BgvRequest','case_check_id'),
   ('BgvRequest','poll_count'),
   ('BgvRequest','id'),
+  ('BgvRequest','user_id'),
   ('BgvRequest','operation'),
   ('BgvRequest','protected_input'),
   ('BgvRequest','summary_json'),
@@ -680,7 +681,13 @@ WITH expected(table_name, column_name) AS (VALUES
   ('DiscoveryEvent','id'),
   ('DiscoveryEvent','candidate_id'),
   ('DiscoveryBlock','id'),
-  ('DiscoveryBlock','candidate_id')
+  ('DiscoveryBlock','candidate_id'),
+  ('PushDevice','id'),
+  ('PushDevice','user_id'),
+  ('PushDevice','protected_token'),
+  ('PushDevice','platform'),
+  ('PushDevice','created_at'),
+  ('PushDevice','last_seen_at')
 )
 SELECT e.table_name, e.column_name,
        CASE WHEN t.table_name IS NULL THEN 'TABLE MISSING' ELSE 'COLUMN MISSING' END AS problem

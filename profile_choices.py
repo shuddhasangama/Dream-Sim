@@ -1,7 +1,5 @@
 """Explicit profile choices. No diagnosis, ethnicity filtering or inferred health state."""
-import json
 import db
-import vision
 from api_contract import ApiError
 
 # Client answer 1 (2026-11-27): Family = all 4 pillars; Together = all except Kids;

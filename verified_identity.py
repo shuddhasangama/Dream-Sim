@@ -23,4 +23,9 @@ def apply(conn,uid,sid,identity,environment):
     stats.update(age=identity['age'],age_band=__import__('onboarding').age_band_for(identity['age']),identity_session_id=sid,identity_environment=environment)
     # Name/DOB stay in the protected identity record. Never put them in public Stats.
     user['stats_json']=json.dumps(stats,ensure_ascii=False)
+    # bug-age: the verified age opens the age filter in the stored preferences too (reads already
+    # do this through generate_users.from_user_row; this keeps the stored row in step).
+    if 'preferences_json' in user:
+        import matching
+        user['preferences_json']=json.dumps(matching.unlock_levers_for(json.loads(user['preferences_json'] or '{}'),stats),ensure_ascii=False)
     db.insert_row(conn,'User',user)

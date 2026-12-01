@@ -9,7 +9,8 @@ test('verification shows no developer text and explains an unavailable check pla
     consent_text:'Consent',results:[{operation:'individual_search',environment:'preproduction',state:'unavailable',message:'<private>'}]}});
   assert.doesNotMatch(html,/Sandbox|Overall account approval is separate/);
   assert.match(html,/This check could not run right now/);
-  assert.match(html,/In progress ⏳/);
+  // owner icon rule (1 Dec; deliberately changed): status labels are the word + our SVG icon, never emoji.
+  assert.match(html,/data-icon="progress" aria-hidden="true"><\/i>In progress/);
   assert.ok(!html.includes('<private>'));
   assert.match(html,/Verification checklist/);
   assert.doesNotMatch(html,/bgv-form|name="address"/);
@@ -18,16 +19,21 @@ test('disabled verification exposes no submission form',()=>{
   assert.ok(!render({safe,data:{enabled:false,checks:{},results:[]}}).includes('bgv-form'));
 });
 test('verification reads only own status and binds with root/context signature',async()=>{
+  // signup-pay (owner, 1 Dec; behaviour deliberately changed): one summary request when the
+  // server has it; the same seven own-status reads as before when it answers 404.
   const calls=[];
   await load({get:async p=>calls.push(p)});
-  assert.deepEqual(calls,['/api/v1/verification','/api/v1/verification/digilocker','/api/v1/verification/plan','/api/v1/verification/liveness','/api/v1/profile/liveness','/api/v1/profile/avatar','/api/v1/verification/payment']);
+  assert.deepEqual(calls,['/api/v1/verification/summary']);
+  const old=[];
+  await load({get:async p=>{old.push(p);if(p.endsWith('/summary'))throw {status:404};return {};}});
+  assert.deepEqual(old,['/api/v1/verification/summary','/api/v1/verification','/api/v1/verification/digilocker','/api/v1/verification/plan','/api/v1/verification/liveness','/api/v1/profile/liveness','/api/v1/profile/avatar','/api/v1/verification/payment']);
   assert.doesNotThrow(()=>bind({querySelector:()=>null},{session:{},run:()=>{},patch:()=>{}}));
 });
 
 test('compact checklist uses received identity, flags age difference and never invents clearance',()=>{
   const html=render({safe,data:{enabled:true,environment:'preproduction',bundle:{declared_age:34,consented:true,pan_state:'not_shared'},digilocker:{session:{state:'complete',identity:{name:'<private>',age:42,dob:'1984-01-01',document_address:'<address>'}}},results:[{operation:'fir_result',environment:'preproduction',state:'needs_review',message:'Review needed'}]}});
   // payments-verify B2/B3 (labels replaced): one status set; age shown as "Age · Verified from Aadhaar", never the DOB.
-  assert.match(html,/Needs attention ⚠/);assert.match(html,/profile says 34/);assert.match(html,/PAN required:/);
+  assert.match(html,/data-icon="warning" aria-hidden="true"><\/i>Needs attention/);assert.match(html,/profile says 34/);assert.match(html,/PAN required:/);
   assert.match(html,/42 · Verified from Aadhaar/);assert.doesNotMatch(html,/1984-01-01/);
   assert.doesNotMatch(html,/<private>|<address>|None found|Live face match/);
   assert.match(html,/To do/);assert.match(html,/View document details/);
@@ -35,8 +41,8 @@ test('compact checklist uses received identity, flags age difference and never i
 
 test('exact zero results show Verified and historical employer shows History found',()=>{
   const html=render({safe,data:{enabled:true,environment:'preproduction',bundle:{consented:true,employer_declared:true},results:[{operation:'current_employer',environment:'preproduction',state:'history_available',message:'Last recorded employer: Synthetic Ltd (2021 to 2022). Current employment is not established.'},{operation:'individual_result',environment:'preproduction',state:'verified',message:'Verified: completed exact search returned zero cases.'},{operation:'fir_result',environment:'preproduction',state:'verified',message:'Verified: completed exact search returned zero cases.'}]}});
-  // payments-verify B2 (labels replaced): "History found" becomes a plain sentence; verified checks show Done ✓.
-  assert.match(html,/We found an earlier employment record/);assert.match(html,/Last recorded employer/);const checklist=html.slice(html.indexOf('aria-label="Verification checklist"'));assert.equal((checklist.slice(0,checklist.indexOf('</section>')).match(/bgv-badge good">Done ✓/g)||[]).length,2);
+  // payments-verify B2 (labels replaced): "History found" becomes a plain sentence; verified checks show Done (with the check icon).
+  assert.match(html,/We found an earlier employment record/);assert.match(html,/Last recorded employer/);const checklist=html.slice(html.indexOf('aria-label="Verification checklist"'));assert.equal((checklist.slice(0,checklist.indexOf('</section>')).match(/bgv-badge good"><i class="icon-slot" data-icon="check" aria-hidden="true"><\/i>Done/g)||[]).length,2);
   assert.doesNotMatch(html,/Final BGV review is pending/);
 });
 
@@ -88,7 +94,7 @@ test('payments-verify B1: one stepper, five steps in order, one status each, loc
   const html=render({safe,data:{enabled:true,payment:{required:true,can_begin:false,flow:'checkout',state:'not_paid',amount:199900,currency:'INR',label:'Verification',unlocks:'Opens DigiLocker',test_payment:true,links:{refund_policy:'/refund-policy'}},results:[]}});
   const names=[...html.matchAll(/class="verify-step-name">([^<]+)</g)].map(m=>m[1].trim());
   assert.deepEqual(names,['Payment','DigiLocker (Aadhaar + PAN)','Live face check','Avatar','Background checks']);
-  assert.equal((html.match(/Locked 🔒/g)||[]).length>=4,true);
+  assert.equal((html.match(/data-icon="lock" aria-hidden="true"><\/i>Locked/g)||[]).length>=4,true);   // owner icon rule (1 Dec; deliberately changed): status labels are the word + our SVG icon, never emoji.
   assert.match(html,/Test payment/);assert.match(html,/Pay ₹1,999/);
   assert.doesNotMatch(html,/(\d)\. \./);                     // no "4. 4." double numbering
   assert.doesNotMatch(html,/[3-6]\. (Live face|Your avatar|Background|Final)/);

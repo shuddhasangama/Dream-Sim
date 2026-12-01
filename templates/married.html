@@ -12,7 +12,7 @@
   <div class="stage-track">
     {% for stage in stage_order %}
     <div class="stage-node done">
-      <span class="stage-dot">✓</span>
+      <span class="stage-dot">{{ icon('check', size=14) }}</span>
       <span>{{ stage|capitalize }}</span>
     </div>
     {% endfor %}

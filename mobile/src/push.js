@@ -1,27 +1,112 @@
-// e2e-flow 8: push notifications hook — OFF by default (docs/PUSH_NOTIFICATIONS.md).
-// Real push on Android needs Firebase: the client's google-services.json in
-// android/app/, the official @capacitor/push-notifications plugin, VITE_PUSH_ENABLED=1
-// at build time and DHASHU_PUSH_ENABLED=1 on the server. Until then the Settings screen
-// stores the member's choices (GET/PUT /api/v1/settings/notifications) and says plainly
-// that push is not switched on yet. Nothing here runs in today's builds.
+// Push notifications (Firebase Cloud Messaging), Android first; iPhone code paths ready (APNs
+// key still to be uploaded to Firebase by the client, docs/PUSH.md).
+// - Ask once, after sign-up (never on first open), with our shared explainer; a "Not now" is
+//   remembered so it is not asked again on every launch (Settings can turn it on later).
+// - Register: the FCM token goes to POST /api/v1/push/devices (bearer, the member's own); a new
+//   token (Firebase rotates them) is sent again. Removed at sign-out and account deletion.
+// - Tap: the notification's data.link (a dhashu:// deep link) opens the right screen.
+// - Foreground: shown as our in-app toast, never a system banner.
+// The plugin is passed in (load), so the web preview and tests never need the native plugin.
+import {EXPLAIN, DENIED} from './ui/permissions.js';
+
+const ASKED = 'dhashu.push.asked';
+const TOKEN = 'dhashu.push.token';
+let current = {token: null, listeners: [], state: 'unknown'};
+
 export function pushConfigured(env = {}) {
-  return String(env.VITE_PUSH_ENABLED || '') === '1';
+  return String(env.VITE_PUSH_ENABLED ?? '1') !== '0';      // on by default now that Firebase is set up
 }
 
-// load: () => import('@capacitor/push-notifications'), passed in only once the plugin is
-// installed (so today's bundle never references it). Returns what happened, never throws.
-export async function enablePush({env = {}, load = null, onToken = () => {}} = {}) {
+const store = (storage) => storage || globalThis.localStorage || {getItem() { return null; }, setItem() {}, removeItem() {}};
+
+// The OS permission state as one word: granted | denied | prompt | unavailable.
+export async function permission(plugin) {
+  if (!plugin?.checkPermissions) return 'unavailable';
+  try {
+    const {receive} = await plugin.checkPermissions();
+    return receive === 'granted' ? 'granted' : receive === 'denied' ? 'denied' : 'prompt';
+  } catch { return 'unavailable'; }
+}
+
+// Called once sign-up is finished (and at each later launch for a signed-in member).
+// ask: the shared confirm sheet. Returns {enabled, reason}; never throws.
+export async function setup({env = {}, load = null, session, ask, toast = () => {}, openLink = () => {}, storage, interactive = true} = {}) {
   if (!pushConfigured(env)) return {enabled: false, reason: 'not_configured'};
   if (!load) return {enabled: false, reason: 'plugin_missing'};
+  let PushNotifications;
+  try { ({PushNotifications} = await load()); } catch { return {enabled: false, reason: 'plugin_missing'}; }
+  const box = store(storage);
+  let state = await permission(PushNotifications);
+  current.state = state;
+  if (state === 'prompt') {
+    if (!interactive || box.getItem(ASKED)) return {enabled: false, reason: 'not_asked'};
+    box.setItem(ASKED, '1');                                   // asked once: a "Not now" is respected
+    if (!(await ask?.(EXPLAIN.push))) return {enabled: false, reason: 'not_now'};
+    try { state = (await PushNotifications.requestPermissions()).receive === 'granted' ? 'granted' : 'denied'; } catch { state = 'denied'; }
+    current.state = state;
+  }
+  if (state !== 'granted') return {enabled: false, reason: state === 'denied' ? 'denied' : state};
+  await removeListeners();
   try {
-    const {PushNotifications} = await load();
-    let status = await PushNotifications.checkPermissions();
-    if (status.receive === 'prompt' || status.receive === 'prompt-with-rationale') status = await PushNotifications.requestPermissions();
-    if (status.receive !== 'granted') return {enabled: false, reason: 'denied'};
-    await PushNotifications.addListener('registration', ({value}) => onToken(value));
+    current.listeners.push(await PushNotifications.addListener('registration', ({value}) => { sendToken(session, value, box).catch(() => {}); }));
+    current.listeners.push(await PushNotifications.addListener('registrationError', () => {}));
+    current.listeners.push(await PushNotifications.addListener('pushNotificationReceived', (n) => toast(n?.body || n?.title || 'You have an update on DhaShu.')));
+    current.listeners.push(await PushNotifications.addListener('pushNotificationActionPerformed', (action) => {
+      const link = linkFrom(action?.notification);
+      if (link) openLink(link);
+    }));
+    await PushNotifications.createChannel?.({id: 'dhashu_updates', name: 'DhaShu updates', importance: 4, visibility: 0}).catch?.(() => {});
     await PushNotifications.register();
-    return {enabled: true};
+    return {enabled: true, reason: 'ok'};
   } catch {
     return {enabled: false, reason: 'error'};
   }
 }
+
+// Only dhashu:// links are followed (a notification can never open an outside page).
+export function linkFrom(notification) {
+  const link = notification?.data?.link;
+  return typeof link === 'string' && /^dhashu:\/\/[a-z]/.test(link) ? link : null;
+}
+
+// Sends the token only when it is new or changed (Firebase rotates tokens).
+export async function sendToken(session, token, storage, platform = currentPlatform()) {
+  if (!session || typeof token !== 'string' || token.length < 20) return false;
+  const box = store(storage);
+  current.token = token;
+  if (box.getItem(TOKEN) === token) return false;
+  await session.post('/api/v1/push/devices', {token, platform});
+  box.setItem(TOKEN, token);
+  return true;
+}
+
+// Sign-out: this phone stops getting pushes for this member. Account deletion: the server removes
+// every phone of the member itself. Never throws (signing out must always work).
+export async function forget(session, storage) {
+  const box = store(storage);
+  const token = current.token || box.getItem(TOKEN);
+  box.removeItem(TOKEN);
+  current.token = null;
+  await removeListeners();
+  if (!session || !token) return false;
+  try { await session.post('/api/v1/push/devices/remove', {token}); return true; } catch { return false; }
+}
+
+async function removeListeners() {
+  for (const l of current.listeners.splice(0)) { try { await l?.remove?.(); } catch { /* already gone */ } }
+}
+
+function currentPlatform() {
+  try { return globalThis.Capacitor?.getPlatform?.() === 'ios' ? 'ios' : 'android'; } catch { return 'android'; }
+}
+
+// Settings: one line about this phone's push state, and whether to offer "Open settings".
+export function settingsState({serverEnabled, osState}) {
+  if (!serverEnabled) return {text: 'Push notifications are not switched on yet. Your choices are saved and will be used as soon as they are.', action: null};
+  if (osState === 'denied') return {text: 'Push is off in your phone settings.', action: 'open_settings'};
+  if (osState === 'granted') return {text: 'Push notifications are on for this phone.', action: null};
+  if (osState === 'unavailable') return {text: 'Push notifications work in the DhaShu app on your phone.', action: null};
+  return {text: 'Push notifications are off for this phone.', action: 'enable'};
+}
+
+export const _test = {reset() { current = {token: null, listeners: [], state: 'unknown'}; }, ASKED, TOKEN, DENIED};

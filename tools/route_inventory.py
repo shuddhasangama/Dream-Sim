@@ -38,6 +38,7 @@ PUBLIC = {
     'pay_verify': 'checkout signature check for the token purchase only (HMAC + payment fetch, rate limited)',
     'pay_outcome': 'closed / failed attempt for the token purchase only; never grants',
     'refund_policy': 'public Refund & cancellation policy page, no data',
+    'favicon': 'browser tab icon (a static image), no data',
 }
 SERVER_TO_SERVER = {
     '/billing/webhooks/razorpay': 'Razorpay webhook, raw-body HMAC',
@@ -51,7 +52,7 @@ RETIRED = {
     ('GET', '/pay/<purpose>'): 'retired: simulated payment page cannot grant fee access',
     ('POST', '/pay/<purpose>/confirm'): 'retired: simulated payment confirmation cannot mark fees paid',
 }
-ADMIN_PUBLIC = {'/healthz', '/', '/robots.txt', '/api/login', '/static/<path:filename>'}
+ADMIN_PUBLIC = {'/healthz', '/', '/robots.txt', '/favicon.ico', '/api/login', '/static/<path:filename>'}
 ADMIN_OWNER = {'/api/reports/markets', '/api/markets/readiness', '/api/reports/activities', '/api/activities/review',
                '/api/members/lock', '/api/members/unlock', '/api/reports/deletions', '/api/reports/problems',
                '/api/reports/guru', '/api/reports/signzy', '/api/guru/test-ai',

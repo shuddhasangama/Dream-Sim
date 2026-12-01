@@ -7,7 +7,7 @@ Provider IO is outside transactions. Claimed calls are never automatically repla
 import os
 import secrets
 import uuid
-from datetime import datetime, timezone, timedelta, date
+from datetime import datetime, timezone, timedelta
 import auth_sessions
 import db
 import bgv_policy
@@ -151,6 +151,11 @@ def create(conn, uid, body):
         if existing:
             owned(conn, uid, sid)
             return
+        # signup-pay (owner, 1 Dec): every NEW session asks for Aadhaar + PAN + the Aadhaar photo
+        # (consent digilocker-screening-v3). Older consent versions only describe sessions that
+        # already exist; they are never used to start a new one.
+        if body['consent_version'] != BUNDLE_VERSION:
+            raise ApiError('agreement_changed', 'The DigiLocker consent has been updated. Review it and agree again to continue.', 409)
         previous = [r for r in rows(conn, uid) if r['environment'] == cfg.environment]
         if any(cooling(r) for r in previous):
             raise ApiError('cooldown_active','Wait until your DigiLocker cooldown ends before starting a new session.',429)

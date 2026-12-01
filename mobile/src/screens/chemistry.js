@@ -23,6 +23,7 @@
 // session can be inspected afterwards, not just this build's own preview.
 
 import * as leaveGuard from '../leaveGuard.js';
+import {icon} from '../icons.js';
 
 // vis-chem: one comparable value for "what the server last confirmed" vs "the form".
 export function snapshot(d) {
@@ -44,11 +45,13 @@ export function render(ctx) {
 
     <form id="activities-form">
       <section class="card">
+        ${chosenSummary(activities, buckets, minimumFor(data), safe)}
         <div class="bucket-legend">${buckets.map((b) => `<span class="bucket-legend-item">${safe(b[2])}</span>`).join('')}</div>
-        <div class="activity-table">${allActivities.map((a) => `<details class="activity-row" name="chemistry-activity"><summary>
-          <span class="activity-name">${safe(a)}</span><small data-activity-answer> · ${safe(buckets.find(b=>b[0]===activities[a])?.[2]||'Choose your answer')}</small><small data-partner-flag ${partner_any.includes(a)?'':'hidden'}> · Partner can be indifferent</small></summary>${custom_activities.includes(a)?`<button type="button" class="text-button" data-remove-activity="${safe(a)}" aria-label="Remove ${safe(a)}">Remove</button>`:''}
-          <span class="activity-buckets">${buckets.map((b) => `<label class="bucket-pick" title="${safe(b[2])}"><input type="radio" aria-label="${safe(a)}: ${safe(b[2])}" name="act__${safe(a)}" value="${safe(b[0])}" ${activities[a] === b[0] ? 'checked' : ''}><span class="bucket-glyph b-${safe(b[0])}">${safe(b[2])}<span class="answer-check" aria-hidden="true"> ✓</span></span></label>`).join('')}</span>
+        <div class="activity-table">${allActivities.map((a) => `<details class="activity-row${activities[a] ? ' is-chosen' : ''}" name="chemistry-activity"><summary>
+          ${mark(!!activities[a])}<span class="activity-name">${safe(a)}</span><small data-activity-answer> · ${safe(buckets.find(b=>b[0]===activities[a])?.[2]||'Choose your answer')}</small><small data-partner-flag ${partner_any.includes(a)?'':'hidden'}> · Partner can be indifferent</small></summary>${custom_activities.includes(a)?`<button type="button" class="text-button" data-remove-activity="${safe(a)}" aria-label="Remove ${safe(a)}">Remove</button>`:''}
+          <span class="activity-buckets">${buckets.map((b) => `<label class="bucket-pick" title="${safe(b[2])}"><input type="radio" aria-label="${safe(a)}: ${safe(b[2])}" name="act__${safe(a)}" value="${safe(b[0])}" ${activities[a] === b[0] ? 'checked' : ''}><span class="bucket-glyph b-${safe(b[0])}">${safe(b[2])}<span class="answer-check"><i class="icon-slot" data-icon="check" aria-hidden="true"></i></span></span></label>`).join('')}</span>
           <label class="chemistry-partner-any"><input type="checkbox" name="partner_any" value="${safe(a)}" ${partner_any.includes(a)?'checked':''}> Partner preference doesn’t matter</label>
+          <button type="button" class="text-button chem-clear" data-clear-activity="${safe(a)}" ${activities[a] ? '' : 'hidden'}>Clear this answer</button>
         </details>`).join('')}</div>
         <div class="chemistry-add"><label for="custom-activity">Add your own activity · ${custom_activities.length}/4</label><div><input id="custom-activity" maxlength="60" placeholder="For example, marathon running" ${custom_activities.length>=4?'disabled':''}><button type="button" id="add-activity" ${custom_activities.length>=4?'disabled':''}>Add activity</button></div><p class="hint">Up to four suggestions. Choose your answer after adding. Suggestions are reviewed before joining the public list.</p></div>
         <p class="hint" id="activity-count" role="status">${safe(countText(Object.keys(activities).length, minimumFor(data)))}</p>
@@ -61,6 +64,21 @@ export function render(ctx) {
     ${ctx.onboarding?'':`<section class="card"><div class="section-label">What moved out of here</div>
       <div class="hint">Intimacy expectations, openness to discussing sexual health and contraception, and your physical boundary preference used to sit on this page. They are not chemistry, and they should not be asked at sign-up. Boundaries open once a date is set; expectations open after your first date.</div>
     </section>`}`;
+}
+
+// signup-pay (owner, real phone, 1 Dec): a chosen activity must look chosen. Filled brand row, a
+// filled check mark (an empty ring when not chosen), bold name, and the mark's own label for
+// screen readers, so the state is never colour alone. A live counter and a "Selected" summary
+// row sit at the top so the member can review what they picked.
+export const mark = (on) => `<span class="activity-mark${on ? ' is-on' : ''}" role="img" aria-label="${on ? 'Chosen' : 'Not chosen'}">${on ? icon('check') : ''}</span>`;
+export function chosenSummary(activities, buckets, minimum, safe) {
+  const picked = Object.entries(activities || {});
+  const under = picked.length < minimum;
+  return `<div class="chem-summary" id="chem-summary">
+    <p class="chem-counter${under ? ' is-under' : ''}" id="chem-selected-count" role="status" aria-live="polite">${picked.length} selected · minimum ${minimum}</p>
+    <div class="chem-selected" aria-label="Selected activities"><span class="chem-selected-label">Selected</span>${picked.length
+      ? picked.map(([a, b]) => `<span class="chem-selected-item"><i class="icon-slot" data-icon="check" aria-hidden="true"></i> ${safe(a)} · ${safe(buckets.find((x) => x[0] === b)?.[2] || '')}</span>`).join('')
+      : '<span class="hint">Nothing yet. Open an activity and choose your answer.</span>'}</div></div>`;
 }
 
 // Shallow map equality — {activity: bucket} has no nesting, so this is a
@@ -105,8 +123,28 @@ export function bind(root, ctx) {
   root.querySelectorAll('.activity-row').forEach(row=>row.addEventListener('toggle',()=>{
     if(row.open)row.scrollIntoView({block:'nearest'});      // the opened activity is in view
   }));
+  // Live chosen state: the row, its mark, the counter and the Selected summary follow every tap.
+  const showChosen=()=>{
+    const acts=read().activities;
+    root.querySelectorAll('.activity-row').forEach(row=>{
+      const name=(row.querySelector('input[type="radio"]')?.name||'').slice(5), on=!!acts[name];
+      row.classList.toggle('is-chosen',on);
+      const m=row.querySelector('.activity-mark');if(m){m.classList.toggle('is-on',on);m.innerHTML=on?icon('check'):'';m.setAttribute('aria-label',on?'Chosen':'Not chosen');}
+      row.querySelector('[data-clear-activity]')?.toggleAttribute('hidden',!on);
+    });
+    const summary=root.querySelector('#chem-summary');
+    if(summary)summary.outerHTML=chosenSummary(acts,data.buckets||[],minimumFor(data),ctx.safe||String);
+  };
   root.querySelectorAll('.activity-row').forEach(row=>row.addEventListener('change',event=>{
     if(event.target.type==='radio')row.querySelector('[data-activity-answer]').textContent=' · '+(data.buckets.find(b=>b[0]===event.target.value)?.[2]||'');
+    showChosen();
+  }));
+  root.querySelectorAll('[data-clear-activity]').forEach(btn=>btn.addEventListener('click',()=>{
+    const row=btn.closest('.activity-row');
+    row.querySelectorAll('input[type="radio"]').forEach(r=>{r.checked=false;r.closest('label')?.classList.remove('is-selected');});
+    row.querySelector('[data-activity-answer]').textContent=' · Choose your answer';
+    root.querySelector('#activities-form').dispatchEvent(new Event('change',{bubbles:true}));
+    showChosen();
   }));
   root.querySelector('#add-activity')?.addEventListener('click',()=>run(async()=>{
     const next=read();let name=root.querySelector('#custom-activity').value.trim();

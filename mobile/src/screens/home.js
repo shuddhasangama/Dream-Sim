@@ -113,7 +113,6 @@ const RING_DEFS = [
 // `moreFiltersOpen`, since every mutation re-renders the whole app and this
 // is purely a client-side selection, not server state.
 let selectedRing = 'vision';
-export function _selectedRingForTest() { return selectedRing; }
 // Called by main.js's openHomeRing() when a link elsewhere (a Guru tile, a
 // stale next-action) points at 'vision'/'stats'/'chemistry' — Home is where
 // all three actually live now, so the ring just gets pre-selected.
@@ -151,7 +150,9 @@ function ringTiles(key, ctx) {
   const byKey = new Map(rows.map((r) => [r.key, r]));
   const verified = DASHBOARD_STAT_ROWS.filter(([k]) => byKey.get(k)?.group === 'verified').slice(0, 4);
   const shown = (k) => (k === 'height_cm' && byKey.get(k)?.value != null ? heightLabel(byKey.get(k).value) : byKey.get(k)?.value);
-  const tiles = verified.map(([k, label]) => ({ key: label, value: byKey.get(k)?.check === 'verified' ? `✓ ${safe(shown(k) ?? '')}` : String(shown(k) ?? '—') }));
+  // icon batch fix (found in the merge run): the verified mark is drawn by the tile, outside the
+  // escaped value. Building it into the value made the escaped HTML show as text.
+  const tiles = verified.map(([k, label]) => ({ key: label, verified: byKey.get(k)?.check === 'verified', value: String(shown(k) ?? (byKey.get(k)?.check === 'verified' ? '' : '—')) }));
   const { answered, total } = statsProgress(statsSummary);
   return { tiles, summary: 'About you' };
 }
@@ -220,7 +221,7 @@ export function render(ctx) {
 
     ${nextUp ? (nextUp.actionable ? `<button type="button" id="p-next-up" class="p-next-up" data-destination="${safe(nextUp.destinationKey || '')}">
         <div><div class="p-next-up-eyebrow">YOUR STATUS${nextUp.eyebrowTime ? ` · ${safe(nextUp.eyebrowTime)}` : ''}</div><div class="p-next-up-title">${safe(nextUp.title)}</div><p>${safe(nextUp.body)}</p></div>
-        <span aria-hidden="true" class="p-next-up-arrow">→</span>
+        <span aria-hidden="true" class="p-next-up-arrow"><i class="icon-slot" data-icon="forward" aria-hidden="true"></i></span>
       </button>` : `<div class="p-next-up p-next-up-static">
         <div><div class="p-next-up-eyebrow">YOUR STATUS${nextUp.eyebrowTime ? ` · ${safe(nextUp.eyebrowTime)}` : ''}</div><div class="p-next-up-title">${safe(nextUp.title)}</div><p>${safe(nextUp.body)}</p></div>
       </div>`) : '<div class="p-card p-next-up-empty">Nothing due — enjoy your week</div>'}
@@ -235,9 +236,11 @@ export function render(ctx) {
       <button type="button" class="text-button" id="background-prompt-dismiss">Not now</button>
     </section>` : ''}
 
+    ${laterCard(journey, safe)}
+
     <button type="button" class="secondary" id="home-guru">Explore with Guru</button>
     <div class="p-rings-row">
-      ${RING_DEFS.map((r) => `<button type="button" class="p-ring-btn ${selectedRing === r.key ? 'is-selected' : ''}" data-ring="${r.key}">
+      ${RING_DEFS.map((r) => `<button type="button" class="p-ring-btn ${selectedRing === r.key ? 'is-selected' : ''}" data-ring="${r.key}" aria-pressed="${selectedRing === r.key}">
         <div class="p-ring" style="background:${r.color}">
           <div class="p-ring-inner">${r.label[0]}</div>
         </div>
@@ -247,8 +250,8 @@ export function render(ctx) {
 
     <div class="p-detail-card">
       <div class="p-detail-head"><span class="p-detail-title">${ringDef.label}</span><span class="p-detail-summary">${safe(detail.summary || '')}</span></div>
-      ${detail.blocked ? `<p class="hint">${safe(detail.blocked)}</p>` : `<div class="p-fact-grid">${(detail.tiles || []).map((t) => `<div class="p-fact-tile"><div class="p-fact-key">${safe(t.key)}</div><div class="p-fact-value">${safe(t.value)}</div></div>`).join('')}</div>`}
-      ${!detail.blocked ? (editorOpen ? '' : `<button type="button" class="p-outline-cta" data-open-editor="${selectedRing}">${ringDef.cta} <span aria-hidden="true">→</span></button>`) : ''}
+      ${detail.blocked ? `<p class="hint">${safe(detail.blocked)}</p>` : `<div class="p-fact-grid">${(detail.tiles || []).map((t) => `<div class="p-fact-tile"><div class="p-fact-key">${safe(t.key)}</div><div class="p-fact-value">${t.verified ? '<i class="icon-slot" data-icon="verified" aria-hidden="true"></i> ' : ''}${safe(t.value)}</div></div>`).join('')}</div>`}
+      ${!detail.blocked ? (editorOpen ? '' : `<button type="button" class="p-outline-cta" data-open-editor="${selectedRing}">${ringDef.cta} <i class="icon-slot" data-icon="forward" aria-hidden="true"></i></button>`) : ''}
     </div>
 
     ${editorOpen ? `<div class="p-editor-panel" data-editor-body="${selectedRing}">
@@ -270,6 +273,21 @@ function renderFoldBody(key, ctx) {
   if (f.error) return `<p class="warn">${ctx.safe(f.error)}</p>`;
   if (!f.data) return '<p class="hint">Loading…</p>';
   return ctx.screens[key].render({ ...ctx, data: f.data, patch: (next) => { f.data = next; } });
+}
+
+// bug-setup: one gentle reminder for optional sign-up details left with "Set up later". "Not now"
+// hides it on this phone for a week; it never blocks anything.
+const LATER_KEY = 'dhashu.setupLater.hiddenUntil';
+function laterHidden() { try { return Number(localStorage.getItem(LATER_KEY) || 0) > Date.now(); } catch { return false; } }
+function laterCard(journey, safe) {
+  const gaps = journey?.setup_later?.date_preferences || [];
+  if (!gaps.length || laterHidden()) return '';
+  return `<section class="p-card setup-later" role="status" aria-label="Finish your date preferences">
+      <h2>Finish your date preferences</h2>
+      <p>Optional for now. You will need them before choosing a date time: ${safe(gaps.join(', '))}.</p>
+      <div class="action-row"><button type="button" class="primary" id="setup-later-open">Set them now</button>
+      <button type="button" class="text-button" id="setup-later-hide">Not now</button></div>
+    </section>`;
 }
 
 export function bind(root, ctx) {
@@ -294,6 +312,10 @@ export function bind(root, ctx) {
   root.querySelector('#background-prompt-review')?.addEventListener('click', () => run(async () => {
     selectedRing = 'stats';
     const [stats,details]=await Promise.all([session.get('/api/v1/profile/stats'),session.get('/api/v1/profile/personal')]);personalData=details;ctx.setDashboardStats(stats);
+  }));
+  root.querySelector('#setup-later-open')?.addEventListener('click', () => ctx.openDatePrefs?.());
+  root.querySelector('#setup-later-hide')?.addEventListener('click', () => run(async () => {
+    try { localStorage.setItem(LATER_KEY, String(Date.now() + 7 * 24 * 60 * 60 * 1000)); } catch { /* storage blocked: shows again next time */ }
   }));
   root.querySelector('#background-prompt-dismiss')?.addEventListener('click', () => run(async () => {
     await session.post('/api/v1/profile/background-prompt/dismiss', {});

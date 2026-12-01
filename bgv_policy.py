@@ -145,4 +145,7 @@ def review(conn,case_check_id,source_id,decision,reason,reviewer):
         rid=str(uuid.uuid4())
         auth_sessions.sql(conn,'INSERT INTO "BgvReview" (id,case_check_id,source_id,decision,protected_note,created_at) VALUES (?,?,?,?,?,?)',
             (rid,case_check_id,source_id,decision,protection.seal({'reason':reason.strip(),'reviewer':reviewer.strip()}),stamp()))
+        if decision=='not_satisfied':
+            import push_service   # push batch: "A verification step needs your attention." (no detail)
+            push_service.notify(conn,case['user_id'],'verification_attention',rid)
     return {'review_id':rid,'decision':decision,'overall_approval':False}
