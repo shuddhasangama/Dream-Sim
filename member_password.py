@@ -97,7 +97,7 @@ def register(app,get_db,payload):
                        common_words=sorted(password_policy.COMMON_WORDS),common=sorted(password_policy.COMMON))
 
     @app.get('/api/v1/security/notices')
-    def security_notices():
+    def auth_security_notices():
         # security 3.3: the member's own recent security notices (codes and dates only).
         if request.headers.get('Authorization') is None:return auth.failure('A bearer token is required.',401,'authentication_required')
         active=auth.resolve(get_db)

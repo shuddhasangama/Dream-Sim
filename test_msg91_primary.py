@@ -185,7 +185,9 @@ class Msg91RouteTests(unittest.TestCase):
     def test_five_codes_per_number_per_day_with_msg91(self):
         statuses = []
         for i in range(7):
-            with self.advance(61 * i):
+            # security batch (pacing replaced): sends an hour apart clear the per-number back-off
+            # (3 in 10 minutes), so only the daily cap of five decides, as in test_sec_otp.
+            with self.advance(3601 * i):
                 statuses.append(self.request('request', '+919876543210', '10.9.4.%d' % i).status_code)
         self.assertEqual(statuses, [202] * 5 + [429, 429])
         self.assertEqual(len(self.sent), 5)                                   # no SMS past the limit

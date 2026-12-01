@@ -17056,6 +17056,46 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "subscription_unavailable / store_subscription.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "provider_unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "rate_limited, with Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error; reference is safe to report.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "requestBody": {
@@ -17069,7 +17109,13 @@
               }
             }
           }
-        }
+        },
+        "summary": "Cancel Guru at the end of the paid month.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
       }
     },
     "/payments/orders": {
@@ -17081,7 +17127,7 @@
             "description": "Actor-scoped result in the data/error envelope."
           },
           "400": {
-            "description": "Invalid strict JSON body.",
+            "description": "unknown_product / validation_error (no amount, currency or extra field is accepted).",
             "content": {
               "application/json": {
                 "schema": {
@@ -17092,6 +17138,56 @@
           },
           "401": {
             "description": "Authentication required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found: scope is not the member's.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "payment_bypass / plan_mismatch.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "billing_disabled / gateway_configuration / provider_unavailable / plan_required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "rate_limited, with Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error; reference is safe to report.",
             "content": {
               "application/json": {
                 "schema": {
@@ -17128,7 +17224,13 @@
               }
             }
           }
-        }
+        },
+        "summary": "Create or reuse the Razorpay order (Guru: subscription) for the member and exact scope. Amount from the catalogue only; idempotent.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
       }
     },
     "/payments/orders/{pid}/outcome": {
@@ -17140,7 +17242,7 @@
             "description": "Actor-scoped result in the data/error envelope."
           },
           "400": {
-            "description": "Invalid strict JSON body.",
+            "description": "validation_error.",
             "content": {
               "application/json": {
                 "schema": {
@@ -17151,6 +17253,36 @@
           },
           "401": {
             "description": "Authentication required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "rate_limited, with Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error; reference is safe to report.",
             "content": {
               "application/json": {
                 "schema": {
@@ -17177,7 +17309,13 @@
               }
             }
           }
-        }
+        },
+        "summary": "Record a cancelled or failed checkout attempt (never grants; provider error code only).",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
       }
     },
     "/payments/orders/{pid}/refresh": {
@@ -17207,6 +17345,46 @@
                 }
               }
             }
+          },
+          "404": {
+            "description": "not_found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "provider_unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "rate_limited, with Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error; reference is safe to report.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "requestBody": {
@@ -17220,7 +17398,13 @@
               }
             }
           }
-        }
+        },
+        "summary": "Pending payment: ask the provider once (or queue the reconcile job).",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
       }
     },
     "/payments/orders/{pid}/verify": {
@@ -17232,7 +17416,7 @@
             "description": "Actor-scoped result in the data/error envelope."
           },
           "400": {
-            "description": "Invalid strict JSON body.",
+            "description": "invalid_signature / validation_error.",
             "content": {
               "application/json": {
                 "schema": {
@@ -17243,6 +17427,56 @@
           },
           "401": {
             "description": "Authentication required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found: another member's purchase.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "payment_mismatch (amount, currency or order binding) / environment_mismatch.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "provider_unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "rate_limited, with Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error; reference is safe to report.",
             "content": {
               "application/json": {
                 "schema": {
@@ -17272,7 +17506,13 @@
               }
             }
           }
-        }
+        },
+        "summary": "Check razorpay_order_id or razorpay_subscription_id, payment_id and the HMAC signature, fetch the payment, grant once.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
       }
     },
     "/profile/liveness/retry": {
@@ -17284,7 +17524,7 @@
             "description": "Actor-scoped result in the data/error envelope."
           },
           "400": {
-            "description": "Invalid strict JSON body.",
+            "description": "consent_required / validation_error.",
             "content": {
               "application/json": {
                 "schema": {
@@ -17295,6 +17535,46 @@
           },
           "401": {
             "description": "Authentication required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "retry_unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "face_retry_limit.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "liveness_unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error; reference is safe to report.",
             "content": {
               "application/json": {
                 "schema": {
@@ -17327,6 +17607,1089 @@
                   "consent_version",
                   "tips_read"
                 ]
+              }
+            }
+          }
+        },
+        "summary": "After a face mismatch: a new live capture (tips read, consent), up to 3 per 24 hours.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/auth/password/rules": {
+      "get": {
+        "operationId": "passwordRules",
+        "summary": "The password rules the app strength meter uses (public, no data).",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Rules (password_policy.py).",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "error"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "min_length": {
+                          "type": "integer"
+                        },
+                        "max_length": {
+                          "type": "integer"
+                        },
+                        "common_words": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "common": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "error": {
+                      "type": "null"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error; reference is safe to report.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not used: this route needs no sign-in (kept for the shared contract).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/security/notices": {
+      "get": {
+        "operationId": "securityNotices",
+        "summary": "The member's own security notices from the last 30 days (codes and dates only).",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Up to 20 notices.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "error"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "notices": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "enum": [
+                                  "new_device_sign_in",
+                                  "password_changed",
+                                  "refresh_token_reuse",
+                                  "refresh_wrong_device"
+                                ]
+                              },
+                              "at": {
+                                "type": "integer"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "error": {
+                      "type": "null"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in through the app (app_session_required / authentication_required).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "rate_limited, with Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error; reference is safe to report.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/payments/offer/{product}": {
+      "get": {
+        "operationId": "paymentOffer",
+        "summary": "Price, what it unlocks and the payment state for one product (and pair/couple reference).",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "product",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "enum": [
+                "verification",
+                "date_mechanics",
+                "relationship_entry",
+                "engagement_marriage",
+                "guru"
+              ]
+            }
+          },
+          {
+            "name": "reference",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Lock-in id (date, relationship entry) or couple id (engagement + marriage)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Offer and state.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "error"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "description": "Price from billing_catalog only, what it unlocks, and the member's server-confirmed state.",
+                      "properties": {
+                        "product": {
+                          "enum": [
+                            "verification",
+                            "date_mechanics",
+                            "relationship_entry",
+                            "engagement_marriage",
+                            "guru"
+                          ]
+                        },
+                        "label": {
+                          "type": "string"
+                        },
+                        "unlocks": {
+                          "type": "string"
+                        },
+                        "amount": {
+                          "type": "integer",
+                          "description": "paise"
+                        },
+                        "currency": {
+                          "const": "INR"
+                        },
+                        "recurring": {
+                          "type": "boolean"
+                        },
+                        "both_pay": {
+                          "type": "boolean"
+                        },
+                        "test_payment": {
+                          "type": "boolean"
+                        },
+                        "mode": {
+                          "type": "string"
+                        },
+                        "links": {
+                          "type": "object",
+                          "properties": {
+                            "refund_policy": {
+                              "type": "string"
+                            },
+                            "terms": {
+                              "type": "string"
+                            },
+                            "privacy": {
+                              "type": "string"
+                            }
+                          }
+                        },
+                        "state": {
+                          "enum": [
+                            "not_paid",
+                            "checkout",
+                            "pending",
+                            "paid",
+                            "already_paid",
+                            "waiting_for_match",
+                            "failed",
+                            "cancelled",
+                            "unavailable",
+                            "not_required"
+                          ]
+                        },
+                        "purchase_id": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "partner_paid": {
+                          "type": [
+                            "boolean",
+                            "null"
+                          ]
+                        },
+                        "reference": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "checkout_path": {
+                          "type": "string",
+                          "description": "Only when state is checkout: /pay/checkout/<token> on this API host."
+                        },
+                        "guru": {
+                          "type": "object",
+                          "description": "Guru subscription access.",
+                          "properties": {
+                            "required": {
+                              "type": "boolean"
+                            },
+                            "state": {
+                              "enum": [
+                                "open",
+                                "not_subscribed",
+                                "active",
+                                "cancelled_active",
+                                "grace",
+                                "locked"
+                              ]
+                            },
+                            "locked": {
+                              "type": "boolean"
+                            },
+                            "purchase_id": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "provider": {
+                              "enum": [
+                                "razorpay",
+                                "google_play",
+                                "app_store"
+                              ]
+                            },
+                            "paid_until": {
+                              "type": [
+                                "integer",
+                                "null"
+                              ]
+                            },
+                            "next_renewal": {
+                              "type": [
+                                "integer",
+                                "null"
+                              ]
+                            },
+                            "grace_until": {
+                              "type": [
+                                "integer",
+                                "null"
+                              ]
+                            },
+                            "cancel_requested": {
+                              "type": "boolean"
+                            },
+                            "test_payment": {
+                              "type": "boolean"
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "error": {
+                      "type": "null"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "unknown_product / validation_error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found: the pair or couple is not the member's.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in through the app (app_session_required / authentication_required).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "rate_limited, with Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error; reference is safe to report.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "billing_configuration.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/payments/history": {
+      "get": {
+        "operationId": "paymentHistory",
+        "summary": "The member's payments (Settings \u203a Payments), newest first, with the Guru subscription.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "History.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "error"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "payments": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "product": {
+                                "type": "string"
+                              },
+                              "label": {
+                                "type": "string"
+                              },
+                              "amount": {
+                                "type": "integer"
+                              },
+                              "currency": {
+                                "type": "string"
+                              },
+                              "date": {
+                                "type": "integer"
+                              },
+                              "status": {
+                                "enum": [
+                                  "paid",
+                                  "refunded",
+                                  "failed",
+                                  "cancelled",
+                                  "pending",
+                                  "checkout_ready"
+                                ]
+                              },
+                              "status_label": {
+                                "type": "string"
+                              },
+                              "test_payment": {
+                                "type": "boolean"
+                              },
+                              "receipt": {
+                                "type": "boolean"
+                              }
+                            }
+                          }
+                        },
+                        "guru": {
+                          "type": "object",
+                          "description": "Guru subscription access.",
+                          "properties": {
+                            "required": {
+                              "type": "boolean"
+                            },
+                            "state": {
+                              "enum": [
+                                "open",
+                                "not_subscribed",
+                                "active",
+                                "cancelled_active",
+                                "grace",
+                                "locked"
+                              ]
+                            },
+                            "locked": {
+                              "type": "boolean"
+                            },
+                            "purchase_id": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "provider": {
+                              "enum": [
+                                "razorpay",
+                                "google_play",
+                                "app_store"
+                              ]
+                            },
+                            "paid_until": {
+                              "type": [
+                                "integer",
+                                "null"
+                              ]
+                            },
+                            "next_renewal": {
+                              "type": [
+                                "integer",
+                                "null"
+                              ]
+                            },
+                            "grace_until": {
+                              "type": [
+                                "integer",
+                                "null"
+                              ]
+                            },
+                            "cancel_requested": {
+                              "type": "boolean"
+                            },
+                            "test_payment": {
+                              "type": "boolean"
+                            }
+                          }
+                        },
+                        "links": {
+                          "type": "object",
+                          "properties": {
+                            "refund_policy": {
+                              "type": "string"
+                            },
+                            "terms": {
+                              "type": "string"
+                            },
+                            "privacy": {
+                              "type": "string"
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "error": {
+                      "type": "null"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in through the app (app_session_required / authentication_required).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "rate_limited, with Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error; reference is safe to report.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/payments/receipts/{pid}": {
+      "get": {
+        "operationId": "paymentReceipt",
+        "summary": "One receipt (not a tax invoice) for a confirmed payment of the member.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{32}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Receipt.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "error"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "receipt_number": {
+                          "type": "string"
+                        },
+                        "product": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string"
+                        },
+                        "amount": {
+                          "type": "integer"
+                        },
+                        "currency": {
+                          "type": "string"
+                        },
+                        "paid_at": {
+                          "type": "integer"
+                        },
+                        "status": {
+                          "type": "string"
+                        },
+                        "status_label": {
+                          "type": "string"
+                        },
+                        "payment_reference": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "paid_until": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
+                        },
+                        "test_payment": {
+                          "type": "boolean"
+                        },
+                        "tax_invoice": {
+                          "const": false
+                        },
+                        "note": {
+                          "type": "string"
+                        },
+                        "links": {
+                          "type": "object",
+                          "properties": {
+                            "refund_policy": {
+                              "type": "string"
+                            },
+                            "terms": {
+                              "type": "string"
+                            },
+                            "privacy": {
+                              "type": "string"
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "error": {
+                      "type": "null"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found: another member's payment, or unknown.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "receipt_unavailable: not confirmed yet.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in through the app (app_session_required / authentication_required).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "rate_limited, with Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error; reference is safe to report.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/payments/guru": {
+      "get": {
+        "operationId": "guruSubscription",
+        "summary": "Guru subscription status (active, renews on, grace, cancelled, locked) and the offer.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Access.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "error"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "description": "Guru subscription access.",
+                      "properties": {
+                        "required": {
+                          "type": "boolean"
+                        },
+                        "state": {
+                          "enum": [
+                            "open",
+                            "not_subscribed",
+                            "active",
+                            "cancelled_active",
+                            "grace",
+                            "locked"
+                          ]
+                        },
+                        "locked": {
+                          "type": "boolean"
+                        },
+                        "purchase_id": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "provider": {
+                          "enum": [
+                            "razorpay",
+                            "google_play",
+                            "app_store"
+                          ]
+                        },
+                        "paid_until": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
+                        },
+                        "next_renewal": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
+                        },
+                        "grace_until": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
+                        },
+                        "cancel_requested": {
+                          "type": "boolean"
+                        },
+                        "test_payment": {
+                          "type": "boolean"
+                        },
+                        "offer": {
+                          "type": "object",
+                          "description": "Price from billing_catalog only, what it unlocks, and the member's server-confirmed state.",
+                          "properties": {
+                            "product": {
+                              "enum": [
+                                "verification",
+                                "date_mechanics",
+                                "relationship_entry",
+                                "engagement_marriage",
+                                "guru"
+                              ]
+                            },
+                            "label": {
+                              "type": "string"
+                            },
+                            "unlocks": {
+                              "type": "string"
+                            },
+                            "amount": {
+                              "type": "integer",
+                              "description": "paise"
+                            },
+                            "currency": {
+                              "const": "INR"
+                            },
+                            "recurring": {
+                              "type": "boolean"
+                            },
+                            "both_pay": {
+                              "type": "boolean"
+                            },
+                            "test_payment": {
+                              "type": "boolean"
+                            },
+                            "mode": {
+                              "type": "string"
+                            },
+                            "links": {
+                              "type": "object",
+                              "properties": {
+                                "refund_policy": {
+                                  "type": "string"
+                                },
+                                "terms": {
+                                  "type": "string"
+                                },
+                                "privacy": {
+                                  "type": "string"
+                                }
+                              }
+                            },
+                            "state": {
+                              "enum": [
+                                "not_paid",
+                                "checkout",
+                                "pending",
+                                "paid",
+                                "already_paid",
+                                "waiting_for_match",
+                                "failed",
+                                "cancelled",
+                                "unavailable",
+                                "not_required"
+                              ]
+                            },
+                            "purchase_id": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "partner_paid": {
+                              "type": [
+                                "boolean",
+                                "null"
+                              ]
+                            },
+                            "reference": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "checkout_path": {
+                              "type": "string",
+                              "description": "Only when state is checkout: /pay/checkout/<token> on this API host."
+                            },
+                            "guru": {
+                              "type": "object",
+                              "description": "Guru subscription access.",
+                              "properties": {
+                                "required": {
+                                  "type": "boolean"
+                                },
+                                "state": {
+                                  "enum": [
+                                    "open",
+                                    "not_subscribed",
+                                    "active",
+                                    "cancelled_active",
+                                    "grace",
+                                    "locked"
+                                  ]
+                                },
+                                "locked": {
+                                  "type": "boolean"
+                                },
+                                "purchase_id": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "provider": {
+                                  "enum": [
+                                    "razorpay",
+                                    "google_play",
+                                    "app_store"
+                                  ]
+                                },
+                                "paid_until": {
+                                  "type": [
+                                    "integer",
+                                    "null"
+                                  ]
+                                },
+                                "next_renewal": {
+                                  "type": [
+                                    "integer",
+                                    "null"
+                                  ]
+                                },
+                                "grace_until": {
+                                  "type": [
+                                    "integer",
+                                    "null"
+                                  ]
+                                },
+                                "cancel_requested": {
+                                  "type": "boolean"
+                                },
+                                "test_payment": {
+                                  "type": "boolean"
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "error": {
+                      "type": "null"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in through the app (app_session_required / authentication_required).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "rate_limited, with Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error; reference is safe to report.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
               }
             }
           }
