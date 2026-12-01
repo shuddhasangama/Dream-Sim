@@ -361,26 +361,43 @@ def display_name(user_id: str, gender: str) -> str:
     return f"{first} {last}"
 
 
+def _page_cacheable() -> bool:
+    """Only read-only page requests can safely reuse values after route work."""
+    return request.method in ('GET', 'HEAD')
+
+
 def own_display_name(user_id,gender):
+    if _page_cacheable():
+        names = getattr(g, '_cached_display_names', None)
+        if names is None:
+            names = g._cached_display_names = {}
+    else:
+        names = {}
+    key = (user_id, gender)
+    if key in names:
+        return names[key]
     import verified_identity
     identity=verified_identity.owner_identity(get_db(),user_id)
     if identity:
-        return identity['name']
-    row=db.fetch_one(get_db(),'User',id=user_id)
-    stats=db.load_json_field(row['stats_json'],{}) if row else {}
-    if stats.get('signup_version')==3:
-        draft=db.fetch_one(get_db(),'EnrollmentDraft',id=user_id)
-        payload=db.load_json_field(draft['payload_json'],{}) if draft else {}
-        if payload.get('identity_claims'):
-            from bgv_app import Protection
-            claims=Protection().open(payload['identity_claims'])
-            if claims.get('name'):
-                return claims['name']
-        return 'Your profile'
-    # Real login accounts must never inherit a fictional simulation identity.
-    if db.fetch_one(get_db(),'Account',user_id=user_id):
-        return 'Your profile'
-    return display_name(user_id,gender)
+        name = identity['name']
+    else:
+        row=db.fetch_one(get_db(),'User',id=user_id)
+        stats=db.load_json_field(row['stats_json'],{}) if row else {}
+        if stats.get('signup_version')==3:
+            draft=db.fetch_one(get_db(),'EnrollmentDraft',id=user_id)
+            payload=db.load_json_field(draft['payload_json'],{}) if draft else {}
+            name = 'Your profile'
+            if payload.get('identity_claims'):
+                from bgv_app import Protection
+                claims=Protection().open(payload['identity_claims'])
+                name = claims.get('name') or name
+        # Real login accounts must never inherit a fictional simulation identity.
+        elif db.fetch_one(get_db(),'Account',user_id=user_id):
+            name = 'Your profile'
+        else:
+            name = display_name(user_id,gender)
+    names[key] = name
+    return name
 
 
 # ── when a match's name becomes visible ───────────────────────────────────
@@ -468,16 +485,24 @@ def partner_id_in(couple: dict, user_id: str) -> str:
 
 
 def current_user() -> dict | None:
+    cacheable = _page_cacheable()
+    if cacheable and hasattr(g, '_cached_current_user'):
+        return g._cached_current_user
     if auth.enabled():
         active = auth.resolve(get_db)
-        return load_user(active["user_id"]) if active else None
-    # Local harness only (local_harness.py): a harness bearer token from the
-    # emulator. Inert unless DHASHU_LOCAL_HARNESS is active for this request.
-    handled, harness_user_id = local_harness.bearer_user_id(get_db)
-    if handled:
-        return load_user(harness_user_id) if harness_user_id else None
-    user_id = session.get("user_id")
-    return load_user(user_id) if user_id else None
+        user = load_user(active["user_id"]) if active else None
+    else:
+        # Local harness only (local_harness.py): a harness bearer token from the
+        # emulator. Inert unless DHASHU_LOCAL_HARNESS is active for this request.
+        handled, harness_user_id = local_harness.bearer_user_id(get_db)
+        if handled:
+            user = load_user(harness_user_id) if harness_user_id else None
+        else:
+            user_id = session.get("user_id")
+            user = load_user(user_id) if user_id else None
+    if cacheable:
+        g._cached_current_user = user
+    return user
 
 
 def login_required(view):
@@ -495,16 +520,23 @@ def _milestones_for(user: dict) -> set:
     reasons about. The only place that maps database facts onto them."""
     if user is None:
         return set()
+    cacheable = _page_cacheable()
+    cached = getattr(g, '_cached_milestones', None) if cacheable else None
+    if cached is not None and cached[0] is user:
+        return cached[1]
     active = _my_active_lockin(user["user_id"])
     plan = _dateplan_for_lockin(active["id"]) if active else None
     outcome = db.fetch_one(get_db(), "DateOutcome", dateplan_id=plan["id"]) if plan else None
-    return disclosure.milestones_for(
+    reached = disclosure.milestones_for(
         bgv_status=user["bgv_status"],
         journey_state=user["journey_state"],
         has_active_lockin=active is not None,
         has_dateplan=plan is not None,
         has_date_outcome=bool(active and active.get('dates_completed',0)>0) or outcome is not None,
     )
+    if cacheable:
+        g._cached_milestones = (user, reached)
+    return reached
 
 
 def unlocked_or_redirect(key: str):
@@ -546,21 +578,23 @@ def _bottom_tabs(milestones: set[str], active_endpoint: str | None) -> list[dict
 
 @app.context_processor
 def inject_globals():
+    # Route guards may already have populated these request-local g caches.
     user = current_user()
     reached = _milestones_for(user) if user else set()
+    locked = reach_locked(user) if user else False
     return {
         "session_user": user,
         "brand_name": brand.NAME,
         "bottom_tabs": _bottom_tabs(reached, request.endpoint) if user else [],
         "session_user_name": own_display_name(user["user_id"], user["gender"]) if user else None,
         "week_number": get_week_number(),
-        "reach_locked": reach_locked(user) if user else False,
+        "reach_locked": locked,
         "demo_enabled": demo.is_enabled(),
         "demo_clock": demo.clock_view(get_clock()) if demo.is_enabled() else None,
         "payments_enabled": payments.is_enabled(),
         "needs_verification": bool(user) and user["bgv_status"] != "verified",
         "health_labels": __import__("profile_choices").HEALTH,
-        "nav_links": disclosure.nav_for(reached, reach_locked=reach_locked(user) if user else False),
+        "nav_links": disclosure.nav_for(reached, reach_locked=locked),
         "milestones": reached,
         # 2026-09-04: a stage, not a step count. "Step 11 of 12" invited
         # the question "what are the other eleven?", which is the very
@@ -902,7 +936,14 @@ REACH_LOCKED_STATES = {"relationship", "engaged", "married"}
 
 def reach_locked(user: dict) -> bool:
     import reach_access
-    return reach_access.state(get_db(),user,get_clock())['locked']
+    cacheable = _page_cacheable()
+    cached = getattr(g, '_cached_reach_locked', None) if cacheable else None
+    if cached is not None and cached[0] is user:
+        return cached[1]
+    locked = reach_access.state(get_db(),user,get_clock())['locked']
+    if cacheable:
+        g._cached_reach_locked = (user, locked)
+    return locked
 
 
 # Age/height/weight/waist/distance get a drag-both-ends slider bar instead
