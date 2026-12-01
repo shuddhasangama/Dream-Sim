@@ -287,6 +287,8 @@ def confirm(conn, uid, proposal_id, clock):
             db.insert_row(conn,'LockIn',dict(id='discovery:'+row['id'],**pair))
             row['state']='confirmed'
             event(conn,uid,row['user_b'] if uid==row['user_a'] else row['user_a'],'confirmed')
+            import push_service   # push batch: the other member learns it on their phone (no names)
+            push_service.notify(conn,row['user_b'] if uid==row['user_a'] else row['user_a'],'mutual_interest','discovery:'+row['id'])
         db.insert_row(conn,'DiscoveryProposal',row)
         return {'confirmed':row['state']=='confirmed'}
 

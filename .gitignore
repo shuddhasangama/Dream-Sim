@@ -34,3 +34,10 @@ Claude outputs/
 
 # Screenshots written by the preview Playwright specs (local output, not source)
 /outputs/
+
+# push batch: Firebase files never go into git (local builds copy them in; Codemagic writes them
+# from a secure variable, see docs/PUSH.md). Service-account keys never live in the repo.
+**/google-services.json
+**/GoogleService-Info.plist
+*firebase-adminsdk*.json
+*service-account*.json

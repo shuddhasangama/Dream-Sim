@@ -53,7 +53,12 @@ def listing(conn, filters=None):
         if item['status'] == 'paid':
             totals[item['product']] = totals.get(item['product'], 0) + item['amount']
     import payment_guard
+    # full-journey (section 5): when the last Razorpay webhook arrived (a BillingEvent row), or never.
+    last = db.fetch_all(conn, 'BillingEvent')
+    webhook_at = max((r['received_at'] for r in last if r.get('received_at')), default=None)
     return {'payments': out, 'paid_totals': totals, 'mode': catalog.mode(), 'test_mode': catalog.mode() != 'live',
+            'webhook_last_received_at': webhook_at, 'results': len(out),
+            'webhook_hint': None if webhook_at else 'No Razorpay webhook has arrived yet. In Razorpay › Webhooks, point a webhook at /billing/webhooks/razorpay with RAZORPAY_WEBHOOK_SECRET, then make a test payment.',
             'abuse_24h': payment_guard.counters(conn)}
 
 

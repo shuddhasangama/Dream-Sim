@@ -1,5 +1,5 @@
 // payments-verify Part B: the one verification stepper at 320/375/414 px. Five steps in order,
-// one status each (Done ✓ / In progress ⏳ / Needs attention ⚠ / Locked 🔒 / To do), one plain
+// one status each (Done / In progress / Needs attention / Locked / To do, each with its own SVG icon), one plain
 // sentence, no double numbering, no developer text, age (never the date of birth), the face
 // retry with tips, "Try again tomorrow", and the DigiLocker return that updates on its own.
 import {test, expect} from '@playwright/test';
@@ -36,14 +36,14 @@ const CASES = [
     }},
   {name: 'paid: DigiLocker is next with tries left', overrides: {'/api/v1/verification/payment': PAID, '/api/v1/verification/digilocker': dl(null)},
     check: async (page) => {
-      await expect(page.locator('.verify-step[data-step="payment"]')).toContainText('Done ✓');
+      await expect(page.locator('.verify-step[data-step="payment"]')).toContainText('Done');
       await expect(page.locator('.verify-step[data-step="digilocker"]')).toContainText('To do');
-      await expect(page.locator('.verify-step[data-step="face"]')).toContainText('Locked 🔒');
+      await expect(page.locator('.verify-step[data-step="face"]')).toContainText('Locked');
     }},
   {name: 'face did not match: tips first, then Try again', overrides: {'/api/v1/verification/payment': PAID, '/api/v1/verification/digilocker': dl({id: 's1', state: 'complete', identity, reference_photo_available: true}),
     '/api/v1/profile/liveness': face('not_matched', {can_retry: true, retries_left: 2})},
     check: async (page) => {
-      await expect(page.locator('.verify-step[data-step="face"]')).toContainText('Needs attention ⚠');
+      await expect(page.locator('.verify-step[data-step="face"]')).toContainText('Needs attention');
       const fold = page.locator('#verification-face');
       if (!(await fold.evaluate((d) => d.open))) await fold.locator('summary').click();
       await expect(fold.locator('.face-retry')).toContainText('Before you try again');
@@ -63,7 +63,7 @@ const CASES = [
     check: async (page) => {
       await expect(page.locator('.bgv-checklist')).toContainText('31 · Verified from Aadhaar');
       await expect(page.locator('main.container')).not.toContainText('1995-01-01');
-      await expect(page.locator('.verify-step[data-step="face"]')).toContainText('Done ✓');
+      await expect(page.locator('.verify-step[data-step="face"]')).toContainText('Done');
     }},
 ];
 

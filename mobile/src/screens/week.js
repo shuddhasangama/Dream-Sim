@@ -68,7 +68,7 @@ function lockedIn(ctx) {
   const { data, safe } = ctx;
   const li = data.lock_in;
   return `<section class="intro"><span class="p-eyebrow">WEEK · LOCKED IN</span></section>
-    ${confirmDateAvailable(ctx) ? '<section class="p-card guidance"><h2>Confirm Date</h2><p>Save your availability, then confirm a slot when you are both free.</p><button id="to-calendar" class="primary" type="button">Confirm Date →</button></section>' : ''}
+    ${confirmDateAvailable(ctx) ? '<section class="p-card guidance"><h2>Confirm Date</h2><p>Save your availability, then confirm a slot when you are both free.</p><button id="to-calendar" class="primary" type="button">Confirm Date <i class="icon-slot" data-icon="forward" aria-hidden="true"></i></button></section>' : ''}
     ${pairContext(ctx)}
     ${weekHeader(ctx)}
     <section class="p-card" style="margin-top:20px;">
@@ -282,13 +282,13 @@ function eventCard(m, day, matchBySlot, ctx) {
   const row = `<div class="p-event-row">
       <span class="p-event-dot" style="background:${CATEGORY_COLOR[m.tone] || CATEGORY_COLOR.muted}"></span>
       <span class="p-event-title">${safe(m.full_label || m.label)}</span>
-      ${ctx.data.activity_status?.[m.key] ? `<span class="activity-complete">✓ ${safe(ctx.data.activity_status[m.key])}</span>` : ''}
+      ${ctx.data.activity_status?.[m.key] ? `<span class="activity-complete"><i class="icon-slot" data-icon="check" aria-hidden="true"></i> ${safe(ctx.data.activity_status[m.key])}</span>` : ''}
       <span class="p-event-time">${safe(m.time || String(m.hour).padStart(2, '0')+':00')}</span>
     </div>`;
   const detail = open ? `<div class="p-event-detail">
       ${m.means ? `<p class="hint" style="margin:0 0 10px;">${safe(m.means)}</p>` : ''}
       ${match && match.status !== 'not_yet_revealed' ? matchSlot(match, safe, ctx.journey?.async_rehearsal?.enabled, ctx.folds?.chemistry?.data?.activities) : ''}
-      ${navEligible ? `<button type="button" class="p-outline-cta" data-week-nav="${safe(navHere.surface)}">${safe(navHere.label)} <span aria-hidden="true">→</span></button>` : ''}
+      ${navEligible ? `<button type="button" class="p-outline-cta" data-week-nav="${safe(navHere.surface)}">${safe(navHere.label)} <i class="icon-slot" data-icon="forward" aria-hidden="true"></i></button>` : ''}
     </div>` : '';
 
   return hasDetail
@@ -297,7 +297,7 @@ function eventCard(m, day, matchBySlot, ctx) {
 }
 
 function matchSlot(m, safe, rehearsal = false, myActivities = {}) {
-  if (m.status === 'acted') return `<p class="hint" style="margin:0;">${m.candidate ? safe(m.candidate.display_name) + ' — ' : ''}✓ Your decision: ${safe(m.action==='interest'?'Like':'Pass')}. ${m.action==='interest'?'Next: wait for mutual interest, then save availability. Your choice is preserved while your partner is away.':'Next: review another revealed match when available.'}</p>`;
+  if (m.status === 'acted') return `<p class="hint" style="margin:0;">${m.candidate ? safe(m.candidate.display_name) + ' — ' : ''}<i class="icon-slot" data-icon="check" aria-hidden="true"></i> Your decision: ${safe(m.action==='interest'?'Like':'Pass')}. ${m.action==='interest'?'Next: wait for mutual interest, then save availability. Your choice is preserved while your partner is away.':'Next: review another revealed match when available.'}</p>`;
   if (m.status === 'no_response') return '<p class="hint" style="margin:0;">Window closed with no response.</p>';
   if (m.status === 'closed') return '<p class="hint" style="margin:0;">This window has closed.</p>';
   const c = m.candidate;
@@ -311,7 +311,7 @@ function matchSlot(m, safe, rehearsal = false, myActivities = {}) {
     <details><summary>Vision</summary>${c.avatar&&c.photo?`${m.viewer_avatar?.photo?`<img class="avatar-mini" src="${safe(m.viewer_avatar.photo)}" alt="Your avatar">`: ''}<img class="avatar-mini" src="${safe(c.photo)}" alt="Match avatar"><p class="hint">AI avatar · Verification pending</p>`:''}<p>${safe(c.vision_template||'Individual Vision')}</p>
     <div class="chips">${(c.visions || []).map(v=>`<span>${safe(v.key)} · ${safe(Array.isArray(v.stance)?v.stance.join(', '):v.stance||'')}</span>`).join('')}</div>
     <p>Future children: ${safe(({want:'Want children',no:'Do not want additional children',open:'Open to children',undecided:'Undecided'})[c.kids_intent]||'Undecided')}</p></details>
-    <details><summary>Stats</summary>${c.avatar&&c.photo?`${m.viewer_avatar?.photo?`<img class="avatar-mini" src="${safe(m.viewer_avatar.photo)}" alt="Your avatar">`: ''}<img class="avatar-mini" src="${safe(c.photo)}" alt="Match avatar"><p class="hint">AI avatar · Verification pending</p>`:''}<div class="stat-grid">${Object.entries(c.stats || {}).filter(([k,v])=>v!=null && !['health_shared','health_openness'].includes(k)).map(([k,v])=>`<div>${k==='height_cm'?'Height':safe(k.replaceAll('_',' '))}: ${safe(k==='height_cm'?heightLabel(v):v)} <small>${c.verified_fields?.includes(k)?'✓ Verified':'Self-declared'}</small></div>`).join('')}</div>
+    <details><summary>Stats</summary>${c.avatar&&c.photo?`${m.viewer_avatar?.photo?`<img class="avatar-mini" src="${safe(m.viewer_avatar.photo)}" alt="Your avatar">`: ''}<img class="avatar-mini" src="${safe(c.photo)}" alt="Match avatar"><p class="hint">AI avatar · Verification pending</p>`:''}<div class="stat-grid">${Object.entries(c.stats || {}).filter(([k,v])=>v!=null && !['health_shared','health_openness'].includes(k)).map(([k,v])=>`<div>${k==='height_cm'?'Height':safe(k.replaceAll('_',' '))}: ${safe(k==='height_cm'?heightLabel(v):v)} <small>${c.verified_fields?.includes(k)?'<i class="icon-slot" data-icon="check" aria-hidden="true"></i> Verified':'Self-declared'}</small></div>`).join('')}</div>
     <p>Ethnicity: ${safe((c.ethnicity||[]).join(', ')||'Not shared')} · self-declared</p>
     </details><details><summary>Bio</summary>${c.health?.consent ? `<h3>Shared health &amp; accessibility</h3><p>${safe((c.health.categories||[]).map(k=>c.health_labels?.[k]||k).join(', '))}</p><p>${safe(c.health.note||'')}</p><p class="hint">Self-declared; not medically verified.</p>` : '<p class="hint">Health/accessibility not shared. This does not indicate absence of a condition.</p>'}</details>
     <details><summary>Chemistry</summary>${c.avatar&&c.photo?`${m.viewer_avatar?.photo?`<img class="avatar-mini" src="${safe(m.viewer_avatar.photo)}" alt="Your avatar">`: ''}<img class="avatar-mini" src="${safe(c.photo)}" alt="Match avatar"><p class="hint">AI avatar · Verification pending</p>`:''}<p>Shared interests: ${safe(Object.entries(c.activities||{}).filter(([k,v])=>['good','improve'].includes(v)&&['good','improve'].includes(myActivities[k])).map(([k])=>k).join(', ')||'None recorded yet')}</p>${Object.entries(c.activities||{}).filter(([,v])=>v!=='no').map(([k,v])=>`<p>${safe(k)} · ${safe(({good:'Enjoys / skilled',improve:'Developing',maybe:'Open to trying'})[v]||v)}</p>`).join('')||'<p>Interests not shared yet.</p>'}

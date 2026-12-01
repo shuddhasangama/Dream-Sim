@@ -47,8 +47,8 @@ export function renderChat(n, safe, {aiAvailable}) {
     const reasonOpen = n._reasonFor === m.at;
     return `<div class="guru-msg is-guru"><div class="p-bubble-guru"><strong class="guru-mode">${m.mode === 'ai' ? 'Coach reply' : 'Guided reply'}</strong><span>${safe(m.text)}</span></div>
       <div class="guru-msg-meta"><time>${safe(time(m.at))}</time>
-        <button type="button" class="guru-rate ${rated === 'up' ? 'is-on' : ''}" data-rate="up" data-at="${safe(m.at)}" aria-label="Helpful" aria-pressed="${rated === 'up'}">👍</button>
-        <button type="button" class="guru-rate ${rated === 'down' ? 'is-on' : ''}" data-rate="down" data-at="${safe(m.at)}" aria-label="Not helpful" aria-pressed="${rated === 'down'}">👎</button></div>
+        <button type="button" class="guru-rate ${rated === 'up' ? 'is-on' : ''}" data-rate="up" data-at="${safe(m.at)}" aria-label="Helpful" aria-pressed="${rated === 'up'}">${rated === 'up' ? '<i class="icon-slot" data-icon="thumb_up" data-filled aria-hidden="true"></i>' : '<i class="icon-slot" data-icon="thumb_up" aria-hidden="true"></i>'}</button>
+        <button type="button" class="guru-rate ${rated === 'down' ? 'is-on' : ''}" data-rate="down" data-at="${safe(m.at)}" aria-label="Not helpful" aria-pressed="${rated === 'down'}">${rated === 'down' ? '<i class="icon-slot" data-icon="thumb_down" data-filled aria-hidden="true"></i>' : '<i class="icon-slot" data-icon="thumb_down" aria-hidden="true"></i>'}</button></div>
       ${reasonOpen ? `<div class="guru-reasons" role="group" aria-label="What was wrong? (optional)">${['Too general', 'Not relevant', 'Hard to follow'].map((r) => `<button type="button" class="p-quick-reply" data-reason="${safe(r)}" data-at="${safe(m.at)}">${safe(r)}</button>`).join('')}</div>` : ''}
     </div>`;
   }).join('');
@@ -71,7 +71,7 @@ export function renderChat(n, safe, {aiAvailable}) {
         <button type="button" class="guru-icon-btn" id="guru-mic" aria-label="Speak your message" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
         <button class="guru-icon-btn guru-send" aria-label="Send privately"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12 20 4l-6 16-3-7z"/></svg></button>
       </div>
-      <p class="guru-compose-note"><span id="guru-note">🔒 Only you can see this</span><span id="guru-count">${(drafts.text || '').length}/${MAX_CHARS}</span></p>
+      <p class="guru-compose-note"><span id="guru-note"><i class="icon-slot" data-icon="lock" aria-hidden="true"></i> Only you can see this</span><span id="guru-count">${(drafts.text || '').length}/${MAX_CHARS}</span></p>
     </form>
   </section>`;
 }
@@ -104,7 +104,7 @@ export function discussion(d, safe) {
     ${['active', 'paused', 'agreed'].includes(d.status) ? `<div class="guru-perspectives"><div><h4>You</h4><p>${safe(d.my_perspective || 'Not shared yet')}</p></div><div><h4>Your partner</h4><p>${safe(d.partner_perspective || 'Waiting for their perspective')}</p></div></div>` : ''}
     ${d.status === 'active' ? `<p class="hint"><strong>Guru asks:</strong> ${safe(d.prompt || 'What would you like each other to understand?')}</p><form data-shared-form="perspective"><label>Your perspective <span class="guru-shared-tag">Your partner will see this</span></label><textarea name="text" maxlength="800" required placeholder="What happened, how you felt, and what you need">${safe(d.my_perspective)}</textarea><button class="secondary">Share perspective</button></form>
       ${d.both_responded ? `<form data-shared-form="propose"><label>A next step to consider <span class="guru-shared-tag">Your partner will see this</span></label><textarea name="text" maxlength="800" required placeholder="Something you both feel comfortable trying">${safe(d.proposal)}</textarea><button class="secondary">Propose next step</button></form>` : ''}${act('pause', 'Pause', 'text-button')}` : ''}
-    ${d.proposal ? `<h4>Proposed next step</h4><p>${safe(d.proposal)}</p><p>${d.my_confirmed ? '✓ You confirmed' : 'You have not confirmed'} · ${d.partner_confirmed ? '✓ Partner confirmed' : 'Partner has not confirmed'}</p>${d.status === 'active' && !d.my_confirmed ? act('confirm', 'I agree to this step', 'primary') : ''}<p class="hint">This does not change your relationship stage, payments or consent permissions.</p>` : ''}
+    ${d.proposal ? `<h4>Proposed next step</h4><p>${safe(d.proposal)}</p><p>${d.my_confirmed ? '<i class="icon-slot" data-icon="check" aria-hidden="true"></i> You confirmed' : 'You have not confirmed'} · ${d.partner_confirmed ? '<i class="icon-slot" data-icon="check" aria-hidden="true"></i> Partner confirmed' : 'Partner has not confirmed'}</p>${d.status === 'active' && !d.my_confirmed ? act('confirm', 'I agree to this step', 'primary') : ''}<p class="hint">This does not change your relationship stage, payments or consent permissions.</p>` : ''}
     ${d.status === 'paused' ? act('resume', 'Resume') : ''}
     ${d.status !== 'closed' ? act('leave', 'Leave & remove shared content', 'text-button') : ''}
     </article>`;

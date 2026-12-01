@@ -14,7 +14,13 @@ test('Emotional is mandatory and Cohabitate details are hidden even with a legac
 });
 test('Chemistry displays labels, collapsed answers and independent partner preference',()=>{
  const html=chemistry({safe:String,data:{activity_options:['Running'],activities:{Running:'good'},buckets:[['good','★','Already good at it']]}});
- assert.match(html,/<details class="activity-row" name="chemistry-activity">/);
+ // signup-pay (owner, 1 Dec; behaviour deliberately changed): a chosen activity now carries
+ // is-chosen and a filled mark, so it no longer looks the same as an unchosen one.
+ assert.match(html,/<details class="activity-row is-chosen" name="chemistry-activity">/);
+ assert.match(html,/class="activity-mark is-on" role="img" aria-label="Chosen"/);
+ const open=chemistry({safe:String,data:{activity_options:['Running'],activities:{},buckets:[['good','★','Already good at it']]}});
+ assert.match(open,/<details class="activity-row" name="chemistry-activity">/);
+ assert.match(open,/aria-label="Not chosen"/);
  assert.match(html,/data-activity-answer> · Already good at it/);
  assert.match(html,/name="partner_any"/);
 });

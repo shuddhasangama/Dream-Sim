@@ -391,6 +391,11 @@
    "message": "Your Guru subscription has ended. Renew to keep chatting with Guru.",
    "action": "go:guru"
   },
+  "guru_subscriptions_closed": {
+   "title": "Guru is opening soon",
+   "message": "Guru subscriptions are opening soon. We will let you know as soon as you can subscribe.",
+   "action": "back"
+  },
   "guru_unavailable": {
    "title": "Guru is unavailable",
    "message": "Guru cannot open your history right now. Contact support if this continues.",
@@ -644,6 +649,11 @@
    "title": "Pick a shared time",
    "message": "You both need to choose this time slot.",
    "action": "fix"
+  },
+  "owner_member_missing": {
+   "title": "Your member id is needed",
+   "message": "Set your own member id so the test notification goes to your phone only.",
+   "action": "back"
   },
   "pair_unavailable": {
    "title": "No longer available",

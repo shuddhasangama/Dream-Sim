@@ -41,6 +41,9 @@ import * as welcome from './ui/welcome.js';
 import {createToast} from './ui/toast.js';
 import {confirmAction, confirmOpen, closeConfirm, PRESETS} from './ui/confirmSheet.js';
 import * as success from './ui/success.js';
+import {syncChoices, bindChoices} from './ui/choices.js';   // signup-pay: one selected state for every choice row
+import {hydrateIcons} from './icons.js';                     // owner rule: one hand-drawn SVG icon set
+import * as push from './push.js';                            // push batch: Firebase Cloud Messaging (Android first)
 import {createHaptics, forOutcome} from './ui/haptics.js';
 import {decideBack} from './ui/back.js';
 import * as deepLinks from './ui/deepLinks.js';
@@ -114,7 +117,13 @@ let inviteCode=(()=>{try{const q=new URLSearchParams(location.search).get('invit
 let inviteCity='';
 if(inviteCode)authIntent='signup';
 let signupPaused='';   // ui-ux 3: "Save and continue later" -> the step name, shown on a short screen
-const signup = createSignup({session, run, getBusy:()=>busy, safe: value=>safe(value), later: async(stepName)=>{signupPaused=stepName;}, finish: async()=>{
+// signup-pay: sign-up embeds Verification (pay card, policy links, DigiLocker, face, avatar), so it
+// gets the same app helpers as buildCtx(). A getter: paymentHelpers is defined further down.
+const signup = createSignup({session, run, getBusy:()=>busy, safe: value=>safe(value), helpers: () => ({
+  payments: paymentHelpers, platform: native ? Capacitor.getPlatform() : 'web', rerender: () => render(),
+  celebrate(key) { if (success.MOMENTS[key]) { successKey = key; haptics[success.MOMENTS[key].haptic]?.(); } },
+  notice(text, kind = 'info') { message = text; messageKind = kind; render(); },
+}), later: async(stepName)=>{signupPaused=stepName;}, finish: async()=>{
   if(profile?.stats?.signup_version===3&&!profile.stats.signup_submitted)await session.post('/api/v1/signup/complete',{});
   await load();
   if(needsSignup(journey?.user))throw new Error('Verification is still pending. Check your progress here.');
@@ -183,10 +192,34 @@ let runPress=null, pullRefreshing=false;   // one-loader: what started the runni
 const scrollMemo=new Map();                // F: scroll position kept per screen when going back
 let pendingScroll=null;
 const lastGood=createLastGood();
+// signup-pay (owner, 1 Dec): REACH never shows counts or zero reasons from old data. Any saved change
+// to Stats, preferences/filters, Vision, Chemistry or verification drops the REACH copy, so the
+// next REACH open (or the one on screen) loads fresh numbers at once instead of a stale copy.
+const REACH_INPUTS = /^\/api\/v1\/(profile|preferences|reach|verification|signup|filters)/;
+for (const verb of ['post', 'put', 'patch', 'delete']) {
+  const send = session[verb].bind(session);
+  session[verb] = async (path, ...rest) => {
+    const out = await send(path, ...rest);
+    if (REACH_INPUTS.test(String(path))) lastGood.remember('reach', null);
+    return out;
+  };
+}
 const toast=createToast(document);
 const haptics=createHaptics({native});
 const reducedMotion=()=>!!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 press.trackPresses(document,sig=>{lastPress=sig;lastPressAt=Date.now();});
+bindChoices(document, () => haptics.tap());   // signup-pay: selected rows + a light tap
+// signup-pay: never fail silently. A button whose handler throws outside run() (e.g. a missing
+// helper) shows the catalogue sentence with one action (Retry = do it again), not nothing.
+// Only errors right after a press count, so background work never pops up messages.
+function tapFailed(error) {
+  if (!journey || busy || Date.now() - lastPressAt > 1500) return;
+  errors.report(error); lastError = error; message = errors.sentence(error); messageKind = 'error';
+  const again = lastPress; retryAction = again ? () => { press.find(root, again)?.click?.(); } : null;
+  haptics.warning(); render();
+}
+globalThis.addEventListener?.('error', (e) => tapFailed(e.error || new Error('tap failed')));
+globalThis.addEventListener?.('unhandledrejection', (e) => tapFailed(e.reason || new Error('tap failed')));
 const safe = value => String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // Bundled up for Home's Stats ring, which reuses this module's editor
 // exactly as the old Dashboard/REACH inline editors already did.
@@ -266,7 +299,10 @@ function buildCtx() {
     settings: {
       version: appInfo.version, build: appInfo.build, config: appConfig, support: errors.SUPPORT_EMAIL,
       avatarPhoto: journey?.own_avatar?.photo || null, displayName: journey?.user?.display_name || '',
-      lockAvailable: !!(lockAvailable && appLock), lockEnabled: !!appLock?.isEnabled?.(), pushAvailable: false,
+      lockAvailable: !!(lockAvailable && appLock), lockEnabled: !!appLock?.isEnabled?.(), pushAvailable: pushOs === 'granted' && !!pushServer.enabled,
+      push: push.settingsState({serverEnabled: !!pushServer.enabled, osState: native ? pushOs : 'unavailable'}),
+      openPushSettings: () => permissions.openAppSettings(AppSettingsPlugin),
+      enablePush: () => { pushStarted = false; try { localStorage.removeItem('dhashu.push.asked'); } catch { /* storage blocked */ } startPush(); },
       changePassword: () => changePassword(),
       signOut: () => signOut(false),
       signOutAll: () => signOut(true),
@@ -369,7 +405,7 @@ function render() {
     ${message&&messageKind==='error'?(lastError?errors.render(lastError,safe,{retry:!!retryAction,hide:signedIn?[]:['signin']}):`<div id="notice" role="alert" class="notice is-error" tabindex="-1"><span class="error-message">${safe(message)}</span></div>`):''}
     ${apiConfig.badge?`<aside class="preview" data-api-mode="${safe(apiConfig.kind)}">${safe(apiConfig.badge)}${localProxy&&!signedIn?' · <a href="/pool">sign in at /pool</a>':''}</aside>`:''}
     ${passwordSetup ? `<main class="container"><section class="card"><h1>Set your password</h1><p>Next time, sign in with your phone number and this password.</p><form id="password-form"><label>Password<input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label><label>Confirm password<input name="confirmation" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label><p class="hint">Use 12 or more characters. A memorable passphrase works well.</p><button class="primary" ${busy?'disabled':''}>Save password and continue</button><button type="button" id="password-new-code" class="text-button">Request a new verification code</button></form></section></main>` : signedIn ? journey.account_deletion ? accountDeletion.renderScheduled(journey.account_deletion, safe) : deleteFlow ? accountDeletion.renderConfirm(deleteFlow, safe) : prefsFlow ? datePrefs.render(prefsFlow, safe) : signupActive ? (signupPaused ? renderSignupPaused() : `<main class="container">${signup.render()}</main>`) : renderChrome(current, tabs) : `<main class="container">${import.meta.env.MODE==='emulator'&&devLogin?devLogin.pickerHtml(devPicker,safe):''}${signin()}</main>`}
-    ${signedIn && !signupActive ? '' : '<footer>Connection. Clarity. Together.</footer>'}`;
+    ${signedIn ? '' : '<footer>Connection. Clarity. Together.</footer>'}`;   // signup-pay: no tagline under sign-up (it only added empty space)
   root.querySelector('#password-form')?.addEventListener('submit',e=>{
     e.preventDefault();const f=new FormData(e.target),password=String(f.get('password')||'');
     if(password!==f.get('confirmation')){message='Passwords do not match.';messageKind='error';render();return;}
@@ -435,6 +471,8 @@ function render() {
     form.addEventListener('change',()=>{screenDirty=true;formDirty=true;});
     form.addEventListener('click',e=>{if(e.target.closest('button[type="button"]'))screenDirty=true;});
   });
+  syncChoices(root);
+  hydrateIcons(root);
   afterRender(signedIn);
 }
 
@@ -512,7 +550,7 @@ function renderChrome(current, tabs) {
       ${renderRehearsal(journey.async_rehearsal, safe, journey.clock)}
       ${journey.accelerated_test?.enabled ? `<aside class="card accelerated-banner"><strong>Accelerated test · shared clock</strong><p>${safe(journey.clock.day)} ${String(journey.clock.hour).padStart(2,'0')}:00 · Week ${safe(journey.clock.week)} · ${journey.accelerated_test.finished?'30-minute run complete': '3 real minutes per checkpoint'}</p><p class="hint">${clockPending?'Your journey has changed. Your unsaved screen is preserved. Save your edits, then refresh.':'Make your own choices at each step. Both partners must respond.'}</p><button id="refresh-clock" class="secondary" type="button">Refresh current step</button></aside>` : ''}
       <div class="toolbar">
-        ${nav.depth>1?'<button id="back" type="button" class="text-button" aria-label="Back to the previous screen">← Back</button>':'<span></span>'}
+        ${nav.depth>1?'<button id="back" type="button" class="text-button" aria-label="Back to the previous screen"><i class="icon-slot" data-icon="back" aria-hidden="true"></i> Back</button>':'<span></span>'}
       </div>
       ${offlineKey===current.key&&!busy?offlineBanner(safe):''}
       ${body}
@@ -545,9 +583,9 @@ function renderAvatarSheet() {
   return `<div class="p-sheet-backdrop" data-close-avatar></div>
     <div class="p-sheet" role="dialog" aria-modal="true" aria-label="Profile and settings">
       <div class="p-sheet-handle" aria-hidden="true"></div>
-      <button type="button" class="p-sheet-close" id="sheet-close" aria-label="Close settings">✕</button>
+      <button type="button" class="p-sheet-close" id="sheet-close" aria-label="Close settings"><i class="icon-slot" data-icon="close" aria-hidden="true"></i></button>
       <div class="p-sheet-name">${safe(journey.user.display_name || 'Your profile')}</div>
-      <div class="p-sheet-head"><span class="p-sheet-stage">${safe(String(journey.user.journey_state||'').replaceAll('_',' '))}${journey.clock?.week!=null?` · Week ${safe(journey.clock.week)}`:''}</span><button type="button" id="open-settings" class="text-button">All settings ›</button></div>
+      <div class="p-sheet-head"><span class="p-sheet-stage">${safe(String(journey.user.journey_state||'').replaceAll('_',' '))}${journey.clock?.week!=null?` · Week ${safe(journey.clock.week)}`:''}</span><button type="button" id="open-settings" class="text-button">All settings <i class="icon-slot" data-icon="chevron" aria-hidden="true"></i></button></div>
       ${extra.length ? `<div class="p-sheet-links">${extra.map(t=>`<button type="button" class="p-sheet-link" data-nav="${safe(t.key)}">${safe(t.label)}</button>`).join('')}</div>` : ''}
       ${lockAvailable&&appLock?`<label class="check-row"><input type="checkbox" id="app-lock" ${appLock.isEnabled()?'checked':''}> Lock DhaShu with fingerprint, face or device PIN</label>`:''}
       <button type="button" id="set-member-password" class="secondary">Set / reset login password</button>
@@ -622,6 +660,19 @@ function bindChrome(current) {
 }
 
 // ── e2e-flow 8: account actions shared by the sheet and the Settings screen ──
+// push batch: ask once, after sign-up is finished (here: a signed-in member's Home has loaded),
+// with our explainer; then keep the token current. Native app only; never blocks the screen.
+let pushStarted = false, pushOs = 'unavailable', pushServer = {enabled: false};
+function startPush() {
+  if (!native || pushStarted) return;
+  pushStarted = true;
+  setTimeout(async () => {
+    const result = await push.setup({load: () => import('@capacitor/push-notifications'), session, ask: confirmAction,
+      toast: (text) => { message = text; messageKind = 'info'; render(); }, openLink: (url) => openLink(url), interactive: !signupActive});
+    pushOs = result.enabled ? 'granted' : result.reason === 'denied' ? 'denied' : pushOs;
+    try { pushServer = await session.get('/api/v1/push/devices/status'); } catch { /* Settings shows the saved choices either way */ }
+  }, 1200);
+}
 async function signOut(everywhere) {
   if (!(await confirmAction(everywhere ? PRESETS.signOutAll : PRESETS.signOut))) return;   // ui-ux 8
   run(async () => {
@@ -629,6 +680,7 @@ async function signOut(everywhere) {
     lastGood.clear();offlineKey=null;pendingLink=null;screenData=null;
     clearLocalReminders();   // forms C14: no reminders for a signed-out member
     try { localStorage.removeItem(guruScreen.BADGE_FLAG); } catch { /* storage blocked */ }   // derived from this member's next step
+    await push.forget(session); pushStarted = false;   // push batch: this phone stops getting this member's pushes
     const revoked = await session.logout({everywhere});
     message = revoked ? (everywhere ? 'You have signed out on all devices.' : 'You have signed out.')
       : 'Signed out on this device. The server could not be reached to revoke the session; it will expire automatically.';
@@ -681,6 +733,8 @@ const paymentHelpers = {
   haptic: (kind) => (kind === 'success' ? haptics.medium() : kind === 'error' ? haptics.warning() : haptics.tap()),
   toast: (text) => { message = text; messageKind = 'info'; render(); },
   openPolicy: () => paymentHelpers.browser.open({url: apiOrigin() + '/refund-policy'}).catch(() => { location.href = apiOrigin() + '/refund-policy'; }),
+  // signup-pay: Terms / Privacy in the in-app browser. Relative links resolve on our server.
+  openLink: (url) => { const href = new URL(url, apiOrigin() || location.origin).href; return paymentHelpers.browser.open({url: href}).catch(() => { location.href = href; }); },
 };
 function openStore() {
   const url = (Capacitor.getPlatform() === 'ios' ? appConfig?.store_url_ios : appConfig?.store_url_android) || appConfig?.store_url_android;
@@ -708,7 +762,7 @@ function signin() {
     ${challenge?'<input id="credential" name="code" class="otp-field" type="text" inputmode="numeric" autocomplete="one-time-code" enterkeyhint="go" pattern="[0-9]{4,10}" maxlength="10" required aria-describedby="otp-hint"><p class="hint" id="otp-hint">Enter the 6-digit code from the SMS. It fills in by itself when your phone offers it.</p>':`<input id="credential" name="phone" type="tel" autocomplete="username" maxlength="32" inputmode="tel" required placeholder="10-digit mobile number" value="${safe(phone.startsWith('+91')?phone.slice(3):phone)}">`}
     ${passwordLogin?'<label>Password<input name="password" type="password" autocomplete="current-password" maxlength="128" required></label>':''}
     ${!challenge&&authIntent==='signup'?`<label for="invite-code">Invite code (optional)</label><input id="invite-code" name="invite" type="text" autocomplete="off" autocapitalize="characters" maxlength="20" placeholder="ABCDE-23456" value="${safe(inviteCode)}"><p class="hint">From your waitlist invite. Leave it empty if you don’t have one.</p>`:''}
-    <button class="primary" ${busy?'disabled':''}>${challenge||passwordLogin?'Sign in':authIntent==='signup'?'Send SMS code':'Send recovery code'} <span aria-hidden="true">→</span></button>
+    <button class="primary" ${busy?'disabled':''}>${challenge||passwordLogin?'Sign in':authIntent==='signup'?'Send SMS code':'Send recovery code'} <i class="icon-slot" data-icon="forward" aria-hidden="true"></i></button>
     ${challenge?'<button type="button" id="change" class="secondary">Change contact / request a new code</button>':passwordLogin?'<button type="button" id="use-code" class="text-button">First password / forgot password? Use a code</button>':'<p class="hint">India (+91) is currently supported. Enter your 10-digit mobile number.</p>'}</form>`;
 }
 
@@ -742,6 +796,13 @@ async function navigateTo(key, params) {
   leaveGuard.disarm();
   screenDirty=false;clockPending=false;formDirty=false;
   if (DASHBOARD_RING_KEYS.includes(key)) { openHomeRing(key); return; }
+  // signup-pay (dead-button audit): opening the screen that is already showing (a deep link, a
+  // notification, a second tap) refreshes it instead of stacking a duplicate, which made
+  // "← Back" land on the same screen and look dead.
+  if (nav.current.key === key && JSON.stringify(nav.current.params ?? null) === JSON.stringify(params ?? null)) {
+    globalThis.scrollTo?.({top: 0, behavior: 'smooth'});                         // tapping the current tab: back to the top
+    if (key !== 'dashboard') refreshQuietly(key, params); else render(); return;   // quiet: never blocks the next tap
+  }
   screenData=null; screenBlocked=null; screenUnavailable=false; dashboardStats=null; avatarSheetOpen=false; offlineKey=null;
   scrollMemo.set(nav.depth+':'+nav.current.key, globalThis.scrollY||0);
   const tab = !params && PRIMARY_TAB_KEYS.includes(key);
@@ -900,6 +961,7 @@ async function load() {
     await session.post(req.path,req.body);
     journey=await session.get('/api/v1/journey/status');
   }
+  startPush();
   // speed-verify: Home's Stats ring, Vision/Chemistry rings and "Next up" (read-only week,
   // never week/prepare) are independent: one parallel round instead of three in a row.
   await Promise.all([
@@ -977,7 +1039,7 @@ async function run(action, {retry=false}={}) {
     // 7 + 16: a screen whose own save was just confirmed by the server ("Saved." by its
     // button) also gets the short "Saved ✓" toast and a light tap.
     const savedNow = !savedBefore && savedFlag();
-    if (savedNow && !message) message = 'Saved ✓';
+    if (savedNow && !message) message = 'Saved';
     const h = savedNow ? 'tap' : forOutcome({message}); if (h) haptics[h]();   // 16
   }
   catch(e) {
@@ -1088,7 +1150,7 @@ async function handleBack() {
     case 'close-editor': root.querySelector('#p-close-editor')?.click(); return action;
     case 'close-otp': challenge = null; message = ''; render(); return action;
     case 'welcome-prev': welcomeIndex -= 1; render(); return action;
-    case 'signup-prev': (root.querySelector('#signup-reach-back') || root.querySelector('#signup-back'))?.click(); return action;
+    case 'signup-prev': (root.querySelector('#signup-pay-back') || root.querySelector('#signup-reach-back') || root.querySelector('#signup-back'))?.click(); return action;
     case 'pop': await goBack(); return action;
     case 'home-tab': await navigateTo('dashboard'); return action;
     default:
@@ -1127,9 +1189,12 @@ function openLink(url) {
     paymentHelpers.browser.close();
     if (booting || !journey) { pendingLink = route.kind === 'digilocker-return' ? {kind: 'screen', key: 'verify', params: {digilockerReturn: true}} : null; return; }
     if (route.kind === 'pay-return') {
+      if (signupActive) { signup.onPayReturn().then(() => render()).catch((e) => { message = errors.sentence(e); messageKind = 'error'; render(); }); return; }
       if (nav.current.key === 'pay') payScreen.onReturn(buildCtx()).catch(() => {});
       return;
     }
+    // signup-pay: back from DigiLocker during sign-up: stay in sign-up, step 4 (Verification).
+    if (signupActive) { run(() => signup.onDigilockerReturn()); return; }
     if (nav.current.key === 'verify') { screenData = {...(screenData || {}), _digilockerReturn: true}; run(() => loadScreen('verify', {digilockerReturn: true})); }
     else navigateTo('verify', {digilockerReturn: true});
     return;

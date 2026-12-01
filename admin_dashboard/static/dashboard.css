@@ -4,3 +4,76 @@
 .table-wrap table{min-width:660px}td{overflow-wrap:normal}td[data-field="user_id"],td[data-field="reference"]{white-space:nowrap}td[data-field="city"],td[data-field="type"],td[data-field="phone"]{white-space:nowrap}td[data-field$="_at"]{min-width:140px}td[data-field="expires_at"],td[data-field="access_expires_at"]{min-width:140px}td button{white-space:nowrap}#report .table-wrap{scrollbar-gutter:stable}
 
 button.metric{display:block;background:transparent;border:0;padding:0;color:inherit;cursor:pointer;text-decoration:underline;text-underline-offset:6px}button.metric:hover{color:#197341}button.metric:focus-visible{outline:3px solid #197341;outline-offset:5px}
+
+/* full-journey (admin fix 14): the member app's brand theme in the admin console: DM Sans,
+   charcoal ink on warm white, terracotta accent, the same cards, buttons, focus ring, toggles and
+   toast. Responsive to a 1024 px laptop and a tablet; wide tables scroll inside their card, never
+   the page. Reduced motion respected. */
+@font-face{font-family:'DM Sans';src:url('/static/fonts/dmsans-variable.ttf') format('truetype');font-weight:100 1000;font-display:swap}
+:root{--ink:#25211F;--muted:#6B605B;--paper:#FCFBF9;--line:#E3D9D2;--card:#FFFFFF;--accent:#9E4F35;--accent-soft:#F3DFD5;--green:#1E6B43;--bad:#9F2F1E;--coral:#ed7658}
+body{font-family:'DM Sans',Arial,sans-serif;background:var(--paper);color:var(--ink)}
+h1{font-family:'DM Sans',Georgia,serif;font-weight:700;letter-spacing:-.01em}
+button{background:var(--ink);border-color:var(--ink);border-radius:12px;min-height:44px;transition:background .15s ease,transform .15s ease}
+button:hover:not(:disabled){background:#463c39}
+button:active:not(:disabled){transform:scale(.98)}
+button.quiet{background:transparent;color:var(--ink);border-color:#CDBFB6}
+button.danger{background:var(--bad);border-color:var(--bad)}
+button.link{background:none;border:0;color:var(--accent);padding:0;min-height:0;text-decoration:underline;font-weight:600}
+input:focus,select:focus,button:focus-visible,a:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+select{font:inherit;min-height:44px;padding:8px 12px;border:1px solid #CDBFB6;border-radius:10px;background:#fff;color:var(--ink)}
+aside{background:var(--ink)}
+nav button{border-radius:10px}
+nav button.active{background:var(--paper);color:var(--ink)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px;margin:12px 0}
+.table-wrap{overflow-x:auto;max-width:100%;border:1px solid var(--line);border-radius:12px;background:#fff}
+.table-wrap table{min-width:640px}
+#fees-policy[data-mode='Live payments']{background:#E6F2EA;color:var(--green)}
+#fees-policy[data-mode='Test payments']{background:var(--accent-soft);color:#6E2E16}
+#fees-policy[data-mode='Payments off'],#fees-policy[data-mode='Bypass (dev)']{background:#F4E3DF;color:var(--bad)}
+.filter-row{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px 16px}
+.filter-field{display:flex;flex-direction:column;gap:6px;font-weight:600;font-size:13px;min-width:160px}
+.result-count{color:var(--muted);font-size:13px;margin:8px 0}
+.empty{padding:22px;text-align:center;color:var(--muted);border:1px dashed var(--line);border-radius:12px;background:#fff}
+.warn-line{color:#6E2E16;background:var(--accent-soft);border-radius:10px;padding:8px 12px;margin:8px 0}
+.state-banner.is-good{border-color:#A9CDB6;background:#EEF6F1}
+.state-banner.is-bad{border-color:#E1A99D;background:#FBEDEA}
+.state-banner h2{margin:0 0 6px}
+.market-card .switch-row{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:44px;border-top:1px solid var(--line);font-weight:600}
+.switch-row input[type=checkbox]{appearance:none;-webkit-appearance:none;width:46px;height:26px;border-radius:13px;background:#CDBFB6;position:relative;cursor:pointer;flex:none;border:0;padding:0;transition:background .15s ease}
+.switch-row input[type=checkbox]::after{content:'';position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:transform .15s ease}
+.switch-row input[type=checkbox]:checked{background:var(--accent)}
+.switch-row input[type=checkbox]:checked::after{transform:translateX(20px)}
+.market-summary{font-weight:700;margin:4px 0 10px}
+.market-summary.is-good{color:var(--green)}
+.market-summary.is-bad{color:var(--bad)}
+.launch-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:12px}
+.launch-card{display:flex;flex-direction:column;align-items:flex-start;gap:6px;text-align:left;background:#fff;color:var(--ink);border:1px solid var(--line);border-radius:14px;padding:16px}
+.launch-card:hover:not(:disabled){background:#fff;border-color:var(--accent)}
+.launch-label{font-size:13px;color:var(--muted);font-weight:600}
+.launch-value{font-size:28px;font-weight:700}
+.provider-card h2{margin-top:0}
+.provider-card button{margin:6px 8px 6px 0}
+.provider-status{font-weight:700;margin:10px 0 6px}
+.provider-status.is-ok{color:var(--green)}
+.provider-status.is-problem{color:var(--bad)}
+.provider-items{margin:0;padding-left:18px}
+.provider-items li{margin:4px 0}
+.provider-items li.is-problem strong{color:var(--bad)}
+.provider-fix{color:#6E2E16;font-weight:600}
+.provider-avatar{max-width:220px;border-radius:12px;margin-top:10px}
+.admin-toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,12px);opacity:0;background:var(--ink);color:#fff;padding:12px 18px;border-radius:12px;box-shadow:0 8px 24px #0000002e;transition:opacity .2s ease,transform .2s ease;z-index:50}
+.admin-toast.is-on{opacity:1;transform:translate(-50%,0)}
+@media (max-width:1180px){.workspace{grid-template-columns:200px 1fr}main{padding:24px 24px}}
+@media (max-width:900px){.workspace{grid-template-columns:1fr}aside{position:sticky;top:0;z-index:20;padding:12px 16px;flex-direction:row;align-items:center;gap:12px;overflow-x:auto}aside .brand{margin:0}aside .sidebar-label,.sidebar-footer{display:none}nav{flex-direction:row;gap:6px}nav button{white-space:nowrap;padding:10px 12px}header{flex-wrap:wrap}}
+@media (prefers-reduced-motion:reduce){button,.admin-toast,.switch-row input[type=checkbox],.switch-row input[type=checkbox]::after{transition:none}button:active:not(:disabled){transform:none}}
+/* sidebar: hover and the selected page keep WCAG AA contrast (the generic button hover is dark) */
+nav button{background:transparent;color:#EFE7E2}
+nav button:hover:not(:disabled):not(.active){background:#FFFFFF1A;color:#FFFFFF}
+nav button.active,nav button.active:hover:not(:disabled){background:var(--paper);color:var(--ink)}
+.launch-card:hover:not(:disabled),.launch-card:focus-visible{background:#fff;color:var(--ink)}
+button.quiet:hover:not(:disabled){background:#F3ECE7;color:var(--ink)}
+button.link:hover:not(:disabled){background:none;color:#8A3B1E}
+
+/* owner icon rule: admin icons follow the text colour (currentColor) */
+.icon{display:inline-block;width:1.15em;height:1.15em;vertical-align:-.2em;flex:none}
+.icon .dot{fill:currentColor;stroke:none}

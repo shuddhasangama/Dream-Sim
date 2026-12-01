@@ -213,6 +213,8 @@ def confirm(conn, uid, lid, day, meal, slot_datetime, cycle=None):
         for key in ('selections_a_json', 'selections_b_json'):
             plan[key] = json.dumps(plan[key])
         save(conn, 'DatePlan', plan)
+        import push_service   # push batch: the other member hears "Your date is confirmed." (no place or time)
+        push_service.notify(conn, active['user_b'] if active['user_a'] == uid else active['user_a'], 'date_confirmed', pid)
         return plan
 
 

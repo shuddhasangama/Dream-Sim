@@ -1,3 +1,4 @@
+import {icon} from '../icons.js';
 // forms batch (Parts A and B): effortless typing on every form, applied after each render.
 // Pure helpers are exported for unit tests; enhance(root) wires them on the live DOM.
 //   - the right keyboard per field and "Next" / "Done" that move or submit (no keyboard trap);
@@ -158,7 +159,7 @@ function wireField(field) {
     const wrap = field.ownerDocument.createElement('span'); wrap.className = 'field-clear-wrap';
     field.parentNode.insertBefore(wrap, field); wrap.append(field);
     const button = field.ownerDocument.createElement('button');
-    button.type = 'button'; button.className = 'field-clear'; button.setAttribute('aria-label', 'Clear'); button.textContent = '✕';
+    button.type = 'button'; button.className = 'field-clear'; button.setAttribute('aria-label', 'Clear'); button.innerHTML = icon('close');
     const sync = () => { button.hidden = !field.value; };
     button.addEventListener('mousedown', (e) => e.preventDefault());           // keep the keyboard open
     button.addEventListener('click', () => { field.value = ''; field.dispatchEvent(new Event('input', {bubbles: true})); field.focus(); sync(); });

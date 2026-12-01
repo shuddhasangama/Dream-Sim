@@ -62,7 +62,7 @@ for (const width of [320, 375, 414]) {
       await page.screenshot({path: `${SHOTS}pay-before-${width}.png`, fullPage: true});
     });
 
-    test('Paying… then Paid ✓ with receipt, and Continue goes back to Verification', async ({page, context}) => {
+    test('Paying… then Paid with receipt, and Continue goes back to Verification', async ({page, context}) => {
       context.on('page', (p) => p.close().catch(() => {}));            // the hosted checkout popup (preview: nothing real)
       await start(page, {'/api/v1/verification/payment': VERIFY_PAYMENT});
       await openPay(page);
@@ -72,7 +72,9 @@ for (const width of [320, 375, 414]) {
       await page.screenshot({path: `${SHOTS}pay-paying-${width}.png`, fullPage: true});
       await page.evaluate(() => { window.__payPreview.verification = 'paid'; });
       await link(page, 'dhashu://pay/return?purchase=' + 'a'.repeat(32));
-      await expect(page.locator('#pay-result-title')).toHaveText('Paid ✓');
+      // owner icon rule (1 Dec; deliberately changed): our SVG icon + the word, never emoji.
+      await expect(page.locator('#pay-result-title')).toHaveText('Paid');
+      await expect(page.locator('#pay-result-title svg.icon-success')).toHaveCount(1);
       await expect(page.getByRole('button', {name: 'View receipt'})).toBeVisible();
       await noOverflow(page, width);
       await page.screenshot({path: `${SHOTS}pay-paid-${width}.png`, fullPage: true});

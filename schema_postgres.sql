@@ -1336,3 +1336,15 @@ CREATE TABLE IF NOT EXISTS "DiscoveryBlock" (
  id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES "User"(id),
  candidate_id TEXT NOT NULL REFERENCES "User"(id), UNIQUE(user_id,candidate_id)
 );
+
+-- push batch: one row per phone for push notifications. id = HMAC of the FCM token; the token
+-- itself is encrypted (Fernet) in protected_token and never logged or returned.
+CREATE TABLE IF NOT EXISTS "PushDevice" (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES "User"(id),
+    protected_token TEXT NOT NULL,
+    platform TEXT NOT NULL,
+    created_at BIGINT NOT NULL,
+    last_seen_at BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_push_device_user ON "PushDevice" (user_id);

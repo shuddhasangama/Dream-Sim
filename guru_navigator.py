@@ -237,9 +237,12 @@ def send_message(conn,uid,guidance,body,refresh_guidance=None):
     # Never hold a database transaction/lock during an external request.
     answer=respond(message,topic,value['history'],guidance)
     mode='guided'
-    if wants_ai(value,message):
+    wanted=wants_ai(value,message)
+    generated=None
+    if wanted:
         generated=guru_provider.reply(message,topic,value['history'],value['memories'] if value['remember'] else [],guidance)
-        if generated: answer=generated;mode='ai'
+        if generated: mode='ai'
+    answer=compose(conn,uid,value['history'],generated,answer,wanted)
     if refresh_guidance:
         fresh=refresh_guidance()
         if any(fresh.get(k)!=guidance.get(k) for k in ('topic_stage','headline','body')):
@@ -255,6 +258,31 @@ def send_message(conn,uid,guidance,body,refresh_guidance=None):
             {'role':'guru','text':answer,'topic':topic,'at':stamp(),'mode':mode}])[-100:]
         current['receipts']=(current['receipts']+[{'id':rid,'text':message,'topic':topic}])[-50:]
         save_private(conn,uid,current)
+
+
+BUSY_NOTE = 'Guru is busy, please try again in a moment. Here is a quick answer meanwhile: '
+
+
+def first_name(conn, uid):
+    """The member's own first name for the greeting (their verified name if any). Added here, on our
+    server: the name is never sent to the AI provider."""
+    try:
+        import verified_identity
+        identity = verified_identity.owner_identity(conn, uid) or {}
+        name = (identity.get('name') or '').strip().split()
+        return name[0].title()[:30] if name else ''
+    except Exception:
+        return ''
+
+
+def compose(conn, uid, history, generated, fallback, wanted):
+    """The saved answer: the AI's, else the built-in one (with a plain "Guru is busy" note when the AI
+    was wanted and failed); a warm greeting with the first name on the member's first Guru message."""
+    answer = generated or ((BUSY_NOTE + fallback) if wanted else fallback)
+    if not any(x.get('role') == 'guru' for x in history or []):
+        name = first_name(conn, uid)
+        answer = (f'Hi {name}, welcome to Guru. ' if name else 'Hi, welcome to Guru. ') + answer
+    return answer
 
 
 ASYNC_SECONDS = 90
@@ -310,7 +338,7 @@ def _job_run(conn, job):
         return                                             # settled by timeout / edited / replaced
     memories = value['memories'] if value.get('remember') else []
     generated = guru_provider.reply(pending['message'], pending['topic'], value['history'], memories, pending['guidance'])
-    settle(conn, uid, token, generated or guided_answer(value, pending), 'ai' if generated else 'guided')
+    settle(conn, uid, token, compose(conn, uid, value['history'], generated, guided_answer(value, pending), True), 'ai' if generated else 'guided')
 
 
 def _job_dead(conn, job):

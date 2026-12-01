@@ -46,6 +46,7 @@ TABLES = {
     "BgvEvidence",
     "BgvRequest",
     "ProviderJob",
+    "PushDevice",
     "SecurityEvent",
     "MemberLockEvent",
     "DeletionRecord",

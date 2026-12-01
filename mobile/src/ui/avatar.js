@@ -20,5 +20,5 @@ export function avatarMarkup({photo, name, size = 'md', alt = 'Profile picture'}
 // Shown only for the member's own avatar, and only while there is no picture.
 export function uploadPrompt(hasPhoto, safe, id = 'avatar-upload-prompt') {
   if (hasPhoto) return '';
-  return `<button type="button" class="ui-avatar-prompt" id="${safe(id)}" data-open-avatar>Please upload your profile picture <span aria-hidden="true">›</span></button>`;
+  return `<button type="button" class="ui-avatar-prompt" id="${safe(id)}" data-open-avatar>Please upload your profile picture <i class="icon-slot" data-icon="chevron" aria-hidden="true"></i></button>`;
 }

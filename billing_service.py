@@ -205,9 +205,32 @@ def apply_payment(conn, row, payment, paid_until=None):
         return
     status = 'cancelled' if row['status']=='cancelled' else 'paid'
     extra = {'subscription_status': 'cancelled' if status == 'cancelled' else 'active'} if row['product'] == 'guru' else {}
+    first_capture = row['payment_status'] != 'captured'
     update(conn, row['id'], status=status, payment_status='captured', payment_id=payment['id'], paid_until=expiry,
            last_outcome=None, last_error_code=None, **extra)
     grant(conn, get(conn, row['id']))
+    if first_capture:
+        _push_partner_paid(conn, row)
+
+
+# push batch: on a pair product, the partner hears "your match has paid their share" (no names,
+# no amounts). Every capture path (app verify, webhook, reconcile) comes through apply_payment.
+PARTNER_PAID = {'date_mechanics': 'partner_paid_date', 'relationship_entry': 'partner_paid_relationship',
+                'engagement_marriage': 'partner_paid_engagement'}
+
+
+def _push_partner_paid(conn, row):
+    event = PARTNER_PAID.get(row['product'])
+    if not event:
+        return
+    try:
+        import pay_service, push_service
+        other = pay_service.partner(conn, row['user_id'], row['product'], row['reference_id'])
+        if other and not fee_satisfied(conn, other, {'date_mechanics': 'availability'}.get(row['product'], row['product']), row['scope_id']):
+            push_service.notify(conn, other, event, row['id'])
+    except Exception as error:                     # a push never breaks a payment
+        import logging
+        logging.warning('push: partner-paid hook skipped code=%s', type(error).__name__)
 
 
 def reconcile(conn, uid, pid):
@@ -361,6 +384,8 @@ def webhook(conn, raw, signature, event_id=None):
         elif kind in ('subscription.pending','subscription.halted') and row['product'] == 'guru' and row['status'] != 'cancelled':
             # A renewal failed: 3 days of grace from the end of the paid month, with a reminder.
             update(conn,row['id'],subscription_status='past_due')
+            import push_service   # push batch: "Your Guru renewal did not go through." (once per period)
+            push_service.notify(conn,row['user_id'],'guru_renewal_failed',f"{row['id']}:{row.get('paid_until') or 0}")
         elif kind == 'payment.failed' and row['payment_status'] != 'captured':
             update(conn,row['id'],last_outcome='failed',last_error_code=_safe_code(payment.get('error_code')))
         planning.save(conn,'BillingEvent',{'id':keys[0],'purchase_id':row['id'],

@@ -62,7 +62,7 @@ export function editableFieldsForm(data, safe, formId) {
   const reverifyNote = verified.map((r) => r.warning).find(Boolean);
   return `<form id="${formId}" novalidate>
     ${verified.length ? `<fieldset class="stats-group is-verified" data-group="verified">
-      <legend><span class="verified-mark" aria-hidden="true">✓</span> Verified</legend>
+      <legend><span class="verified-mark"><i class="icon-slot" data-icon="verified" aria-hidden="true"></i></span> Verified</legend>
       ${reverifyNote ? `<p class="group-note">${safe(reverifyNote)}</p>` : ''}
       <div class="field-grid">${verified.map(cell).join('')}</div>
     </fieldset>` : ''}
@@ -130,7 +130,7 @@ export function groupedStatRows(rows, order, safe) {
   };
   const verified = shown.filter(([k]) => byKey.get(k).group === 'verified');
   const declared = shown.filter(([k]) => byKey.get(k).group !== 'verified');
-  return `${verified.length ? `<div class="stats-group is-verified" data-group="verified"><div class="group-title"><span class="verified-mark" aria-hidden="true">✓</span> Verified</div><div class="stat-rows">${verified.map(line).join('')}</div></div>` : ''}
+  return `${verified.length ? `<div class="stats-group is-verified" data-group="verified"><div class="group-title"><span class="verified-mark"><i class="icon-slot" data-icon="verified" aria-hidden="true"></i></span> Verified</div><div class="stat-rows">${verified.map(line).join('')}</div></div>` : ''}
     ${declared.length ? `<div class="stats-group" data-group="declared"><div class="group-title">Self-declared</div><div class="stat-rows">${declared.map(line).join('')}</div></div>` : ''}`;
 }
 

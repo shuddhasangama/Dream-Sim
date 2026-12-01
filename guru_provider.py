@@ -22,6 +22,17 @@ Do not treat silence as consent. Phone, socials, home visits and intimacy need s
 If uncertain ask, rather than asserting. A user can pause or disagree. Do not claim to be a therapist.'''
 
 
+EFFORTS = ('minimal', 'low', 'medium', 'high')
+TIMEOUT_SECONDS = 20     # full-journey: a slow provider never holds Guru longer than this
+
+
+def effort():
+    """DHASHU_GURU_REASONING_EFFORT (default low). Low effort answered in about 1 s on 1 Dec;
+    higher efforts spend output tokens on reasoning and can leave the answer empty."""
+    value = (os.environ.get('DHASHU_GURU_REASONING_EFFORT') or 'low').strip().lower()
+    return value if value in EFFORTS else 'low'
+
+
 def available():
     return (os.environ.get('DHASHU_GURU_AI_ENABLED','0').lower() in ('1','true')
             and bool(os.environ.get('OPENAI_API_KEY')) and bool(os.environ.get('DHASHU_GURU_MODEL')))
@@ -34,7 +45,7 @@ def reply(message,topic,history,memories,guidance):
     store:false is not a promise of zero provider retention.
     """
     if not available(): return None
-    payload={'model':os.environ['DHASHU_GURU_MODEL'],'store':False,'max_output_tokens':500,
+    payload={'model':os.environ['DHASHU_GURU_MODEL'],'store':False,'max_output_tokens':500,'reasoning':{'effort':effort()},
         'instructions':INSTRUCTIONS,'input':json.dumps({
             'current_stage':guidance.get('topic_stage'),
             'home_status':{k:guidance.get(k) for k in ('headline','body')},
@@ -44,6 +55,8 @@ def reply(message,topic,history,memories,guidance):
         },ensure_ascii=False)}
     try:
         value=_send(payload)
+        # An answer cut off because the tokens were used up (status incomplete) or an empty one is a
+        # failure, never a blank or half reply: the caller falls back to the built-in answers.
         if value.get('status')!='completed': return None
         answer=_text(value)
         return answer if 0<len(answer)<=1200 else None
@@ -55,7 +68,7 @@ def reply(message,topic,history,memories,guidance):
 def _send(payload):
     req=Request('https://api.openai.com/v1/responses',data=json.dumps(payload).encode('utf-8'),
         headers={'Authorization':'Bearer '+os.environ['OPENAI_API_KEY'],'Content-Type':'application/json'},method='POST')
-    with resilience.call('openai', urlopen, req, timeout=12) as response:
+    with resilience.call('openai', urlopen, req, timeout=TIMEOUT_SECONDS) as response:
         return json.loads(response.read(128_000))
 
 
@@ -73,13 +86,13 @@ TEST_PROMPT='In one short sentence, welcome someone who has just joined DhaShu.'
 
 def diagnose():
     model=os.environ.get('DHASHU_GURU_MODEL') or None
-    out={'configured':available(),'model':model,'result':'not_configured','detail':None,'latency_ms':None,'reply':None}
+    out={'configured':available(),'model':model,'effort':effort(),'result':'not_configured','detail':None,'latency_ms':None,'reply':None}
     if not out['configured']:
         missing=[n for n,ok in (('DHASHU_GURU_AI_ENABLED',os.environ.get('DHASHU_GURU_AI_ENABLED','0').lower() in ('1','true')),
                                 ('OPENAI_API_KEY',bool(os.environ.get('OPENAI_API_KEY'))),('DHASHU_GURU_MODEL',bool(model))) if not ok]
         out['detail']='Missing: '+', '.join(missing)
         return out
-    payload={'model':model,'store':False,'max_output_tokens':500,'instructions':INSTRUCTIONS,
+    payload={'model':model,'store':False,'max_output_tokens':500,'reasoning':{'effort':effort()},'instructions':INSTRUCTIONS,
              'input':json.dumps({'current_stage':'matching','topic':'values','user_message':TEST_PROMPT,'private_history':[],'user_saved_memories':[]})}
     started=time.monotonic()
     try:

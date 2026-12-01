@@ -151,7 +151,7 @@ function ringTiles(key, ctx) {
   const byKey = new Map(rows.map((r) => [r.key, r]));
   const verified = DASHBOARD_STAT_ROWS.filter(([k]) => byKey.get(k)?.group === 'verified').slice(0, 4);
   const shown = (k) => (k === 'height_cm' && byKey.get(k)?.value != null ? heightLabel(byKey.get(k).value) : byKey.get(k)?.value);
-  const tiles = verified.map(([k, label]) => ({ key: label, value: byKey.get(k)?.check === 'verified' ? `✓ ${safe(shown(k) ?? '')}` : String(shown(k) ?? '—') }));
+  const tiles = verified.map(([k, label]) => ({ key: label, value: byKey.get(k)?.check === 'verified' ? `<i class="icon-slot" data-icon="verified" aria-hidden="true"></i> ${safe(shown(k) ?? '')}` : String(shown(k) ?? '—') }));
   const { answered, total } = statsProgress(statsSummary);
   return { tiles, summary: 'About you' };
 }
@@ -220,7 +220,7 @@ export function render(ctx) {
 
     ${nextUp ? (nextUp.actionable ? `<button type="button" id="p-next-up" class="p-next-up" data-destination="${safe(nextUp.destinationKey || '')}">
         <div><div class="p-next-up-eyebrow">YOUR STATUS${nextUp.eyebrowTime ? ` · ${safe(nextUp.eyebrowTime)}` : ''}</div><div class="p-next-up-title">${safe(nextUp.title)}</div><p>${safe(nextUp.body)}</p></div>
-        <span aria-hidden="true" class="p-next-up-arrow">→</span>
+        <span aria-hidden="true" class="p-next-up-arrow"><i class="icon-slot" data-icon="forward" aria-hidden="true"></i></span>
       </button>` : `<div class="p-next-up p-next-up-static">
         <div><div class="p-next-up-eyebrow">YOUR STATUS${nextUp.eyebrowTime ? ` · ${safe(nextUp.eyebrowTime)}` : ''}</div><div class="p-next-up-title">${safe(nextUp.title)}</div><p>${safe(nextUp.body)}</p></div>
       </div>`) : '<div class="p-card p-next-up-empty">Nothing due — enjoy your week</div>'}
@@ -237,7 +237,7 @@ export function render(ctx) {
 
     <button type="button" class="secondary" id="home-guru">Explore with Guru</button>
     <div class="p-rings-row">
-      ${RING_DEFS.map((r) => `<button type="button" class="p-ring-btn ${selectedRing === r.key ? 'is-selected' : ''}" data-ring="${r.key}">
+      ${RING_DEFS.map((r) => `<button type="button" class="p-ring-btn ${selectedRing === r.key ? 'is-selected' : ''}" data-ring="${r.key}" aria-pressed="${selectedRing === r.key}">
         <div class="p-ring" style="background:${r.color}">
           <div class="p-ring-inner">${r.label[0]}</div>
         </div>
@@ -248,7 +248,7 @@ export function render(ctx) {
     <div class="p-detail-card">
       <div class="p-detail-head"><span class="p-detail-title">${ringDef.label}</span><span class="p-detail-summary">${safe(detail.summary || '')}</span></div>
       ${detail.blocked ? `<p class="hint">${safe(detail.blocked)}</p>` : `<div class="p-fact-grid">${(detail.tiles || []).map((t) => `<div class="p-fact-tile"><div class="p-fact-key">${safe(t.key)}</div><div class="p-fact-value">${safe(t.value)}</div></div>`).join('')}</div>`}
-      ${!detail.blocked ? (editorOpen ? '' : `<button type="button" class="p-outline-cta" data-open-editor="${selectedRing}">${ringDef.cta} <span aria-hidden="true">→</span></button>`) : ''}
+      ${!detail.blocked ? (editorOpen ? '' : `<button type="button" class="p-outline-cta" data-open-editor="${selectedRing}">${ringDef.cta} <i class="icon-slot" data-icon="forward" aria-hidden="true"></i></button>`) : ''}
     </div>
 
     ${editorOpen ? `<div class="p-editor-panel" data-editor-body="${selectedRing}">

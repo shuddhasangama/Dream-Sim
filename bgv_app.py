@@ -300,6 +300,10 @@ def work_one(conn, request_id=None):
         state = 'needs_review'
         if summary.get('error_code') or summary.get('http_status') not in (200, 202):
             state = 'unavailable'
+        # full-journey (owner, 1 Dec live check): "No record(s) found" is a valid OUTCOME, not an outage:
+        # it follows the same rule as an empty record list (below), never "could not run, we will try again".
+        if summary.get('error_code') == 'no_records_found':
+            state = 'needs_review'
         if summary.get('outcome') == 'transport_error_outcome_unknown':
             state = 'outcome_unknown'
         elif summary.get('http_status') == 202 and not summary.get('error_code'):
@@ -338,7 +342,9 @@ def work_one(conn, request_id=None):
                 public.update(extra)
             elif row['operation']=='current_employer' and provider_operation=='employment_history':
                 import employment_lookup
-                state,extra=employment_lookup.assess(item['provider_response'].get('json'),data['declared'])
+                # "No record(s) found" (404) is the same outcome as an empty record list: the existing rule.
+                body={'result':[]} if summary.get('error_code')=='no_records_found' else item['provider_response'].get('json')
+                state,extra=employment_lookup.assess(body,data['declared'])
                 public.update(extra)
             elif row['operation']=='current_employer':
                 state,extra=bgv_result_policy.employment(item['provider_response'].get('json'),summary,state,bool(data.get('declared',{}).get('employer')))

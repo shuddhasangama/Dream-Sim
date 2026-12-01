@@ -35,7 +35,7 @@
     {% for fix in zero_reason.fixes %}
       {% if fix.action == 'complete_profile' %}<a class="btn-secondary" href="{{ url_for('stats_view') }}">{{ fix.label }}</a>
       {% elif fix.action == 'finish_verification' %}<a class="btn-secondary" href="{{ url_for('verify_view') }}">{{ fix.label }}</a>
-      {% elif fix.action == 'open_filters' %}<a class="btn-secondary" href="{{ '#filter-' ~ fix.filter if fix.filter else '#filters' }}">{{ fix.label }}</a>
+      {% elif fix.action == 'open_filters' %}<a class="btn-secondary" data-zero-fix="open_filters" data-zero-filter="{{ fix.filter or '' }}" href="{{ '#filter-' ~ fix.filter if fix.filter else '#filters' }}">{{ fix.label }}</a>
       {% endif %}
     {% endfor %}
     </div>
@@ -104,7 +104,7 @@
 {% endmacro %}
 
 {% macro choice(f) %}
-<div class="filter is-choice{% if f.ignored %} is-any{% endif %}">
+<div class="filter is-choice{% if f.ignored %} is-any{% endif %}" id="filter-{{ f.name }}" data-filter-name="{{ f.name }}">
   <div class="filter-head">
     <span class="filter-name">{{ f.label }}{% if f.sensitive %} <span class="sensitive-tag">yours</span>{% endif %}</span>
     <span class="filter-readout">{% if f.ignored %}Any{% else %}{{ f.on_label }}{% endif %}</span>
@@ -124,7 +124,7 @@
 </div>
 {% endmacro %}
 
-<div class="card">
+<div class="card" id="filters" tabindex="-1">
   <div class="filter-bar">
     <div class="section-label" style="margin:0;">Your filters</div>
     <button class="btn-secondary btn-showall" id="show-all"

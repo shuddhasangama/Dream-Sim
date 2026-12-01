@@ -48,7 +48,9 @@ class GuruAsyncTests(unittest.TestCase):
         state = self.f.req('state').json['data']
         self.assertIsNone(state['pending_job'])
         self.assertEqual([(h['role'], h['text'], h.get('mode')) for h in state['history']],
-                         [('user', 'A question', None), ('guru', 'An AI answer', 'ai')])
+                         # full-journey (owner, 1 Dec; behaviour deliberately changed): a member's FIRST
+                         # Guru message gets a warm greeting (first name when verified), then the answer.
+                         [('user', 'A question', None), ('guru', 'Hi, welcome to Guru. An AI answer', 'ai')])
 
     def test_job_rows_hold_no_personal_data(self):
         with mock.patch('guru_provider.reply', return_value='x'):
@@ -122,7 +124,7 @@ class GuruAsyncTests(unittest.TestCase):
         with mock.patch.dict(os.environ, {'DHASHU_ASYNC_GURU': '0'}), mock.patch('guru_provider.reply', return_value='Inline') as reply:
             r = self.send()
         reply.assert_called_once()
-        self.assertEqual(r.json['data']['history'][-1]['text'], 'Inline')
+        self.assertEqual(r.json['data']['history'][-1]['text'], 'Hi, welcome to Guru. Inline')   # first message: greeting + answer
         self.assertIsNone(r.json['data']['pending_job'])
         self.assertEqual(self.jobs(), [])
 

@@ -44,6 +44,10 @@ def register_api(app, *, current_user, reach_locked, reach_state, reach_actions,
         bgv_app_api.register(api, evolution['get_db'])
         import digilocker_api
         digilocker_api.register(api, evolution['get_db'])
+        import verification_summary   # signup-pay: the Verification screen in one request
+        verification_summary.register(api, evolution['get_db'])
+        import push_service   # push batch: the member's phones for push notifications
+        push_service.register_routes(api, evolution['get_db'])
         import pay_api   # payments-verify: the app's Razorpay flow for every paid step
         pay_api.register(api, evolution['get_db'])
         import guru_navigator

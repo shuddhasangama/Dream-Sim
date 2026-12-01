@@ -115,6 +115,8 @@ VISION_STANCE_OPTIONS = {
 }
 
 app = Flask(__name__)
+import web_icons as _web_icons   # owner icon rule: DhaShu's own SVG icons in every web template
+app.jinja_env.globals['icon'] = _web_icons.icon
 # c-scale-budget: registered first so it runs last (after the API envelope).
 import compression
 compression.register(app)
@@ -1106,13 +1108,31 @@ def zero_reason(user: dict, pool: list[dict], counts: dict, counting_unverified:
         return {"code": "no_one_in_city",
                 "message": f"No one else in {city} is on DhaShu yet." if not others else f"No one else in {city} yet; people elsewhere are outside your distance.",
                 "fixes": [{"action": "open_filters", "filter": "distance_km", "label": "Widen your distance"}] + fixes_tail}
+    # signup-pay (owner, 1 Dec): say exactly WHOSE filter stops the matches, name it as a filter
+    # ("Your nationality filter"), never as a profile field to fill, and only offer a fix the
+    # member can actually make. side = "yours" | "theirs" | "both".
     loosen = max((f for f in (filters or []) if not f.get("ignored") and (f.get("delta_if_ignored") or 0) > 0),
                  key=lambda f: f["delta_if_ignored"], default=None)
-    fix = ({"action": "open_filters", "filter": loosen["name"], "label": "Loosen " + str(loosen.get("label", loosen["name"])).lower(),
-            "adds": loosen["delta_if_ignored"]} if loosen else {"action": "open_filters", "label": "Review your filters"})
-    return {"code": "filters_too_narrow",
-            "message": "There are people here, but none fit your filters and theirs at the same time.",
-            "fixes": [fix] + fixes_tail}
+    widen = {"action": "open_filters", "filter": "distance_km", "label": "Widen your distance"}
+    if loosen:
+        name = str(loosen.get("label", loosen["name"])).lower()
+        n = loosen["delta_if_ignored"]
+        people = "person" if n == 1 else "people"
+        return {"code": "filters_too_narrow", "side": "yours", "filter": loosen["name"],
+                "message": f"Your {name} filter is what stops your matches here. Setting your {name} filter to Any would add {n} {people} whose filters also include you.",
+                "fixes": [{"action": "open_filters", "filter": loosen["name"], "label": f"Change your {name} filter", "adds": n}] + fixes_tail}
+    mine = [u for u in others if matching.fits_filters(user, u)]
+    if mine:
+        n = len(mine)
+        return {"code": "filters_too_narrow", "side": "theirs",
+                "message": (f"Members here have filters that don't include you. {n} {'member' if n == 1 else 'members'} here "
+                            f"{'fits' if n == 1 else 'fit'} your filters, but only they can change their own filters. "
+                            "Widening your distance can bring in more people."),
+                "fixes": [widen] + fixes_tail}
+    return {"code": "filters_too_narrow", "side": "both",
+            "message": ("No one here fits all of your filters, and setting any single one of your filters to Any would not help: "
+                        "the members it would add have filters that don't include you. You can review your filters or widen your distance."),
+            "fixes": [{"action": "open_filters", "label": "Review your filters"}, widen] + fixes_tail}
 
 
 def _ignored_summary(user: dict, filters: list[dict]) -> dict:
@@ -4927,6 +4947,13 @@ import relationship_service
 import road_service
 
 # ── feat-delete: web account deletion + the public explanation page ──────
+
+@app.get("/favicon.ico")
+def favicon():
+    """full-journey: browsers ask for the icon at the root (pages link favicon.svg / -32.png too)."""
+    from flask import send_from_directory
+    return send_from_directory(app.static_folder, "favicon.ico", mimetype="image/x-icon", max_age=86400)
+
 
 @app.get("/delete-account")
 def delete_account_info():

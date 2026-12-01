@@ -151,7 +151,10 @@ def reconcile(conn,uid):
     employment_reviewed=any(c.get('key')=='current_employer' and c.get('state')=='reviewed_satisfied' for c in checks)
     if any(latest.get(op,{}).get('state')!='verified' and not (op=='current_employer' and employment_reviewed) for op in required):return
     with auth_sessions.transaction(conn):
-        auth_sessions.sql(conn,'UPDATE "User" SET bgv_status=?,journey_state=? WHERE id=? AND journey_state=?',('verified','dating',uid,'onboarding'))
+        changed=auth_sessions.sql(conn,'UPDATE "User" SET bgv_status=?,journey_state=? WHERE id=? AND journey_state=?',('verified','dating',uid,'onboarding'))
+        if getattr(changed,'rowcount',0)==1:
+            import push_service   # push batch: "Your verification is complete."
+            push_service.notify(conn,uid,'verification_done','admitted')
 
 def complete(conn,uid):
     snapshot=state(conn,uid)

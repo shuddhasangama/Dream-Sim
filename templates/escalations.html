@@ -26,7 +26,7 @@
   <div class="hint">
     Before a number changes hands, both of you agree what it is for and how to take it back.
   </div>
-  <a class="btn-secondary" href="{{ share_ceremony.url }}">Read and sign →</a>
+  <a class="btn-secondary" href="{{ share_ceremony.url }}">Read and sign {{ icon('forward') }}</a>
   {% endif %}
 </div>
 
@@ -43,7 +43,7 @@
   <div class="hint">You have signed. Waiting on {{ partner.name }}.</div>
   {% else %}
   <div class="hint">Where you are going, who else knows, and what either of you can call off.</div>
-  <a class="btn-secondary" href="{{ home_ceremony.url }}">Read and sign →</a>
+  <a class="btn-secondary" href="{{ home_ceremony.url }}">Read and sign {{ icon('forward') }}</a>
   {% endif %}
 </div>
 

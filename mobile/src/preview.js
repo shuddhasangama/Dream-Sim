@@ -263,7 +263,7 @@ export function previewTransport() {
   const visionMap = () => Object.fromEntries(visionGoals.map((g) => [g.key, Array.isArray(g.stance) ? [...g.stance] : []]));
   const visionCommit = (map) => { visionGoals = visionElementKeys.filter((k) => k in map).map((k) => ({ key: k, stance: map[k].length ? [...map[k]].sort() : null })); };
 
-  const chemistryBuckets = [['good', '★', 'Already good at it'], ['improve', '↑', 'Want to improve'], ['maybe', '?', 'Never considered, so maybe'], ['no', '✕', 'Not my cup of tea']];
+  const chemistryBuckets = [['good', 'star', 'Already good at it'], ['improve', 'improve', 'Want to improve'], ['maybe', 'maybe', 'Never considered, so maybe'], ['no', 'no', 'Not my cup of tea']];
   const chemistryActivities = ['Cooking', 'Hiking', 'Salsa', 'Tennis', 'Yoga', 'Photography', 'Board games', 'Live gigs', 'Cycling', 'Pottery', 'Stand-up', 'Scuba diving'];
   let chemistryCustom=[],chemistryPartnerAny=[];
   let chemistryPicks = { Cooking: 'good', Hiking: 'good', Salsa: 'improve', Tennis: 'improve', Yoga: 'no', Photography: 'maybe' };
@@ -311,6 +311,9 @@ export function previewTransport() {
 
   let avatarPreview={enabled:true,state:'not_started',can_capture:true,can_generate:false,consent_version:'selfie-avatar-v1',consent_text:'Preview only: send only the latest selfie for two avatars. No real provider call in local preview.',options:[],selected:null,avatar:{},message:'Capture your latest selfie. Two choices, one run.'};
   return async (path, method, body, _token, extra) => {
+    // signup-pay: the real server answers the Verification summary in one request. Preview says
+    // "not here" so the app uses the per-part requests, which preview specs override one by one.
+    if (path === '/api/v1/verification/summary') return err('Not found.', 404);
     if (path === '/api/v1/profile/face-match' || path === '/api/v1/profile/liveness') return ok({enabled:true,state:'not_started',reference_ready:false,selfie_ready:false,can_request:false,liveness:'not_checked',consent_text:'Compare the original selfie with Aadhaar using Signzy.',consent_version:'selfie-aadhaar-face-match-v1',message:'Face comparison has not been requested.'});
     if(path==='/api/v1/invites/check'||path==='/api/v1/invites/redeem'){   // prd-waitlist: one synthetic preview code
       const code=String(body?.code||'').replace(/[\s-]/g,'').toUpperCase();

@@ -17,7 +17,7 @@ export function restaurantPanel(r, safe) {
       ${Number.isInteger(q.estimated_total_minor) ? `<p>Estimated total for two: ${money(q.estimated_total_minor,q.currency,q.currency_exponent)} · Pay upfront: ${money(q.upfront_minor,q.currency,q.currency_exponent)}.</p>` : ''}
       <p>Table deposit: ${money(q.deposit_minor,q.currency,q.currency_exponent)} total; ${money(q.food_credit_minor,q.currency,q.currency_exponent)} redeemable against food. Booking fee: ${money(q.booking_fee_minor,q.currency,q.currency_exponent)}.</p>
       <p class="hint">DhaShu stage fees are separate. ${safe(q.cancellation)}</p>
-      <p>${r.my_approval === q.quote_id ? '✓ You approved. ' : ''}${r.partner_approval === q.quote_id ? 'Your match approved this option.' : ''}</p>
+      <p>${r.my_approval === q.quote_id ? '<i class="icon-slot" data-icon="check" aria-hidden="true"></i> You approved. ' : ''}${r.partner_approval === q.quote_id ? 'Your match approved this option.' : ''}</p>
       <button type="button" class="secondary restaurant-action" data-action="approve" data-quote="${safe(q.quote_id)}" ${r.my_approval === q.quote_id || !r.date_open ? 'disabled' : ''}>Approve this option</button></article>`).join('') : ''}
     ${r.selected && ['ready_to_pay','payment_failed'].includes(r.state) ? `<p>${safe(r.selected.name)} · Deposit ${money(r.selected.deposit_minor,r.selected.currency,r.selected.currency_exponent)} for the table. One partner pays the full deposit; no split payment is collected here.</p>` : ''}
     ${['ready_to_pay','payment_failed'].includes(r.state) && r.can_pay ? action('pay','Simulate deposit and reserve') : ''}

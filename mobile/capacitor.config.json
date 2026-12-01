@@ -21,6 +21,13 @@
       "androidScaleType": "CENTER_CROP",
       "splashFullScreen": false,
       "splashImmersive": false
+    },
+    "LocalNotifications": {
+      "smallIcon": "ic_stat_dhashu",
+      "iconColor": "#9E4F35"
+    },
+    "PushNotifications": {
+      "presentationOptions": []
     }
   }
 }

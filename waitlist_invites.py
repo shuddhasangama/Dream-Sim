@@ -26,6 +26,7 @@ import urllib.request
 import uuid
 
 import auth_sessions
+import launch_cities
 import db
 import waitlist_service as service
 from api_contract import ApiError
@@ -89,13 +90,21 @@ def _audit(conn, target, action, actor):
 
 
 def masked_contact(entry) -> str:
-    """For the owner's list only: 'pr•••@gmail.com'. Never the full contact."""
+    """For the owner's list only: "Asha R. · as•••@gmail.com" (first name and last initial, masked
+    email). Never the full contact. full-journey (admin fix 4): an entry the admin service cannot
+    open says why (the waitlist key is missing on dhashu-admin) instead of a bare "—"."""
     try:
-        email = json.loads(service.cipher().decrypt(entry['protected_data'].encode()))['email']
-    except Exception:   # noqa: BLE001 - an unreadable entry is shown without a contact
-        return '—'
-    name, _, domain = email.partition('@')
-    return name[:2] + '•••@' + domain
+        data = json.loads(service.cipher().decrypt(entry['protected_data'].encode()))
+    except Exception:   # noqa: BLE001 - never the raw value; the reason only
+        import os
+        return ('Contact hidden: set WAITLIST_ENCRYPTION_KEY on dhashu-admin to see it masked'
+                if not os.environ.get('WAITLIST_ENCRYPTION_KEY') else 'Contact unreadable with the current key')
+    email = str(data.get('email') or '')
+    local, _, domain = email.partition('@')
+    masked = (local[:2] + '•••@' + domain) if domain else ''
+    words = str(data.get('name') or '').split()
+    who = (words[0][:30] + (' ' + words[-1][0] + '.' if len(words) > 1 else '')) if words else ''
+    return ' · '.join(x for x in (who, masked) if x) or 'No contact given'
 
 
 def create(conn, entry_id: str, actor: str, *, now=None) -> dict:
@@ -181,7 +190,7 @@ def mark_sent(conn, invite_id: str, actor: str) -> None:
 def listing(conn, *, now=None) -> list[dict]:
     rows = auth_sessions.sql(conn, '''SELECT i.*, e.protected_data, e.status AS entry_status FROM "WaitlistInvite" i
         JOIN "WaitlistEntry" e ON e.id = i.entry_id ORDER BY i.created_at DESC LIMIT 500''').fetchall()
-    cities = {m['id']: m.get('city', m['id']) for m in service.markets()}
+    cities = {m['id']: launch_cities.display(m.get('city', m['id'])) for m in service.markets()}
     return [{'invite_id': r['id'], 'entry_id': r['entry_id'], 'city': cities.get(r['market_id'], r['market_id']),
              'contact': masked_contact(r), 'status': status_of(r, now), 'created_at': r['created_at'],
              'expires_at': r['expires_at'], 'sent_at': r['sent_at'], 'used_at': r['used_at']} for r in rows]
@@ -190,7 +199,7 @@ def listing(conn, *, now=None) -> list[dict]:
 def waiting_entries(conn) -> list[dict]:
     rows = auth_sessions.sql(conn, '''SELECT id, market_id, status, protected_data, created_at FROM "WaitlistEntry"
         WHERE user_id IS NULL AND status IN ('waiting','invited','invitation_expired') ORDER BY created_at LIMIT 500''').fetchall()
-    cities = {m['id']: m.get('city', m['id']) for m in service.markets()}
+    cities = {m['id']: launch_cities.display(m.get('city', m['id'])) for m in service.markets()}
     return [{'entry_id': r['id'], 'city': cities.get(r['market_id'], r['market_id']), 'status': r['status'],
              'contact': masked_contact(r), 'created_at': r['created_at']} for r in rows]
 
@@ -208,7 +217,7 @@ def check(conn, code) -> dict:
     row = _live(conn, code)
     if not row:
         raise ApiError('invite_invalid', INVALID, 404)
-    city = next((m.get('city', m['id']) for m in service.markets() if m['id'] == row['market_id']), None)
+    city = next((launch_cities.display(m.get('city', m['id'])) for m in service.markets() if m['id'] == row['market_id']), None)
     return {'valid': True, 'city': city, 'expires_at': row['expires_at']}
 
 
@@ -228,7 +237,7 @@ def redeem(conn, code, user_id: str, *, now=None) -> dict:
         auth_sessions.sql(conn, '''UPDATE "WaitlistEntry" SET user_id = ?, status = 'accepted' WHERE id = ? AND user_id IS NULL''',
                           (user_id, row['entry_id']))
         _audit(conn, row['id'], 'invite:used', 'member')
-    city = next((m.get('city', m['id']) for m in service.markets() if m['id'] == row['market_id']), None)
+    city = next((launch_cities.display(m.get('city', m['id'])) for m in service.markets() if m['id'] == row['market_id']), None)
     return {'linked': True, 'city': city}
 
 

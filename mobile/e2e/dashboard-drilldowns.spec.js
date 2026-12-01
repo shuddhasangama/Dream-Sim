@@ -17,7 +17,7 @@ test('metric list, account detail, refresh and back',async({page})=>{
  await page.goto('/admin-preview');await page.getByRole('button',{name:'View Phone verified'}).click();expect(requests.some(x=>x.includes('filter=phone_verified'))).toBe(true);
  await page.getByRole('button',{name:'synthetic-user'}).click();await expect(page.getByRole('heading',{name:'User support summary'})).toBeVisible();
  await page.getByRole('button',{name:'Refresh report'}).click();await expect(page.getByRole('heading',{name:'Account',exact:true})).toBeVisible();
- await page.getByRole('button',{name:'← Back to list'}).click();await page.getByRole('button',{name:'← Back to overview'}).click();
+ await page.getByRole('button',{name:'Back to list'}).click();await page.getByRole('button',{name:'Back to overview'}).click();
  await page.screenshot({path:'../outputs/password-login/dashboard-links.png',fullPage:true});
  await page.getByRole('button',{name:'Verification & errors',exact:true}).click();await page.getByRole('button',{name:'1',exact:true}).click();
  expect(requests.some(x=>x.includes('/api/check-records?'))).toBe(true);await expect(page.getByRole('button',{name:'synthetic-user'})).toBeVisible();

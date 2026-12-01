@@ -285,6 +285,9 @@ def exit_start(conn,uid,cid,body,clock):
         # Starting IS the starter's acknowledgement; the other partner cannot block it.
         _audit(conn,cid,uid,eid,'interview',{'started':True},clock)
         _audit(conn,cid,uid,eid,'exit_started',{'reason_given':bool(reason)},clock)
+        import push_service   # push batch: "There is an update about your match." (no reason, no name)
+        other=row['partner_b_id'] if row['partner_a_id']==uid else row['partner_a_id']
+        push_service.notify(conn,other,'partner_exit',eid)
         return eid
 
 

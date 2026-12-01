@@ -228,7 +228,7 @@ export function render(ctx) {
       <span class="eyebrow">YOUR NEXT STEP</span>
       <h2 id="guru-next-title">${safe(data.headline || 'Your next step')}</h2>
       ${data.body ? `<p>${safe(data.body)}</p>` : ''}
-      ${canOpen ? `<button type="button" class="primary" id="guru-next-open">${safe(data.cta || 'Open')} <span aria-hidden="true">→</span></button>` : ''}
+      ${canOpen ? `<button type="button" class="primary" id="guru-next-open">${safe(data.cta || 'Open')} <i class="icon-slot" data-icon="forward" aria-hidden="true"></i></button>` : ''}
     </section>
     ${stage === 'matching' ? '<p class="hint guru-grows">Guru grows with your journey. Here’s what you can do now…</p>' : ''}
     <div class="guru-quick" role="group" aria-label="Quick actions">${actions.map((a) => `<button type="button" class="guru-chip" data-quick="${safe(a.id)}">${icon(a.icon)}<span>${safe(a.label)}</span></button>`).join('')}</div>
@@ -241,7 +241,7 @@ export function render(ctx) {
       ${!qa && !n?.enabled ? `<div class="p-bubble-guru"><span>${safe(data.headline || 'Your next step')} · ${safe(data.body || 'Choose a topic below.')}</span></div>` : ''}
       ${qa ? `<div class="p-bubble-user">${safe(qa.question)}</div>
         <div class="p-bubble-guru"><span>${safe(qa.answer)}</span>
-          ${qa.actionLabel ? `<button type="button" class="p-bubble-action" data-goto>${safe(qa.actionLabel)} <span aria-hidden="true">→</span></button>` : ''}
+          ${qa.actionLabel ? `<button type="button" class="p-bubble-action" data-goto>${safe(qa.actionLabel)} <i class="icon-slot" data-icon="forward" aria-hidden="true"></i></button>` : ''}
         </div>` : ''}
     </div>
     ${(data.date_context?.prompts||[]).filter(p=>['Your partner appreciated','Something to reflect on'].includes(p.title)).map(p=>`<section class="card"><h3>${safe(p.title)}</h3><p>${safe(p.body)}</p></section>`).join('')}

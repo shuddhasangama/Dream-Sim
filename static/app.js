@@ -190,3 +190,25 @@ function initReachSliders() {
 }
 
 document.addEventListener("DOMContentLoaded", initReachSliders);
+
+// signup-pay (owner, 1 Dec): a REACH zero-reason fix opens THAT filter, highlighted. The filter may
+// sit inside the closed "More filters" fold, so the fold is opened first.
+(function () {
+  function showFilter() {
+    var id = decodeURIComponent((location.hash || '').slice(1));
+    if (!/^filter-[a-z_]+$/.test(id) && id !== 'filters') return;
+    var el = document.getElementById(id);
+    if (!el) return;
+    var fold = el.closest('details');
+    if (fold) fold.open = true;
+    document.querySelectorAll('.filter.is-highlighted').forEach(function (f) { f.classList.remove('is-highlighted'); });
+    if (id !== 'filters') el.classList.add('is-highlighted');
+    if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '-1');
+    el.scrollIntoView({block: 'center'});
+    el.focus({preventScroll: true});
+  }
+  window.addEventListener('hashchange', showFilter);
+  document.addEventListener('DOMContentLoaded', showFilter);
+  if (document.readyState !== 'loading') showFilter();
+})();
+

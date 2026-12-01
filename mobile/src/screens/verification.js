@@ -12,10 +12,24 @@ export async function retrieveOnReturn(session, identity) {
   await session.post(`/api/v1/verification/digilocker/sessions/${encodeURIComponent(s.id)}/complete`, {consent_completed: true});
   return true;
 }
+// signup-pay (owner, 1 Dec): ONE request for the whole screen (GET /api/v1/verification/summary,
+// about 20 ms p95 on the server) instead of 7 mobile round trips. An older server without it
+// answers 404 and the screen uses the per-part requests below, exactly as before.
+const AVATAR_DOWN={enabled:false,state:'unavailable',message:'Avatar status unavailable. Check for updates to try again.'};
+const PAYMENT_DOWN={required:true,enabled:false,can_begin:false,state:'unavailable'};
+export function fromSummary(s){
+  const part=(key,fallback)=>{const v=s?.[key];if(v===undefined&&fallback!==undefined)return fallback;if(v&&v.error){if(fallback===undefined){const e=new Error(v.error.message||'Not available right now.');e.code=v.error.code;throw e;}return fallback;}return v;};
+  return shape(part('checks'),part('digilocker',{enabled:false}),part('plan',{assigned:false}),part('liveness',{enabled:false}),part('face',null),part('avatar',AVATAR_DOWN),part('payment',PAYMENT_DOWN));
+}
+function shape(checks,identity,plan,liveness,face,avatar,payment){
+  return {...checks,digilocker:identity,plan,liveness,face,payment,avatar:avatar?{...avatar,...(avatar.verified_selfie_preview&&avatar.can_capture?{_stagedSelfie:avatar.verified_selfie_preview}:{}),face}:null};
+}
 export async function load(session, params) {
   if (params?.digilockerReturn) { try { await retrieveOnReturn(session, await digilocker.load(session)); } catch (e) { if (e?.status === 401) throw e; } }
+  try { return fromSummary(await session.get('/api/v1/verification/summary')); }
+  catch (e) { if (e?.status !== 404) throw e; }
   const [checks,identity,plan,liveness,face,avatar,payment]=await Promise.all([session.get('/api/v1/verification'),digilocker.load(session),session.get('/api/v1/verification/plan'),session.get('/api/v1/verification/liveness'),faceMatch.load(session),session.get('/api/v1/profile/avatar').catch(error=>{if(error?.status===401)throw error;return {enabled:false,state:'unavailable',message:'Avatar status unavailable. Check for updates to try again.'};}),session.get('/api/v1/verification/payment').catch(error=>{if(error?.status===401)throw error;return {required:true,enabled:false,can_begin:false,state:'unavailable'};})]);
-  return {...checks,digilocker:identity,plan,liveness,face,payment,avatar:avatar?{...avatar,...(avatar.verified_selfie_preview&&avatar.can_capture?{_stagedSelfie:avatar.verified_selfie_preview}:{}),face}:null};
+  return shape(checks,identity,plan,liveness,face,avatar,payment);
 }
 const FACE_WORK=['queued_create','creating','queued_get','retrieving'];
 const DOCUMENT_WORK=['creating','retrieving'];
@@ -24,7 +38,8 @@ export function processing(data){return (DOCUMENT_WORK.includes(data?.digilocker
 export function canAutoRefresh(data){return !data?.avatar?._stagedSelfie&&!data?._verificationEditing;}
 // payments-verify B1/B2: ONE set of status labels everywhere (stepper and every check row),
 // plain member sentences, no developer text and one numbering (the stepper's).
-export const STATUS={done:['good','Done ✓'],progress:['waiting','In progress ⏳'],attention:['attention','Needs attention ⚠'],locked:['locked','Locked 🔒'],todo:['waiting','To do']};
+export const STATUS={done:['good','Done','check'],progress:['waiting','In progress','progress'],attention:['attention','Needs attention','warning'],locked:['locked','Locked','lock'],todo:['waiting','To do','todo']};
+const ICON_SLOT=name=>`<i class="icon-slot" data-icon="${name}" aria-hidden="true"></i>`;
 const CHECK_STATUS={verified:'done',reviewed_satisfied:'done',waived:'done',
   queued:'progress',processing:'progress',pending:'progress',result_available:'progress',history_available:'progress',record_available:'progress',
   partially_verified:'progress',outcome_unknown:'progress',unavailable:'progress',
@@ -47,7 +62,14 @@ export const PLAIN={
   not_confirmed:'This check could not be confirmed. Contact support so we can help.',
   reviewed_not_satisfied:'Our team needs to talk to you about this check. Contact support.',
 };
-const badge=(status,safe,running=false)=>{const [tone,label]=STATUS[status]||STATUS.todo;return `<span class="bgv-badge ${tone}">${running?'<span class="bgv-progress-dot" aria-hidden="true"></span>':''}${safe(label)}</span>`;};
+const badge=(status,safe,running=false)=>{const [tone,label,glyph]=STATUS[status]||STATUS.todo;return `<span class="bgv-badge ${tone}">${running?'<span class="bgv-progress-dot" aria-hidden="true"></span>':''}${ICON_SLOT(glyph)}${safe(label)}</span>`;};
+// signup-pay (owner, 1 Dec): DigiLocker returned Aadhaar but the member's DigiLocker has no PAN
+// document. One clear screen, one action. Try again reads the same consent session again, so it
+// never uses one of the 5 daily DigiLocker tries.
+export const PAN_MISSING=`<section class="card pan-missing" id="digilocker-pan-missing" aria-labelledby="pan-missing-title"><h2 id="pan-missing-title">Add your PAN in DigiLocker</h2>
+  <p role="status">Your PAN isn't in DigiLocker yet. Open DigiLocker → search 'PAN Verification Record' → get it, then try again.</p>
+  <button type="button" class="primary" id="digilocker-pan-retry">Try again</button>
+  <p class="hint">Trying again does not use one of your 5 daily DigiLocker tries.</p></section>`;
 export function render({data,safe,busy=false}) {
   if(!data)return '<section class="card">Loading verification…</section>';
   const s=data.digilocker?.session, identity=s?.identity, bundle=data.bundle||{};
@@ -75,18 +97,18 @@ export function render({data,safe,busy=false}) {
   const panText=bundle.pan_state==='received'?'PAN received':bundle.pan_state==='pending'?PLAIN.pan_pending:'PAN is needed for the employment check';
   return `<div class="bgv-compact"><header><span class="bgv-label">STAGE 1 · BEFORE YOU MEET</span><h1>Your verification</h1><p>Complete the next available step. Background checks continue while you create your avatar.</p></header>
     ${sequence(data,safe)}
-    ${pay}
-    ${identity?`<section class="card bgv-document-complete"><h2>DigiLocker ${badge('done',safe)}</h2><p class="hint">Aadhaar shared · ${safe(panText)}</p></section>`:data.payment?.required&&!data.payment.can_begin?'<p class="hint">Complete the verification payment to connect DigiLocker.</p>':digilocker.render(data.digilocker,safe,true)}
-    <details class="card verification-fold" id="verification-face" ${(data._verificationFolds?.includes('verification-face')||identity&&!faceReady)?'open':''}><summary>Live face verification ${badge(faceStatus,safe,FACE_WORK.includes(data.face?.state))}</summary>
+    <div data-step-card="payment">${pay}</div>
+    <div data-step-card="digilocker">${identity?`<section class="card bgv-document-complete"><h2>DigiLocker ${badge('done',safe)}</h2><p class="hint">Aadhaar shared · ${safe(panText)}</p></section>${bundle.pan_retry_available?PAN_MISSING:''}`:data.payment?.required&&!data.payment.can_begin?'<p class="hint">Complete the verification payment to connect DigiLocker.</p>':digilocker.render(data.digilocker,safe,true)}</div>
+    <details class="card verification-fold" id="verification-face" data-step-card="face" ${(data._verificationFolds?.includes('verification-face')||identity&&!faceReady)?'open':''}><summary>Live face verification ${badge(faceStatus,safe,FACE_WORK.includes(data.face?.state))}</summary>
       ${identity?faceMatch.render(data.face,safe,true):'<p class="hint">Complete DigiLocker identity sharing first.</p>'}
       ${['not_matched','unknown','outcome_unknown','unavailable','expired'].includes(data.face?.state)&&!data.face?.can_retry?`<p class="hint">${data.face?.state==='not_matched'?'This does not mean your identity failed.':PLAIN.outcome_unknown} If you need help, write to <a href="mailto:hello@dhashu.com">hello@dhashu.com</a> and we will help you finish.</p>`:''}
     </details>
-    <details class="card verification-fold" id="verification-avatar" ${(data._verificationFolds?.includes('verification-avatar')||(!data._verificationFolds&&faceReady&&['not_started','draft'].includes(data.avatar?.state)))?'open':''}><summary>Your avatar ${badge(data.avatar?.state==='accepted'?'done':['queued','submitting','ready'].includes(data.avatar?.state)?'progress':faceReady?'todo':'locked',safe,['queued','submitting'].includes(data.avatar?.state))}</summary>
+    <details class="card verification-fold" id="verification-avatar" data-step-card="avatar" ${(data._verificationFolds?.includes('verification-avatar')||(!data._verificationFolds&&faceReady&&['not_started','draft'].includes(data.avatar?.state)))?'open':''}><summary>Your avatar ${badge(data.avatar?.state==='accepted'?'done':['queued','submitting','ready'].includes(data.avatar?.state)?'progress':faceReady?'todo':'locked',safe,['queued','submitting'].includes(data.avatar?.state))}</summary>
       <div id="verification-avatar-body">${!faceReady&&!['queued','submitting','ready','accepted'].includes(data.avatar?.state)?'<p>Complete live face verification first. Then review your verified selfie and consent to avatar generation.</p>':data.avatar?avatarScreen.render({data:data.avatar,safe,busy,embedded:true}):'<p>Avatar status unavailable.</p>'}</div>
     </details>
     ${!['queued','submitting','ready','accepted'].includes(data.avatar?.state)?'<p class="hint">After live face verification, your verified selfie is ready for two avatar choices. Confirm avatar consent and start generation while employment, court and FIR checks continue.</p>':''}
     <p class="bgv-live-status" role="status">${data._statusError?safe(data._statusError):processing(data)?'<span class="bgv-progress-dot" aria-hidden="true"></span> Checks are running in the background. Status updates automatically.':'Follow each check below.'}</p>
-    <section class="card bgv-checklist" aria-label="Verification checklist" aria-live="polite"><h2>Background checks</h2><p class="hint">These run automatically after identity sharing and consent. An earlier employment record does not confirm where you work now.</p>
+    <section class="card bgv-checklist" data-step-card="checks" aria-label="Verification checklist" aria-live="polite"><h2>Background checks</h2><p class="hint">These run automatically after identity sharing and consent. An earlier employment record does not confirm where you work now.</p>
       ${row('Name',identity?dated('Received securely · revealed to matches later',s?.field_verifications?.name):'From DigiLocker',identity?'done':'todo')}
       ${row('Age',identity?dated(`${identity.age} · Verified from Aadhaar${ageMismatch?` (profile says ${bundle.declared_age})`:''}`,s?.field_verifications?.dob):'From Aadhaar',ageMismatch?'attention':identity?'done':'todo',false,ageMismatch?'Your profile age is different. Our team will check it with you.':'')}
       ${row('Document address',identity?dated('Received from Aadhaar',s?.field_verifications?.document_address):'From Aadhaar',identity?'done':'todo')}
@@ -114,7 +136,25 @@ export function bind(root,ctx) {
     patch({...next,...(next.avatar?.can_capture&&ctx.data?.avatar?._stagedSelfie?{avatar:{...next.avatar,_stagedSelfie:ctx.data.avatar._stagedSelfie,_avatarConsent:ctx.data.avatar._avatarConsent}}:{}),_verificationFolds:folds});
   };
   verificationPayment.bind(root,{session,run},ctx.data?.payment,refresh);
-  payCard.bind(root,{open:()=>ctx.navigateTo('pay',{product:'verification',returnTo:'verify'}),openPolicy:()=>ctx.payments?.openPolicy?.()});
+  // signup-pay: both actions run through run(), so a failure shows the catalogue error (never
+  // nothing), and a missing helper fails loudly here (tests/signupCtx.test.js checks every ctx).
+  const need=name=>{if(!ctx[name])throw new Error('This action is not available here. Go back and try again.');return ctx[name];};
+  // navigateTo runs its own action (it refuses while another runs), so it is not wrapped in run();
+  // a throw or rejection is shown through run() instead.
+  const shown=e=>run(async()=>{throw e;});
+  payCard.bind(root,{open:()=>{try{Promise.resolve(need('navigateTo')('pay',{product:'verification',returnTo:'verify'})).catch(shown);}catch(e){shown(e);}},
+    openPolicy:()=>run(async()=>{await need('payments').openPolicy();}),openLink:url=>run(async()=>{await need('payments').openLink(url);})});
+  // owner request: tap a stepper step to scroll to and open its card; a locked step says why.
+  root.querySelectorAll?.('[data-step-go]').forEach(b=>b.addEventListener('click',()=>{
+    const key=b.dataset.stepGo, step=steps(ctx.data||{}).find(x=>x.key===key), note=root.querySelector('#verify-step-note');
+    if(step?.status==='locked'){if(note)note.textContent=`${step.name} is locked. ${step.text}`;return;}
+    const target=root.querySelector(`[data-step-card="${key}"]`);
+    if(!target||!target.textContent.trim()){if(note)note.textContent=`${step?.name||'This step'}: ${step?.text||''}`;return;}
+    if(note)note.textContent='';
+    if(target.tagName==='DETAILS')target.open=true;
+    target.scrollIntoView?.({behavior:'smooth',block:'start'});
+    target.setAttribute('tabindex','-1');target.focus?.({preventScroll:true});
+  }));
   root.querySelectorAll?.('.verification-fold').forEach(section=>section.addEventListener('toggle',()=>{ctx.data._verificationFolds=[...root.querySelectorAll('.verification-fold[open]')].map(e=>e.id);}));
   const avatarRoot=root.querySelector('#verification-avatar-body');
   if(avatarRoot&&ctx.data?.avatar)avatarScreen.bind(avatarRoot,{session,run,embedded:true,data:ctx.data.avatar,patch:avatar=>{
@@ -123,6 +163,7 @@ export function bind(root,ctx) {
   faceMatch.bind(root,{session,run},ctx.data?.face,refresh);
   digilocker.bind(root,{session,run,data:ctx.data?.digilocker,patch:async()=>refresh()});
   root.querySelector('#bgv-refresh')?.addEventListener('click',()=>run(refresh));
+  root.querySelector('#digilocker-pan-retry')?.addEventListener('click',()=>run(async()=>{await session.post('/api/v1/verification/digilocker/pan-retry',{});await refresh();}));
   root.querySelectorAll?.('[data-bgv-poll]').forEach(button=>button.addEventListener('click',()=>run(async()=>{await session.post(`/api/v1/verification/${button.dataset.bgvPoll}/check-again`,{});await refresh();})));
   root.querySelectorAll?.('form input,form select,form textarea').forEach(input=>input.addEventListener('input',()=>{ctx.data._verificationEditing=true;}));
   const form=root.querySelector('#bgv-bundle-form');
@@ -167,6 +208,7 @@ export function sequence(data,safe){
   <div class="verify-progress" role="progressbar" aria-valuemin="0" aria-valuemax="${list.length}" aria-valuenow="${done}" aria-label="Verification progress"><span style="width:${Math.round(done*100/list.length)}%"></span></div>
   <p class="hint">${done} of ${list.length} steps done</p>
   ${next?`<p role="status" class="verify-next"><strong>Next:</strong> ${safe(next.text)}</p>`:'<p role="status" class="verify-next">Every step is done. Our team gives final approval next.</p>'}
-  <ol class="verify-steps">${list.map((x,i)=>{const [tone,label]=STATUS[x.status];return `<li class="verify-step is-${x.status}" data-step="${x.key}"><span class="verify-step-num" aria-hidden="true">${x.status==='done'?'✓':i+1}</span><div><p class="verify-step-name">${safe(x.name)} <span class="bgv-badge ${tone}">${safe(label)}</span></p><p class="verify-step-text">${safe(x.text)}</p></div></li>`;}).join('')}</ol>
+  <ol class="verify-steps">${list.map((x,i)=>{const [tone,label,glyph]=STATUS[x.status];return `<li class="verify-step is-${x.status}" data-step="${x.key}"><button type="button" class="verify-step-btn" data-step-go="${x.key}" ${x===next?'aria-current="step"':''} ${x.status==='locked'?'aria-disabled="true"':''}><span class="verify-step-num" aria-hidden="true">${x.status==='done'?ICON_SLOT('check'):i+1}</span><span class="verify-step-body"><span class="verify-step-name">${safe(x.name)} <span class="bgv-badge ${tone}">${ICON_SLOT(glyph)}${safe(label)}</span></span><span class="verify-step-text">${safe(x.text)}</span></span></button></li>`;}).join('')}</ol>
+  <p class="hint" id="verify-step-note" role="status" aria-live="polite"></p>
  </section>`;
 }

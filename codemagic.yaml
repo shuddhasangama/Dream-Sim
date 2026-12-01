@@ -18,6 +18,16 @@ workflows:
         script: cd "$CM_BUILD_DIR/mobile" && npm ci
       - name: Run mobile tests
         script: cd "$CM_BUILD_DIR/mobile" && npm test
+      - name: Firebase config for push (from a secure variable; never in git)
+        script: |
+          # push batch: GOOGLE_SERVICES_JSON = base64 of google-services.json (docs/PUSH.md).
+          # Without it the build still succeeds, with push unavailable on that build.
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            echo "$GOOGLE_SERVICES_JSON" | base64 --decode > "$CM_BUILD_DIR/mobile/android/app/google-services.json"
+            echo "google-services.json written"
+          else
+            echo "GOOGLE_SERVICES_JSON not set: building without push"
+          fi
       - name: Build and sync Android
         script: |
           set -e
@@ -57,6 +67,16 @@ workflows:
         script: cd "$CM_BUILD_DIR/mobile" && npm ci
       - name: Run mobile tests
         script: cd "$CM_BUILD_DIR/mobile" && npm test
+      - name: Firebase config for push (from a secure variable; never in git)
+        script: |
+          # push batch: GOOGLE_SERVICES_JSON = base64 of google-services.json (docs/PUSH.md).
+          # Without it the build still succeeds, with push unavailable on that build.
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            echo "$GOOGLE_SERVICES_JSON" | base64 --decode > "$CM_BUILD_DIR/mobile/android/app/google-services.json"
+            echo "google-services.json written"
+          else
+            echo "GOOGLE_SERVICES_JSON not set: building without push"
+          fi
       - name: Build and sync Android
         script: |
           set -e

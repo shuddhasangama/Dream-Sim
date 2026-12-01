@@ -26,7 +26,9 @@ class DigiLockerSignupTests(unittest.TestCase):
         self.conn.execute("ALTER TABLE User ADD COLUMN stats_json TEXT NOT NULL DEFAULT '{}'")
         schema=Path('schema.sql').read_text(encoding='utf-8')
         self.conn.executescript(schema[schema.index('CREATE TABLE IF NOT EXISTS "DigiLockerSession"'):])
-        self.body={'request_id':str(uuid.uuid4()),'consent':True,'consent_version':service.VERSION}
+        # signup-pay (owner, 1 Dec; behaviour deliberately changed): a NEW DigiLocker session is
+        # always consent v3 (Aadhaar + PAN + Aadhaar photo); v2 now only describes old sessions.
+        self.body={'request_id':str(uuid.uuid4()),'consent':True,'consent_version':service.BUNDLE_VERSION}
     def tearDown(self):
         self.conn.close(); self.env.stop()
     def provider(self,body,status=200):

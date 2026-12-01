@@ -43,11 +43,11 @@
   <div class="micro" style="margin-top:6px;">Declining or ignoring a request costs nothing — it is never shown to {{ partner.name }} as a rejection.</div>
   <div class="action-row">
     {% if share_ceremony.both_complete %}
-    <a class="btn-primary" href="{{ url_for('escalations_view') }}">Exchange contact →</a>
+    <a class="btn-primary" href="{{ url_for('escalations_view') }}">Exchange contact {{ icon('forward') }}</a>
     {% elif share_ceremony.mine_complete %}
     <a class="btn-secondary" href="{{ url_for('escalations_view') }}">See where this stands</a>
     {% else %}
-    <a class="btn-primary" href="{{ share_ceremony.url }}">Read and sign →</a>
+    <a class="btn-primary" href="{{ share_ceremony.url }}">Read and sign {{ icon('forward') }}</a>
     {% endif %}
   </div>
 </div>
@@ -60,7 +60,7 @@
     you sees an answer until you have both given yours.
   </div>
   <div class="action-row">
-    <a class="btn-secondary" href="{{ url_for('next_level_view') }}">Open it with Guru →</a>
+    <a class="btn-secondary" href="{{ url_for('next_level_view') }}">Open it with Guru {{ icon('forward') }}</a>
   </div>
   {% else %}
   <div class="hint">Opens once a date's feedback is fully in from both of you.</div>

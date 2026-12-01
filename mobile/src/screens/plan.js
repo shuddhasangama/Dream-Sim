@@ -25,7 +25,7 @@ export function render(ctx) {
       <div class="stat-row"><span>You signed</span><strong>${data.my_signed ? 'Yes' : 'Not yet'}</strong></div>
       <div class="stat-row"><span>Your match signed</span><strong>${data.partner_signed ? 'Yes' : 'Not yet'}</strong></div>
       ${data.face_simulation_available ? `<p class="hint">Face verification runs as a beta simulation — never a live biometric check.</p>` : ''}
-      <button id="to-ceremony" class="primary" type="button">${data.my_signed ? 'Review signed playbook' : 'Read and sign'} <span aria-hidden="true">→</span></button>
+      <button id="to-ceremony" class="primary" type="button">${data.my_signed ? 'Review signed playbook' : 'Read and sign'} <i class="icon-slot" data-icon="forward" aria-hidden="true"></i></button>
     </section>`;
 }
 

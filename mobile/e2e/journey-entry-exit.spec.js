@@ -112,7 +112,7 @@ for (const width of WIDTHS) {
       await page.goto('/');
       await signInMember(page);
       await page.locator('#profile-settings').click();
-      await page.getByRole('button', {name: 'All settings ›'}).click();
+      await page.getByRole('button', {name: 'All settings'}).click();
       await expect(page.getByRole('heading', {name: 'Settings', level: 1})).toBeVisible();
       for (const h of ['Account', 'Security', 'Privacy', 'Notifications', 'Help', 'About', 'Delete account']) {
         await expect(page.getByRole('heading', {name: h, level: 2, exact: true})).toBeVisible();
@@ -203,7 +203,7 @@ for (const width of WIDTHS) {
       await page.goto('/');
       await signInMember(page);
       await page.locator('#profile-settings').click();
-      await page.getByRole('button', {name: 'All settings ›'}).click();
+      await page.getByRole('button', {name: 'All settings'}).click();
       await page.locator('#settings-delete').click();
       await expect(sheet(page)).toContainText('30 days');
       await sheet(page).getByRole('button', {name: 'Continue'}).click();
@@ -237,7 +237,7 @@ for (const [name, viewport] of [['large-text', {width: 246, height: 640}], ['lan
       for (const t of await tabbar(page).getByRole('button').all()) expect((await t.boundingBox()).height).toBeGreaterThanOrEqual(44);
     }
     await page.locator('#profile-settings').click();
-    await page.getByRole('button', {name: 'All settings ›'}).click();
+    await page.getByRole('button', {name: 'All settings'}).click();
     await fits(page);
     await page.screenshot({path: `${SHOTS}70-${name}-settings.png`, fullPage: true});
     await ctx.close();

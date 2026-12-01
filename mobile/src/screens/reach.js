@@ -140,15 +140,17 @@ function chip(u, safe) {
 // (every mutation re-renders the whole app; this is purely a client-side
 // selection, never server state).
 let sheetKey = null;
+let sheetFocus = null;   // signup-pay: the filter a zero-reason fix opened, shown highlighted
 
 function renderSheet(key, units, safe) {
   const unit = units.find((u) => u.chipKey === key);
   if (!unit) return '';
   const body = unit.kind === 'slider' ? sliderSheetBody(unit.raw) : pairedSheetBody(unit.raw, safe);
   return `<div class="p-chip-sheet-backdrop" data-close-sheet></div>
-    <div class="p-chip-sheet" role="dialog" aria-label="Adjust ${safe(unit.label)}">
+    <div class="p-chip-sheet${sheetFocus ? ' is-highlighted' : ''}" role="dialog" aria-label="Adjust your ${safe(unit.label.toLowerCase())} filter" ${sheetFocus ? `data-highlight-filter="${safe(sheetFocus)}" tabindex="-1"` : ''}>
       <div class="p-sheet-handle" aria-hidden="true"></div>
-      <div class="p-detail-title" style="margin-bottom:10px;">${safe(unit.label)}</div>
+      <div class="p-detail-title" style="margin-bottom:10px;">Your ${safe(unit.label.toLowerCase())} filter</div>
+      ${sheetFocus ? '<p class="hint zero-focus-note" role="status">This is the filter that stops your matches. Set it to Any or widen it.</p>' : ''}
       ${body}
       <button type="button" class="secondary" data-close-sheet style="margin-top:14px;">Done</button>
     </div>`;
@@ -214,8 +216,9 @@ export function bind(root, ctx) {
     patch(await session.post('/api/v1/reach/ignore', { filter: unit.chipKey, ignore: unit.active }));
   })));
 
-  root.querySelectorAll('[data-open-sheet]').forEach((btn) => btn.addEventListener('click', () => run(async () => { sheetKey = btn.dataset.openSheet; })));
-  root.querySelectorAll('[data-close-sheet]').forEach((el) => el.addEventListener('click', () => run(async () => { sheetKey = null; })));
+  root.querySelectorAll('[data-open-sheet]').forEach((btn) => btn.addEventListener('click', () => run(async () => { sheetKey = btn.dataset.openSheet; sheetFocus = null; })));
+  root.querySelectorAll('[data-close-sheet]').forEach((el) => el.addEventListener('click', () => run(async () => { sheetKey = null; sheetFocus = null; })));
+  root.querySelector('.p-chip-sheet[data-highlight-filter]')?.focus?.({preventScroll: true});
 
   // Inside the sheet: the same ignore/paired/slider wiring the old
   // accordion rows used, just scoped to whichever sheet is open.
@@ -251,6 +254,7 @@ export function bind(root, ctx) {
       const filter = btn.dataset.zeroFilter;
       const unit = filter ? chipUnits(data).find((u) => u.chipKey.split('|').includes(filter)) : null;
       sheetKey = unit ? unit.chipKey : (chipUnits(data)[0]?.chipKey || null);
+      sheetFocus = unit ? filter : null;
     });
   }));
   root.querySelector('#inline-stats-form')?.addEventListener('submit', (e) => {

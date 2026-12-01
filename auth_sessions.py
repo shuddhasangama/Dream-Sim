@@ -42,7 +42,17 @@ def valid_token(token):
     return isinstance(token, str) and 32 <= len(token) <= 128 and token.isascii()
 
 
+_WRITE_TARGET = __import__('re').compile(r'^\s*(?:UPDATE|INSERT\s+INTO|DELETE\s+FROM)\s+"?(\w+)"?', __import__('re').IGNORECASE)
+
+
 def sql(conn, statement, values=()):
+    # signup-pay: a raw write to a table REACH counts from (Stats, preferences, verification
+    # status...) clears the REACH cache too, exactly like db.insert_row does, so REACH never
+    # shows counts or zero reasons from old data.
+    target = _WRITE_TARGET.match(statement)
+    if target:
+        import reach_cache
+        reach_cache.table_written(target.group(1))
     return conn.execute(statement.replace('?', db._placeholder(conn)), values)
 
 
@@ -63,6 +73,9 @@ def transaction(conn):
         except BaseException:
             conn.rollback()
             raise
+
+
+MAX_APP_SESSIONS = 5   # full-journey: live app sessions per member (oldest retired first)
 
 
 def issue(conn, user_id, kind='mobile'):
@@ -104,6 +117,18 @@ def issue_in_transaction(conn, user_id, kind='mobile', tester=False, harness=Fal
         known = sql(conn, 'SELECT device_hash FROM "AuthSession" WHERE user_id = ? AND device_hash IS NOT NULL', (user_id,)).fetchall()
         if known and device not in {r['device_hash'] for r in known}:
             record_security_event(conn, user_id, 'new_device_sign_in')
+    if kind == 'mobile' and not harness and not tester:
+        # full-journey (admin fix 5): the same install signing in again replaces its older sessions,
+        # and a member keeps at most MAX_APP_SESSIONS live app sessions (reinstalls get a new install
+        # id, so their old sessions are retired oldest-first). Revoked, never deleted (audit trail).
+        if device:
+            sql(conn, '''UPDATE "AuthSession" SET revoked_at = ? WHERE user_id = ? AND kind = 'mobile'
+                         AND device_hash = ? AND revoked_at IS NULL''', (timestamp, user_id, device))
+        live = sql(conn, '''SELECT id FROM "AuthSession" WHERE user_id = ? AND kind = 'mobile' AND revoked_at IS NULL
+                            AND expires_at > ? AND id NOT LIKE ? AND id NOT LIKE ? ORDER BY created_at DESC''',
+                   (user_id, timestamp, 'tester_%', 'harness_%')).fetchall()   # patterns as values: '%' is a placeholder marker on PostgreSQL
+        for old in live[MAX_APP_SESSIONS - 1:]:
+            sql(conn, 'UPDATE "AuthSession" SET revoked_at = ? WHERE id = ?', (timestamp, old['id']))
     sql(conn, '''INSERT INTO "AuthSession"
         (id, user_id, access_hash, kind, created_at, access_expires_at, expires_at, device_hash)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?)''',

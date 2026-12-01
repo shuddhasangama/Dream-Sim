@@ -104,7 +104,7 @@ test('in the app: Settings, a saved notification choice, a problem report, sign 
   await page.goto('/');
   await expect(page.locator('.p-tabbar')).toBeVisible();
   await page.locator('#profile-settings').click();
-  await page.getByRole('button', {name: 'All settings ›'}).click();
+  await page.getByRole('button', {name: 'All settings'}).click();
   await expect(page.getByRole('heading', {name: 'Settings', level: 1})).toBeVisible();
   const news = page.locator('#settings-notifications input[name=notify_news]');
   await news.check();

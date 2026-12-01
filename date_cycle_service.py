@@ -185,6 +185,8 @@ def cancel(conn,uid,pid,clock,epoch):
                 planning.save(conn,'DateCharge',{'id':pid,'dateplan_id':pid,'user_id':uid,
                     'amount_inr':terms['fee_inr'],'status':'pending','created_at':str(clock)})
         finish(conn,pair,plan,'cancelled',uid,clock)
+        import push_service   # push batch: the other member hears "A date was cancelled." (no names)
+        push_service.notify(conn,pair['user_b'] if pair['user_a']==uid else pair['user_a'],'date_cancelled',pid)
 
 
 def no_show(conn,uid,pid,clock,epoch):

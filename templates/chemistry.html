@@ -31,8 +31,9 @@
     </div>
     <div class="activity-table">
       {% for activity in activities %}
-      <div class="activity-row">
-        {% set picked = remembered.fields.get('act__' + activity, chosen.get(activity)) if remembered.fields else chosen.get(activity) %}
+      {% set picked = remembered.fields.get('act__' + activity, chosen.get(activity)) if remembered.fields else chosen.get(activity) %}
+      <div class="activity-row{% if picked %} is-chosen{% endif %}">
+        <span class="activity-mark{% if picked %} is-on{% endif %}" role="img" aria-label="{{ 'Chosen' if picked else 'Not chosen' }}">{% if picked %}{{ icon('check', size=14) }}{% endif %}</span>
         <span class="activity-name">{{ activity }} <span class="activity-answer">· {{ bucket_labels.get(picked, 'Choose your answer') }}</span></span>
         <span class="activity-buckets">
           {% for bucket_id, glyph, label in buckets %}
@@ -47,8 +48,9 @@
       </div>
       {% endfor %}
       {% for activity in custom_activities %}
-      <div class="activity-row activity-custom">
-        {% set picked = remembered.fields.get('act__' + activity, chosen.get(activity)) if remembered.fields else chosen.get(activity) %}
+      {% set picked = remembered.fields.get('act__' + activity, chosen.get(activity)) if remembered.fields else chosen.get(activity) %}
+      <div class="activity-row activity-custom{% if picked %} is-chosen{% endif %}">
+        <span class="activity-mark{% if picked %} is-on{% endif %}" role="img" aria-label="{{ 'Chosen' if picked else 'Not chosen' }}">{% if picked %}{{ icon('check', size=14) }}{% endif %}</span>
         <span class="activity-name">{{ activity }} <span class="hint">(your own)</span> <span class="activity-answer">· {{ bucket_labels.get(picked, 'Choose your answer') }}</span></span>
         <span class="activity-buckets">
           {% for bucket_id, glyph, label in buckets %}
@@ -86,4 +88,5 @@
     first date.
   </div>
 </div>
+<script src="{{ url_for('static', filename='chemistry.js') }}"></script>
 {% endblock %}

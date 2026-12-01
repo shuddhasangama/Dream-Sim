@@ -80,7 +80,7 @@
     <span>Greeting</span>
     <span>
       {% if my_boundary %}{{ my_boundary|replace('-', ' ') }}
-      {% else %}<a href="{{ url_for('boundaries_view') }}">not set yet →</a>{% endif %}
+      {% else %}<a href="{{ url_for('boundaries_view') }}">not set yet {{ icon('forward') }}</a>{% endif %}
     </span>
   </div>
   <form method="post" action="{{ url_for('plan_selections') }}">
@@ -126,7 +126,7 @@
 <div class="card">
   <div class="section-label">Before the evening</div>
   <div class="hint">Say how you would like to be greeted. It goes into the agreement, so neither of you has to guess at the door.</div>
-  <a class="btn-secondary" style="margin-top:10px;" href="{{ url_for('boundaries_view') }}">Set your boundary →</a>
+  <a class="btn-secondary" style="margin-top:10px;" href="{{ url_for('boundaries_view') }}">Set your boundary {{ icon('forward') }}</a>
 </div>
 {% endif %}
 
