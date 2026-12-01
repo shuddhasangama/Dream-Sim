@@ -562,6 +562,20 @@ LEVER_STAT = {
     "weight_kg": "weight_kg",
     "waist_in": "waist_in",
     "religion": "religion",
+    # bug-age (Dec): nationality and education follow the member's own Stats too. Before, a
+    # self-registered member whose saved filters lacked them was told to "add" a value they
+    # had already given.
+    "nationality": "nationality",
+    "education": "education",
+}
+
+# bug-age: a lever that is not a range around the member's own value opens at its WIDEST tier
+# when its stat exists, so opening it never silently excludes anyone ("a filter cannot quietly
+# exclude people"). The member narrows it themselves. (New sign-ups still start from
+# onboarding.default_preferences.)
+OPEN_ON_STAT = {
+    "nationality": NATIONALITY_OPTIONS[-1],
+    "education": EDUCATION_OPTIONS[-1],
 }
 
 
@@ -601,6 +615,8 @@ def unlock_levers_for(preferences: dict[str, Any],
         if lever in _UNLOCK_SPREAD and isinstance(value, (int, float)):
             spread = _UNLOCK_SPREAD[lever]
             adjustable[lever] = [int(value) - spread, int(value) + spread]
+        elif lever in OPEN_ON_STAT:
+            adjustable[lever] = list(OPEN_ON_STAT[lever])
         elif lever == "religion":
             # Not a range. Opens on the person's own answer, which is the
             # narrowest honest starting point — and a sensitive lever, so

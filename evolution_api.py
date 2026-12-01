@@ -12,7 +12,7 @@ import json
 import async_rehearsal
 import after_date_service
 import evolution_service as service
-from api_contract import ApiError, json_object, allowlist
+from api_contract import ApiError, json_object
 
 
 

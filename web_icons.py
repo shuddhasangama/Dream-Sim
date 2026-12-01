@@ -28,6 +28,19 @@ PATHS = {
     'chevron': '<path d="M9.5 6l6 6-6 6"/>',
     'external': '<path d="M10 5H6.5A1.5 1.5 0 0 0 5 6.5v11A1.5 1.5 0 0 0 6.5 19h11a1.5 1.5 0 0 0 1.5-1.5V14"/><path d="M13.5 5H19v5.5"/><path d="M19 5l-8 8"/>',
     'close': '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
+    'home': '<path class="f" d="M3 11l9-8 9 8v9h-5v-6h-8v6H3z"/>',
+    'reach': '<circle class="f" cx="12" cy="12" r="9"/><path class="cut" d="m16 8-2 6-6 2 2-6z"/>',
+    'vision': '<circle class="f" cx="12" cy="12" r="8"/><circle class="cut" cx="12" cy="12" r="3"/>',
+    'stats': '<path d="M5 19V11M12 19V5M19 19v-6"/>',
+    'heart': '<path class="f" d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>',
+    'edit': '<path class="f" d="M4 20h4l10-10-4-4L4 16z"/>',
+    'phone': '<path class="f" d="M7 4h4l1 5-2.5 1.5a11 11 0 0 0 4 4L15 12l5 1v4a2 2 0 0 1-2 2A15 15 0 0 1 5 6a2 2 0 0 1 2-2z"/>',
+    'together': '<path class="f" d="M4 6h10v7H8l-4 3z"/><path d="M14 9h6v7l-3-2h-5v-2"/>',
+    'trash': '<path d="M5 7h14M10 7V5h4v2"/><path class="f" d="M7 7l1 13h8l1-13"/>',
+    'eye': '<path class="f" d="M2.8 12s3.4-6 9.2-6 9.2 6 9.2 6-3.4 6-9.2 6-9.2-6-9.2-6z"/><circle class="cut" cx="12" cy="12" r="2.6"/>',
+    'mic': '<rect class="f" x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',
+    'send': '<path class="f" d="M4 12 20 4l-6 16-3-7z"/>',
+    'help': '<circle class="f" cx="12" cy="12" r="9"/><circle class="cut" cx="12" cy="12" r="3.5"/><path class="cut" d="M5.6 5.6l3.9 3.9M14.5 14.5l3.9 3.9M18.4 5.6l-3.9 3.9M9.5 14.5l-3.9 3.9"/>',
 }
 
 

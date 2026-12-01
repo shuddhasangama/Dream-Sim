@@ -44,8 +44,10 @@ def transition(conn, *uids, serialize=None):
 
 
 def active_for(conn, uid):
-    return next((r for r in db.fetch_all(conn, 'LockIn', status='active')
-                 if uid in (r['user_a'], r['user_b'])), None)
+    row = sql(conn, '''SELECT * FROM "LockIn"
+        WHERE status = ? AND (user_a = ? OR user_b = ?) LIMIT 1''',
+              ('active', uid, uid)).fetchone()
+    return dict(row) if row else None
 
 
 def status(row, clock):

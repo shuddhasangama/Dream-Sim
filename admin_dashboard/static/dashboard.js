@@ -147,7 +147,7 @@ function render(data){const root=$('report');root.replaceChildren();
  if(section==='providers'){renderProviders(data);return;}
  if(memberId&&data.account){renderMember(data);return;}
  if(section==='sessions'&&data.statuses){renderSessions(data);return;}
- if(section==='activities'&&data.suggestions&&!data.suggestions.length){root.append(el('p','No activity suggestions to review. Members\' own activities appear here when someone adds one that is not on the list yet.','empty'));$('updated').textContent='Updated '+date(data.generated_at);$('pagination').hidden=true;return;}
+ if(section==='activities'&&data.suggestions&&!data.suggestions.length){root.append(el('p','No activity suggestions to review. Members\' own activities appear here when someone adds one that is not on the list yet.','empty'));$('updated').textContent='Updated '+date(data.generated_at);$('pagination').hidden=page<=1;$('page-number').textContent='Page '+page;$('previous').disabled=page<=1;$('next').disabled=true;return;}   // adithya-merge: an empty later page keeps Previous
  if(data.markets){
    root.append(el('p','Weekly matches and dates need all four of Verification, Payments, Restaurants and Support ready, and the city not paused. Pausing stops new allocations; existing dates continue.'));
    for(const item of data.markets){const card=el('form',undefined,'card market-card');card.append(el('h2',item.name));

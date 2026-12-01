@@ -182,7 +182,8 @@
     {% for entry in locked_levers %}
     <div class="stat-row">
       <span class="filter-name">{{ entry.label }}</span>
-      <span class="sensitive-tag">add {{ entry.needs }}</span>
+      {# bug-age: the fix opens the Stats page on exactly this field (same as the app) #}
+      <a class="sensitive-tag" href="{{ url_for('stats_view') }}#field-{{ entry.stat }}">add {{ entry.needs }}</a>
     </div>
     {% endfor %}
   </div>

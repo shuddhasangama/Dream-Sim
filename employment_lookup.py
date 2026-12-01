@@ -1,7 +1,5 @@
 """Employment-history evidence for the app's existing employment check slot."""
 from datetime import date,datetime
-import re
-import db
 from signzy.verification import normalized
 
 def inputs(conn,uid,identity,details):

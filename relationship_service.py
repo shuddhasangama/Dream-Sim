@@ -1,7 +1,6 @@
 """Post-Dating actions, serialized against membership and stage transitions."""
-from datetime import date
 import json
-import db,journey,ceremony,payments,guru_relationship,billing_catalog,billing_service
+import db,journey,ceremony,guru_relationship,billing_catalog,billing_service
 import after_date_service
 from evolution_service import transaction,text
 from api_contract import ApiError

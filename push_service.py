@@ -191,18 +191,6 @@ def notify(conn, user_id: str, event: str, ref: str = '') -> str | None:
         return None
 
 
-def notify_safe(user_id: str, event: str, ref: str = '') -> None:
-    """For callers outside a db transaction: its own connection, never raises."""
-    try:
-        conn = db.get_connection()
-        try:
-            notify(conn, user_id, event, ref); conn.commit()
-        finally:
-            conn.close()
-    except Exception as error:
-        log.warning('push: could not queue event=%s code=%s', event, type(error).__name__)
-
-
 # ── sending (worker) ────────────────────────────────────────────────────────
 _token_cache = {'value': None, 'expires': 0}
 _token_lock = threading.Lock()

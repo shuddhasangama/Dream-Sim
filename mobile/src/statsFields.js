@@ -47,15 +47,17 @@ export function editableFieldsForm(data, safe, formId) {
   const verified = open.filter((r) => r.group === 'verified' && !MULTI_STATS.includes(r.key));
   const declared = open.filter((r) => r.group !== 'verified' && !MULTI_STATS.includes(r.key));
   if (!open.length) return '<div class="hint">Nothing is editable right now. These open again after the date.</div>';
-  const err = (key) => (data._fieldErrors?.[key] ? `<span class="warn field-error" role="alert" data-error-for="${safe(key)}">${safe(data._fieldErrors[key])}</span>` : '');
+  // vis-reached: a field in error is outlined (aria-invalid) and its message sits right next to it.
+  const invalid = (key) => (data._fieldErrors?.[key] ? ` aria-invalid="true" aria-describedby="err-${safe(key)}"` : '');
+  const err = (key) => (data._fieldErrors?.[key] ? `<span class="warn field-error" role="alert" id="err-${safe(key)}" data-error-for="${safe(key)}">${safe(data._fieldErrors[key])}</span>` : '');
   // bug-children: "Number of children" only after "Yes". Hidden AND disabled otherwise, so
   // it is never submitted; a field with an error is never hidden.
   const childrenHidden = rows.find((x) => x.key === 'has_children')?.value !== 'Yes' && !data._fieldErrors?.children_count;
   const off = (r) => (r.key === 'children_count' && childrenHidden ? 'disabled' : '');
   const cell = (r) => `<label class="field-cell" ${r.key==='children_count'?'data-children-count':''} ${r.key==='children_count'&&childrenHidden?'hidden':''}>
       <span class="field-label">${safe(label(r.key))}</span>
-      ${options[r.key] ? `<select name="${safe(r.key)}" ${off(r)}><option value="">Not set</option>${options[r.key].map((o) => `<option value="${safe(o)}" ${String(r.value) === o ? 'selected' : ''}>${safe(o)}</option>`).join('')}</select>`
-        : `<input type="number" inputmode="numeric" name="${safe(r.key)}" ${off(r)} value="${r.value ?? ''}" min="${ranges[r.key]?.[0] ?? ''}" max="${ranges[r.key]?.[1] ?? ''}" placeholder="${safe(STAT_UNITS[r.key] || '')}">${r.key === 'height_cm' ? ftInInputs(r.value, safe) : ''}`}
+      ${options[r.key] ? `<select name="${safe(r.key)}" ${off(r)}${invalid(r.key)}><option value="">Not set</option>${options[r.key].map((o) => `<option value="${safe(o)}" ${String(r.value) === o ? 'selected' : ''}>${safe(o)}</option>`).join('')}</select>`
+        : `<input type="number" inputmode="numeric" name="${safe(r.key)}" ${off(r)}${invalid(r.key)} value="${r.value ?? ''}" min="${ranges[r.key]?.[0] ?? ''}" max="${ranges[r.key]?.[1] ?? ''}" placeholder="${safe(STAT_UNITS[r.key] || '')}">${r.key === 'height_cm' ? ftInInputs(r.value, safe) : ''}`}
       ${ranges[r.key]?`<small class="hint">${r.key === 'height_cm' ? safe(rangeText(ranges[r.key][0], ranges[r.key][1])) : `${ranges[r.key][0]}–${ranges[r.key][1]} ${safe(STAT_UNITS[r.key]||'')}`}</small>`:''}
       ${err(r.key)}
     </label>`;
@@ -91,7 +93,8 @@ export function formStatus(data, safe) {
   if (data._fieldErrors) return `<p role="alert" class="warn form-status" data-form-status>Please correct ${Object.keys(data._fieldErrors).map((k) => safe(label(k))).join(', ')}: see the message next to each field.</p>`;
   if (data._error) return `<p role="alert" class="warn form-status" data-form-status>${safe(data._error)}</p>`;
   if (data._saved) return '<p role="status" class="save-note form-status" data-form-status>Saved.</p>';
-  return '';
+  // vis-reached: the area is reserved even when empty, so Save does not jump when a message appears.
+  return '<p class="form-status form-status-empty" data-form-status aria-live="polite"></p>';
 }
 
 // Wires one rendered stats form: the "Number of children" switch follows "Already has
@@ -114,24 +117,6 @@ export function bindStatsForm(form) {
     const control = firstField ? target.querySelector('input:not([type=hidden]),select') : form.querySelector('.btn-save');
     control?.focus?.({preventScroll: true});
   }
-}
-
-// Read-only Stats display: verified fields together under one shared
-// "Verified" treatment, self-declared ones apart. `rows` is
-// GET /api/v1/profile/stats's rows (each carries the server's own `group`);
-// `order` keeps the dashboard's existing field order/labels/units. Fields
-// with no value are omitted.
-export function groupedStatRows(rows, order, safe) {
-  const byKey = new Map((rows || []).map((r) => [r.key, r]));
-  const shown = order.filter(([k]) => byKey.get(k)?.value != null && byKey.get(k).value !== '');
-  const line = ([k, name, unit]) => {
-    const v = byKey.get(k).value;
-    return `<div class="stat-row"><span>${safe(name)}</span><span>${safe(Array.isArray(v) ? v.join(', ') : v)}${unit}</span></div>`;
-  };
-  const verified = shown.filter(([k]) => byKey.get(k).group === 'verified');
-  const declared = shown.filter(([k]) => byKey.get(k).group !== 'verified');
-  return `${verified.length ? `<div class="stats-group is-verified" data-group="verified"><div class="group-title"><span class="verified-mark"><i class="icon-slot" data-icon="verified" aria-hidden="true"></i></span> Verified</div><div class="stat-rows">${verified.map(line).join('')}</div></div>` : ''}
-    ${declared.length ? `<div class="stats-group" data-group="declared"><div class="group-title">Self-declared</div><div class="stat-rows">${declared.map(line).join('')}</div></div>` : ''}`;
 }
 
 // FormData → {field: value|values[]} for editableFieldsForm's own inputs.

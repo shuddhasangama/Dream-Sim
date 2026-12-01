@@ -44,6 +44,7 @@ PHONES = {'test_owner': '+919876500011', 'test_partner': '+919876500012', 'test_
           'test_r_owner': '+919876500014', 'test_r_partner': '+919876500015',
           'test_e_owner': '+919876500016', 'test_e_partner': '+919876500017',
           'test_g_owner': '+919876500018', 'test_g_partner': '+919876500019'}
+DELETE_CHECK_MEMBER, DELETE_CHECK_PASSWORD = 'test_stranger', 'local only delete check'   # synthetic, test server only
 CITIES = {'test_r_owner': ('Mumbai', 'bandra-west'), 'test_r_partner': ('Mumbai', 'bandra-west'),
           'test_e_owner': ('Delhi', 'hauz-khas'), 'test_e_partner': ('Delhi', 'hauz-khas'),
           'test_g_owner': ('Chennai', 'nungambakkam'), 'test_g_partner': ('Chennai', 'nungambakkam')}
@@ -115,7 +116,8 @@ def install_fake_razorpay(app):
         body = request.get_json(force=True)
         conn = db.get_connection()
         try:
-            row = conn.execute('SELECT provider_id, amount, product FROM "BillingPurchase" WHERE id = ?', (body['purchase_id'],)).fetchone()
+            import auth_sessions   # works on SQLite (browser tests) and PostgreSQL (local load runs)
+            row = auth_sessions.sql(conn, 'SELECT provider_id, amount, product FROM "BillingPurchase" WHERE id = ?', (body['purchase_id'],)).fetchone()
         finally:
             conn.close()
         pid = 'pay_' + uuid.uuid4().hex[:14]
@@ -159,8 +161,14 @@ def seed(db_path):
         db.insert_row(conn, 'User', row)
         # A sign-in account like a real member's (the date-day face simulation is only
         # offered to members with one). Synthetic numbers; no SMS is ever sent.
-        db.insert_row(conn, 'Account', {'id': 'acct_' + uid, 'user_id': uid, 'phone': PHONES[uid], 'auth_enabled': 1,
-                                        'verified_phone': 1, 'verification_required': 1, 'created_at': 'e2e'})
+        account = {'id': 'acct_' + uid, 'user_id': uid, 'phone': PHONES[uid], 'auth_enabled': 1,
+                   'verified_phone': 1, 'verification_required': 1, 'created_at': 'e2e'}
+        if uid == DELETE_CHECK_MEMBER:
+            # adithya-merge (A-to-Z): account deletion is confirmed with a password or an SMS code.
+            # No SMS is ever sent from tests, so this one synthetic member has a local-only password.
+            from werkzeug.security import generate_password_hash
+            account['password_hash'] = generate_password_hash(DELETE_CHECK_PASSWORD, method='scrypt')
+        db.insert_row(conn, 'Account', account)
     conn.commit()
     conn.close()
 
@@ -192,7 +200,8 @@ def main(argv=None):
             return jsonify(acks={k: list(ceremony.ack_keys(k)) for k in (ceremony.DATE_AGREEMENT, ceremony.RELATIONSHIP_ENTRY, ceremony.STAGE_GATE)},
                            kinds={'date': ceremony.DATE_AGREEMENT, 'relationship_entry': ceremony.RELATIONSHIP_ENTRY, 'stage_gate': ceremony.STAGE_GATE},
                            green_flags=list(guru_dating.GREEN_FLAGS[:2]),
-                           chemistry_keys=[*chemistry.MANDATORY_KEYS, *chemistry.INTIMACY_MANDATORY_KEYS])
+                           chemistry_keys=[*chemistry.MANDATORY_KEYS, *chemistry.INTIMACY_MANDATORY_KEYS],
+                           delete_check={'member': DELETE_CHECK_MEMBER, 'password': DELETE_CHECK_PASSWORD})
         member_app.app.add_url_rule('/__e2e/constants', 'e2e_constants', e2e_constants)
 
         def e2e_waitlist_invite():

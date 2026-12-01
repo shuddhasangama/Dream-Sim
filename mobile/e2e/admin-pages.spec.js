@@ -24,6 +24,10 @@ function data(path, search) {
     statuses: ['Access valid', 'Refresh available', 'Login required', 'Expired', 'Revoked'], notes: ['Synthetic note.']};
   if (path.endsWith('/markets')) return {...g, markets: [{id: 'BLR', name: 'Bangalore', discovery: true, verification: true, payments: true, restaurants: false, support: true, paused: false}]};
   if (path.endsWith('/activities')) return {...g, suggestions: []};
+  if (path.endsWith('/marketing')) {   // adithya-merge (perf-limit): the city list is paged, 50 a page
+    const page = Number(new URLSearchParams(search).get('page') || 1);
+    return {...g, cities: [{city: page === 1 ? 'Bangalore' : 'Mysore', registrations: 3}], page, has_more: page === 1, payments: [], notes: ['Synthetic note.']};
+  }
   if (path.endsWith('/signzy')) return {...g, backoff_minutes: [5, 15, 60], rows: [{active: 0, error_code: 'authentication_failed', environment: 'preproduction', operation: '*', paused_at: now, resume: 'automatic', recheck_count: 1, last_recheck_at: now, resume_reason: 'credentials accepted'}]};
   if (path.endsWith('/payments')) return {...g, mode: 'test', test_mode: true, payments: [], paid_totals: {}, abuse_24h: {}, webhook_last_received_at: null, webhook_hint: 'No Razorpay webhook has arrived yet.'};
   if (path.endsWith('/resets')) return {...g, rows: [{user_id: 'synthetic-member-1', step: 'fir_search', state: 'outcome_unknown', label: 'FIR search', provider: 'Signzy', resettable: false,
@@ -90,6 +94,13 @@ for (const width of [1280, 1024]) {
       await expect(page.locator('#report')).toContainText('Not resettable here:');
       await page.locator(`#navigation button[data-section="activities"]`).click();
       await expect(page.locator('.empty')).toContainText('No activity suggestions to review');
+      await page.locator(`#navigation button[data-section="marketing"]`).click();          // a capped list never hides rows
+      await expect(page.locator('#pagination')).toBeVisible();
+      await expect(page.locator('#page-number')).toHaveText('Page 1');
+      await page.locator('#next').click();
+      await expect(page.locator('#report')).toContainText('Mysore');
+      await expect(page.locator('#page-number')).toHaveText('Page 2');
+      await expect(page.locator('#next')).toBeDisabled();
       await page.locator(`#navigation button[data-section="payments"]`).click();
       await expect(page.locator('#report')).toContainText('Webhook last received: never');
       await expect(page.locator('.result-count')).toHaveText('0 results');

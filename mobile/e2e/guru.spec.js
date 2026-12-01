@@ -112,7 +112,7 @@ for (const width of [320, 375, 414]) {
       await expect(page.locator('.guru-tip')).toBeVisible();
       await expect(page.getByText('Full coach replies are coming soon')).toBeVisible();
       // owner icon rule (1 Dec; deliberately changed): our SVG icon + the word, never emoji.
-      await expect(page.getByText('Only you can see this')).toBeVisible();
+      await expect(page.locator('#guru-note')).toHaveText('Only you can see this');   // the compose note (the empty-chat hint also says it)
       await expect(page.locator('#guru-note svg.icon-lock')).toHaveCount(1);
       await expect(page.getByRole('button', {name: 'Speak your message'})).toBeHidden();      // no speech recogniser on the web
       const chips = await page.locator('.guru-ask .p-quick-reply').first().boundingBox();

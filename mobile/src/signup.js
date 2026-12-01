@@ -30,6 +30,8 @@ const PAY_RESULTS = ['paid', 'already_paid', 'failed', 'cancelled'];
 
 // Signup presentation for authenticated onboarding accounts.
 // Initial persistence still uses the existing protected profile APIs.
+import * as signupDraft from './ui/signupDraft.js';
+
 export function createSignup({session, run, safe, finish, getBusy=()=>false, later=()=>{}, helpers=()=>({})}) {
   let step = 0, data = null, dirty = false, error = '', draft = [];
   let visionDraft = null, modern=false, reachData=null, showingReach=false, pausedNote='', submitRetryAt=0;
@@ -38,6 +40,7 @@ export function createSignup({session, run, safe, finish, getBusy=()=>false, lat
   let paying = null, lastPayState = '', reached = 0, stepNote = '';
   const STEP_KEYS = {vision: 0, stats: 1, chemistry: 2, verify: 3};
   const h = () => helpers() || {};
+  const member = () => h().memberId?.() || 'member';   // bug-setup: drafts are per member
   const key = () => SIGNUP_STEPS[step].toLowerCase();
   async function openStep(target, params) {
     paying = null; showingReach = false; stepNote = '';
@@ -101,17 +104,18 @@ export function createSignup({session, run, safe, finish, getBusy=()=>false, lat
       data={...data,_signupVision:visionDraft||vision.empty()};
     }
     dirty = false; error = ''; draft = [];
+    if(step===0&&!visionDraft){const kept=signupDraft.load(member(),0);if(kept?.vision){visionDraft=kept.vision;data={...data,_signupVision:kept.vision};dirty=true;stepNote='Restored the answers you had not saved yet.';}}
     if (step === 2) prefetchVerification();                           // the step before Verification
   }
   function ctx() {
     const x = h();
-    return {session, run, safe, data, busy:getBusy(), onboarding:true, onSaved: async()=>{step=2;await load();},
+    return {session, run, safe, data, busy:getBusy(), onboarding:true, onSaved: async()=>{signupDraft.clear(member(),1);step=2;await load();},
       navigateTo, goBack, payments: x.payments, celebrate: x.celebrate, platform: x.platform, rerender: x.rerender,
       params: {}, navDepth: 1, refreshJourney: async () => {}, patch(next) {
       data = next;
-      if(step===0&&next._signupVision){visionDraft=next._signupVision;dirty=!!next._signupDirty;draft=[];}
+      if(step===0&&next._signupVision){visionDraft=next._signupVision;dirty=!!next._signupDirty;draft=[];if(dirty)signupDraft.save(member(),0,{vision:visionDraft});}
       if(step===2){dirty=!next._saved;draft=[];}
-      if (next._saved) { dirty = false; error = ''; draft = []; }
+      if (next._saved) { dirty = false; error = ''; draft = []; signupDraft.clear(member(), step); }
     }};
   }
   // signup-pay owner request: the progress numbers are buttons. A reached step opens with its
@@ -224,9 +228,22 @@ export function createSignup({session, run, safe, finish, getBusy=()=>false, lat
       if (dirty && draft.length) inputs().forEach((input,i)=>{
         if(draft[i]) { input.value=draft[i].value; input.checked=draft[i].checked; }
       });
+      // bug-setup: unsaved answers also go to a device-only draft, so an app close, a crash or a
+      // network drop never loses them; they come back on this step and leave when it saves.
+      const draftForm = ()=>root.querySelector('form:not(#digilocker-start):not(#digilocker-complete):not(#signup-vision-form)');
+      if ((step===1||step===2) && !dirty && draftForm()) {
+        const kept = signupDraft.load(member(), step);
+        if (kept && signupDraft.apply(draftForm(), kept)) {
+          dirty = true;
+          draft = inputs().map(input=>({value:input.value,checked:input.checked}));
+          draftForm().insertAdjacentHTML('afterbegin', '<p class="hint draft-note" role="status">Restored the answers you had not saved yet.</p>');
+          draftForm().dispatchEvent(new Event('change', {bubbles: true}));
+        }
+      }
       const remember = ()=>{
         dirty = true;
         draft = inputs().map(input=>({value:input.value,checked:input.checked}));
+        if (draftForm()) signupDraft.save(member(), step, signupDraft.capture(draftForm()));
       };
       if(step===1||step===2)root.querySelectorAll('form:not(#digilocker-start):not(#digilocker-complete):not(#signup-vision-form)').forEach(form=>{
         form.addEventListener('input', remember);
@@ -249,7 +266,7 @@ export function createSignup({session, run, safe, finish, getBusy=()=>false, lat
             const confirmed = await session.get('/api/v1/profile/stats');
             const values = Object.fromEntries(confirmed.rows.map(r=>[r.key,r.value]));
             if (!Object.keys(fields).every(k=>fieldsEqual(values[k],fields[k]))) throw new Error('Could not confirm your saved values. Reload and check.');
-            data = {...confirmed, _saved:true}; dirty = false; error = ''; draft = [];
+            data = {...confirmed, _saved:true}; dirty = false; error = ''; draft = []; signupDraft.clear(member(), step);
           } catch (e) {
             const parsed = fieldErrorsFromServer(e.message, data);
             data = {...withSubmittedValues(data, entered), _saved:false, _fieldErrors:parsed.byField, _error:parsed.general || e.message};
@@ -258,7 +275,7 @@ export function createSignup({session, run, safe, finish, getBusy=()=>false, lat
       });
       async function move(delta) {
         if(step===0&&delta===1){
-          try{await vision.save(session,data);dirty=false;draft=[];error='';}
+          try{await vision.save(session,data);dirty=false;draft=[];error='';signupDraft.clear(member(),0);}
           catch(e){data={...data,_error:e.message};return;}
         }
         if (dirty) { error = 'Save your edits before continuing, or discard them using the link below.'; return; }
@@ -274,13 +291,13 @@ export function createSignup({session, run, safe, finish, getBusy=()=>false, lat
       root.querySelector('#signup-next')?.addEventListener('click', ()=>run(()=>move(1)));
       root.querySelector('#signup-back')?.addEventListener('click', ()=>run(()=>move(-1)));
       // dead-button audit: with nothing to discard the reload looked like nothing happened; say so.
-      root.querySelector('#signup-reload')?.addEventListener('click', ()=>run(async()=>{await load();stepNote='Reloaded your saved answers.';}));
+      root.querySelector('#signup-reload')?.addEventListener('click', ()=>run(async()=>{signupDraft.clear(member(),step);if(step===0)visionDraft=null;await load();stepNote='Reloaded your saved answers.';}));
       // ui-ux 3: "Save and continue later". Vision is saved here; Stats and Chemistry are
       // saved by their own Save buttons (unsaved typing is never silently dropped: the
       // member is asked first). The server remembers the step (signup/state next_step),
       // so the next sign-in opens this same step.
       root.querySelector('#signup-later')?.addEventListener('click', async ()=>{
-        if(step!==0&&dirty&&!(await confirmAction({title:'Leave with unsaved edits?',body:'Your saved answers are kept. Edits on this step that you have not saved yet will be lost.',confirm:'Leave for now',cancel:'Keep editing',danger:true})))return;
+        if(step!==0&&dirty&&!(await confirmAction({title:'Leave with unsaved edits?',body:'Your saved answers are kept. Edits on this step that you have not saved yet stay on this phone and come back when you return here.',confirm:'Leave for now',cancel:'Keep editing'})))return;
         run(async()=>{
           // Vision: save a chosen plan; with nothing chosen yet there is nothing to keep.
           if(step===0&&data?._signupVision?.plan){

@@ -1966,3 +1966,8 @@ label, input, select, textarea, button, .btn, .btn-secondary { font-family: var(
 /* owner icon rule: our SVG icons follow the text colour */
 .icon{display:inline-block;width:1.15em;height:1.15em;vertical-align:-.2em;flex:none}
 .icon .dot{fill:currentColor;stroke:none}
+
+/* bug-age: the field a REACH fix points at (stats#field-age) is outlined and scrolled to */
+.field-cell:target{outline:2px solid var(--brand-terracotta);outline-offset:4px;border-radius:10px;scroll-margin-top:96px}
+@media (prefers-reduced-motion:no-preference){.field-cell:target{animation:field-pulse .22s ease-out}}
+@keyframes field-pulse{from{outline-offset:10px}to{outline-offset:4px}}

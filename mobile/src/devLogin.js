@@ -23,10 +23,14 @@ export function enableHarnessSession(session) {
 }
 
 export async function loadUsers(session) {
-  const data = await session.raw(DEV_PATHS.users);
-  return Array.isArray(data?.users)
-    ? data.users.filter(u => typeof u?.user_id === 'string').map(u => ({user_id: u.user_id, journey_state: String(u.journey_state || '')}))
-    : [];
+  const users = [];
+  for (let page=1; page<=10000 && users.length<200; page++) {
+    const data = await session.raw(page===1 ? DEV_PATHS.users : `${DEV_PATHS.users}?page=${page}`);
+    if (!Array.isArray(data?.users)) break;
+    users.push(...data.users.filter(u => typeof u?.user_id === 'string').map(u => ({user_id: u.user_id, journey_state: String(u.journey_state || '')})));
+    if (!data.has_more) break;
+  }
+  return users.slice(0,200);
 }
 
 export async function loginAs(session, userId) {

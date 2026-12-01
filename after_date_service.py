@@ -8,7 +8,7 @@ import escalations
 import invite_home
 import next_level
 import planning_service
-from evolution_service import transaction, text
+from evolution_service import text
 from api_contract import ApiError
 
 

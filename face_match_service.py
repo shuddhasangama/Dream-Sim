@@ -1,11 +1,10 @@
 import signzy_guard
 """One-shot sandbox face comparison; never grants liveness or dating eligibility."""
 import hashlib
-import json
 import os
 import secrets
 from datetime import datetime,timezone,timedelta
-from flask import g,request,jsonify
+from flask import g,jsonify
 import auth_sessions
 import db
 from bgv_app import Protection

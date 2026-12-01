@@ -358,8 +358,8 @@ body.keyboard-open main.container{padding-bottom:16px!important}
 .field-clear:focus-visible{outline:2px solid var(--brand-terracotta)}
 .field-counter{display:block;text-align:right;font-size:12px;color:var(--muted,#6B5E56);margin-top:4px}
 .field-counter.is-near{color:#9A3412;font-weight:600}
-.live-error,.field-error{color:#A8201A;font-size:14px;margin:6px 0 0}
-.form-error-summary{background:#F7E1DC;color:#7A2E1C;border-radius:12px;padding:10px 12px;margin:12px 0;font-weight:600}
+.live-error,.field-error{color:var(--brand-terracotta);font-size:14px;margin:6px 0 0}   /* vis-about: brand colours (AA on warm white) */
+.form-error-summary{background:var(--brand-clay);color:var(--brand-charcoal);border-radius:12px;padding:10px 12px;margin:12px 0;font-weight:600}
 .required-mark{display:block;font-size:12px;font-weight:600;color:var(--muted,#6B5E56);margin:-2px 0 6px}
 .password-meter{display:grid;gap:4px;margin:6px 0 10px;font-size:13px}
 .meter-bar{display:block;height:6px;border-radius:3px;background:var(--brand-clay);overflow:hidden}
@@ -467,3 +467,36 @@ label.choice-row:focus-within{outline:2px solid var(--brand-terracotta,#9E4F35);
 .settings-chevron .icon{width:18px;height:18px}
 .activity-mark .icon{width:14px;height:14px;stroke-width:2.6}
 #guru-note .icon{width:15px;height:15px}
+
+/* bug-age: the Stats field a locked REACH filter needs, opened from its "Add your …" button */
+.locked-levers li{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.locked-levers li button{min-height:44px}
+.is-focus-field{outline:2px solid var(--brand-terracotta);outline-offset:4px;border-radius:10px}
+@media (prefers-reduced-motion:no-preference){.is-focus-field{animation:field-pulse .22s ease-out}}
+@keyframes field-pulse{from{outline-offset:10px}to{outline-offset:4px}}
+
+/* vis-about (Dec): the shared form errors (ui/forms.js) get the brand outline; the message area above
+   Save is reserved so the button does not jump; a short shake marks the first error. */
+.form-message-area{min-height:4px}
+input[aria-invalid="true"],select[aria-invalid="true"],textarea[aria-invalid="true"]{outline:2px solid var(--brand-terracotta);outline-offset:2px}
+@media (prefers-reduced-motion:no-preference){input[aria-invalid="true"]:focus,select[aria-invalid="true"]:focus{animation:field-shake .2s ease-out}}
+@keyframes field-shake{0%,100%{transform:translateX(0)}30%{transform:translateX(-3px)}60%{transform:translateX(3px)}}
+.setup-later h2{margin:0 0 4px;font-size:17px}
+.optional-section{margin-top:12px;border-top:1px solid var(--brand-clay);padding-top:8px}
+.optional-section>summary{font-weight:600;min-height:44px;display:flex;align-items:center}
+.form-status-empty{min-height:22px;margin:8px 0}
+/* vis-reachov (Dec): one headline, one main button by state, chips that say "selected" with a
+   filled check (never colour alone), a count that moves to its new value. */
+.reach-headline{font-family:'Newsreader',serif;font-size:24px;line-height:1.25;margin:6px 0 4px;color:var(--brand-charcoal)}
+.reach-primary{margin:12px 0}
+.reach-primary .primary{width:100%;min-height:48px}
+.reach-primary .primary[disabled]{opacity:.7;cursor:not-allowed}
+.filter-chip .chip-check{display:inline-flex;color:var(--brand-terracotta);margin-right:4px}
+.filter-chip .chip-check svg{width:16px;height:16px}
+.filter-chip.is-active .chip-label{font-weight:600}
+.chip-more svg{width:18px;height:18px}
+.reach-count{font-variant-numeric:tabular-nums}
+@media (prefers-reduced-motion:no-preference){.reach-count.is-changing{transition:color .2s ease;color:var(--brand-terracotta)}}
+/* Dec (one icon set): the shared icons inside the Guru buttons and the plan check */
+.guru-icon-btn .icon{width:20px;height:20px}
+.plan-check .icon{color:var(--brand-terracotta);--icon-cut:var(--brand-warm-white)}

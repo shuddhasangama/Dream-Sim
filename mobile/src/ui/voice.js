@@ -13,7 +13,6 @@ const load = async () => {
   if (!plugin) plugin = (await import('@capacitor-community/speech-recognition')).SpeechRecognition;
   return plugin;
 };
-export function _setPluginForTest(p) { plugin = p; }
 
 export async function available(get = load) {
   try { const p = await get(); return !!(p && (await p.available()).available); } catch { return false; }

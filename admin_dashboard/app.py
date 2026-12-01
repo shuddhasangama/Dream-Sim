@@ -10,6 +10,7 @@ from werkzeug.exceptions import HTTPException
 import auth_sessions
 import billing_catalog
 import db
+from paging import page_number
 from . import reports, security
 
 # problems/guru/signzy are owner sections with their own owner-only routes (they were missing here, so their tabs never showed).
@@ -138,9 +139,15 @@ def create_app():
     @app.get('/api/reports/activities')
     def activity_report():
         if g.admin['role']!='owner':return jsonify(error='Owner access required.'),403
+        try:page=page_number(request.args.get('page','1'))
+        except ValueError:
+            return jsonify(error='Invalid page.'),400
         with auth_sessions.transaction(get_db()):security.audit(get_db(),g.admin['admin_id'],'report_view','activities')
         import activity_catalog,onboarding
-        return jsonify(suggestions=db.fetch_all(get_db(),'ActivitySuggestion'),activity_options=onboarding.ACTIVITIES,generated_at=int(time.time()))
+        result=db.fetch_page(get_db(),'ActivitySuggestion',page=page,page_size=50,
+                             order_by=('updated_at','id'),descending=True)
+        return jsonify(suggestions=result['rows'],page=result['page'],has_more=result['has_more'],
+                       activity_options=onboarding.ACTIVITIES,generated_at=int(time.time()))
 
     @app.post('/api/activities/review')
     def activity_review():
@@ -159,9 +166,8 @@ def create_app():
     @app.get('/api/reports/<section>')
     def report(section):
         if section not in PERMISSIONS.get(g.admin['role'],set()):return jsonify(error='This section is not available for your role.'),403
-        try: page=int(request.args.get('page','1'))
+        try: page=page_number(request.args.get('page','1'))
         except ValueError:return jsonify(error='Invalid page.'),400
-        if not 1<=page<=10000:return jsonify(error='Invalid page.'),400
         with auth_sessions.transaction(get_db()):security.audit(get_db(),g.admin['admin_id'],'report_view',section)
         with reports.connection() as conn:
             if section=='users':
@@ -179,7 +185,8 @@ def create_app():
                 value=reports.sessions(conn,page,member,status)
                 if g.admin['role']!='owner':
                     for row in value['rows']:row.pop('_session_id',None)      # the full id is for the owner's Revoke only
-            else:value={'overview':reports.overview,'checks':reports.checks,'marketing':reports.marketing,'audit':reports.audit_log}[section](conn)
+            elif section=='marketing':value=reports.marketing(conn,page)   # perf-limit (Adithya): the city list is paged
+            else:value={'overview':reports.overview,'checks':reports.checks,'audit':reports.audit_log}[section](conn)
             # admin fix 13: counts only, through the admin's own connection (the limited reporting user
             # cannot read every table these cards count); an unreadable count shows as "—".
             if section=='overview' and g.admin['role']=='owner':value['launch']=reports.launch(get_db())
@@ -188,7 +195,7 @@ def create_app():
     @app.get('/api/check-records')
     def check_records():
         if 'checks' not in PERMISSIONS.get(g.admin['role'],set()):return jsonify(error='This section is not available for your role.'),403
-        try:page=int(request.args.get('page','1'))
+        try:page=page_number(request.args.get('page','1'))
         except ValueError:return jsonify(error='Invalid page.'),400
         values=[request.args.get(k,'') for k in ('operation','environment','state')]
         if not 1<=page<=10000 or any(not 1<=len(v)<=100 for v in values):return jsonify(error='Invalid filter.'),400
@@ -259,12 +266,16 @@ def create_app():
         # feat-delete: owner only, audited; ids and dates only.
         if g.admin['role'] != 'owner':
             return jsonify(error='Owner access required.'), 403
+        try:page=page_number(request.args.get('page','1'))
+        except ValueError:
+            return jsonify(error='Invalid page.'),400
         rows = auth_sessions.sql(get_db(), '''SELECT user_id, deletion_requested_at, deletion_due_at FROM "Account"
-            WHERE deletion_due_at IS NOT NULL ORDER BY deletion_due_at''').fetchall()
+            WHERE deletion_due_at IS NOT NULL ORDER BY deletion_due_at,user_id LIMIT ? OFFSET ?''',
+            (51,(page-1)*50)).fetchall()
         with auth_sessions.transaction(get_db()):
             security.audit(get_db(), g.admin['admin_id'], 'report_view', 'deletions')
-        return jsonify(rows=[{'user_id': r['user_id'], 'requested_at': r['deletion_requested_at'], 'due_at': r['deletion_due_at']} for r in rows],
-                       generated_at=int(time.time()))
+        return jsonify(rows=[{'user_id': r['user_id'], 'requested_at': r['deletion_requested_at'], 'due_at': r['deletion_due_at']} for r in rows[:50]],
+                       page=page,has_more=len(rows)>50,generated_at=int(time.time()))
 
     @app.post('/api/deleted-contacts/lookup')
     def deleted_contact_lookup():

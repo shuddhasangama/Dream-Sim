@@ -41,3 +41,7 @@ Claude outputs/
 **/GoogleService-Info.plist
 *firebase-adminsdk*.json
 *service-account*.json
+
+# perf-backup: production counts file (counts only, still not for the repo)
+prod-counts.json
+*-counts.json

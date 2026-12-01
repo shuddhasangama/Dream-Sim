@@ -42,8 +42,9 @@ import {createToast} from './ui/toast.js';
 import {confirmAction, confirmOpen, closeConfirm, PRESETS} from './ui/confirmSheet.js';
 import * as success from './ui/success.js';
 import {syncChoices, bindChoices} from './ui/choices.js';   // signup-pay: one selected state for every choice row
-import {hydrateIcons} from './icons.js';                     // owner rule: one hand-drawn SVG icon set
+import {hydrateIcons, icon} from './icons.js';                     // owner rule: one hand-drawn SVG icon set
 import * as push from './push.js';                            // push batch: Firebase Cloud Messaging (Android first)
+import * as signupDraft from './ui/signupDraft.js';           // bug-setup: device-only sign-up drafts
 import {createHaptics, forOutcome} from './ui/haptics.js';
 import {decideBack} from './ui/back.js';
 import * as deepLinks from './ui/deepLinks.js';
@@ -123,6 +124,7 @@ const signup = createSignup({session, run, getBusy:()=>busy, safe: value=>safe(v
   payments: paymentHelpers, platform: native ? Capacitor.getPlatform() : 'web', rerender: () => render(),
   celebrate(key) { if (success.MOMENTS[key]) { successKey = key; haptics[success.MOMENTS[key].haptic]?.(); } },
   notice(text, kind = 'info') { message = text; messageKind = kind; render(); },
+  memberId: () => journey?.user?.user_id || null,   // bug-setup: per-member sign-up drafts
 }), later: async(stepName)=>{signupPaused=stepName;}, finish: async()=>{
   if(profile?.stats?.signup_version===3&&!profile.stats.signup_submitted)await session.post('/api/v1/signup/complete',{});
   await load();
@@ -290,6 +292,7 @@ function buildCtx() {
     // visible on the very next render without any extra plumbing here.
     folds, dashboardStats, statsSummary, weekSummary, screens, statsFields,
     openAvatarSheet() { avatarSheetOpen = true; render(); },
+    openDatePrefs() { errorAction('go:prefs'); },   // bug-setup: Home's "Set up later" reminder
     toggleFold(key, open) { if (folds[key]) folds[key].open = open; },
     setDashboardStats(next) { dashboardStats = next; },
     getDashboardStats() { return dashboardStats; },
@@ -571,10 +574,11 @@ function safeRender(screen, ctx, key) {
   }
 }
 function renderTabBar(current, tabs) {
-  const icons={dashboard:'<path d="M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10"/>',reach:'<circle cx="12" cy="12" r="9"/><path d="m16 8-2 6-6 2 2-6z"/>',week:'<rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M8 3v4M16 3v4M3.5 10h17"/>',guru:'<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-4.5 4v-4A2.5 2.5 0 0 1 4 13.5z"/>'};
+  // Dec (one icon set): the tab bar uses the shared icons; the current tab's icon is the filled variant.
+  const TAB_ICON={dashboard:'home',reach:'reach',week:'calendar',guru:'guru'};
   // guru-batch G: a small dot on Guru when there is a new next step or shared message; it clears when Guru opens.
   const guruBadge = current.key !== 'guru' && guruScreen.hasBadge(journey, lastGood.get('guru')?.navigator);
-  return `<nav class="p-tabbar" aria-label="Sections">${tabs.map(t=>`<button type="button" class="p-tab ${t.key===current.key?'is-active':''}" data-nav="${safe(t.key)}" ${t.key===current.key?'aria-current="page"':''}><svg class="p-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[t.key]||''}</svg>${safe(t.label)}${t.key==='guru'&&guruBadge?'<span class="p-tab-badge" aria-hidden="true"></span><span class="sr-only"> (new)</span>':''}</button>`).join('')}</nav>`;
+  return `<nav class="p-tabbar" aria-label="Sections">${tabs.map(t=>`<button type="button" class="p-tab ${t.key===current.key?'is-active':''}" data-nav="${safe(t.key)}" ${t.key===current.key?'aria-current="page"':''}>${TAB_ICON[t.key]?icon(TAB_ICON[t.key],{size:22,className:'p-nav-icon',filled:t.key===current.key}):''}${safe(t.label)}${t.key==='guru'&&guruBadge?'<span class="p-tab-badge" aria-hidden="true"></span><span class="sr-only"> (new)</span>':''}</button>`).join('')}</nav>`;
 }
 
 function renderAvatarSheet() {
@@ -633,7 +637,7 @@ function bindChrome(current) {
   }));
   const deleted=async(body)=>{
     try{await accountDeletion.confirm(session,body);}catch(e){deleteFlow={...deleteFlow,_error:e.message};return;}
-    deleteFlow=null;journey=null;profile=null;avatarSheetOpen=false;nav.resetTo('dashboard');lastGood.clear();offlineKey=null;clearLocalReminders();
+    deleteFlow=null;journey=null;profile=null;avatarSheetOpen=false;nav.resetTo('dashboard');lastGood.clear();offlineKey=null;clearLocalReminders();signupDraft.clearAll();
     try { localStorage.removeItem(guruScreen.BADGE_FLAG); } catch { /* storage blocked */ }
     await session.logout();
     message='Deletion requested. You have been signed out everywhere. Sign in within the grace period to cancel.';
@@ -679,6 +683,7 @@ async function signOut(everywhere) {
     journey=null;profile=null;challenge=null;phone='';passwordSetup=false;codeLogin=false;signupActive=false;authIntent='login';screenDirty=false;formDirty=false;folds=newFolds();weekSummary=null;avatarSheetOpen=false;nav.resetTo('dashboard');
     lastGood.clear();offlineKey=null;pendingLink=null;screenData=null;
     clearLocalReminders();   // forms C14: no reminders for a signed-out member
+    signupDraft.clearAll();   // bug-setup: unsaved sign-up answers never outlive the session on this phone
     try { localStorage.removeItem(guruScreen.BADGE_FLAG); } catch { /* storage blocked */ }   // derived from this member's next step
     await push.forget(session); pushStarted = false;   // push batch: this phone stops getting this member's pushes
     const revoked = await session.logout({everywhere});
@@ -977,14 +982,18 @@ async function load() {
 // follows Settings › Notifications. Asked once, with the shared explainer, only when there
 // is something to remind about. Cleared at sign-out and account deletion.
 let notificationsPlugin = null, reminderAsked = false, reminderTapWired = false;
+// adithya-merge (found in review): never RETURN a Capacitor plugin proxy from an async function.
+// Awaiting it makes the engine call proxy.then(), which Capacitor answers with an unhandled
+// "LocalNotifications.then() is not implemented" rejection (a console error on every Home load).
+// The plugin travels inside a plain holder object instead: {plugin}.
 async function localNotifications() {
-  if (!native) return null;
+  if (!native) return {plugin: null};
   if (!notificationsPlugin) notificationsPlugin = import('@capacitor/local-notifications').then((m) => ({plugin: m.LocalNotifications})).catch(() => ({plugin: null}));
-  return (await notificationsPlugin).plugin;
+  return notificationsPlugin;
 }
 async function scheduleReminders() {
   try {
-    const plugin = await localNotifications();
+    const {plugin} = await localNotifications();
     if (!plugin || !journey) return;
     const [prefs, guru] = await Promise.all([
       session.get('/api/v1/settings/notifications').then((v) => v.preferences || {}, () => ({})),
@@ -1003,7 +1012,7 @@ async function scheduleReminders() {
     if (!reminderTapWired) { reminderTapWired = true; plugin.addListener?.('localNotificationActionPerformed', (e) => openLink(String(e?.notification?.extra?.kind || '').startsWith('date') ? 'dhashu://plan' : 'dhashu://settings')); }
   } catch { /* reminders are best effort; the app never fails because of them */ }
 }
-async function clearLocalReminders() { try { await realLife.clearReminders(await localNotifications()); } catch { /* none set */ } }
+async function clearLocalReminders() { try { const {plugin} = await localNotifications(); await realLife.clearReminders(plugin); } catch { /* none set */ } }
 // True when the open screen/editor holds a server-confirmed save (screens set _saved
 // only after the server's own read-back matches; see statsFields / chemistry).
 function savedFlag() {

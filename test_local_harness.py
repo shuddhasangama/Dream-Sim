@@ -261,6 +261,22 @@ class RequestTests(HarnessAppCase):
         self.assertEqual([u['user_id'] for u in body['users']], ['test_blr_20260921_f01', 'u_0001', 'u_0002'])
         self.assertEqual(body['users'][1], {'user_id': 'u_0001', 'journey_state': 'dating'})
 
+    def test_users_list_pages_are_bounded(self):
+        for index in range(101):
+            db.insert_row(self.conn, 'User', {'id': f'u_extra_{index:03d}', 'journey_state': 'dating'})
+        _app, client = self.active_app()
+        first = client.get('/api/v1/dev/users')
+        second = client.get('/api/v1/dev/users?page=2')
+        self.assertEqual(first.status_code, 200)
+        self.assertLessEqual(len(first.get_json()['users']), 100)
+        self.assertTrue(first.get_json()['has_more'])
+        self.assertEqual(second.status_code, 200)
+        self.assertFalse(second.get_json()['has_more'])
+        self.assertFalse(set(u['user_id'] for u in first.get_json()['users']) &
+                         set(u['user_id'] for u in second.get_json()['users']))
+        for page in ('0', '-1', '10001', '1 OR 1=1'):
+            self.assertEqual(client.get('/api/v1/dev/users?page=' + page).status_code, 400)
+
     def test_refresh_rotates_harness_tokens_and_rejects_reuse_and_real_tokens(self):
         _app, client = self.active_app()
         first = self.login(client).get_json()

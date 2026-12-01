@@ -69,6 +69,16 @@ test('real journey IDs reach transport in raw and encoded form', async()=>{
   }
   assert.equal(calls.length,4);
 });
+test('only bounded list routes accept numeric GET page parameters',async()=>{
+  const calls=[];const {session}=setup(async path=>{calls.push(path);return ok({page:2});});
+  await session.raw('/api/v1/dev/users?page=2');
+  await session.raw('/api/v1/discovery?passed_page=2&proposals_page=1');
+  assert.equal(calls.length,2);
+  for(const path of ['/api/v1/dev/users?page=-1','/api/v1/discovery?passed_page=1%26x=1',
+                     '/api/v1/discovery?next=https://evil.example','/api/v1/me?page=2'])
+    await assert.rejects(session.raw(path),/Invalid API path/);
+  await assert.rejects(session.raw('/api/v1/dev/users?page=2','POST'),/Invalid API path/);
+});
 test('path validation still rejects traversal, encoded separators and external URLs',async()=>{
   const {session}=setup(async()=>{assert.fail('Invalid path reached transport');});
   for(const path of ['https://other.example/api/v1/me','/api/v1/../me','/api/v1/%2e%2e/me','/api/v1/id%2Fother','/api/v1/id%5cother','/api/v1/id%253Aother','/api/v1/me?x=1','/api/v1/me#x','/api/v1/%zz']) {

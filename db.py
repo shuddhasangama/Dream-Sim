@@ -687,6 +687,18 @@ def _check_table(table: str) -> None:
         )
 
 
+def note_write(table: str) -> None:
+    """The one write hook (see page_cache.py): every write through the shared helpers clears the
+    REACH cache for that table and the current request's page-context values."""
+    import reach_cache
+    reach_cache.table_written(table)
+    try:
+        import page_cache
+        page_cache.clear()
+    except ImportError:   # flask is always installed; this keeps db.py importable on its own
+        pass
+
+
 def insert_row(conn: Any, table: str, row: dict[str, Any]) -> Any:
     """Insert one row or update an existing logical row.
 
@@ -695,8 +707,7 @@ def insert_row(conn: Any, table: str, row: dict[str, Any]) -> Any:
     otherwise the primary-key id.
     """
     _check_table(table)
-    import reach_cache
-    reach_cache.table_written(table)   # speed-verify: a write the REACH pool depends on clears that cache
+    note_write(table)   # speed-verify + adithya-merge: clears the REACH cache and this request's page values
     import member_crypto
     row = member_crypto.seal_row(table, row)   # sec-enc: encrypt member fields when enabled
 
@@ -800,6 +811,60 @@ def fetch_all(
     return [member_crypto.open_row(table, _row_to_dict(row)) for row in cur.fetchall()]  # sec-enc
 
 
+def fetch_page(
+    conn: Any,
+    table: str,
+    *,
+    page: int = 1,
+    page_size: int = 50,
+    order_by: tuple[str, ...] = ("id",),
+    descending: bool = False,
+    **where: Any,
+) -> dict[str, Any]:
+    """Return one stable, bounded page of equality-filtered rows.
+
+    Identifiers are validated before interpolation; all values use parameters.
+    The extra row is fetched only to determine whether another page exists.
+    """
+    import re
+    _check_table(table)
+    if type(page) is not int or not 1 <= page <= 10000:
+        raise ValueError("page must be between 1 and 10000")
+    if type(page_size) is not int or not 1 <= page_size <= 100:
+        raise ValueError("page_size must be between 1 and 100")
+    if not isinstance(order_by, tuple) or not order_by or any(
+        type(column) is not str or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", column)
+        for column in order_by
+    ):
+        raise ValueError("invalid order_by columns")
+    if any(not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", column) for column in where):
+        raise ValueError("invalid filter column")
+    placeholder = _placeholder(conn)
+    sql = f"SELECT * FROM {_table_name(conn, table)}"
+    values: list[Any] = []
+    if where:
+        import member_crypto
+        parts = []
+        for column, value in where.items():
+            index = member_crypto.blind_index(value) if (table, column) == ("Account", "phone") else None
+            if index:
+                parts.append(f"(phone = {placeholder} OR phone_index = {placeholder})")
+                values.extend((value, index))
+            else:
+                parts.append(f'"{column}" = {placeholder}')
+                values.append(value)
+        sql += " WHERE " + " AND ".join(parts)
+    direction = " DESC" if descending else " ASC"
+    sql += " ORDER BY " + ", ".join(f'"{column}"{direction}' for column in order_by)
+    sql += f" LIMIT {placeholder} OFFSET {placeholder}"
+    values.extend((page_size + 1, (page - 1) * page_size))
+    import member_crypto
+    rows = [member_crypto.open_row(table, _row_to_dict(row))
+            for row in _execute(conn, sql, tuple(values)).fetchall()]
+    return {"rows": rows[:page_size], "page": page,
+            "page_size": page_size, "has_more": len(rows) > page_size}
+
+
 def fetch_one(
     conn: Any,
     table: str,
@@ -813,8 +878,7 @@ def fetch_one(
 def delete_row(conn: Any, table: str, row_id: str) -> None:
     """Delete one row from `table` by id. No-op if it doesn't exist."""
     _check_table(table)
-    import reach_cache
-    reach_cache.table_written(table)
+    note_write(table)
 
     table_name = _table_name(conn, table)
     placeholder = _placeholder(conn)

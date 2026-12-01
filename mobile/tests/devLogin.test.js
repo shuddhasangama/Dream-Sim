@@ -62,6 +62,15 @@ test('loadUsers keeps only well-formed rows', async () => {
   assert.deepEqual(await loadUsers(session), [{user_id: 'u_0001', journey_state: 'dating'}, {user_id: 'u_0002', journey_state: ''}]);
 });
 
+test('loadUsers follows bounded local pages and stops at the existing 200-user display cap', async () => {
+  const first=Array.from({length:100},(_,i)=>({user_id:`u_${i}`,journey_state:'dating'}));
+  const second=Array.from({length:100},(_,i)=>({user_id:`test_${i}`,journey_state:'dating'}));
+  const {session,calls}=setup(path=>ok(path===DEV_PATHS.users?{users:first,has_more:true}:{users:second,has_more:true}));
+  const users=await loadUsers(session);
+  assert.equal(users.length,200);
+  assert.deepEqual(calls.map(call=>call[0]),[DEV_PATHS.users,`${DEV_PATHS.users}?page=2`]);
+});
+
 test('the picker escapes user ids and shows loading, empty and error states', () => {
   const html = pickerHtml({users: [{user_id: '<img src=x onerror=1>', journey_state: 'dating'}], error: ''}, safe);
   assert.match(html, new RegExp(PICKER_TITLE));

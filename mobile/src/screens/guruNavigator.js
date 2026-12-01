@@ -68,8 +68,8 @@ export function renderChat(n, safe, {aiAvailable}) {
       <label for="guru-message" class="sr-only">Your thoughts</label>
       <div class="guru-compose-row">
         <textarea id="guru-message" name="text" maxlength="${MAX_CHARS}" rows="1" required placeholder="Ask Guru anything…" aria-describedby="guru-note guru-count">${safe(drafts.text || '')}</textarea>
-        <button type="button" class="guru-icon-btn" id="guru-mic" aria-label="Speak your message" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
-        <button class="guru-icon-btn guru-send" aria-label="Send privately"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12 20 4l-6 16-3-7z"/></svg></button>
+        <button type="button" class="guru-icon-btn" id="guru-mic" aria-label="Speak your message" hidden><i class="icon-slot" data-icon="mic" aria-hidden="true"></i></button>
+        <button class="guru-icon-btn guru-send" aria-label="Send privately"><i class="icon-slot" data-icon="send" aria-hidden="true"></i></button>
       </div>
       <p class="guru-compose-note"><span id="guru-note"><i class="icon-slot" data-icon="lock" aria-hidden="true"></i> Only you can see this</span><span id="guru-count">${(drafts.text || '').length}/${MAX_CHARS}</span></p>
     </form>

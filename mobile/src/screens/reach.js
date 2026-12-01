@@ -17,6 +17,7 @@
 //     Kids-style paired choice only — the two kinds that ever had a real
 //     picker) opens a bottom sheet with that SAME picker markup, just
 //     moved off the main screen per the spec's own instruction.
+import { skeleton } from '../ui/skeleton.js';
 import { editableFieldsForm, changedFields, fieldErrorsFromServer, fieldsEqual, withSubmittedValues, bindStatsForm } from '../statsFields.js';
 
 // Position of a value along a min..max track, as a percentage clamped to
@@ -25,17 +26,6 @@ export function trackPct(min, max, value) {
   const span = max - min;
   if (!(span > 0)) return 0;
   return Math.min(100, Math.max(0, ((value - min) / span) * 100));
-}
-
-// A conic-gradient string for the hero ring — same helper contract as
-// home.js's ringGradient (0–100 in, a CSS background out), duplicated
-// rather than imported so reach.js and home.js stay free of a mutual
-// import for one three-line function.
-export function reachRingGradient(mutual, fit, color, track) {
-  const pct = fit > 0 ? (mutual / fit) * 100 : 0;
-  const clamped = Math.min(100, Math.max(0, pct));
-  const deg = mutual > 0 ? Math.max(6, (clamped / 100) * 360) : 0;
-  return `conic-gradient(${color} 0deg ${deg}deg, ${track} ${deg}deg 360deg)`;
 }
 
 // round3-fixes-spec.md §4.2: two answers to one question are one merged
@@ -90,9 +80,33 @@ function chipUnits(data) {
   ];
 }
 
+// vis-reachov (Dec): ONE status headline (the exact zero reason when there is one), and ONE main
+// button that changes with the member's state.
+function headline(data, mutual, ctx) {
+  if (ctx.onboarding) return 'Potential matches right now';
+  if (data.zero_reason?.message) return data.zero_reason.message;
+  const where = data.city ? ` in ${data.city}` : '';
+  const who = mutual === 1 ? '1 person fits' : `${mutual} people fit`;
+  return data.counting_unverified ? `${who} you${where} · verify to start matching` : `${who} you${where}`;
+}
+export function primaryState(data, mutual) {
+  const code = data.zero_reason?.code;
+  if (code === 'no_one_in_city') return {kind: 'waiting', label: 'Waiting for your city', reason: 'We will open matching here as more members join. Your filters are saved.'};
+  if (data.counting_unverified) return {kind: 'verify', label: 'Verify to start matching'};
+  if (data.zero_reason?.fixes?.length) return {kind: 'fix', label: 'Fix this'};
+  return {kind: 'edit', label: 'Edit filters'};
+}
+function primaryAction(data, mutual, safe) {
+  const state = primaryState(data, mutual);
+  if (state.kind === 'waiting') return `<div class="reach-primary"><button type="button" class="primary" data-reach-primary="waiting" disabled aria-describedby="reach-primary-why">${safe(state.label)}</button><p class="hint" id="reach-primary-why">${safe(state.reason)}</p></div>`;
+  return `<div class="reach-primary"><button type="button" class="primary" data-reach-primary="${state.kind}">${safe(state.label)}</button></div>`;
+}
+// The count moves to its new value (150–250 ms); instant with reduced motion.
+let shownCount = null;
+
 export function render(ctx) {
   const { data, safe } = ctx;
-  if (!data) return '<section class="intro"><h1>Reach</h1></section><section class="card"><p>Loading…</p></section>';
+  if (!data) return skeleton('reach');   // vis-reachov: the REACH skeleton, never a bare "Loading…"
   const { counts, ignored_count = 0, all_ignored } = data;
   const mutual = counts?.mutual_open ?? 0;
   const fit = counts?.fits_user_filters ?? 0;
@@ -101,8 +115,9 @@ export function render(ctx) {
   const zero=data.zero_reason;   // bug-zero: the server's own reason for a zero, with one-tap fixes
   const status=ctx.onboarding ? (ctx.signupStep<3?'Setup incomplete':'Verification not complete') : data.counting_unverified?'Explore before verification':mutual===0?'No matches with current filters':'Potential matches right now';
   const guidance=ctx.onboarding ? (ctx.signupStep<3?'Finish your profile to continue. You can explore potential compatibility here first.':'Complete any outstanding verification steps. If a check is pending, your progress is saved while it finishes.') : mutual===0?'Review your filters or return as more people join. A zero here does not mean your signup failed.':'These profiles fit your preferences. A date requires mutual interest and confirmation.';
-  return `<section class="reach-review-heading"><span class="p-eyebrow">REACH</span><p class="reach-status">${safe(status)}</p><div class="reach-count">${safe(mutual)}</div><h1>Potential matches right now</h1><p>${safe(fit)} fit your filters · ${data.counting_unverified?'Includes unverified profiles':'Verified profiles only'}</p></section>
+  return `<section class="reach-review-heading"><span class="p-eyebrow">REACH</span><p class="reach-status">${safe(status)}</p><div class="reach-count" data-count="${safe(mutual)}" aria-hidden="true">${safe(mutual)}</div><h1 class="reach-headline" data-reach-headline>${safe(headline(data, mutual, ctx))}</h1><p>${safe(fit)} fit your filters · ${data.counting_unverified?'Includes unverified profiles':'Verified profiles only'}</p></section>
     ${zero&&!ctx.onboarding?`<section class="card zero-reason" role="status" data-zero-reason="${safe(zero.code)}"><p>${safe(zero.message)}</p><div class="zero-fixes">${(zero.fixes||[]).map(f=>`<button type="button" class="secondary" data-zero-fix="${safe(f.action)}" data-zero-filter="${safe(f.filter||'')}">${safe(f.label)}</button>`).join('')}</div></section>`:`<p class="reach-guidance" role="status">${safe(guidance)}</p>`}
+    ${ctx.onboarding ? '' : primaryAction(data, mutual, safe)}
     <p class="hint">REACH shows potential compatibility, not a reserved date. New Wednesday–Sunday entrants join matching next week.</p>
     <p class="hint reach-stats-only">REACH filters use your Stats only.</p>
     ${data.discovery?`<section class="card"><h2>Available to explore</h2><p>${safe(data.discovery.message)}</p>${data.discovery.profiles.map(p=>`<div class="stat-row"><strong>${safe(p.age)} years · ${safe(p.city)}</strong><span>${safe(p.verification)}</span><p>${p.pillars.map(safe).join(' · ')}</p></div>`).join('')||`<p>${safe(data.discovery.empty_message)}</p>`}<p class="hint">Private preview only. No identity documents or background-check details are shared. After verification, use Week to express interest.</p></section>`:''}
@@ -116,7 +131,7 @@ export function render(ctx) {
     <div class="p-card" style="margin-top:20px;">
       <div class="p-detail-title" style="font-size:15px;">Missing a filter you expected?</div>
       <div class="hint">A filter only appears once you've told us the matching stat — add it here without leaving REACH.</div>
-      ${(data.locked_levers || []).length ? `<ul class="locked-levers">${data.locked_levers.map((l) => `<li>${safe(l.label)} <span class="hint">— add ${safe(l.needs)} to filter on it</span></li>`).join('')}</ul>` : ''}
+      ${(data.locked_levers || []).length ? `<ul class="locked-levers">${data.locked_levers.map((l) => `<li><span>${safe(l.label)} <span class="hint">— add ${safe(l.needs)} to filter on it</span></span>${l.stat ? `<button type="button" class="secondary" data-lever-stat="${safe(l.stat)}">Add ${safe(l.needs)}</button>` : ''}</li>`).join('')}</ul>` : ''}
       ${data._stats ? `${editableFieldsForm(data._stats, safe, 'inline-stats-form')}
         <button id="cancel-stats-edit" class="secondary" type="button" style="margin-top:8px;">Cancel</button>`
         : `${data._statsSaved ? '<p class="save-note" role="status">Saved. REACH is updated.</p>' : ''}<button id="edit-stats-toggle" class="p-outline-cta" type="button">Edit your stats</button>`}
@@ -130,9 +145,9 @@ export function render(ctx) {
 function chip(u, safe) {
   return `<div class="filter-chip ${u.active ? 'is-active' : ''}" data-chip="${safe(u.chipKey)}">
     <button type="button" class="chip-tap" data-toggle="${safe(u.chipKey)}" aria-label="${safe(u.label)}${u.sensitive ? ' (yours — never suggested)' : ''}, ${u.active ? safe(u.valueText) : 'Any'}">
-      <span class="chip-label">${safe(u.label)}</span><span class="chip-value">${safe(u.valueText)}</span>
+      ${u.active ? '<i class="icon-slot chip-check" data-icon="check" data-filled aria-hidden="true"></i>' : ''}<span class="chip-label">${safe(u.label)}</span><span class="chip-value">${safe(u.valueText)}</span>
     </button>
-    ${u.hasSheet ? `<button type="button" class="chip-more" data-open-sheet="${safe(u.chipKey)}" aria-label="Adjust ${safe(u.label)}">⋯</button>` : ''}
+    ${u.hasSheet ? `<button type="button" class="chip-more" data-open-sheet="${safe(u.chipKey)}" aria-expanded="${sheetKey === u.chipKey}" aria-label="Adjust ${safe(u.label)}"><i class="icon-slot" data-icon="chevron" aria-hidden="true"></i></button>` : ''}
   </div>`;
 }
 
@@ -245,7 +260,41 @@ export function bind(root, ctx) {
     patch({ ...data, _statsSaved: false, _stats: await session.get('/api/v1/profile/stats') });
   }));
   root.querySelector('#cancel-stats-edit')?.addEventListener('click', () => run(async () => patch({ ...data, _stats: null })));
+  // bug-age: a locked filter's fix opens the inline Stats editor on exactly the field it needs.
+  root.querySelectorAll('[data-lever-stat]').forEach((btn) => btn.addEventListener('click', () => run(async () => {
+    patch({ ...data, _statsSaved: false, _focusStat: btn.dataset.leverStat, _stats: await session.get('/api/v1/profile/stats') });
+  })));
+  if (data._stats && data._focusStat) {
+    const field = root.querySelector(`#inline-stats-form [name="${CSS.escape ? CSS.escape(data._focusStat) : data._focusStat}"]`);
+    if (field) {
+      field.closest('label, .stat-field, .field')?.classList.add('is-focus-field');
+      field.focus?.({preventScroll: false});
+      field.scrollIntoView?.({block: 'center', behavior: matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ? 'auto' : 'smooth'});
+    }
+  }
   bindStatsForm(root.querySelector('#inline-stats-form'));   // bug-reach / bug-children
+  root.querySelector('[data-reach-primary]')?.addEventListener('click', (e) => {
+    const kind = e.currentTarget.dataset.reachPrimary;
+    if (kind === 'verify') { ctx.navigateTo?.('verify'); return; }
+    if (kind === 'fix') { root.querySelector('[data-zero-fix]')?.click(); return; }
+    if (kind === 'edit') run(async () => { const first = chipUnits(data).find((u) => u.hasSheet); sheetKey = first ? first.chipKey : null; sheetFocus = null; });
+  });
+  const countEl = root.querySelector('.reach-count[data-count]');
+  if (countEl) {
+    const to = Number(countEl.dataset.count), from = shownCount;
+    shownCount = to;
+    const still = matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+    if (from != null && from !== to && !still && typeof requestAnimationFrame === 'function') {
+      const start = performance.now(), ms = 220;
+      countEl.classList.add('is-changing');
+      const step = (now) => {
+        const t = Math.min(1, (now - start) / ms);
+        countEl.textContent = String(Math.round(from + (to - from) * t));
+        if (t < 1) requestAnimationFrame(step); else countEl.classList.remove('is-changing');
+      };
+      requestAnimationFrame(step);
+    }
+  }
   root.querySelectorAll('[data-zero-fix]').forEach((btn) => btn.addEventListener('click', () => {   // bug-zero one-tap fixes
     const action = btn.dataset.zeroFix;
     if (action === 'finish_verification') { ctx.navigateTo?.('verify'); return; }

@@ -21,7 +21,6 @@ shaped to receive it without a migration.
 
 from __future__ import annotations
 
-import random
 import re
 import uuid
 from typing import Any
@@ -39,7 +38,6 @@ from generate_users import (
     INCOME_BANDS,
     INTIMACY_KINDS,
     KIDS_ROUTES,
-    KIDS_STANCES,
     LANGUAGES_POOL,
     CHILDREN_COUNT_RANGE,
     CHILDREN_OPTIONS,

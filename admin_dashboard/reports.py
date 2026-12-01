@@ -228,12 +228,13 @@ def checks(c):
         'The existing CLI recovery procedure is still required to clear a provider pause. No paid check can be retriggered here.',
         'Where members are: one row per member still in onboarding, blocked first, then the longest waiting. Internal ids only.']}
 
-def marketing(c):
+def marketing(c, page=1):
     enabled=' FROM "Account" a JOIN "User" u ON u.id=a.user_id WHERE a.auth_enabled=1 '
     city=js(c,'city')
-    cities=rows(c,"SELECT COALESCE(NULLIF("+city+",''),'Not set') AS city,COUNT(*) AS registrations"+enabled+' GROUP BY '+city+' ORDER BY COUNT(*) DESC')
+    city_rows=rows(c,"SELECT COALESCE(NULLIF("+city+",''),'Not set') AS city,COUNT(*) AS registrations"+enabled+
+        ' GROUP BY '+city+' ORDER BY COUNT(*) DESC,city LIMIT 51 OFFSET ?',((page-1)*50,))
     payments=rows(c,'SELECT mode,COUNT(DISTINCT b.user_id) AS users FROM "BillingPurchase" b JOIN "Account" a ON a.user_id=b.user_id WHERE a.auth_enabled=1 AND b.payment_status=? AND b.refund_status=? GROUP BY mode',('captured','none'))
-    return {'cities':cities,'payments':payments,'notes':['City and payment figures cover enabled accounts; they do not establish campaign attribution.',
+    return {'cities':city_rows[:50],'page':page,'has_more':len(city_rows)>50,'payments':payments,'notes':['City and payment figures cover enabled accounts; they do not establish campaign attribution.',
         'Captured sandbox payments are test transactions, not revenue. Live payments are shown separately.',
         'Downloads, first opens, campaign spend, acquisition cost and campaign attribution are not connected in this release.',
         'Brand Meadows billable registrations are not calculated until the contractual definition, billing period and exclusions are confirmed.'],

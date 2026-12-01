@@ -95,6 +95,8 @@ CREATE TABLE IF NOT EXISTS "Couple" (
     partnership_vision_id TEXT,
     CHECK (partner_a_id <> partner_b_id)
 );
+CREATE INDEX IF NOT EXISTS idx_couple_partner_a ON "Couple" (partner_a_id);
+CREATE INDEX IF NOT EXISTS idx_couple_partner_b ON "Couple" (partner_b_id);
 
 --  RoadProfile 
 -- { user_id, couple_id, routine:{work,fitness} }  the R and A of ROAD.
@@ -274,6 +276,7 @@ CREATE TABLE IF NOT EXISTS "Match" (
     UNIQUE (user_id, week, slot),
     CHECK (user_id <> candidate_id)
 );
+CREATE INDEX IF NOT EXISTS idx_match_candidate_week ON "Match" (candidate_id, week);
 
 -- { id, user_a, user_b, week, created_at, status }
 -- release_reason isn't in the spec's own 10 column list but 4 explicitly
@@ -297,6 +300,9 @@ CREATE TABLE IF NOT EXISTS "LockIn" (
     dates_completed   INTEGER NOT NULL DEFAULT 0,
     CHECK (user_a <> user_b)
 );
+CREATE INDEX IF NOT EXISTS idx_lockin_user_a ON "LockIn" (user_a);
+CREATE INDEX IF NOT EXISTS idx_lockin_user_b ON "LockIn" (user_b);
+CREATE INDEX IF NOT EXISTS idx_lockin_status ON "LockIn" (status);
 
 -- { id, lockin_id, user_id, day, meal_slot }  fixed slots per 5, not the
 -- free-form time ranges RoadProfile/CalendarEntry use for Relationship-stage
@@ -338,6 +344,7 @@ CREATE TABLE IF NOT EXISTS "DatePlan" (
     selections_a_json   TEXT NOT NULL DEFAULT '{}',
     selections_b_json   TEXT NOT NULL DEFAULT '{}'
 );
+CREATE INDEX IF NOT EXISTS idx_dateplan_lockin ON "DatePlan" (lockin_id);
 
 -- { id, dateplan_id, user_id, signed_at, face_verified }
 -- A row only exists once actually signed (no "unsigned" placeholder row),
@@ -1029,6 +1036,7 @@ CREATE TABLE IF NOT EXISTS "BillingEntitlement" (
     active INTEGER NOT NULL DEFAULT 0,
     expires_at BIGINT
 );
+CREATE INDEX IF NOT EXISTS idx_billing_entitlement_scope ON "BillingEntitlement" (user_id, product, mode, scope_id);
 CREATE TABLE IF NOT EXISTS "BgvEvidence" (
     id TEXT PRIMARY KEY,
     user_id TEXT NOT NULL REFERENCES "User"(id),
@@ -1044,11 +1052,13 @@ CREATE TABLE IF NOT EXISTS "BgvRequest" (
  parent_request_id TEXT,
  case_check_id TEXT,
  poll_count INTEGER NOT NULL DEFAULT 0,
- id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES "User"(id),
+ id TEXT PRIMARY KEY,
+ user_id TEXT NOT NULL REFERENCES "User"(id),
  operation TEXT NOT NULL, environment TEXT NOT NULL, state TEXT NOT NULL,
  protected_input TEXT NOT NULL, protected_result TEXT,
  summary_json TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL, updated_at TEXT NOT NULL
 );
+CREATE INDEX IF NOT EXISTS idx_bgvrequest_user ON "BgvRequest" (user_id);
 CREATE TABLE IF NOT EXISTS "WaitlistMarket" (
  id TEXT PRIMARY KEY, state TEXT NOT NULL DEFAULT 'collecting', updated_at TEXT NOT NULL
 );

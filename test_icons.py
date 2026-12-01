@@ -63,6 +63,22 @@ class IconSetTests(unittest.TestCase):
                     problems.append(f'{path.relative_to(ROOT)}:{n}')
         self.assertEqual(problems, [])
 
+    def test_no_second_icon_set_in_the_app(self):
+        # Dec: the tab bar, Guru chips, password eye, mic, send and plan check now use icons.js.
+        # Only artwork stays hand-placed: welcome illustrations, Vision plan pictograms and the
+        # avatar silhouette / camera frame (pictures, not icons with a meaning of their own).
+        artwork = {'ui/welcome.js', 'ui/planRows.js', 'ui/avatar.js', 'screens/avatar.js'}
+        found = []
+        for path in (ROOT / 'mobile' / 'src').rglob('*.js'):
+            rel = path.relative_to(ROOT / 'mobile' / 'src').as_posix()
+            if rel == 'icons.js' or rel in artwork:
+                continue
+            if 'viewBox="0 0 24 24"' in path.read_text(encoding='utf-8'):
+                found.append(rel)
+        self.assertEqual(found, [])
+        plan = (ROOT / 'mobile' / 'src' / 'ui' / 'planRows.js').read_text(encoding='utf-8')
+        self.assertIn('data-icon="success"', plan)          # the plan check is the shared icon
+
     def test_favicon_and_notification_icon_are_the_brand_mark(self):
         mark = 'M15 8h13a24 24 0 0 1 0 48H15V8zm9 9v30h4a15 15 0 0 0 0-30z'
         self.assertIn(mark, (ROOT / 'static' / 'favicon.svg').read_text(encoding='utf-8'))

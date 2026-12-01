@@ -51,7 +51,7 @@
       {% for row in open_rows if row.key not in multi %}
       {% set kids_off = row.key == 'children_count' and has_kids != 'Yes' %}
       {% set shown = remembered.fields.get(row.key, row.value) if remembered.fields else row.value %}
-      <label class="field-cell" {% if row.key == 'children_count' %}data-children-count{% endif %} {% if kids_off %}hidden{% endif %}>
+      <label class="field-cell" id="field-{{ row.key }}" {% if row.key == 'children_count' %}data-children-count{% endif %} {% if kids_off %}hidden{% endif %}>
         <span class="field-label">{{ labels[row.key] }}</span>
         {% if row.key in options %}
         <select name="{{ row.key }}" {% if kids_off %}disabled{% endif %}>

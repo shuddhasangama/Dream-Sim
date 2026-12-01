@@ -50,11 +50,13 @@ export function render(ctx) {
 
 function discoveryView({data,safe}) {
  const profile=p=>`<p><strong>${safe(p.age)} years · ${safe(p.city)}</strong> <span class="badge">${safe(p.verification)}</span></p><p>${(p.pillars||[]).map(safe).join(' · ')}</p>`;
+ const pages=(kind,page,more)=>page>1||more?`<p class="hint">Page ${safe(page)}</p><div class="action-row">${page>1?`<button data-discovery-page="${kind}" data-page="${safe(page-1)}">Previous</button>`:''}${more?`<button data-discovery-page="${kind}" data-page="${safe(page+1)}">Next</button>`:''}</div>`:'';
  return `<section class="card"><h1>Discover together</h1><p>${safe(data.message)}</p><p class="hint">Up to ${data.quota} profiles per day. Resets at midnight IST. Wednesday onward, new pairings plan for the following weekend. A view or interest does not reserve anyone.</p></section>
  ${data.proposals.map(p=>`<section class="card"><h2>A mutual connection</h2>${profile(p.profile)}<p>Both of you expressed interest. Confirm to enter an exclusive date cycle. You will choose date preferences and a shared time next.</p><p>Respond by ${safe(new Date(p.expires_at*1000).toLocaleString())}.</p><button data-proposal="${safe(p.id)}" ${p.confirmed?'disabled':''}>${p.confirmed?'Waiting for confirmation':'Confirm pairing'}</button><button data-discovery-id="${safe(p.profile.id)}" data-discovery-action="pass">Decline</button></section>`).join('')}
+ ${pages('proposals',data.proposals_page||1,data.proposals_has_more)}
  ${data.profiles.map(p=>`<section class="card">${profile(p)}<button data-discovery-id="${safe(p.id)}" data-discovery-action="interest" ${!data.date_ready||p.verification!=='Verified'||p.action==='interest'?'disabled':''}>${p.action==='interest'?'Interest saved privately':'Interested'}</button><button data-discovery-id="${safe(p.id)}" data-discovery-action="pass">Pass for now</button><button data-discovery-id="${safe(p.id)}" data-discovery-action="block">Block</button></section>`).join('')}
  ${!data.profiles.length&&!data.proposals.length?`<section class="card"><p>${safe(data.empty_message)}</p><button data-week-nav="reach">Review REACH filters</button></section>`:''}
- ${data.passed?.length?`<details class="card"><summary>Reconsider profiles I passed</summary><p>This only resets your own pre-date pass. Blocks and previous dates stay excluded.</p>${data.passed.map((id,i)=>`<button data-discovery-id="${safe(id)}" data-discovery-action="reset">Reconsider passed profile ${i+1}</button>`).join('')}</details>`:''}`;
+ ${data.passed?.length||data.passed_page>1?`<details class="card"><summary>Reconsider profiles I passed</summary><p>This only resets your own pre-date pass. Blocks and previous dates stay excluded.</p>${data.passed.map((id,i)=>`<button data-discovery-id="${safe(id)}" data-discovery-action="reset">Reconsider passed profile ${((data.passed_page||1)-1)*20+i+1}</button>`).join('')}${pages('passed',data.passed_page||1,data.passed_has_more)}</details>`:''}`;
 }
 
 function postDating(ctx) {
@@ -338,6 +340,12 @@ const VIDEO_PLACEHOLDER = '<p class="hint tw-video-placeholder">The explainer vi
 
 export function bind(root, ctx) {
   const { session, run, patch, navigateTo, refreshJourney, journey } = ctx;
+  root.querySelectorAll('[data-discovery-page]').forEach(button=>button.addEventListener('click',()=>run(async()=>{
+    const data=ctx.data;
+    const passed=button.dataset.discoveryPage==='passed'?Number(button.dataset.page):data.passed_page||1;
+    const proposals=button.dataset.discoveryPage==='proposals'?Number(button.dataset.page):data.proposals_page||1;
+    patch(await session.get(`/api/v1/discovery?passed_page=${passed}&proposals_page=${proposals}`));
+  })));
   root.querySelectorAll('[data-discovery-action]').forEach(button=>button.addEventListener('click',()=>run(async()=>{
     await session.post('/api/v1/discovery/decision',{candidate_id:button.dataset.discoveryId,action:button.dataset.discoveryAction});
     patch(await session.get('/api/v1/week'));

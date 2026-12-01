@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from generate_users import CITIES, DIETS, LANGUAGES_POOL
+from generate_users import DIETS, LANGUAGES_POOL
 
 # ── currency ──────────────────────────────────────────────────────────────
 # One entry per country, so adding a city outside India means adding its
@@ -115,8 +115,3 @@ def defaults_for(city: str | None) -> dict[str, Any]:
         "diets": diets_for(city),
     }
 
-
-def known_cities() -> list[str]:
-    """Cities with a locale entry, in the generator's own order so the two
-    lists cannot silently diverge."""
-    return [city for city in CITIES if city in CITY_LOCALE]

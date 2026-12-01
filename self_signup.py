@@ -56,7 +56,6 @@ def state(conn,uid):
         'identity_confirmed':bool(identity),'age_discrepancy':bool(stats.get('identity_age_discrepancy')),'values':values,'options':options()}
 
 def save_stats(conn,uid,body):
-    from datetime import datetime
     modern_fields={'age','gender','city','fields','health'}
     legacy_fields={'name','dob','gender','city','fields','health'}
     modern=set(body)==modern_fields

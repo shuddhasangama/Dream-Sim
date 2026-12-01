@@ -51,8 +51,7 @@ def sql(conn, statement, values=()):
     # shows counts or zero reasons from old data.
     target = _WRITE_TARGET.match(statement)
     if target:
-        import reach_cache
-        reach_cache.table_written(target.group(1))
+        db.note_write(target.group(1))   # one write hook: REACH cache + this request's page values
     return conn.execute(statement.replace('?', db._placeholder(conn)), values)
 
 
@@ -285,3 +284,4 @@ def throttle(conn, keys, limit=5, seconds=60):
                 RETURNING attempts''', (key, timestamp + seconds, timestamp, timestamp)).fetchone()
             allowed = allowed and row['attempts'] <= limit
     return allowed
+

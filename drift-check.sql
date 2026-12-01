@@ -520,6 +520,7 @@ WITH expected(table_name, column_name) AS (VALUES
   ('BgvRequest','case_check_id'),
   ('BgvRequest','poll_count'),
   ('BgvRequest','id'),
+  ('BgvRequest','user_id'),
   ('BgvRequest','operation'),
   ('BgvRequest','protected_input'),
   ('BgvRequest','summary_json'),

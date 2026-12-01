@@ -43,9 +43,14 @@ export default defineConfig(({command, mode}) => {
       : undefined,
     // `npm run dev:local`: same-origin proxy to the local Flask backend so its
     // session cookie works without any CORS change on the backend.
-    server: mode === LOCAL_BACKEND_MODE
-      ? {proxy: Object.fromEntries(LOCAL_PROXY_PATHS.map(path => [path, {target: LOCAL_BACKEND, changeOrigin: false}]))}
-      : undefined,
+    // The dev server never watches native or build output: after an APK build, android/ holds
+    // ~140 MB the watcher scanned on every start (first screen 4 s instead of 0.4 s).
+    server: {
+      watch: {ignored: ['**/android/**', '**/ios/**', '**/dist/**', '**/test-results/**', '**/playwright-report/**']},
+      ...(mode === LOCAL_BACKEND_MODE
+        ? {proxy: Object.fromEntries(LOCAL_PROXY_PATHS.map(path => [path, {target: LOCAL_BACKEND, changeOrigin: false}]))}
+        : {}),
+    },
     plugins: [{
       name: 'cert-pinning',
       apply: 'build',

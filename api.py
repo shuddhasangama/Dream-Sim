@@ -128,6 +128,13 @@ def register_api(app, *, current_user, reach_locked, reach_state, reach_actions,
             state = journey_state(g.api_user)
             if background_prompt.enabled():
                 state = {**state, 'background_prompt': background_prompt.should_show(g.api_user)}
+            # bug-setup: optional sign-up details left with "Set up later" (date preferences), so Home
+            # can show one gentle reminder (Home itself only shows after sign-up). The member's own gaps (labels).
+            if evolution and state.get('user', {}).get('journey_state') in ('onboarding', 'dating'):
+                import date_preferences
+                gaps = date_preferences.missing(date_preferences._stats(evolution['get_db'](), g.api_user['user_id']))
+                if gaps:
+                    state = {**state, 'setup_later': {'date_preferences': [date_preferences.LABELS.get(k, k) for k in gaps]}}
             import account_deletion
             pending = account_deletion.scheduled(evolution['get_db'](), g.api_user['user_id']) if evolution else None
             if pending:
