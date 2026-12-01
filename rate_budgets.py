@@ -79,28 +79,62 @@ def group_for(path, method):
     return None
 
 
-def check(user_id, get_db, path=None, method=None):
-    """None when the request may proceed, else (code, message, retry_after)."""
+def _identity():
+    """Who is asking, WITHOUT a database round trip (ci-fix). The member when sign-in has
+    already been resolved for this request (auth.resolve caches it in g, e.g. by the member
+    write limit that runs first for writes); else a hash of the bearer token (a session is
+    keyed by its token); else None (keyed on the trusted client IP)."""
+    from flask import g
+    import hashlib
+    session = g.get('auth_session') if 'auth_resolved' in g else None
+    if session and session.get('user_id'):
+        return 'member:' + session['user_id'], True
+    harness = g.get('local_harness_user')
+    if harness and harness[0] and harness[1]:
+        return 'member:' + harness[1], True
+    header = request.headers.get('Authorization', '')
+    if header.lower().startswith('bearer ') and len(header) > 20:
+        return 'token:' + hashlib.sha256(header[7:].encode()).hexdigest()[:32], True
+    return None, False
+
+
+def check(user_id, get_db, path=None, method=None, signed_in=None):
+    """None when the request may proceed, else (code, message, retry_after).
+
+    Counting (ci-fix):
+      - reads (GET/HEAD) and every signed-out request: in memory per process, never the database;
+      - signed-in writes to a group with its own budget (payments, uploads, Guru, report,
+        invites): an atomic row in AuthThrottle;
+      - signed-in writes that only fall under member_default: not counted here, because the
+        existing per-member write limit (abuse_guard, DHASHU_RATE_USER_WRITES) already counts
+        exactly these, one bucket per route group (no double counting, no extra rows).
+    Fails OPEN: if the database is busy or unavailable here, the route itself decides."""
     import auth
     import auth_sessions
     import client_ip
     if not enabled():
         return None
-    group = group_for(path or request.path, method or request.method)
+    method = method or request.method
+    group = group_for(path or request.path, method)
     if not group:
         return None
-    limit = budget(group, bool(user_id))
+    member = bool(user_id) if signed_in is None else signed_in
+    limit = budget(group, member)
     if not limit:
         return None
-    who = ('member:' + user_id) if user_id else ('ip:' + client_ip.client_ip(request))
+    writes = method not in ('GET', 'HEAD')
+    if writes and member and group == 'member_default':
+        return None
+    who = user_id if user_id and (user_id.startswith(('member:', 'token:'))) else (('member:' + user_id) if user_id else ('ip:' + client_ip.client_ip(request)))
     bucket = auth.key('rate:' + group + ':' + who)
-    if (method or request.method) in ('GET', 'HEAD'):
-        # Reads stay free of side effects (no database write per GET): counted in memory per
-        # process. With 2 workers the effective read budget is at most twice the setting.
-        count, wait = READS.hit(bucket, limit[1])
+    if not writes or not member:
+        count, _wait = READS.hit(bucket, limit[1])
         allowed = count <= limit[0]
     else:
-        allowed = auth_sessions.throttle(get_db(), [bucket], *limit)
+        try:
+            allowed = auth_sessions.throttle(get_db(), [bucket], *limit)
+        except Exception:      # noqa: BLE001 - a busy database never turns into a 503 here
+            return None
     if not allowed:
         import abuse_guard
         abuse_guard.event('rate_limited', scope='budget', group=group)
@@ -108,11 +142,19 @@ def check(user_id, get_db, path=None, method=None):
     return None
 
 
-def register(app, *, current_user, get_db):
+def register(app, *, current_user=None, get_db):
+    """current_user is accepted for compatibility but never called: the hook must not load
+    the member from the database (ci-fix). Health, ready, static files and web pages have no
+    budget group, so they never reach any lookup at all."""
     @app.before_request
     def rate_budget_check():
-        user = current_user()
-        refused = check(user['user_id'] if user else None, get_db)
+        if not enabled() or not group_for(request.path, request.method):
+            return None
+        try:
+            who, member = _identity()
+        except Exception:      # noqa: BLE001
+            who, member = None, False
+        refused = check(who, get_db, signed_in=member)
         if refused is None:
             return None
         code, message, retry_after = refused

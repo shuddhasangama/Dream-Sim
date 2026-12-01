@@ -470,30 +470,52 @@ def init_db(
     need a hand-run ALTER on the live database — and a hand-run ALTER is
     how the deployed database and the repo stop being the same thing."""
 
+    # ci-fix: indexes run AFTER the columns are reconciled. On a database that already has
+    # the table, CREATE TABLE IF NOT EXISTS does nothing, so an index on a column added in
+    # this release (e.g. BillingPurchase.idempotency_key) would fail before reconcile_columns
+    # could add the column, and startup would crash on every existing database.
     if _is_postgres_connection(conn):
         path = Path(schema_path) if schema_path else POSTGRES_SCHEMA_PATH
-        sql = path.read_text(encoding="utf-8")
+        tables, indexes = split_schema(path.read_text(encoding="utf-8"))
 
         # psycopg does not provide SQLite's executescript().
         # PostgreSQL can execute these DDL statements sequentially.
         with conn.cursor() as cur:
-            cur.execute(sql)
+            cur.execute(tables)
 
         _commit(conn)
         if schema_reconcile_enabled():
             reconcile_columns(conn, schema_path)
+        with conn.cursor() as cur:
+            for statement in indexes:
+                cur.execute(statement)
+        _commit(conn)
         enforce_unique_indexes(conn)
         widen_contact_channels(conn)
         return
 
     path = Path(schema_path) if schema_path else SQLITE_SCHEMA_PATH
-    sql = path.read_text(encoding="utf-8")
-    conn.executescript(sql)
+    tables, indexes = split_schema(path.read_text(encoding="utf-8"))
+    conn.executescript(tables)
     _commit(conn)
     if schema_reconcile_enabled():
         reconcile_columns(conn, schema_path)
+    conn.executescript("\n".join(indexes))
+    _commit(conn)
     enforce_unique_indexes(conn)
     widen_contact_channels(conn)
+
+
+_INDEX_LINE = re.compile(r"^\s*CREATE\s+(?:UNIQUE\s+)?INDEX\b.*;\s*$", re.IGNORECASE)
+
+
+def split_schema(sql: str) -> tuple[str, list[str]]:
+    """(everything except the CREATE INDEX lines, the CREATE INDEX lines in order).
+    Every index statement in the schema files is one line (test_db_reconcile checks it)."""
+    tables, indexes = [], []
+    for line in sql.splitlines():
+        (indexes if _INDEX_LINE.match(line) else tables).append(line)
+    return "\n".join(tables), [line.strip() for line in indexes]
 
 
 # ── schema initialisation off the request path (perf-init) ─────────────────

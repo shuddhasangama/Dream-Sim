@@ -41,7 +41,7 @@ test('a new account reaches settings, problem reports and the public app config'
   const fresh = await (await api.post('/__e2e/signup')).json();
   const me = new Member(api, fresh.user_id, fresh.access_token);
   const prefs = await me.get('/settings/notifications');
-  expect(prefs.preferences).toEqual({matches: true, dates: true, partner: true, verification: true, news: false});
+  expect(prefs.preferences).toEqual({matches: true, dates: true, partner: true, verification: true, guru_billing: true, news: false});
   expect(prefs.push_enabled).toBe(false);                                     // off until Firebase
   const saved = await me.put('/settings/notifications', {preferences: {news: true}});
   expect(saved.preferences.news).toBe(true);
