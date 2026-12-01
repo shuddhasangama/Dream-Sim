@@ -408,9 +408,9 @@ def _have_met(viewer_id: str, other_id: str) -> bool:
     """Whether these two have had a date with feedback recorded."""
     if viewer_id == other_id:
         return True
-    for lock in db.fetch_all(get_db(), "LockIn"):
-        if {lock["user_a"], lock["user_b"]} != {viewer_id, other_id}:
-            continue
+    pairs = db.fetch_all(get_db(), "LockIn", user_a=viewer_id, user_b=other_id)
+    pairs += db.fetch_all(get_db(), "LockIn", user_a=other_id, user_b=viewer_id)
+    for lock in pairs:
         plan = _dateplan_for_lockin(lock["id"])
         if plan and db.fetch_one(get_db(), "DateOutcome", dateplan_id=plan["id"]):
             return True
@@ -1263,6 +1263,8 @@ def _active_lockin_ids(active: list[dict] | None = None) -> set[str]:
 
 
 def _my_active_lockin(user_id: str, active: list[dict] | None = None) -> dict | None:
+    if active is None:
+        return week_service.active_for(get_db(), user_id)
     rows = _active_lockins() if active is None else active
     for row in rows:
         if user_id in (row["user_a"], row["user_b"]):
@@ -3278,8 +3280,13 @@ def _identifier_clash(email: str | None, phone: str | None,
     is the backstop, and a constraint violation surfaces as a 500 rather
     than as a sentence the person can act on.
     """
-    rows = [r for r in db.fetch_all(get_db(), "Account")
-            if r["user_id"] != exclude_user_id]
+    rows = []
+    if email:
+        rows.extend(db.fetch_all(get_db(), "Account", email=email))
+    if phone:
+        rows.extend(db.fetch_all(get_db(), "Account", phone=phone))
+        rows.extend(db.fetch_all(get_db(), "Account", phone='+' + phone))
+    rows = [r for r in rows if r["user_id"] != exclude_user_id]
     return onboarding.duplicate_identifier(
         email, phone,
         {r["email"] for r in rows if r["email"]},

@@ -82,7 +82,19 @@ class BaselineMigrationTests(unittest.TestCase):
         self.assertEqual(actual[0] ^ expected[0], set())
         self.assertEqual(actual[1] ^ expected[1], set())
         version = self.control.execute(f'SELECT version_num FROM "{migrated}".alembic_version').fetchall()
-        self.assertEqual([r['version_num'] for r in version], ['0007_account_deletion'])
+        self.assertEqual([r['version_num'] for r in version], ['0008_query_indexes'])
+
+    def test_query_indexes_upgrade_and_downgrade(self):
+        schema = self.schema()
+        names = {'idx_couple_partner_a', 'idx_couple_partner_b', 'idx_match_candidate_week',
+                 'idx_lockin_user_a', 'idx_lockin_user_b', 'idx_lockin_status',
+                 'idx_dateplan_lockin', 'idx_billing_entitlement_scope', 'idx_bgvrequest_user'}
+        self.alembic(schema, 'upgrade', '0007_account_deletion')
+        self.assertTrue(names.isdisjoint({row[1] for row in self.shape(schema)[1]}))
+        self.alembic(schema, 'upgrade', 'head')
+        self.assertTrue(names <= {row[1] for row in self.shape(schema)[1]})
+        self.alembic(schema, 'downgrade', '0007_account_deletion')
+        self.assertTrue(names.isdisjoint({row[1] for row in self.shape(schema)[1]}))
 
     def test_upgrade_is_idempotent_and_stamp_adopts_an_existing_database(self):
         existing = self.init_db_schema()

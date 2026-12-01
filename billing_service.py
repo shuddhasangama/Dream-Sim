@@ -139,7 +139,10 @@ def grant(conn, row):
 def entitled(conn, uid, product, scoped=None):
     if catalog.mode() == 'disabled':
         return False
-    rows = db.fetch_all(conn, 'BillingEntitlement', user_id=uid, product=product, mode=catalog.mode())
+    filters = {'user_id': uid, 'product': product, 'mode': catalog.mode()}
+    if scoped is not None:
+        filters['scope_id'] = scoped
+    rows = db.fetch_all(conn, 'BillingEntitlement', **filters)
     return any(r['active'] and (scoped is None or r['scope_id'] == scoped)
                and (r['expires_at'] is None or r['expires_at'] > time.time()) for r in rows)
 

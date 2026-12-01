@@ -11,7 +11,7 @@ def state(conn,user,clock):
     uid=user['user_id']
     if user['journey_state'] in LOCKED_STATES:
         return {'locked':True,'reason':'REACH is closed after Dating.'}
-    pairs=[r for r in db.fetch_all(conn,'LockIn') if uid in (r['user_a'],r['user_b'])]
+    pairs=db.fetch_all(conn,'LockIn',user_a=uid)+db.fetch_all(conn,'LockIn',user_b=uid)
     if any(r['status']=='active' for r in pairs):
         return {'locked':True,'reason':LOCK_REASON}
     if __import__('discovery').enabled():

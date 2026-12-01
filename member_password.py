@@ -13,7 +13,7 @@ def account_for(conn, identifier):
     channel = 'phone'
     normalized = auth.normalize(channel, identifier)
     if not normalized:return None
-    matches=[dict(a) for a in db.fetch_all(conn,'Account') if auth.normalize(channel,a.get(channel),stored=True)==normalized]
+    matches=auth.accounts_for_phone(conn,normalized)
     if len(matches)!=1:return None
     a=matches[0]
     return a if a['auth_enabled'] and a['verified_'+channel] else None

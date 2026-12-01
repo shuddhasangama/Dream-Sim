@@ -93,6 +93,18 @@ def failure(message, status=400, code='validation_error'):
     return jsonify(error=message, code=code), status
 
 
+def accounts_for_phone(conn, phone):
+    """Find both canonical and legacy stored forms without scanning Account."""
+    if not isinstance(phone, str) or normalize('phone', phone) != phone:
+        return []
+    matches = {}
+    for stored in (phone, phone.lstrip('+')):
+        for row in db.fetch_all(conn, 'Account', phone=stored):
+            if normalize('phone', row.get('phone'), stored=True) == phone:
+                matches[row['id']] = row
+    return list(matches.values())
+
+
 def start_challenge(conn, channel, destination, kind, signup=False):
     if channel != 'phone':
         return None, failure('Use your registered phone number for SMS verification.')
@@ -113,8 +125,7 @@ def start_challenge(conn, channel, destination, kind, signup=False):
         return None, failure('Please wait before requesting another code.', 429, 'rate_limited')
     if not sessions.throttle(conn, [key('send-contact-day:' + channel + ':' + destination)], otp_policy.per_number_day(), 86400):
         return None, failure('Daily code limit reached for this number. Try again tomorrow.', 429, 'rate_limited')
-    matches = [dict(row) for row in db.fetch_all(conn, 'Account')
-               if normalize(channel, row.get(channel), stored=True) == destination]
+    matches = accounts_for_phone(conn, destination)
     # Canonical duplicates fail closed instead of guessing the account owner.
     account = matches[0] if len(matches) == 1 and matches[0].get('auth_enabled') else None
     raw = secrets.token_urlsafe(32)
@@ -169,7 +180,7 @@ def verify_challenge(conn, challenge, code, kind):
         if row['account_id'] is None and kind=='mobile' and row['channel']=='phone':
             # Only signup/request sends a provider challenge for an unknown phone.
             db.advisory_lock(conn, 'account-contact:phone:'+row['destination'])  # perf-rowlock: only this phone waits
-            matches=[r for r in db.fetch_all(conn,'Account') if normalize('phone',r.get('phone'),stored=True)==row['destination']]
+            matches=accounts_for_phone(conn,row['destination'])
             if len(matches)>1 or matches and not matches[0]['auth_enabled']:return None
             if matches:account=matches[0]
             else:
@@ -337,9 +348,13 @@ def register_auth(app, get_db):
             return failure('Please wait before trying again.', 429, 'rate_limited')
         with sessions.transaction(conn):
             suffix = ' FOR UPDATE' if db._is_postgres_connection(conn) else ''
-            rows = sessions.sql(conn, 'SELECT * FROM "Account"' + suffix).fetchall()
-            matches = [dict(row) for row in rows if normalize('phone', row['phone'], stored=True) == phone]
+            matches = accounts_for_phone(conn, phone)
             account = matches[0] if len(matches) == 1 else None
+            if account:
+                account = sessions.sql(conn, 'SELECT * FROM "Account" WHERE id=?' + suffix,
+                                       (account['id'],)).fetchone()
+            if account and normalize('phone', account['phone'], stored=True) != phone:
+                account = None
             if not account or not account['auth_enabled'] or not sessions.tester_allowed(account['user_id']):
                 return failure('OTP-free testing is not enabled for this profile. Use SMS sign-in.', 403, 'forbidden')
             # Never mark phone/email/BGV as verified. Session is revocable and

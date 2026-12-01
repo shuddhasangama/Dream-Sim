@@ -100,7 +100,8 @@ def excluded(conn, a, b):
         legacy = db.fetch_all(conn, 'Match', user_id=x, candidate_id=y, action='pass')
         if legacy and not (pick and pick['action'] == 'reset'):
             return True
-    return any({r['user_a'],r['user_b']} == {a,b} for r in db.fetch_all(conn, 'LockIn'))
+    return bool(db.fetch_one(conn, 'LockIn', user_a=a, user_b=b)
+                or db.fetch_one(conn, 'LockIn', user_a=b, user_b=a))
 
 
 def compatible(conn, a, b, cycle):
