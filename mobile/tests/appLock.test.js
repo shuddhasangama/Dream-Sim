@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {createAppLock, createPrivacy, LOCK_AFTER_MS, LOCK_FLAG} from '../src/appLock.js';
+import {createAppLock, createPrivacy, LOCK_AFTER_MS, LOCK_FLAG, LOCK_AFTER_KEY} from '../src/appLock.js';
 import {createResumeGuard} from '../src/resume.js';
 import {androidNetworkConfig, applyAndroid, CONFIG_REF, iosPinnedDomains, parsePins, pinningPlan} from '../certPinning.js';
 
@@ -43,6 +43,9 @@ test('turning it on asks once, uses the device PIN fallback, and stores only a f
 test('locks on open and after more than 60 s in the background, not before', async () => {
   let clock = 0;
   const s = store(); s.setItem(LOCK_FLAG, '1');
+  // quick-fixes item 14 (owner, 2 Dec; deliberately changed): the default is now Immediately; this keeps the
+  // 60 s boundary by choosing "After 1 minute" explicitly (same intent).
+  s.setItem(LOCK_AFTER_KEY, '1m');
   const lock = createAppLock({biometric: bio(), store: s, now: () => clock});
   assert.equal(lock.needsUnlock({opening: true}), true);
   assert.equal(lock.needsUnlock(), false);
@@ -58,6 +61,7 @@ test('resume asks to unlock behind the cover and never shows the screen when ref
   let clock = 0, resumed = 0, locked = 0;
   const covers = [];
   const s = store(); s.setItem(LOCK_FLAG, '1');
+  s.setItem(LOCK_AFTER_KEY, '1m');   // quick-fixes item 14: "After 1 minute" chosen, so 30 s away needs no prompt (same intent)
   let pass = false;
   const b = {isAvailable: async () => ({isAvailable: true}), verifyIdentity: async () => { if (!pass) throw new Error('no'); }};
   const lock = createAppLock({biometric: b, store: s, now: () => clock});

@@ -109,3 +109,50 @@ test('back from the face check: the result is fetched once, and only for an open
   assert.ok(seen.includes('POST /api/v1/profile/liveness/complete'));
   assert.equal(data._returnedFrom, 'face');
 });
+
+// quick-fixes bugs 5 + 6 (owner, 2 Dec): a VERIFIED member (court + FIR verified, journey Dating) saw "Final
+// approval: waiting for our team" and "Background checks: Working…". The server's status part is the one source.
+test('verified member with leftover rows: every step Done, Approved with the IST date, nothing Working or Waiting', () => {
+  const data = {enabled: true, environment: 'preproduction', payment: {required: true, can_begin: true}, bundle: {consented: true},
+    digilocker: {session: {identity: {name: 'T', age: 30}}}, face: {operation: 'liveness_secure', state: 'matched'}, avatar: {state: 'accepted'},
+    results: [{operation: 'individual_search', environment: 'preproduction', state: 'result_available'},      // finished search, still "result_available"
+              {operation: 'individual_result', environment: 'preproduction', state: 'verified'},
+              {operation: 'fir_search', environment: 'preproduction', state: 'result_available'},
+              {operation: 'fir_result', environment: 'preproduction', state: 'verified'},
+              {operation: 'current_employer', environment: 'preproduction', state: 'not_confirmed'}],       // satisfied by the owner's review
+    status: {verified: true, verified_at: '2026-12-02T06:05:31Z', checks_done: true, checks_running: false,
+             checks: [{check: 'court', state: 'done'}, {check: 'fir', state: 'done'}, {check: 'employment', state: 'done', reviewed: true}, {check: 'documents', state: 'done', required: false}]},
+    verified: true, verified_at: '2026-12-02T06:05:31Z'};
+  assert.deepEqual(steps(data).map((x) => x.status), ['done', 'done', 'done', 'done', 'done']);
+  const html = render({data, safe: (v) => String(v ?? '')});
+  assert.match(html, /Approved on 2 Dec 2026, 11:35 am/);
+  const flow = html.slice(html.indexOf('verify-stepper'));
+  assert.doesNotMatch(flow, /Working…|Waiting for our team/);
+  assert.match(html, /Reviewed by our team\./);                                          // the employment review shows as Done
+});
+
+test('not verified: Working only while a result is really in flight', () => {
+  const base = {enabled: true, payment: {required: true, can_begin: true}, bundle: {consented: true}, digilocker: {session: {identity: {age: 30}}},
+    face: {operation: 'liveness_secure', state: 'matched'}, avatar: {state: 'accepted'}, results: [{operation: 'individual_search', state: 'result_available'}]};
+  const team = {...base, status: {verified: false, checks_done: false, checks_running: false, checks: [{check: 'court', state: 'team'}, {check: 'fir', state: 'team'}, {check: 'employment', state: 'team'}]}};
+  assert.equal(steps(team).find((x) => x.key === 'checks').status, 'team');            // a finished search is not "Working"
+  const busy = {...base, status: {verified: false, checks_done: false, checks_running: true, checks: [{check: 'court', state: 'running'}]}};
+  assert.equal(steps(busy).find((x) => x.key === 'checks').status, 'working');
+});
+
+// quick-fixes item 15: the Background checks shown come from the owner's Verification rules (status part).
+test('rules: an Off check is hidden, an optional one never delays, final approval says 24 h', () => {
+  const data = {enabled: true, environment: 'preproduction', payment: {required: true, can_begin: true}, bundle: {consented: true},
+    digilocker: {session: {identity: {name: 'T', age: 30}}}, face: {operation: 'liveness_secure', state: 'matched'}, avatar: {state: 'accepted'},
+    results: [{operation: 'individual_result', environment: 'preproduction', state: 'verified'}],
+    status: {verified: false, checks_done: true, checks_running: false, final_approval: {enabled: true, approved: false},
+      checks: [{check: 'court', state: 'done', requirement: 'required', optional: false},
+               {check: 'employment', state: 'team', requirement: 'optional', optional: true},
+               {check: 'documents', state: 'team', requirement: 'optional', optional: true}]}};   // FIR is Off: not in status
+  const html = render({data, safe: (v) => String(v ?? '')});
+  assert.doesNotMatch(html, /FIR check/);
+  assert.match(html, /Criminal court/);
+  assert.match(html, /Extra check, doesn't delay you\./);
+  assert.match(html, /DigiLocker details match/);
+  assert.match(html, /Final approval: our team reviews within 24 h/);
+});

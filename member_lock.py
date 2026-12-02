@@ -18,11 +18,14 @@ class AccountLocked(Exception):
     """Raised when a locked member tries to start a session."""
 
 
-def _reason(reason):
-    reason = reason.strip() if isinstance(reason, str) else ''
-    if not 10 <= len(reason) <= 500:
-        raise ValueError('Give a reason of 10 to 500 characters.')
-    return reason
+def _reason(reason, action='lock'):
+    # quick-fixes bug 3 (owner, 2 Dec): optional reason, default stored when empty, at most 1,000 characters.
+    import admin_reason
+    from api_contract import ApiError
+    try:
+        return admin_reason.clean(reason, action)
+    except ApiError as exc:
+        raise ValueError(exc.message) from None
 
 
 def is_locked(conn, user_id):
@@ -31,7 +34,7 @@ def is_locked(conn, user_id):
 
 
 def _change(conn, user_id, admin_id, action, reason):
-    reason = _reason(reason)
+    reason = _reason(reason, action)
     with sessions.transaction(conn):
         db.lock_user_rows(conn, user_id)
         suffix = ' FOR UPDATE' if db._is_postgres_connection(conn) else ''

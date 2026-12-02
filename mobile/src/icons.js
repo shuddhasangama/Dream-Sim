@@ -79,6 +79,9 @@ const P = {
   film: '<rect class="f" x="3.5" y="5" width="17" height="14" rx="2.2"/><path class="cut" d="M7.5 5v14M16.5 5v14M3.5 12h4M16.5 12h4"/>',
   leaf: '<path class="f" d="M5 19C5 10 10 5 19.5 4.5 19 14 14 19 5 19z"/><path class="cut" d="M5 19l9-9"/>',
   travel: '<path class="f" d="M10.5 13.5L4 11l1.5-1.5 7 .5 4-4.4c.8-.8 2.2-.8 2.5 0 .3.8-.2 1.7-1 2.5l-4 4 .5 7L13 20.5z"/>',
+  share: '<circle class="f" cx="17.5" cy="5.5" r="2.5"/><circle class="f" cx="6.5" cy="12" r="2.5"/><circle class="f" cx="17.5" cy="18.5" r="2.5"/><path d="M8.7 10.8l6.6-3.9M8.7 13.2l6.6 3.9"/>',
+  // quick-fixes item 13: the Unlock button (fingerprint, face or phone PIN). Line-only: concentric ridges.
+  fingerprint: '<path d="M6.3 9.2a6.3 6.3 0 0 1 11.4 0"/><path d="M8 18.6c.9-1.6 1.2-3.3 1.2-5.1a2.8 2.8 0 0 1 5.6 0c0 2.4-.4 4.6-1.4 6.6"/><path d="M12 13.4c0 2.6-.6 5-1.9 7.1"/><path d="M5.2 15.6c.6-1.2.9-2.6.9-4.1"/><path d="M17.8 11.6c.1 2.3-.2 4.6-.9 6.7"/>',
 };
 export const ICONS = Object.freeze(Object.keys(P));
 

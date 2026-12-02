@@ -1,3 +1,4 @@
+// quick-fixes item 17 (owner, 2 Dec; markup changed, same intent): the match button now reads "Interested" (was "Like").
 import {test,expect} from '@playwright/test';
 import {signInMember} from './fixtures/auth.js';
 async function signIn(page){await page.goto('/');await signInMember(page);await expect(page.getByRole('heading',{name:'Hi, Preview'})).toBeVisible();}
@@ -5,8 +6,8 @@ const tab=(page,name)=>page.locator('.p-tabbar').getByRole('button',{name,exact:
 test('match card has dates, category, statuses and existing decisions',async({page})=>{
  await signIn(page);await tab(page,'Week').click();await page.locator('.p-event-card').filter({hasText:'Match 1'}).getByRole('button').first().click();
  await expect(page.locator('.match-checks')).toBeVisible();await expect(page.locator('.match-checks')).toContainText('Checked on 2026-11-03');await expect(page.locator('.match-checks')).toContainText('History found');await expect(page.getByText('Employment category: Freelancer',{exact:false})).toBeVisible();
- await expect(page.getByRole('button',{name:'Like',exact:true})).toBeVisible();await expect(page.getByRole('button',{name:'Pass',exact:true})).toBeVisible();expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);await page.screenshot({path:'../outputs/match-checks-card-preview.png',fullPage:true});
- await page.getByRole('button',{name:'Pass',exact:true}).click();await expect(page.getByText(/Your decision: Pass/)).toBeVisible();
+ await expect(page.getByRole('button',{name:'Interested',exact:true})).toBeVisible();await expect(page.getByRole('button',{name:'Pass',exact:true})).toBeVisible();expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);await page.screenshot({path:'../outputs/match-checks-card-preview.png',fullPage:true});
+ await page.getByRole('button',{name:'Pass',exact:true}).click();await page.locator('.confirm-sheet').getByRole('button',{name:'Pass',exact:true}).click();/* item 17: Pass asks for confirmation first */await expect(page.getByText(/Your decision: Pass/)).toBeVisible();
 });
 test('client answer 5: REACH filters are Stats-only',async({page})=>{
  await signIn(page);await tab(page,'Reach').click();

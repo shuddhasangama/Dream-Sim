@@ -1,3 +1,4 @@
+import {expectExternal} from './appLock.js';   // quick-fixes item 14: hand-offs that must not re-lock
 import {Browser} from '@capacitor/browser';
 let listener=null;
 export function render(data,safe,busy=false){
@@ -17,6 +18,7 @@ export function bind(root,{session,run},data,refresh,browser=Browser){
   if(url.protocol!=='https:'||!['rzp.io','rzp.in'].includes(url.hostname)||url.username||url.password)throw Error('Invalid test checkout link.');
   if(listener){await listener.remove();listener=null;}
   listener=await browser.addListener('browserFinished',()=>{const previous=listener;listener=null;previous?.remove();run(complete);});
+  expectExternal('razorpay');
   try {await browser.open({url:url.href});} catch {if(listener){await listener.remove();listener=null;}await complete();}
  };
  root.querySelector('#verification-pay-start')?.addEventListener('click',()=>run(async()=>{const next=await session.post('/api/v1/verification/payment/start',{});await refresh();await open(next);}));

@@ -1,3 +1,4 @@
+import {expectExternal} from '../appLock.js';   // quick-fixes item 14: hand-offs that must not re-lock
 import * as faceMatch from '../faceMatch.js';
 import {Camera} from '@capacitor/camera';
 import {captureOptions, cameraPermission} from './identity.js';
@@ -35,7 +36,7 @@ export function captureError(error){
 }
 // ui-ux 17: a newly captured photo goes through a square crop + zoom step before it is
 // staged; only the cropped result is uploaded, and the existing size limit still applies.
-export function bind(root,{session,run,patch,data,embedded=false},takePhoto=options=>Camera.getPhoto(options),crop=src=>cropper.open(src),permit=cameraPermission){
+export function bind(root,{session,run,patch,data,embedded=false},takePhoto=options=>(expectExternal('picker'),Camera.getPhoto(options)),crop=src=>cropper.open(src),permit=cameraPermission){
  let staged=data?._stagedSelfie||null;
  const refresh=async()=>{
   try{

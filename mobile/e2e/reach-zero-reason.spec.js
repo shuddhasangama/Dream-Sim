@@ -50,7 +50,8 @@ for (const width of [320, 375, 414]) {
       await expect(sheet).toBeVisible();
       await expect(sheet).toHaveClass(/is-highlighted/);
       await expect(sheet).toHaveAttribute('data-highlight-filter', 'distance_km');
-      await expect(sheet.locator('.p-detail-title')).toHaveText(/^Your .* filter$/);
+      // quick-fixes item 16 (owner, 2 Dec; wording changed, same intent): the distance sheet asks the question plainly.
+      await expect(sheet.locator('.p-detail-title')).toHaveText('How far would you travel for a date?');
       await expect(sheet.locator('.zero-focus-note')).toBeVisible();
       await sheet.getByRole('button', {name: 'Done'}).click();
       await expect(page.locator('.p-chip-sheet')).toHaveCount(0);

@@ -3,6 +3,7 @@
 // back + exit confirm, password eye, success moment, skeletons, date preferences on a
 // phone, tap targets, no overflow, no external requests. Screenshots go to
 // dev-reports/ui-ux/screens/after/ (local only).
+// quick-fixes item 17 (owner, 2 Dec; markup changed, same intent): the match button now reads "Interested" (was "Like").
 import {test, expect} from '@playwright/test';
 import {signInMember} from './fixtures/auth.js';
 
@@ -280,7 +281,7 @@ for (const width of WIDTHS) {
       await home(page);
       await tabbar(page).getByRole('button', {name: 'Week'}).click();
       await page.locator('.p-event-card').filter({hasText: 'Match 1'}).first().click();
-      await page.getByRole('button', {name: 'Like'}).click();
+      await page.getByRole('button', {name: 'Interested'}).click();
       await expect(page.getByRole('heading', {name: 'It is a match'})).toBeVisible();
       await expect(page.locator('.success-screen button')).toHaveCount(1);
       await noOverflow(page);
@@ -295,7 +296,7 @@ for (const width of WIDTHS) {
       await page.evaluate(() => { window.__needPrefs = true; });
       await tabbar(page).getByRole('button', {name: 'Week'}).click();
       await page.locator('.p-event-card').filter({hasText: 'Match 1'}).first().click();
-      await page.getByRole('button', {name: 'Like'}).click();
+      await page.getByRole('button', {name: 'Interested'}).click();
       await expect(page.getByRole('heading', {name: 'Your date preferences'})).toBeVisible();
       await noOverflow(page);
       const form = await page.locator('#date-prefs-form').boundingBox();

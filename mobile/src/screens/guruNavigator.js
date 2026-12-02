@@ -1,6 +1,8 @@
 import {time as istTime} from '../dates.js';  // bgv-results: one date format everywhere (en-IN, IST)
 import {confirmAction} from '../ui/confirmSheet.js';
 import {waitForReply} from '../guruWait.js';
+import {renderRich} from '../ui/guruText.js';
+import {createHaptics} from '../ui/haptics.js';
 
 // guru-batch Part 2: the private chat, memories and Talk together. Private and shared
 // spaces stay separate: nothing typed here reaches a partner; only text submitted in a
@@ -31,7 +33,14 @@ export const SUGGESTIONS = {
 // A queued message is resent with the SAME request id; the server de-duplicates by it.
 let queued = null;
 let sending = null;
-export function _resetNavigatorForTest() { queued = null; sending = null; }
+// quick-fixes bug 8: "Not now" on the coach-replies card hides it for this app session only.
+let coachLater = false;
+export const COACH_PRIVACY = 'Your message, recent conversation, saved notes and stage are sent to our AI provider, with response storage switched off.';
+export const COACH_UNAVAILABLE = 'Coach replies are not available right now. You can still use the guided topics.';
+// quick-fixes bug 7: one light tap on Send (a deliberate action), never while typing.
+let sendHaptics = createHaptics({native: !!globalThis.Capacitor?.isNativePlatform?.()});
+export function _setSendHapticsForTest(h) { sendHaptics = h; }
+export function _resetNavigatorForTest() { queued = null; sending = null; coachLater = false; }
 export const queuedMessage = () => queued;
 
 const time = (at) => istTime(at);
@@ -46,7 +55,7 @@ export function renderChat(n, safe, {aiAvailable}) {
     if (m.role === 'user') return `<div class="guru-msg is-me"><div class="p-bubble-user">${safe(m.text)}</div><time>${safe(time(m.at))}</time></div>`;
     const rated = feedback[m.at];
     const reasonOpen = n._reasonFor === m.at;
-    return `<div class="guru-msg is-guru"><div class="p-bubble-guru"><strong class="guru-mode">${m.mode === 'ai' ? 'Coach reply' : 'Guided reply'}</strong><span>${safe(m.text)}</span></div>
+    return `<div class="guru-msg is-guru"><div class="p-bubble-guru"><strong class="guru-mode">${m.mode === 'ai' ? 'Coach reply' : 'Guided reply'}</strong><div class="guru-rich">${renderRich(m.text)}</div>${m.coach_off && n.ai_available && !n.ai_consent ? '<button type="button" class="text-button guru-coach-inline" data-coach-on>Turn on coach replies</button>' : ''}</div>
       <div class="guru-msg-meta"><time>${safe(time(m.at))}</time>
         <button type="button" class="guru-rate ${rated === 'up' ? 'is-on' : ''}" data-rate="up" data-at="${safe(m.at)}" aria-label="Helpful" aria-pressed="${rated === 'up'}">${rated === 'up' ? '<i class="icon-slot" data-icon="thumb_up" data-filled aria-hidden="true"></i>' : '<i class="icon-slot" data-icon="thumb_up" aria-hidden="true"></i>'}</button>
         <button type="button" class="guru-rate ${rated === 'down' ? 'is-on' : ''}" data-rate="down" data-at="${safe(m.at)}" aria-label="Not helpful" aria-pressed="${rated === 'down'}">${rated === 'down' ? '<i class="icon-slot" data-icon="thumb_down" data-filled aria-hidden="true"></i>' : '<i class="icon-slot" data-icon="thumb_down" aria-hidden="true"></i>'}</button></div>
@@ -54,7 +63,14 @@ export function renderChat(n, safe, {aiAvailable}) {
     </div>`;
   }).join('');
   const suggestions = lastGuru && !sending && !queued ? (SUGGESTIONS[lastGuru.topic] || []).slice(0, 3) : [];
-  return `<section class="guru-chat card" aria-labelledby="guru-chat-title">
+  // quick-fixes bug 8: the coach-replies choice at the TOP of Guru (it was only at the bottom of a collapsed card).
+  const coachCard = n.ai_available && !n.ai_consent && !coachLater ? `<section class="card guru-coach-card" aria-labelledby="guru-coach-title">
+    <h2 id="guru-coach-title"><i class="icon-slot" data-icon="sparkle" aria-hidden="true"></i> Get real answers from Guru</h2>
+    <p>Turn on coach replies and Guru answers your own questions, not only the guided ones.</p>
+    <p class="hint">${safe(COACH_PRIVACY)}</p>
+    <div class="guru-coach-actions"><button type="button" class="primary" id="guru-coach-on" data-coach-on>Turn on coach replies</button><button type="button" class="text-button" id="guru-coach-later">Not now</button></div>
+  </section>` : '';
+  return `${coachCard}<section class="guru-chat card" aria-labelledby="guru-chat-title">
     <h2 id="guru-chat-title" class="sr-only">Your private conversation</h2>
     <div class="guru-history" id="guru-history" aria-live="polite" aria-label="Private conversation">
       ${history.length ? bubbles : '<p class="hint guru-empty">Ask anything. Only you can see this conversation.</p>'}
@@ -63,15 +79,16 @@ export function renderChat(n, safe, {aiAvailable}) {
       ${queued ? `<div class="guru-msg is-me is-queued"><div class="p-bubble-user">${safe(queued.text)}</div><p class="guru-queued" role="status">You’re offline. Your message will send when you’re back.</p><button type="button" class="text-button" id="guru-send-now">Send now</button></div>` : ''}
     </div>
     ${suggestions.length ? `<div class="guru-suggestions" role="group" aria-label="Suggested follow-ups">${suggestions.map((s) => `<button type="button" class="p-quick-reply" data-suggest="${safe(s)}">${safe(s)}</button>`).join('')}</div>` : ''}
-    ${aiAvailable ? '' : '<p class="hint guru-soon">Full coach replies are coming soon. Until then Guru gives guided replies.</p>'}
+    ${aiAvailable ? '' : `<p class="hint guru-soon" role="status">${COACH_UNAVAILABLE}</p>`}
     <form id="guru-private-form" class="guru-compose">
       <input type="hidden" name="topic" value="${safe(drafts.topic || n.topics?.[0]?.id || '')}">
       <label for="guru-message" class="sr-only">Your thoughts</label>
       <div class="guru-compose-row">
         <textarea id="guru-message" name="text" maxlength="${MAX_CHARS}" rows="1" required placeholder="Ask Guru anything…" aria-describedby="guru-note guru-count">${safe(drafts.text || '')}</textarea>
-        <button type="button" class="guru-icon-btn" id="guru-mic" aria-label="Speak your message" hidden><i class="icon-slot" data-icon="mic" aria-hidden="true"></i></button>
+        <button type="button" class="guru-icon-btn guru-mic" id="guru-mic" aria-label="Speak your message" aria-pressed="false"><i class="icon-slot" data-icon="mic" aria-hidden="true"></i></button>
         <button class="guru-icon-btn guru-send" aria-label="Send privately"><i class="icon-slot" data-icon="send" aria-hidden="true"></i></button>
       </div>
+      <p class="guru-voice-note" id="guru-voice-note" role="status" aria-live="polite"></p>
       <p class="guru-compose-note"><span id="guru-note"><i class="icon-slot" data-icon="lock" aria-hidden="true"></i> Only you can see this</span><span id="guru-count">${(drafts.text || '').length}/${MAX_CHARS}</span></p>
     </form>
   </section>`;
@@ -84,7 +101,7 @@ export function renderMemories(n, safe) {
     <label class="settings-switch"><span><strong>Remember things I save</strong><small>Turning this off deletes saved notes.</small></span><input id="guru-remember" type="checkbox" role="switch" ${n.remember ? 'checked' : ''}></label>
     ${n.remember ? `<ul class="guru-memory-list">${(n.memories || []).map((m) => `<li><form class="guru-memory-form" data-memory-id="${safe(m.id)}"><input name="text" maxlength="240" value="${safe(m.text)}" aria-label="Saved memory" required><button class="secondary">Save</button><button type="button" class="text-button" data-delete-memory="${safe(m.id)}">Delete</button></form></li>`).join('')}</ul>
       <form class="guru-memory-form"><input name="text" maxlength="240" placeholder="A preference or note to remember" aria-label="New memory" required><button class="secondary">Add</button></form>` : ''}
-    ${n.ai_available ? `<label class="settings-switch"><span><strong>Coach replies (AI)</strong><small>Your message, recent conversation, saved notes and stage are sent to our AI provider, with response storage switched off.</small></span><input id="guru-ai" type="checkbox" role="switch" ${n.ai_consent ? 'checked' : ''}></label>` : ''}
+    ${n.ai_available ? `<label class="settings-switch"><span><strong>Coach replies (AI)</strong><small>${safe(COACH_PRIVACY)}</small></span><input id="guru-ai" type="checkbox" role="switch" ${n.ai_consent ? 'checked' : ''}></label>` : ''}
   </details>`;
 }
 
@@ -166,6 +183,7 @@ export function bindNavigator(root, ctx) {
     const text = String(f.get('text') || '').trim();
     if (!text || queued) return;
     data.navigator._drafts = {topic: f.get('topic')};
+    sendHaptics.tap();                                                            // bug 7: Send, once
     sendMessage(ctx, {topic: String(f.get('topic') || ''), text, request_id: (globalThis.crypto?.randomUUID?.() || String(Date.now()))});
   });
   root.querySelector('#guru-send-now')?.addEventListener('click', () => resendQueued(ctx));
@@ -183,6 +201,9 @@ export function bindNavigator(root, ctx) {
     data.navigator._reasonFor = null; ctx.patch?.({...data});
   })));
   root.querySelector('#guru-ai')?.addEventListener('change', (e) => privateAction({action: 'ai_setting', enabled: e.target.checked}));
+  // quick-fixes bug 8: the same consent call as the switch (same server checks); the switch follows ai_consent.
+  root.querySelectorAll('[data-coach-on]').forEach((b) => b.addEventListener('click', () => privateAction({action: 'ai_setting', enabled: true})));
+  root.querySelector('#guru-coach-later')?.addEventListener('click', () => { coachLater = true; root.querySelector('.guru-coach-card')?.remove(); root.querySelector('#guru-message')?.focus(); });
   root.querySelector('#guru-remember')?.addEventListener('change', (e) => { data.navigator._memoriesOpen = true; privateAction({action: 'memory_setting', enabled: e.target.checked}); });
   root.querySelectorAll('.guru-memory-form').forEach((mf) => mf.addEventListener('submit', (e) => {
     e.preventDefault(); data.navigator._memoriesOpen = true;

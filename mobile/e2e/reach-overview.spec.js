@@ -53,7 +53,9 @@ test('the main button follows the state: fix, verify, waiting for the city', asy
     fixes: [{action: 'open_filters', filter: 'distance_km', label: 'Change your distance filter'}]};
   await openReach(page, {counts: {mutual_open: 0, fits_user_filters: 3}, counting_unverified: false, zero_reason: zero});
   await expect(page.locator('[data-reach-headline]')).toHaveText('Your distance filter is what stops your matches here.');
-  await expect(page.locator('[data-reach-primary]')).toHaveText('Fix this');
+  // quick-fixes item 16 (owner, 2 Dec; markup changed, same intent): the zero card's own fix is now the one main
+  // button (it was duplicated by a separate "Fix this" that did the same thing); it still opens the filter highlighted.
+  await expect(page.locator('[data-reach-primary]')).toHaveText('Change your distance filter');
   await page.locator('[data-reach-primary]').click();
   await expect(page.locator('.p-chip-sheet[data-highlight-filter]')).toBeVisible();
 });

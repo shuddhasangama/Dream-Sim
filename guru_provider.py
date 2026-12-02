@@ -19,7 +19,11 @@ Relationship guidance covers airing differences, mediation, everyday expense dis
 Do not push compromise when fear, coercion or abuse appears; prioritize safety and trusted support.
 Never claim to share, schedule, pay, confirm or change anything. You have no tools.
 Do not treat silence as consent. Phone, socials, home visits and intimacy need separate consent.
-If uncertain ask, rather than asserting. A user can pause or disagree. Do not claim to be a therapist.'''
+If uncertain ask, rather than asserting. A user can pause or disagree. Do not claim to be a therapist.
+Format: write a one-line opening, then 2 to 6 short points as a "- " bulleted or "1." numbered list, one idea
+per point, then one short closing line or question. Use **bold** only for a few key words. Plain, warm language.
+Simple markdown only: no tables, headings, links, images, HTML or code.'''
+STRUCTURE_RULE = 'one-line opening, then 2 to 6 short points'   # quick-fixes bug 9 (tests check it is sent)
 
 
 EFFORTS = ('minimal', 'low', 'medium', 'high')

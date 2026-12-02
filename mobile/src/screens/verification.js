@@ -21,10 +21,12 @@ const AVATAR_DOWN={enabled:false,state:'unavailable',message:'Avatar status unav
 const PAYMENT_DOWN={required:true,enabled:false,can_begin:false,state:'unavailable'};
 export function fromSummary(s){
   const part=(key,fallback)=>{const v=s?.[key];if(v===undefined&&fallback!==undefined)return fallback;if(v&&v.error){if(fallback===undefined){const e=new Error(v.error.message||'Not available right now.');e.code=v.error.code;throw e;}return fallback;}return v;};
-  return shape(part('checks'),part('digilocker',{enabled:false}),part('plan',{assigned:false}),part('liveness',{enabled:false}),part('face',null),part('avatar',AVATAR_DOWN),part('payment',PAYMENT_DOWN));
+  return shape(part('checks'),part('digilocker',{enabled:false}),part('plan',{assigned:false}),part('liveness',{enabled:false}),part('face',null),part('avatar',AVATAR_DOWN),part('payment',PAYMENT_DOWN),part('status',null));
 }
-function shape(checks,identity,plan,liveness,face,avatar,payment){
-  return {...checks,digilocker:identity,plan,liveness,face,payment,avatar:avatar?{...avatar,...(avatar.verified_selfie_preview&&avatar.can_capture?{_stagedSelfie:avatar.verified_selfie_preview}:{}),face}:null};
+// quick-fixes bugs 5 + 6: `status` is the server's one source of truth for the steps (bgv_repair.member_status):
+// the member's final decision plus each background check's state, the same states the admin sees.
+function shape(checks,identity,plan,liveness,face,avatar,payment,status=null){
+  return {...checks,digilocker:identity,plan,liveness,face,payment,...(status&&!status.error?{status,verified:!!status.verified,verified_at:status.verified_at||null}:{}),avatar:avatar?{...avatar,...(avatar.verified_selfie_preview&&avatar.can_capture?{_stagedSelfie:avatar.verified_selfie_preview}:{}),face}:null};
 }
 export async function load(session, params) {
   if (params?.digilockerReturn) { try { await retrieveOnReturn(session, await digilocker.load(session)); } catch (e) { if (e?.status === 401) throw e; } }
@@ -118,11 +120,24 @@ export function render({data,safe,busy=false}) {
       plain:PLAIN[state]||'',text:r?.message||(identity&&bundle.consented?'Starting in the background':'Waiting for DigiLocker and consent')};
   }
   const employer=check('current_employer',null,'current_employer'),court=check('individual_search','individual_result','criminal_court'),fir=check('fir_search','fir_result','fir');
+  const SHARED={done:'done',running:'working',team:'team',attention:'attention',waiting:'locked'};
+  const shared=(info,key)=>{const c=data.status?.checks?.find(x=>x.check===key);if(!c&&!data.verified)return;info.status=data.verified?'done':SHARED[c.state]||info.status;info.running=info.status==='working';
+    if(info.status==='done'){info.plain=c?.reviewed?'Reviewed by our team.':'';}};
+  shared(court,'court');shared(fir,'fir');
   if(!results.some(r=>r.operation==='current_employer')) {
     employer.status=bundle.employment_blocker||(identity&&!bundle.employment_identifier_available&&bundle.pan_state!=='pending')?'attention':identity&&bundle.consented?'working':'locked';
     employer.text=bundle.employment_blocker || (bundle.pan_state==='pending'?PLAIN.pan_pending:!bundle.employment_identifier_available?'PAN required: add your issued PAN document in DigiLocker and share it':'Starting in the background');
   }
+  shared(employer,'employment');
+  if(data.status?.checks?.find(x=>x.check==='employment')?.required===false&&employer.status==='done'&&!data.verified)employer.plain='Not required for you.';
   const dated=(value,info)=>{const verified=dateTime(info?.verified_at),received=dateTime(info?.received_at);return `${value}${verified?` · Verified ${verified}`:received?` · Received ${received}`:''}`;};
+  // quick-fixes item 15: which background checks show comes from the owner's Verification rules (the status part):
+  // Off checks are hidden; optional ones say they never delay the member.
+  const rule=key=>data.status&&!data.status.error&&Array.isArray(data.status.checks)?data.status.checks.find(c=>c.check===key):undefined;
+  const ruled=key=>!(data.status&&!data.status.error&&Array.isArray(data.status.checks)&&data.status.checks.length)||!!rule(key);
+  const extra=(key,plain)=>rule(key)?.optional?['Extra check, doesn\'t delay you.',plain].filter(Boolean).join(' '):plain;
+  const docStatus=({done:'done',running:'working',team:'team',attention:'attention',waiting:'locked'})[rule('documents')?.state]||'locked';
+  const finalRule=data.status?.final_approval||{};
   const row=(name,value,status,running=false,plain='')=>`<div class="bgv-row" data-keep="row-${safe(name)}"><div class="bgv-row-copy"><span class="bgv-label">${safe(name)}</span>${plain?`<div class="bgv-value">${safe(plain)}</div><div class="bgv-value hint">${safe(value)}</div>`:`<div class="bgv-value">${safe(value)}</div>`}</div>${badge(status,safe,running)}</div>`;
   const faceStatus=FACE_WORK.includes(data.face?.state)?'working':data.face?.state==='matched'?'done':['not_matched','expired'].includes(data.face?.state)?'attention':['unknown','outcome_unknown','unavailable'].includes(data.face?.state)?'team':['pending','awaiting_capture'].includes(data.face?.state)?'turn':identity?'turn':'locked';
   const avatarStatus=data.avatar?.state==='accepted'?'done':['queued','submitting'].includes(data.avatar?.state)?'working':data.avatar?.state==='ready'||faceReady?'turn':'locked';
@@ -146,9 +161,10 @@ export function render({data,safe,busy=false}) {
     ${!['queued','submitting','ready','accepted'].includes(data.avatar?.state)?'<p class="hint">After live face verification, your verified selfie is ready for two avatar choices. Confirm avatar consent and start generation while employment, court and FIR checks continue.</p>':''}
     <p class="bgv-live-status" role="status">${data._statusError?safe(data._statusError):processing(data)?'<span class="bgv-progress-dot" aria-hidden="true"></span> Checks are running in the background. Status updates automatically.':'Follow each check below.'}</p>
     <section class="card bgv-checklist" data-step-card="checks" aria-label="Verification checklist" aria-live="polite"><div class="verify-card-head"><h2>Background checks</h2>${badge(list.find(x=>x.key==='checks').status,safe)}</div><p class="hint">These run automatically after identity sharing and consent. An earlier employment record does not confirm where you work now.</p>
-      ${row('Criminal court',dated(court.text,court),court.status,court.running,court.plain)}
-      ${row('FIR check',dated(fir.text,fir),fir.status,fir.running,fir.plain)}
-      ${row('Employment record',dated(employer.text,employer),employer.status,employer.running,employer.plain)}
+      ${ruled('court')?row('Criminal court',dated(court.text,court),court.status,court.running,extra('court',court.plain)):''}
+      ${ruled('fir')?row('FIR check',dated(fir.text,fir),fir.status,fir.running,extra('fir',fir.plain)):''}
+      ${ruled('employment')?row('Employment record',dated(employer.text,employer),employer.status,employer.running,extra('employment',employer.plain)):''}
+      ${rule('documents')?row('DigiLocker details match',identity?'Name and date of birth on your DigiLocker documents':'From DigiLocker',docStatus,false,extra('documents','')):''}
       <h3 class="verify-subhead">Identity</h3>
       ${row('Name',identity?dated('Received securely · revealed to matches later',s?.field_verifications?.name):'From DigiLocker',identity?'done':'locked')}
       ${row('Age',identity?dated(`${identity.age} · Verified from Aadhaar${ageMismatch?` (profile says ${bundle.declared_age})`:''}`,s?.field_verifications?.dob):'From Aadhaar',ageMismatch?'attention':identity?'done':'locked',false,ageMismatch?'Your profile age is different. Our team will check it with you.':'')}
@@ -161,7 +177,7 @@ export function render({data,safe,busy=false}) {
     ${results.filter(r=>r.can_check_again&&r.state==='pending').map(r=>`<button type="button" class="secondary" data-bgv-poll="${safe(r.id)}">Retrieve ${r.operation==='fir_result'?'FIR':'Court'} result</button>`).join('')}
     ${!processing(data)||data._statusError?`<button type="button" id="bgv-refresh" class="secondary" ${busy?'disabled':''}>Check for updates</button>`:''}
     <p class="hint">Each check has its own result. A completed search with no records means that search returned nothing; it is not a full criminal clearance.</p>
-    <section class="card verify-final ${data.verified?'is-done':''}" data-step-card="verified"><div class="verify-card-head"><h2>${data.verified?'Verified':'Final approval'}</h2>${badge(data.verified?'done':'team',safe)}</div><p>${data.verified?'You are verified. Your matches can now see that you are a real, checked member.':"When every check is done, our team gives final approval. You don't need to do anything; we will let you know."}</p>${data.verified?'<button type="button" class="primary" id="verify-go-home">Go to Home</button>':''}</section>
+    <section class="card verify-final ${data.verified?'is-done':''}" data-step-card="verified"><div class="verify-card-head"><h2>Final approval</h2>${data.verified?`<span class="bgv-badge good">${ICON_SLOT('check')}Approved</span>`:badge('team',safe)}</div><p>${data.verified?`Approved${data.verified_at?` on ${safe(dateTime(data.verified_at))}`:''}. You are verified: your matches can see that you are a real, checked member.`:finalRule.enabled?"Final approval: our team reviews within 24 h. You don't need to do anything; we will let you know.":"When every check is done, our team gives final approval. You don't need to do anything; we will let you know."}</p>${data.verified?'<button type="button" class="primary" id="verify-go-home">Go to Home</button>':''}</section>
     ${!data.enabled?'<p>Verification checks are not enabled yet.</p>':''}</div>`;
 }
 // bgv-results 6b: the "You are here" header: the current step, what happens now and what to do,
@@ -210,7 +226,8 @@ export function celebrate(root,data){
   const fresh=lastDone?[...done].filter(k=>!lastDone.has(k)):[];
   lastDone=done;
   for(const key of fresh)root.querySelector?.(`.verify-step[data-step="${key}"]`)?.classList.add('just-done');
-  if(fresh.length)haptics.tap();
+  // item 7 extra: a step that turns Done during a background refresh is not the member's own action: no haptic
+  // (the check still draws in).
   return fresh;
 }
 export function bind(root,ctx) {
@@ -274,13 +291,14 @@ export function steps(data){
  const avatar=data.avatar?.state, avatarDone=avatar==='accepted', avatarRunning=['queued','submitting'].includes(avatar);
  const results=data.results||[];
  const doneState=r=>['verified','reviewed_satisfied','waived'].includes(r.state);
- const checksDone=identity&&data.bundle?.consented&&['current_employer',['individual_search','individual_result'],['fir_search','fir_result']].every(op=>results.some(r=>(Array.isArray(op)?op.includes(r.operation):r.operation===op)&&doneState(r)));
- const checkAttention=results.some(r=>['reviewed_not_satisfied'].includes(r.state));
+ const status=data.status&&!data.status.error?data.status:null;
+ const checksDone=status?!!status.checks_done:identity&&data.bundle?.consented&&['current_employer',['individual_search','individual_result'],['fir_search','fir_result']].every(op=>results.some(r=>(Array.isArray(op)?op.includes(r.operation):r.operation===op)&&doneState(r)));
+ const checkAttention=status?status.checks.some(c=>c.state==='attention'):results.some(r=>['reviewed_not_satisfied'].includes(r.state));
  // A check not created yet is still starting in the background: Working…, not Waiting for our team.
- const checkRunning=results.some(r=>CHECK_WORK.includes(r.state)&&!r.recovery_required)||!['current_employer',['individual_search','individual_result'],['fir_search','fir_result']].every(op=>results.some(r=>Array.isArray(op)?op.includes(r.operation):r.operation===op));
+ const checkRunning=status?!!status.checks_running:results.some(r=>CHECK_WORK.includes(r.state)&&!r.recovery_required)||!['current_employer',['individual_search','individual_result'],['fir_search','fir_result']].every(op=>results.some(r=>Array.isArray(op)?op.includes(r.operation):r.operation===op));
  const payState=data.payment?.state;
  const dlState=s?.state;
- return [
+ const list=[
   {key:'payment',name:'Payment',status:paid?'done':['pending','checkout'].includes(payState)?'working':['failed','cancelled'].includes(payState)?'attention':'turn',
    text:paid?'Your verification payment is confirmed.':payState==='pending'?'We are confirming your payment.':payState==='failed'?'Your payment did not go through. Try again below.':payState==='cancelled'?'You cancelled the payment. Try again when ready.':'Pay once to start your verification.'},
   {key:'digilocker',name:'DigiLocker (Aadhaar + PAN)',status:!paid?'locked':identity?'done':s?.recovery_required?'team':['creating','retrieving','pending'].includes(dlState)?'working':['not_confirmed','expired','unavailable','needs_review'].includes(dlState)?'attention':'turn',
@@ -292,6 +310,9 @@ export function steps(data){
   {key:'checks',name:'Background checks',status:!(identity&&data.bundle?.consented)?'locked':checksDone?'done':checkAttention?'attention':checkRunning?'working':'team',
    text:!(identity&&data.bundle?.consented)?'Employment, court and FIR checks start automatically after DigiLocker and your consent.':checksDone?'All checks are complete.':checkAttention?'One check needs you. See it below.':checkRunning?"Employment, court and FIR checks are running. You don't need to do anything.":TEAM_NOTE},
  ];
+ // quick-fixes bug 5: a verified member is approved: every step is Done, whatever an old row still says.
+ if(data.verified)for(const x of list){x.status='done';x.text={payment:'Your verification payment is confirmed.',digilocker:'Aadhaar details received.',face:'Your live face check passed.',avatar:'Your avatar is ready.',checks:'All checks are complete.'}[x.key];}
+ return list;
 }
 export function sequence(data,safe){
  const list=steps(data);
@@ -302,7 +323,7 @@ export function sequence(data,safe){
   <p class="hint">${done} of ${list.length} steps done</p>
   ${next?`<p role="status" class="verify-next"><strong>Next:</strong> ${safe(next.text)}</p>`:'<p role="status" class="verify-next">Every step is done. Our team gives final approval next.</p>'}
   <ol class="verify-steps">${list.map((x,i)=>{const [tone,label,glyph]=STATUS[x.status];return `<li class="verify-step is-${x.status}" data-step="${x.key}"><button type="button" class="verify-step-btn" data-step-go="${x.key}" ${x===next?'aria-current="step"':''} ${x.status==='locked'?'aria-disabled="true"':''}><span class="verify-step-num" aria-hidden="true">${x.status==='done'?ICON_SLOT('check'):i+1}</span><span class="verify-step-body"><span class="verify-step-name">${safe(x.name)} <span class="bgv-badge ${tone}">${x.status==='working'?'<span class="bgv-progress-dot" aria-hidden="true"></span>':''}${ICON_SLOT(glyph)}${safe(label)}</span></span><span class="verify-step-text">${safe(x.text)}</span></span></button></li>`;}).join('')}</ol>
-  <div class="verify-step-final ${data.verified?'is-done':''}" data-step="verified"><span class="verify-step-num" aria-hidden="true">${ICON_SLOT(data.verified?'check':'verified')}</span><span class="verify-final-name">Verified</span><span class="hint">${data.verified?'Done':'After every step'}</span></div>
+  <div class="verify-step-final ${data.verified?'is-done':''}" data-step="verified"><span class="verify-step-num" aria-hidden="true">${ICON_SLOT(data.verified?'check':'verified')}</span><span class="verify-final-name">Verified</span><span class="hint">${data.verified?(data.verified_at?`Approved ${safe(dateTime(data.verified_at))}`:'Approved'):'After every step'}</span></div>
   <p class="hint" id="verify-step-note" role="status" aria-live="polite"></p>
  </section>`;
 }

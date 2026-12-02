@@ -18,7 +18,7 @@
 {% endif %}
 <div class="eyebrow">Your file</div>
 <h1>{{ session_user_name }}</h1>
-<div class="micro">Stage: {{ user.journey_state }} · Week {{ week_number }}</div>
+<div class="micro">Stage: {{ user.journey_state }} · {{ week_label(week_number) }}</div>
 
 <div class="card">
   <div class="micro">Vision</div>

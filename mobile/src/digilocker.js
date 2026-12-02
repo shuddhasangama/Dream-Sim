@@ -1,4 +1,5 @@
 // Consent confirmation is a retrieval trigger, never a client-side verification.
+import {expectExternal} from './appLock.js';   // quick-fixes item 14: hand-offs that must not re-lock
 import * as dates from './dates.js';  // bgv-results: one date format everywhere (en-IN, IST)
 import { Browser } from '@capacitor/browser';
 export const RESTORED = 'The service is available again. You can start a new DigiLocker link.';
@@ -55,6 +56,7 @@ export function bind(root, {session, run, data, patch, onReturn}) {
       markReturned();
       run(async () => { await onReturn?.(); });
     });
+    expectExternal('digilocker');
     await Browser.open({url:url.href});
   }));
   let id=crypto.randomUUID();

@@ -1,3 +1,4 @@
+import {formatWeek} from './dates.js';   // quick-fixes item 11: real dates, never "Week N"
 import {normalizePhone, countryOptions} from './phoneCountry.js';
 import { Capacitor, CapacitorHttp, registerPlugin } from '@capacitor/core';
 import { Session, classify } from './session.js';
@@ -63,6 +64,7 @@ import * as reportScreen from './screens/report.js';
 import * as exitScreen from './screens/exit.js';
 import {deviceId} from './ui/deviceId.js';
 import * as forms from './ui/forms.js';
+import * as otpInput from './ui/otpInput.js';   // quick-fixes item 12: real code cells
 import * as realLife from './realLife.js';               // forms C12-C14: calendar, directions, local reminders                   // forms batch: keys, Next/Done, clear, counters, checks, errors            // security: per-install id for device-bound sessions
 import * as payScreen from './screens/pay.js';            // payments-verify: one pay screen for every paid step
 import * as paymentsScreen from './screens/payments.js';  // payments-verify: Settings › Payments
@@ -70,10 +72,11 @@ import * as versionCheck from './ui/versionCheck.js';
 import * as permissions from './ui/permissions.js';
 import {applyInlineStyles} from './ui/cspStyles.js';
 import {createResumeGuard} from './resume.js';
-import {createAppLock, createPrivacy, LOCK_FLAG} from './appLock.js';
+import {createAppLock, createPrivacy, LOCK_FLAG, LOCK_CHOICE_LABELS, setActiveLock, expectExternal} from './appLock.js';
 import * as accountDeletion from './accountDeletion.js';
 import * as leaveGuard from './leaveGuard.js';
 import * as keepView from './ui/keepView.js';
+import * as lockScreen from './screens/lockScreen.js';   // quick-fixes item 13
 import {markReturned as digilockerReturned} from './digilocker.js';
 import {markReturned as faceReturned} from './faceMatch.js';
 
@@ -168,9 +171,10 @@ let avatarSheetOpen=false;
 let deleteFlow=null;      // feat-delete: Settings -> Delete account (null = closed)
 // cq-applock: optional biometric lock (off by default) and privacy blur, native only.
 let appLock=null, privacy=null, lockAvailable=false;
-let appLocked=(()=>{try{return native&&localStorage.getItem(LOCK_FLAG)==='1';}catch{return false;}})();   // locked on open
+let appLocked=(()=>{try{return native&&localStorage.getItem(LOCK_FLAG)==='1';}catch{return false;}})();
+let lockEpisode=1;   // quick-fixes item 13: a new episode each time DhaShu locks (auto-prompt once per episode)   // locked on open
 if(native){
-  import('@capgo/capacitor-native-biometric').then(({NativeBiometric})=>{appLock=createAppLock({biometric:NativeBiometric,store:localStorage});return appLock.isAvailable();})
+  import('@capgo/capacitor-native-biometric').then(({NativeBiometric})=>{appLock=createAppLock({biometric:NativeBiometric,store:localStorage});setActiveLock(appLock);return appLock.isAvailable();})
     .then(ok=>{lockAvailable=ok;if(!ok)appLocked=false;render();}).catch(()=>{appLocked=false;render();});
   import('@capacitor/privacy-screen').then(({PrivacyScreen})=>{privacy=createPrivacy({plugin:PrivacyScreen,platform:Capacitor.getPlatform()});render();}).catch(()=>{});
 }
@@ -214,7 +218,7 @@ const toast=createToast(document);
 const haptics=createHaptics({native});
 const reducedMotion=()=>!!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 press.trackPresses(document,sig=>{lastPress=sig;lastPressAt=Date.now();});
-bindChoices(document, () => haptics.tap());   // signup-pay: selected rows + a light tap
+bindChoices(document, () => {});   // item 7 extra: choosing a row is not a finished action, so no haptic
 // signup-pay: never fail silently. A button whose handler throws outside run() (e.g. a missing
 // helper) shows the catalogue sentence with one action (Retry = do it again), not nothing.
 // Only errors right after a press count, so background work never pops up messages.
@@ -222,7 +226,7 @@ function tapFailed(error) {
   if (!journey || busy || Date.now() - lastPressAt > 1500) return;
   errors.report(error); lastError = error; message = errors.sentence(error); messageKind = 'error';
   const again = lastPress; retryAction = again ? () => { press.find(root, again)?.click?.(); } : null;
-  haptics.warning(); render();
+  render();   // item 7 extra: a failure shows the calm message; it never vibrates
 }
 globalThis.addEventListener?.('error', (e) => tapFailed(e.error || new Error('tap failed')));
 globalThis.addEventListener?.('unhandledrejection', (e) => tapFailed(e.reason || new Error('tap failed')));
@@ -307,7 +311,9 @@ function buildCtx() {
     settings: {
       version: appInfo.version, build: appInfo.build, config: appConfig, support: errors.SUPPORT_EMAIL,
       avatarPhoto: journey?.own_avatar?.photo || null, displayName: journey?.user?.display_name || '',
-      lockAvailable: !!(lockAvailable && appLock), lockEnabled: !!appLock?.isEnabled?.(), pushAvailable: pushOs === 'granted' && !!pushServer.enabled,
+      lockAvailable: !!(lockAvailable && appLock), lockEnabled: !!appLock?.isEnabled?.(), lockAfter: appLock?.lockAfter?.() || 'immediately',
+      setLockAfter: (choice) => { if (appLock?.setLockAfter(choice)) { message = 'Lock DhaShu: ' + (LOCK_CHOICE_LABELS[choice] || '').toLowerCase() + '.'; messageKind = 'info'; render(); } },   // quick-fixes item 14
+      pushAvailable: pushOs === 'granted' && !!pushServer.enabled,
       push: push.settingsState({serverEnabled: !!pushServer.enabled, osState: native ? pushOs : 'unavailable'}),
       openPushSettings: () => permissions.openAppSettings(AppSettingsPlugin),
       enablePush: () => { pushStarted = false; try { localStorage.removeItem('dhashu.push.asked'); } catch { /* storage blocked */ } startPush(); },
@@ -383,8 +389,13 @@ function render() {
     return;
   }
   if (appLocked && signedIn) {
-    root.innerHTML = '<main class="container resume-cover"><section class="card"><h1>DhaShu is locked</h1><p>Unlock with your fingerprint, face or device PIN.</p><button type="button" id="app-unlock" class="primary">Unlock</button></section></main>';
-    root.querySelector('#app-unlock').addEventListener('click',async()=>{if(await appLock?.verify()){appLock.unlocked();appLocked=false;render();await reloadCurrent?.();}});
+    // quick-fixes item 13: the premium lock screen (screens/lockScreen.js). Same unlock as before: appLock.verify(),
+    // then appLock.unlocked() and reloadCurrent(); first name only on screen.
+    root.innerHTML = lockScreen.render({name: journey?.user?.display_name, safe, episode: lockEpisode});
+    lockScreen.bind(root, {episode: lockEpisode, reducedMotion, haptic: () => haptics.tap(),
+      verify: async () => !!(await appLock?.verify()), isAvailable: async () => !!(await appLock?.isAvailable?.()),
+      onUnlocked: async () => { appLock?.unlocked(); appLocked = false; render(); await reloadCurrent?.(); },
+      signOut: () => signOutFromLock()});
     return;
   }
   if (resumeCovered && signedIn) { root.innerHTML = renderSplash(); return; }
@@ -487,6 +498,7 @@ function render() {
     form.addEventListener('click',e=>{if(e.target.closest('button[type="button"]'))screenDirty=true;});
   });
   syncChoices(root);
+  otpInput.bind(root);   // quick-fixes item 12: paint the code cells, keep digits only
   hydrateIcons(root);
   afterRender(signedIn, !!keep);
   if (keep && lastScreenKey === keepFrom) keepView.restore(root, keep);
@@ -564,7 +576,7 @@ function renderChrome(current, tabs) {
     : genericScreen(current.key);
   return `<main class="container ${tabs.length ? 'has-tabbar' : ''}">
       ${renderRehearsal(journey.async_rehearsal, safe, journey.clock)}
-      ${journey.accelerated_test?.enabled ? `<aside class="card accelerated-banner"><strong>Accelerated test · shared clock</strong><p>${safe(journey.clock.day)} ${String(journey.clock.hour).padStart(2,'0')}:00 · Week ${safe(journey.clock.week)} · ${journey.accelerated_test.finished?'30-minute run complete': '3 real minutes per checkpoint'}</p><p class="hint">${clockPending?'Your journey has changed. Your unsaved screen is preserved. Save your edits, then refresh.':'Make your own choices at each step. Both partners must respond.'}</p><button id="refresh-clock" class="secondary" type="button">Refresh current step</button></aside>` : ''}
+      ${journey.accelerated_test?.enabled ? `<aside class="card accelerated-banner"><strong>Accelerated test · shared clock</strong><p>${safe(journey.clock.day)} ${String(journey.clock.hour).padStart(2,'0')}:00 · ${safe(formatWeek(journey.clock.week,{current:journey.clock.week}))} · ${journey.accelerated_test.finished?'30-minute run complete': '3 real minutes per checkpoint'}</p><p class="hint">${clockPending?'Your journey has changed. Your unsaved screen is preserved. Save your edits, then refresh.':'Make your own choices at each step. Both partners must respond.'}</p><button id="refresh-clock" class="secondary" type="button">Refresh current step</button></aside>` : ''}
       <div class="toolbar">
         ${nav.depth>1?'<button id="back" type="button" class="text-button" aria-label="Back to the previous screen"><i class="icon-slot" data-icon="back" aria-hidden="true"></i> Back</button>':'<span></span>'}
       </div>
@@ -602,7 +614,7 @@ function renderAvatarSheet() {
       <div class="p-sheet-handle" aria-hidden="true"></div>
       <button type="button" class="p-sheet-close" id="sheet-close" aria-label="Close settings"><i class="icon-slot" data-icon="close" aria-hidden="true"></i></button>
       <div class="p-sheet-name">${safe(journey.user.display_name || 'Your profile')}</div>
-      <div class="p-sheet-head"><span class="p-sheet-stage">${safe(String(journey.user.journey_state||'').replaceAll('_',' '))}${journey.clock?.week!=null?` · Week ${safe(journey.clock.week)}`:''}</span><button type="button" id="open-settings" class="text-button">All settings <i class="icon-slot" data-icon="chevron" aria-hidden="true"></i></button></div>
+      <div class="p-sheet-head"><span class="p-sheet-stage">${safe(String(journey.user.journey_state||'').replaceAll('_',' '))}${journey.clock?.week!=null?` · ${safe(formatWeek(journey.clock.week,{current:journey.clock.week}))}`:''}</span><button type="button" id="open-settings" class="text-button">All settings <i class="icon-slot" data-icon="chevron" aria-hidden="true"></i></button></div>
       ${extra.length ? `<div class="p-sheet-links">${extra.map(t=>`<button type="button" class="p-sheet-link" data-nav="${safe(t.key)}">${safe(t.label)}</button>`).join('')}</div>` : ''}
       ${lockAvailable&&appLock?`<label class="check-row"><input type="checkbox" id="app-lock" ${appLock.isEnabled()?'checked':''}> Lock DhaShu with fingerprint, face or device PIN</label>`:''}
       <button type="button" id="set-member-password" class="secondary">Set / reset login password</button>
@@ -695,8 +707,15 @@ function startPush() {
     try { pushServer = await session.get('/api/v1/push/devices/status'); } catch { /* Settings shows the saved choices either way */ }
   }, (signupActive || needsSignup(journey?.user)) ? 4000 : 1200);
 }
-async function signOut(everywhere) {
-  if (!(await confirmAction(everywhere ? PRESETS.signOutAll : PRESETS.signOut))) return;   // ui-ux 8
+// quick-fixes item 13: from the lock screen, Sign out asks first, then ends the lock too (so the next sign-in is not locked).
+async function signOutFromLock() {
+  if (!(await confirmAction(PRESETS.signOut))) return false;
+  appLocked = false;
+  await signOut(false, {confirmed: true});
+  return true;
+}
+async function signOut(everywhere, {confirmed = false} = {}) {
+  if (!confirmed && !(await confirmAction(everywhere ? PRESETS.signOutAll : PRESETS.signOut))) return;   // ui-ux 8
   run(async () => {
     journey=null;profile=null;challenge=null;phone='';passwordSetup=false;codeLogin=false;signupActive=false;authIntent='login';screenDirty=false;formDirty=false;folds=newFolds();weekSummary=null;avatarSheetOpen=false;nav.resetTo('dashboard');
     lastGood.clear();offlineKey=null;pendingLink=null;screenData=null;
@@ -749,11 +768,11 @@ const loadBrowser = () => browserModule || (browserModule = import('@capacitor/b
 const paymentHelpers = {
   apiOrigin: API || '',
   browser: {
-    open: async (opts) => (await loadBrowser()).plugin.open(opts),
+    open: async (opts) => { expectExternal('browser'); return (await loadBrowser()).plugin.open(opts); },   // quick-fixes item 14
     close: async () => { try { await (await loadBrowser()).plugin.close(); } catch { /* already closed */ } },
     addListener: async (name, fn) => (await loadBrowser()).plugin.addListener(name, fn),
   },
-  haptic: (kind) => (kind === 'success' ? haptics.medium() : kind === 'error' ? haptics.warning() : haptics.tap()),
+  haptic: (kind) => (kind === 'success' ? haptics.tap() : undefined),   // item 7 extra: success only, one light tap; errors never vibrate
   toast: (text) => { message = text; messageKind = 'info'; render(); },
   openPolicy: () => paymentHelpers.browser.open({url: apiOrigin() + '/refund-policy'}).catch(() => { location.href = apiOrigin() + '/refund-policy'; }),
   // signup-pay: Terms / Privacy in the in-app browser. Relative links resolve on our server.
@@ -762,6 +781,7 @@ const paymentHelpers = {
 function openStore() {
   const url = (Capacitor.getPlatform() === 'ios' ? appConfig?.store_url_ios : appConfig?.store_url_android) || appConfig?.store_url_android;
   if (!url) return;
+  expectExternal('browser');   // quick-fixes item 14
   import('@capacitor/browser').then(({Browser}) => Browser.open({url})).catch(() => { location.href = url; });
 }
 async function resumeSignup() {
@@ -782,7 +802,7 @@ function signin() {
   return `${howItWorks(safe)}<section class="intro"><span class="eyebrow">A LITTLE CLOSER</span><h1>${challenge?'Check your messages':'Welcome to<br>DhaShu.'}</h1><p>${challenge?'Enter your verification code.':authIntent==='signup'?'Start with your own phone number.':'Sign in with your password.'}</p></section>
     ${!challenge?`<div class="auth-options" role="group" aria-label="Choose how to enter"><button type="button" class="${authIntent==='login'?'primary':'secondary'}" data-auth-intent="login">Log in</button><button type="button" class="${authIntent==='signup'?'primary':'secondary'}" data-auth-intent="signup">Sign up</button></div>`:''}
     <form id="signin-form" class="card">${!challenge?`<label for="phone-country">Country code</label><select id="phone-country" name="country">${countryOptions()}</select>`:''}<label for="credential">${challenge?'Verification code':authIntent==='signup'?'Phone number':'Phone number'}</label>
-    ${challenge?'<input id="credential" name="code" class="otp-field" type="text" inputmode="numeric" autocomplete="one-time-code" enterkeyhint="go" pattern="[0-9]{4,10}" maxlength="10" required aria-describedby="otp-hint"><p class="hint" id="otp-hint">Enter the 6-digit code from the SMS. It fills in by itself when your phone offers it.</p>':`<input id="credential" name="phone" type="tel" autocomplete="username" maxlength="32" inputmode="tel" required placeholder="10-digit mobile number" value="${safe(phone.startsWith('+91')?phone.slice(3):phone)}">`}
+    ${challenge?otpInput.render({id:'credential',describedBy:'otp-hint',error:!!(message&&messageKind==='error')})+'<p class="hint" id="otp-hint">Enter the 6-digit code from the SMS. It fills in by itself when your phone offers it.</p>':`<input id="credential" name="phone" type="tel" autocomplete="username" maxlength="32" inputmode="tel" required placeholder="10-digit mobile number" value="${safe(phone.startsWith('+91')?phone.slice(3):phone)}">`}
     ${passwordLogin?'<label>Password<input name="password" type="password" autocomplete="current-password" maxlength="128" required></label>':''}
     ${!challenge&&authIntent==='signup'?`<label for="invite-code">Invite code (optional)</label><input id="invite-code" name="invite" type="text" autocomplete="off" autocapitalize="characters" maxlength="20" placeholder="ABCDE-23456" value="${safe(inviteCode)}"><p class="hint">From your waitlist invite. Leave it empty if you don’t have one.</p>`:''}
     <button class="primary" ${busy?'disabled':''}>${challenge||passwordLogin?'Sign in':authIntent==='signup'?'Send SMS code':'Send recovery code'} <i class="icon-slot" data-icon="forward" aria-hidden="true"></i></button>
@@ -1023,7 +1043,7 @@ async function scheduleReminders() {
       let state = (await plugin.checkPermissions()).display;
       if (permissions.nextStep(state) === 'explain' && !reminderAsked) {
         reminderAsked = true;
-        if (await confirmAction(permissions.EXPLAIN.notifications)) state = (await plugin.requestPermissions()).display;
+        if (await confirmAction(permissions.EXPLAIN.notifications)) { expectExternal('permission'); state = (await plugin.requestPermissions()).display; }
       }
       if (state !== 'granted') return;
     }
@@ -1042,7 +1062,7 @@ function errorAction(action) {
   const again = retryAction; retryAction = null;
   if (action === 'retry') { if (again) again(); else run(reloadCurrent, {retry: true}); return; }
   if (action === 'refresh') { run(reloadCurrent, {retry: true}); return; }
-  if (action === 'support') { location.href = `mailto:${errors.SUPPORT_EMAIL}`; return; }
+  if (action === 'support') { expectExternal('mail'); location.href = `mailto:${errors.SUPPORT_EMAIL}`; return; }
   if (action === 'update') { openStore(); return; }
   if (action === 'back') { message=''; lastError=null; if (nav.depth > 1) goBack(); else render(); return; }
   if (action === 'signin') { message=''; lastError=null; render(); root.querySelector('#credential')?.focus(); return; }
@@ -1076,7 +1096,7 @@ async function run(action, {retry=false}={}) {
     lastError = e; errors.report(e);                       // e2e-flow 4/5: catalogue words; code-only to Sentry
     message = errors.sentence(e); messageKind = 'error';
     if (retry && c.kind === 'network') retryAction = () => run(action, {retry:true});   // loads only, never a mutation
-    haptics.warning();
+    // item 7 extra (owner, 2 Dec): the calm error message is shown; a failure never vibrates the phone.
     if (datePrefs.isPrompt(e)) {          // client answer 3: ask for them right here, then retry
       try { prefsFlow = {...await session.get('/api/v1/profile/date-preferences'), _prompt: e.message}; message = ''; }
       catch { /* keep the server's message on screen */ }
@@ -1160,7 +1180,7 @@ const resumeGuard=createResumeGuard({
   onResumed:async()=>{backgroundDepth+=1;try{await reloadCurrent();render();}finally{backgroundDepth-=1;}},   // reloadCurrent() loads journey + the current screen; bgv-results: a resume keeps the scroll and open sections
   onSignedOut:async()=>{journey=null;profile=null;screenData=null;message='Your session ended. Please sign in again.';},
   appLock:()=>appLock,
-  onLocked:async()=>{appLocked=true;},
+  onLocked:async()=>{appLocked=true;lockEpisode+=1;},
 });
 function onForeground(active){
   resumeGuard.handle(active).then(state=>{if(state==='resumed')refreshAcceleratedClock();}).catch(()=>{});

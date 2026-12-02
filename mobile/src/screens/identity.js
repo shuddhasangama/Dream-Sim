@@ -1,3 +1,4 @@
+import {expectExternal} from '../appLock.js';   // quick-fixes item 14: hand-offs that must not re-lock
 import { Camera, CameraDirection, CameraResultType, CameraSource } from '@capacitor/camera';
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { ensureCamera, openAppSettings } from '../ui/permissions.js';
@@ -48,7 +49,7 @@ export function render({data,safe}) {
   return '<section class="intro"><h1>Identity check</h1></section>' + (data ? panel(data,safe) : '<p>Loading…</p>');
 }
 
-export function bindPanel(root, {session, run}, data, reload, takePhoto = () => Camera.getPhoto(captureOptions), permit = cameraPermission) {
+export function bindPanel(root, {session, run}, data, reload, takePhoto = () => (expectExternal('picker'), Camera.getPhoto(captureOptions)), permit = cameraPermission) {
   let verificationRequestId=null;
   root.querySelector('#identity-simulate')?.addEventListener('click',()=>run(async()=>{
     verificationRequestId ||= crypto.randomUUID();

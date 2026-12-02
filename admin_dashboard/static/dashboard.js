@@ -9,15 +9,15 @@ function countUp(node,value,format=F.num){const target=F.toNumber(value);node.te
 // One short line per page: what its numbers count.
 const RULES={overview:'Cards count distinct members; the sign-up funnel is cumulative (furthest step reached). Test accounts are left out unless included.',users:'One row per member account. Counts are distinct members.',sessions:'One row per sign-in session; a member can have several.',checks:'Counts are check records (one per request or session), not distinct members.',marketing:'Registrations count distinct enabled accounts by city; payments count distinct paying members per mode.',payments:'One card per payment; totals add captured payments in rupees (test and live apart).',waitlist:'One row per person (duplicate registrations grouped).',problems:'One card per report.',audit:'One row per admin action.',resets:'One row per stuck step.',signzy:'One row per provider pause.',guru:'Counts are distinct members.',markets:'One card per launch city.',activities:'One row per suggested activity.',providers:'One card per provider; checks run only when you press Check now.'};
 function ruleLine(){if(memberId||detailId||!RULES[section])return;const p=el('p',RULES[section],'rule-line muted');$('report').append(p);}
-const labels={overview:'Overview',users:'Users',sessions:'Sessions',checks:'Verification & errors',marketing:'Marketing',audit:'Access audit',activities:'Activity review',markets:'City readiness',waitlist:'Waitlist invites',problems:'Problem reports',guru:'Guru',signzy:'Signzy pauses',payments:'Payments',resets:'Verification resets',providers:'Provider status'};
+const labels={overview:'Overview',users:'Users',sessions:'Sessions',checks:'Verification & errors',marketing:'Marketing',audit:'Access audit',activities:'Activity review',markets:'City readiness',waitlist:'Waitlist invites',problems:'Problem reports',guru:'Guru',signzy:'Signzy pauses',payments:'Payments',resets:'Verification resets',providers:'Provider status',rules:'Verification rules'};
 let payFilter={},sessFilter={},userSort='',memberId=null,receiptId=null,reportId=null,marketingFilter={days:'all',city:''};
 let section='overview',page=1,query='',csrf='',busy=false,serial=0,cohort='',cohortLabel='',checkFilter=null,detailId=null,canViewUsers=false;
 // admin-fixes: the last invite made on this page (its code is shown once, kept only in memory), the test-entry
 // toggle, the sections this admin may open, the admin's own email (autofill guard) and the Back/Forward flag.
 let lastInvite=null,showTests=false,allowedSections=[],adminEmail='',popping=false,typedSearch=false;
 // admin-fixes item 9: the sidebar in groups, in the owner's order. Pages this admin may not open are left out.
-const GROUPS=[['Overview',['overview']],['Members',['users','sessions','problems','activities']],['Verification',['checks','signzy']],['Money',['payments','guru']],['Growth',['marketing','waitlist','markets']],['System',['providers','audit']]];
-const NAV_ICONS={overview:'home',users:'users',sessions:'lock',problems:'warning',activities:'star',checks:'verified',resets:'back',signzy:'pause',payments:'payment',guru:'guru',marketing:'stats',waitlist:'mail',markets:'reach',providers:'eye',audit:'audit'};
+const GROUPS=[['Overview',['overview']],['Members',['users','sessions','problems','activities']],['Verification',['checks','rules','signzy']],['Money',['payments','guru']],['Growth',['marketing','waitlist','markets']],['System',['providers','audit']]];
+const NAV_ICONS={overview:'home',users:'users',sessions:'lock',problems:'warning',activities:'star',checks:'verified',resets:'back',signzy:'pause',payments:'payment',guru:'guru',marketing:'stats',waitlist:'mail',markets:'reach',providers:'eye',audit:'audit',rules:'lock'};
 // Owner icon rule (1 Dec): the admin's copy of DhaShu's own SVG icon set (mobile/src/icons.js, same
 // drawings): 24 px grid, 1.8 px round strokes, currentColor only, decorative (aria-hidden). No emoji.
 const ICON_PATHS={check:'<path d="M5 12.5l4.2 4.2L19 7"/>',success:'<circle class="f" cx="12" cy="12" r="8.5"/><path class="cut" d="M8 12.3l2.7 2.7L16.2 9.5"/>',warning:'<path class="f" d="M12 3.8L21 19.5H3z"/><path class="cut" d="M12 10v4.2"/><circle cx="12" cy="16.9" r=".6" class="dot cut"/>',no:'<circle class="f" cx="12" cy="12" r="8.5"/><path class="cut" d="M6 18L18 6"/>',todo:'<circle class="f" cx="12" cy="12" r="8.5"/>',pause:'<rect class="f" x="7" y="5.5" width="3.2" height="13" rx="1"/><rect class="f" x="13.8" y="5.5" width="3.2" height="13" rx="1"/>',back:'<path d="M19 12H5.5"/><path d="M11 6.5L5.5 12l5.5 5.5"/>',
@@ -87,9 +87,57 @@ function renderSignzy(data){const root=$('report');const rows=data.rows||[];
 // "View receipt" = the member's own receipt), actions in their own column, and the refund as an inline
 // confirm (amount + reason) shown only for a refundable payment; a paid one that cannot be refunded says why.
 function rupees(minor){return F.money(minor);}
-function busyButton(button,text){const old=button.textContent;button.disabled=true;button.setAttribute('aria-busy','true');button.lastChild.textContent=' '+text;return()=>{button.disabled=false;button.removeAttribute('aria-busy');button.lastChild.textContent=old.startsWith(' ')?old:' '+old.trim();};}
+// quick-fixes bug 1: write into the button's own label text node, never into lastChild. lastChild can be a
+// decoration (the receipt chevron span, rotated 180° when open), which then showed an upside-down copy of the label.
+function busyButton(button,text){const label=[...button.childNodes].find(n=>n.nodeType===3&&n.textContent.trim())||button.appendChild(document.createTextNode(''));const old=label.textContent;button.disabled=true;button.setAttribute('aria-busy','true');label.textContent=' '+text;return()=>{button.disabled=false;button.removeAttribute('aria-busy');label.textContent=old;};}
+// quick-fixes bug 3 (owner, 2 Dec): ONE reason box for every admin decision. The reason is optional and comes
+// prefilled with a sensible default (the server stores that default when it is left empty); no minimum, at most
+// 1,000 characters with a live counter; any problem shows right under the box (role="alert"), never only at the
+// top of the page where it was easy to miss ("Confirm does nothing").
+const REASON_MAX=1000;
+const REASON_DEFAULTS={recheck:'Re-check: collect the existing result',satisfied:'Satisfied after review',not_satisfied:'Not satisfied after review',waived:'Waived by the owner',
+ reset:'Reset after checking with the provider',refund:'Refund requested',lock:'Locked by the owner',unlock:'Unlocked by the owner',session_revoke:'Session revoked by the owner',
+ sessions_revoke:'All sessions revoked by the owner',guru_grant:'Free Guru access given by the owner',guru_revoke:'Free Guru access removed by the owner',guru_mode:'Guru access changed by the owner',
+ readiness:'City readiness changed by the owner',approve:'Approved by the owner after review',rules:'Verification rules changed by the owner'};
+let reasonSeq=0;
+function reasonField(action,label){
+ const wrap=el('div',undefined,'reason-field');const id='reason-'+(++reasonSeq);
+ const lab=el('label',label||'Reason (optional, kept in the audit log)','reason-label');lab.htmlFor=id;
+ const input=el('textarea');input.id=id;input.rows=2;input.maxLength=REASON_MAX;input.className='reason-input bgv-reason';input.value=REASON_DEFAULTS[action]||'';
+ const count=el('span','','note reason-count');const error=el('p','','reason-error');error.setAttribute('role','alert');error.hidden=true;error.id=id+'-error';
+ input.setAttribute('aria-describedby',error.id);
+ const update=()=>{count.textContent=`${input.value.length.toLocaleString('en-IN')} / 1,000`;count.classList.toggle('is-over',input.value.length>REASON_MAX);};
+ input.addEventListener('input',()=>{update();error.hidden=true;input.removeAttribute('aria-invalid');});update();
+ wrap.append(lab,input,count,error);
+ const field={wrap,input,value:()=>input.value.trim(),
+  fail(message){error.textContent=message||'That did not work. Try again.';error.hidden=false;input.setAttribute('aria-invalid','true');},
+  check(){if(input.value.length>REASON_MAX){field.fail('Keep the reason to 1,000 characters or fewer.');input.focus();return false;}return true;}};
+ return field;
+}
+// An inline confirm with a reason: Confirm shows a busy state while saving; an error stays in the box (role="alert").
+// run(reason) returns a promise; the box closes when it resolves. Escape or Cancel closes it.
+function reasonConfirm(host,{action,question,confirmLabel='Confirm',danger=false,extra=null,check=null,run,onClose,label,cls=''}){
+ host.querySelector(':scope > .reason-confirm')?.remove();
+ const box=el('div',undefined,'refund-confirm reason-confirm'+(cls?' '+cls:''));box.setAttribute('role','group');box.setAttribute('aria-label',confirmLabel);box.dataset.confirmOpen='true';
+ const field=reasonField(action,label);
+ const ok=el('button',confirmLabel,danger?'danger':'');ok.type='button';const cancel=el('button','Cancel','quiet');cancel.type='button';
+ const close=()=>{box.remove();onClose?.();};
+ cancel.addEventListener('click',close);box.addEventListener('keydown',e=>{if(e.key==='Escape'){e.stopPropagation();close();}});
+ ok.addEventListener('click',async()=>{
+  if(!field.check())return;
+  const problem=check?.();if(problem){field.fail(problem);return;}
+  const done=busyButton(ok,'Saving…');cancel.disabled=true;
+  try{await run(field.value());box.remove();onClose?.(true);}
+  catch(error){done();cancel.disabled=false;field.fail(error?.message);}
+ });
+ if(question)box.append(el('p',question));
+ if(extra)box.append(extra);
+ const actions=el('div',undefined,'reason-actions');actions.append(ok,cancel);
+ box.append(field.wrap,actions);host.append(box);field.input.focus();field.input.select?.();
+ return box;
+}
 async function showReceipt(p,slot,button){if(slot.firstChild){slot.replaceChildren();button.setAttribute('aria-expanded','false');return;}const done=busyButton(button,'Opening…');
- try{const r=await api('/api/payments/receipt/'+encodeURIComponent(p.id));const box=receiptBox(r);const page=el('button','Open as a page','link');page.type='button';page.addEventListener('click',()=>openReceipt(p.id));box.append(page);if($('admin-role').textContent==='owner'){const pr=iel('button','receipt','Print / Download PDF','quiet');pr.type='button';pr.addEventListener('click',()=>printReceipt(p.id,box));box.append(pr);}slot.replaceChildren(box);box.classList.add('is-opening');requestAnimationFrame(()=>box.classList.remove('is-opening'));button.setAttribute('aria-expanded','true');}catch(error){fail(error);}finally{done();}}
+ try{const r=await api('/api/payments/receipt/'+encodeURIComponent(p.id));const box=receiptBox(r);const row=el('div',undefined,'receipt-actions');const page=el('button','Open as a page','link');page.type='button';page.addEventListener('click',()=>openReceipt(p.id));row.append(page);if($('admin-role').textContent==='owner'){const pr=iel('button','receipt','Print / Download PDF','quiet');pr.type='button';pr.addEventListener('click',()=>printReceipt(p.id,box));row.append(pr);}box.append(row);slot.replaceChildren(box);box.classList.add('is-opening');requestAnimationFrame(()=>box.classList.remove('is-opening'));button.setAttribute('aria-expanded','true');}catch(error){fail(error);}finally{done();}}
 // Admin Back: a receipt can also open as its own view (?s=payments&receipt=…); Back returns to the list.
 // The browser prints only this receipt (print stylesheet); the server records that the owner printed it.
 function printReceipt(id,box){api('/api/payments/receipt/'+encodeURIComponent(id)+'/printed',{method:'POST',body:'{}'}).catch(()=>{});document.body.classList.add('printing-receipt');box.classList.add('print-target');const done=()=>{document.body.classList.remove('printing-receipt');box.classList.remove('print-target');removeEventListener('afterprint',done);};addEventListener('afterprint',done);print();}
@@ -98,14 +146,10 @@ function openReport(id){reportId=id;applyChrome();load();}
 function receiptBox(r){const box=el('section',undefined,'receipt-panel');box.setAttribute('aria-label','Receipt '+r.receipt_number);box.append(iel('h3','receipt',`Receipt ${r.receipt_number}`));
   const dl=el('dl');for(const [k,v] of [['Product',r.label],['Amount',rupees(r.amount)],['Paid',date(r.paid_at)],['Status',r.status_label||plain('status',r.status)],['Payment reference',r.payment_reference||'—'],['Member',r.member],['Test payment',r.test_payment?'Yes (no real money moved)':'No'],['Note',r.note]]){dl.append(el('dt',k),el('dd',v));}
   box.append(dl);return box;}
-function refundConfirm(p,slot,opener){slot.replaceChildren();const box=el('div',undefined,'refund-confirm');box.setAttribute('role','group');box.setAttribute('aria-label','Confirm refund');
- box.append(el('p',`Refund ${rupees(p.amount)} in full to member ${p.member}? The step it unlocked closes again.`));
- const reason=plainInput('refund_reason','text');reason.placeholder='Reason for the refund (5–300 characters)';reason.maxLength=300;reason.setAttribute('aria-label','Reason for the refund');reason.required=true;
- const ok=iel('button','back','Confirm refund','danger');ok.type='button';const cancel=el('button','Cancel','quiet');cancel.type='button';
- cancel.addEventListener('click',()=>{slot.replaceChildren();opener.disabled=false;opener.focus();});
- ok.addEventListener('click',async()=>{if(reason.value.trim().length<5){fail(new Error('Give a reason of at least 5 characters.'));reason.focus();return;}const done=busyButton(ok,'Refunding…');cancel.disabled=true;
-  try{await api('/api/payments/refund',{method:'POST',body:JSON.stringify({purchase_id:p.id,reason:reason.value.trim()})});toast('Refunded');await load();}catch(error){done();cancel.disabled=false;fail(error);}});
- box.append(reason,ok,cancel);slot.append(box);opener.disabled=true;reason.focus();}
+function refundConfirm(p,slot,opener){slot.replaceChildren();opener.disabled=true;
+ reasonConfirm(slot,{action:'refund',question:`Refund ${rupees(p.amount)} in full to member ${p.member}? The step it unlocked closes again.`,confirmLabel:'Confirm refund',danger:true,label:'Reason for the refund (optional, kept in the audit log)',
+  onClose:(saved)=>{opener.disabled=false;if(!saved)opener.focus();},
+  run:async(reason)=>{await api('/api/payments/refund',{method:'POST',body:JSON.stringify({purchase_id:p.id,reason})});toast('Refunded');await load();}});}
 // Payments polish (owner, 2 Dec): one compact action row (info strip + Export CSV), chevron filters that apply
 // on change (address kept in sync), totals chips (test and live apart), "Started · Paid" times, member link,
 // Refund in full as an outline danger button, the receipt opening with the shared chevron, owner Print / PDF.
@@ -153,10 +197,11 @@ function renderResets(data){const root=$('report');
   if(r.reason)card.append(el('p','Reason: '+r.reason+(r.pause_active===true?' · Signzy pause active':r.pause_active===false?' · Signzy pause resolved':'')));
   if(r.resettable===false){card.append(el('p','Not resettable here: '+r.why_not,'muted'));root.append(card);continue;}
   const check=el('label','I checked with the provider: no result and no completed charge');const box=el('input');box.type='checkbox';check.prepend(box);
-  const reason=el('input');reason.placeholder='Reason (what the provider said)';reason.maxLength=300;reason.setAttribute('aria-label','Reason');const b=el('button','Reset this step');
-  b.addEventListener('click',async()=>{if(!box.checked||reason.value.trim().length<10){fail(new Error('Confirm the provider check and give a reason of at least 10 characters.'));return;}b.disabled=true;
-   try{await api('/api/verification/reset',{method:'POST',body:JSON.stringify({user_id:r.user_id,step:r.step,reason:reason.value.trim(),provider_checked:true})});await load();}catch(error){fail(error,b);}});
-  card.append(check,reason,b);root.append(card);}
+  const b=el('button','Reset this step');b.type='button';const holder=el('div');
+  b.addEventListener('click',()=>{b.disabled=true;reasonConfirm(holder,{action:'reset',question:'Reset this step for this member? Nothing is sent to the provider.',confirmLabel:'Reset this step',
+   check:()=>box.checked?null:'Tick the box to confirm you checked with the provider first.',onClose:()=>{b.disabled=false;},
+   run:async(reason)=>{await api('/api/verification/reset',{method:'POST',body:JSON.stringify({user_id:r.user_id,step:r.step,reason,provider_checked:true})});await load();}});});
+  card.append(check,b,holder);root.append(card);}
  table('Recent resets',(data.history||[]).map(h=>({user_id:h.user_id,step:h.step,previous_state:h.previous_state,reason:h.reason,by:h.actor,created_at:h.created_at})));
  $('updated').textContent='Updated '+date(data.generated_at);$('pagination').hidden=true;}
 // full-journey: Provider status. A live check runs only when the owner presses "Check now" (5 per
@@ -180,7 +225,7 @@ function renderProviders(data){const root=$('report');
  $('updated').textContent='Updated '+date(data.generated_at);$('pagination').hidden=true;}
 function toast(text){const t=el('div',text,'admin-toast');t.setAttribute('role','status');document.body.append(t);setTimeout(()=>t.classList.add('is-on'),10);setTimeout(()=>{t.classList.remove('is-on');setTimeout(()=>t.remove(),300);},2200);}
 // bgv-results (2 Dec): background checks for one member. Plain state and next step per check; owner
-// buttons (Re-check result, Satisfied / Not satisfied / Waive) open a confirm with a 10-300 character
+// buttons (Re-check result, Satisfied / Not satisfied / Waive) open a confirm with an optional (up to 1,000 character
 // reason. The server re-checks permissions, CSRF and the reason, audits it and runs reconcile.
 const BGV_ACTIONS={recheck:'Re-check result',satisfied:'Satisfied',not_satisfied:'Not satisfied',waived:'Waive'};
 const BGV_TONE={verified:'ok',reviewed_satisfied:'ok',waived:'ok',outcome_unknown:'warn',needs_review:'warn',not_confirmed:'warn',history_available:'warn',employment_mismatch:'warn',record_available:'warn',reviewed_not_satisfied:'bad',unavailable:'bad'};
@@ -193,18 +238,11 @@ async function bgvPanel(uid,mount){const box=mount||el('section',undefined,'card
   if(data.can_act&&c.actions.length){const acts=el('div',undefined,'bgv-actions');for(const a of c.actions){const b=el('button',BGV_ACTIONS[a],a==='not_satisfied'?'danger':a==='waived'?'quiet':'');b.type='button';b.addEventListener('click',()=>bgvConfirm(uid,c,a,row,box));acts.append(b);}row.append(acts);}
   box.append(row);}
  box.append(el('p',data.environment_note+' Provider answers and documents are never shown here.','note'));return box;}
-function bgvConfirm(uid,c,action,row,box){row.querySelector('.bgv-confirm')?.remove();for(const b of row.querySelectorAll('.bgv-actions button'))b.disabled=true;
- const form=el('div',undefined,'refund-confirm bgv-confirm');form.setAttribute('role','group');form.setAttribute('aria-label',`${BGV_ACTIONS[action]}: ${c.label}`);
+function bgvConfirm(uid,c,action,row,box){const buttons=[...row.querySelectorAll('.bgv-actions button')];buttons.forEach(b=>{b.disabled=true;});
  const what=action==='recheck'?'Re-check this result. No paid search is repeated.':action==='waived'?'Waive this check for this member (an owner exception).':`Record "${BGV_ACTIONS[action]}" for ${c.label}.`;
- const reason=el('textarea');reason.rows=2;reason.maxLength=300;reason.placeholder='Reason (10–300 characters, kept with the decision)';reason.setAttribute('aria-label','Reason');reason.className='bgv-reason';
- const count=el('span','0 / 300','note');reason.addEventListener('input',()=>{count.textContent=`${reason.value.trim().length} / 300`;});
- const ok=el('button','Confirm '+BGV_ACTIONS[action].toLowerCase());ok.type='button';const cancel=el('button','Cancel','quiet');cancel.type='button';
- const close=()=>{form.remove();for(const b of row.querySelectorAll('.bgv-actions button'))b.disabled=false;};cancel.addEventListener('click',close);
- ok.addEventListener('click',async()=>{const text=reason.value.trim();if(text.length<10||text.length>300){fail(new Error('Give a reason of 10 to 300 characters.'));reason.focus();return;}ok.disabled=true;cancel.disabled=true;ok.textContent='Saving…';
-  try{const r=action==='recheck'?await api('/api/verification/recheck',{method:'POST',body:JSON.stringify({user_id:uid,request_id:c.request_id,reason:text})}):await api('/api/verification/review',{method:'POST',body:JSON.stringify({user_id:uid,check:c.check,decision:action,reason:text})});
-   const said=action==='recheck'?(r.mode==='reevaluate'?'Saved answer re-read':'Result lookup queued'):'Decision saved';toast(said);await bgvPanel(uid,box);const msg=box.querySelector('.bgv-live');if(msg)msg.textContent=`${said}. Overall: ${r.overall_label}${r.note?' '+r.note:''}`;}
-  catch(error){ok.disabled=false;cancel.disabled=false;ok.textContent='Confirm '+BGV_ACTIONS[action].toLowerCase();fail(error);}});
- form.append(el('p',what),reason,count,ok,cancel);row.append(form);reason.focus();}
+ reasonConfirm(row,{action,cls:'bgv-confirm',question:what,confirmLabel:'Confirm '+BGV_ACTIONS[action].toLowerCase(),onClose:()=>buttons.forEach(b=>{b.disabled=false;}),
+  run:async(text)=>{const r=action==='recheck'?await api('/api/verification/recheck',{method:'POST',body:JSON.stringify({user_id:uid,request_id:c.request_id,reason:text})}):await api('/api/verification/review',{method:'POST',body:JSON.stringify({user_id:uid,check:c.check,decision:action,reason:text})});
+   const said=action==='recheck'?(r.mode==='reevaluate'?'Saved answer re-read':'Result lookup queued'):'Decision saved';toast(said);await bgvPanel(uid,box);const msg=box.querySelector('.bgv-live');if(msg)msg.textContent=`${said}. Overall: ${r.overall_label}${r.note?' '+r.note:''}`;}});}
 // bgv-results: Verification & errors › member: open one member's background checks without leaving the page.
 function bgvPicker(stuck){const ids=[...new Set(stuck.map(m=>m.user_id))].slice(0,30);if(!ids.length)return;const wrap=el('section',undefined,'card bgv-picker');wrap.append(el('h2','Background checks by member'),el('p','Open a member to see each check, its next step and (owner) the review buttons.','note'));
  const list=el('div',undefined,'bgv-member-list');const slot=el('div');for(const id of ids){const b=el('button',id,'quiet');b.type='button';b.setAttribute('aria-label','Open background checks for '+id);b.addEventListener('click',()=>{for(const x of list.children)x.removeAttribute('aria-current');b.setAttribute('aria-current','true');const panel=el('section',undefined,'card bgv-panel');slot.replaceChildren(panel);bgvPanel(id,panel);});list.append(b);}wrap.append(list,slot);$('report').append(wrap);}
@@ -220,12 +258,12 @@ function renderSessions(data){const root=$('report');const owner=$('admin-role')
  const st=el('label',undefined,'filter-field');st.append(el('span','Status'));const ss=el('select');for(const o of ['',...data.statuses]){const opt=el('option',o||'All');opt.value=o;opt.selected=(sessFilter.status||'')===o;ss.append(opt);}st.append(ss);
  form.append(m,st,el('button','Apply filters'));form.addEventListener('submit',e=>{e.preventDefault();sessFilter={};if(mi.value.trim())sessFilter.member=mi.value.trim();if(ss.value)sessFilter.status=ss.value;page=1;load();});root.append(form);
  root.append(el('p',`${data.total} session${data.total===1?'':'s'}`,'result-count'));for(const n of data.notes||[])root.append(el('p',n,'muted'));
- if(owner&&sessFilter.member){const all=el('button',`Revoke all sessions for ${sessFilter.member}`,'danger');all.addEventListener('click',async()=>{const reason=prompt('Reason (shown in the audit):');if(!reason||reason.trim().length<3)return;all.disabled=true;try{const r=await api('/api/sessions/revoke-member',{method:'POST',body:JSON.stringify({user_id:sessFilter.member,reason:reason.trim()})});toast(`Revoked ${r.revoked}`);await load();}catch(error){fail(error,all);}});root.append(all);}
+ if(owner&&sessFilter.member){const all=el('button',`Revoke all sessions for ${sessFilter.member}`,'danger');all.type='button';const allHost=el('div');all.addEventListener('click',()=>{all.disabled=true;reasonConfirm(allHost,{action:'sessions_revoke',question:`Sign ${sessFilter.member} out on every device?`,confirmLabel:'Revoke all sessions',danger:true,onClose:()=>{all.disabled=false;},run:async(reason)=>{const r=await api('/api/sessions/revoke-member',{method:'POST',body:JSON.stringify({user_id:sessFilter.member,reason})});toast(`Revoked ${r.revoked}`);await load();}});});root.append(all,allHost);}
  if(!data.rows.length){root.append(el('p','No sessions match these filters.','empty'));}
  const wrap=el('div',undefined,'table-wrap'),t=el('table');const head=el('tr');for(const h of ['Reference','Account','Type','Status','Signed in','Expires','Last active',...(owner?['']:[])])head.append(el('th',h));const thead=el('thead');thead.append(head);t.append(thead);const body=el('tbody');
  for(const r of data.rows){const tr=el('tr');const who=el('button',r.user_id,'link');who.addEventListener('click',()=>openMember(r.user_id));const acc=el('td');acc.append(who);
   tr.append(el('td',r.reference),acc,el('td',r.type),el('td',r.status),el('td',date(r.signed_in_at)),el('td',date(r.expires_at)),el('td',date(r.account_last_active_at)));
-  if(owner){const td=el('td');if(r._session_id&&r.status!=='Revoked'){const b=el('button','Revoke','quiet');b.addEventListener('click',async()=>{const reason=prompt('Reason (shown in the audit):');if(!reason||reason.trim().length<3)return;b.disabled=true;try{await api('/api/sessions/revoke',{method:'POST',body:JSON.stringify({session_id:r._session_id,reason:reason.trim()})});toast('Revoked');await load();}catch(error){fail(error,b);}});td.append(b);}tr.append(td);}
+  if(owner){const td=el('td');if(r._session_id&&r.status!=='Revoked'){const b=el('button','Revoke','quiet');b.type='button';b.addEventListener('click',()=>{b.disabled=true;reasonConfirm(td,{action:'session_revoke',question:'Sign out this session?',confirmLabel:'Revoke',danger:true,onClose:()=>{b.disabled=false;},run:async(reason)=>{await api('/api/sessions/revoke',{method:'POST',body:JSON.stringify({session_id:r._session_id,reason})});toast('Revoked');await load();}});});td.append(b);}tr.append(td);}
   body.append(tr);}
  t.append(body);wrap.append(t);root.append(wrap);
  $('pagination').hidden=!(data.has_more||page>1);$('page-number').textContent='Page '+page;$('previous').disabled=page<=1;$('next').disabled=!data.has_more;$('updated').textContent='Updated '+date(data.generated_at);}
@@ -234,6 +272,7 @@ function render(data){const root=$('report');root.replaceChildren();ruleLine();i
  // bgv-results "Verification page": members, not operations (verification-admin.js).
  if(section==='marketing'&&data.cities&&window.renderMarketingPage){renderMarketingPage(data);$('updated').textContent='Updated '+date(data.generated_at);$('pagination').hidden=!data.has_more&&page<=1;$('page-number').textContent='Page '+page;$('previous').disabled=page<=1;$('next').disabled=!data.has_more;return;}
  if(section==='checks'&&!checkFilter&&data.rows&&window.renderVerificationPage){renderVerificationPage(data,{resetsMoved:resetsMovedOnce});resetsMovedOnce=false;return;}
+ if(section==='rules'&&window.renderRulesPage){renderRulesPage(data);return;}   // quick-fixes item 15 (rules-admin.js)
  if(section==='signzy'){renderSignzy(data);return;}
  if(section==='payments'&&receiptId&&data.receipt_number){$('report').append(receiptBox(data));$('updated').textContent='Updated '+date(data.generated_at||Date.now()/1000);$('pagination').hidden=true;return;}
  if(section==='payments'){renderPayments(data);return;}
@@ -360,7 +399,7 @@ function jumpList(rows){const list=$('member-jump-list');list.replaceChildren();
  list.hidden=!list.children.length;$('member-jump').setAttribute('aria-expanded',String(!list.hidden));$('member-jump').setAttribute('aria-activedescendant',jumpRows.length?'jump-0':'');}
 function jumpTo(id){$('member-jump').value='';jumpList([]);if(!canViewUsers)return;section='users';cohort='';cohortLabel='';checkFilter=null;detailId=null;query='';page=1;memberId=id;applyChrome();load();}
 async function jumpSearch(){const v=$('member-jump').value.trim().slice(0,128);if(v.length<2){jumpList([]);return;}try{const r=await api('/api/search/users',{method:'POST',body:JSON.stringify({q:v,page:1})});if($('member-jump').value.trim()===v)jumpList(r.rows||[]);}catch(error){jumpList([]);fail(error);}}
-function lockControls(root,account){const locked=!!account.locked;const box=el('div',undefined,'lock-controls');const note=el('p',locked?'Locked: this member cannot sign in.':'Locking signs this member out everywhere and blocks sign-in.');const button=el('button',locked?'Unlock member':'Lock member',locked?'quiet':'danger');button.addEventListener('click',async()=>{const reason=window.prompt((locked?'Reason for unlocking':'Reason for locking')+' (10-500 characters, recorded in the audit log):');if(reason===null)return;button.disabled=true;try{await api(locked?'/api/members/unlock':'/api/members/lock',{method:'POST',body:JSON.stringify({user_id:account.user_id,reason})});await load();}catch(error){$('report-error').hidden=false;$('report-error').textContent=error.message;button.disabled=false;}});box.append(note,button);root.append(box);}
+function lockControls(root,account){const locked=!!account.locked;const box=el('div',undefined,'lock-controls');const note=el('p',locked?'Locked: this member cannot sign in.':'Locking signs this member out everywhere and blocks sign-in.');const button=el('button',locked?'Unlock member':'Lock member',locked?'quiet':'danger');button.type='button';button.addEventListener('click',()=>{button.disabled=true;reasonConfirm(box,{action:locked?'unlock':'lock',question:locked?'Unlock this member? They can sign in again.':'Lock this member? They are signed out everywhere and cannot sign in.',confirmLabel:locked?'Unlock member':'Lock member',danger:!locked,onClose:()=>{button.disabled=false;},run:async(reason)=>{await api(locked?'/api/members/unlock':'/api/members/lock',{method:'POST',body:JSON.stringify({user_id:account.user_id,reason})});await load();}});});box.append(note,button);root.append(box);}
 async function detail(user_id){detailId=user_id;$('page-title').textContent='User support summary';await load();}
 async function api(path,opts={}){const response=await fetch(path,{credentials:'same-origin',...opts,headers:{'Content-Type':'application/json',...(opts.method?{'X-CSRF-Token':csrf}:{}),...opts.headers}});let data;try{data=await response.json();}catch{data={error:'The dashboard service could not return this report.'};}if(!response.ok){if(response.status===401&&path!=='/api/login')showLogin(true);throw new Error(data.error||'Request failed.');}return data;}
 // admin-fixes item 10: a session that ends while the workspace is open says so on the sign-in page.

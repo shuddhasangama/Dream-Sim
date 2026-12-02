@@ -25,11 +25,12 @@ for (const width of [1280, 1024, 768]) {
       await expect(stalled).toContainText('City not chosen yet');
       await expect(stalled.getByRole('button', {name: 'Reset this step'})).toHaveCount(1);
       await expect(card.getByRole('button', {name: 'Reset this step'})).toHaveCount(0);
-      // Re-check: a reason of 10-300 characters, then the card updates in place.
+      // Re-check: an optional reason, then the card updates in place.
       await card.locator('.vrow[data-check="court"]').getByRole('button', {name: 'Re-check result'}).click();
       const confirm = card.locator('.bgv-confirm');
-      await confirm.getByRole('button', {name: 'Confirm'}).click();
-      await expect(page.locator('#report-error')).toContainText('10 to 300 characters');
+      // quick-fixes bug 3 (owner, 2 Dec; deliberately changed, same intent): the reason is optional and prefilled with a default,
+      // so an empty reason is no longer refused; the owner's typed reason is still sent as typed.
+      await expect(confirm.locator('textarea')).toHaveValue('Re-check: collect the existing result');
       expect(state.actions || []).toEqual([]);
       await confirm.locator('textarea').fill('Lookup never reached Signzy (worker log).');
       await confirm.getByRole('button', {name: 'Confirm'}).click();

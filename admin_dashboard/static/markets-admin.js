@@ -3,7 +3,7 @@
 // cards with 6 switches and a "Save readiness" button each. Business rule unchanged: weekly matches and
 // dates need Discovery + Verification + Payments + Restaurants + Support on and the city not Paused;
 // pausing stops new allocations, existing dates continue (the server decides: discovery.status).
-// Turning a city Live, Pausing and un-pausing ask for a confirm with a reason (10-300 characters);
+// Turning a city Live, Pausing and un-pausing ask for a confirm with a reason (optional, up to 1,000 characters);
 // every other switch saves at once with a 5-second Undo. Uses dashboard.js globals (el, iel, api, toast,
 // fail, date, F, countUp, reduceMotion) at call time; loaded before dashboard.js.
 const MARKET_SWITCHES = [
@@ -143,7 +143,7 @@ function marketRow(item, data, live, refreshSummary) {
     for (const input of Object.values(inputs)) input.disabled = on;
   }
   function values() { const v = {}; for (const [key] of MARKET_SWITCHES) v[key] = inputs[key].checked; return v; }
-  async function save(next, reason, {undoable = true} = {}) {
+  async function save(next, reason, {undoable = true, strict = false} = {}) {   // strict: the confirm shows the error under its reason box
     const before = marketFlags(item);
     Object.assign(item, next); paint(); refreshSummary(); busy(true);              // optimistic
     try {
@@ -152,9 +152,10 @@ function marketRow(item, data, live, refreshSummary) {
       busy(false); paint(); refreshSummary();
       live.textContent = `${item.name}: ${marketStatusText(item)}.`;
       if (undoable) undoToast(`${item.name} saved`, () => save(before, MARKET_UNDO_REASON, {undoable: false}));
-      else toast(`${item.name} restored`);
+      else toast(strict ? `${item.name} saved` : `${item.name} restored`);
     } catch (error) {
       Object.assign(item, before); busy(false); paint(); refreshSummary();         // rolled back
+      if (strict) throw error;
       fail(error);
     }
   }
@@ -170,21 +171,24 @@ function marketRow(item, data, live, refreshSummary) {
     const row = el('tr', undefined, 'market-confirm-row'); const td = el('td'); td.colSpan = 10;
     const box = el('div', undefined, 'refund-confirm market-confirm'); box.dataset.confirmOpen = 'true';
     box.setAttribute('role', 'group'); box.setAttribute('aria-label', 'Confirm change for ' + item.name);
-    const reason = el('textarea'); reason.rows = 2; reason.maxLength = 300; reason.className = 'market-reason';
-    reason.placeholder = 'Reason (10–300 characters, kept in Recent changes)'; reason.setAttribute('aria-label', 'Reason');
+    // quick-fixes bug 3: the shared reason field (optional, default prefilled, up to 1,000, error under the box).
+    const field = reasonField('readiness', 'Reason (optional, kept in Recent changes)'); field.input.classList.add('market-reason');
+    const reason = field.input;
     const ok = el('button', kind === 'live' ? 'Make live' : kind === 'pause' ? 'Pause city' : 'Un-pause city', kind === 'pause' ? 'danger' : ''); ok.type = 'button';
     const cancel = el('button', 'Cancel', 'quiet market-cancel'); cancel.type = 'button';
     const close = () => { row.remove(); for (const input of Object.values(inputs)) input.disabled = false; inputs[key].focus(); };
     cancel.addEventListener('click', close);
     reason.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); close(); } });
     ok.addEventListener('click', async () => {
-      const text = reason.value.trim();
-      if (text.length < 10 || text.length > 300) { fail(new Error('Give a reason of 10 to 300 characters.')); reason.focus(); return; }
-      row.remove(); await save(next, text, {undoable: false});
+      if (!field.check()) return;
+      const done = busyButton(ok, 'Saving…'); cancel.disabled = true;
+      try { await save(next, field.value(), {undoable: false, strict: true}); row.remove(); }
+      catch (error) { done(); cancel.disabled = false; field.fail(error?.message); }
     });
-    box.append(el('p', marketQuestion(kind, item.name)), reason, ok, cancel); td.append(box); row.append(td);
+    const actions = el('div', undefined, 'reason-actions'); actions.append(ok, cancel);
+    box.append(el('p', marketQuestion(kind, item.name)), field.wrap, actions); td.append(box); row.append(td);
     for (const input of Object.values(inputs)) input.disabled = true;
-    tr.after(row); reason.focus();
+    tr.after(row); reason.focus(); reason.select();
   }
   return tr;
 }

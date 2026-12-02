@@ -36,10 +36,10 @@ PLAIN = {'verified': 'Passed', 'outcome_unknown': 'Result not received', 'needs_
          'waived': 'Waived by the owner', 'not_started': 'Not started', 'partially_verified': 'Partly matched'}
 
 
-def _reason(reason):
-    if not isinstance(reason, str) or not 10 <= len(reason.strip()) <= 300:
-        raise ApiError('validation_error', 'Give a reason of 10 to 300 characters.')
-    return reason.strip()
+def _reason(reason, action):
+    # quick-fixes bug 3 (owner, 2 Dec): optional reason, default stored when empty, at most 1,000 characters.
+    import admin_reason
+    return admin_reason.clean(reason, action)
 
 
 def _latest(conn, uid, operation):
@@ -87,7 +87,7 @@ def recheck_options(conn, row, protection):
 
 def recheck_result(conn, uid, request_id, reason):
     import bgv_app
-    reason = _reason(reason)
+    reason = _reason(reason, 'recheck')
     protection = bgv_app.Protection()
     with auth_sessions.transaction(conn):
         db.lock_user_rows(conn, uid)
@@ -138,19 +138,27 @@ def _source(conn, uid, operation, case_check_id):
     return attempts[0]['id'] if attempts else None
 
 
+LEGAL_REVIEW = {'court': ('individual_result', 'criminal_court', 'Court record check'), 'fir': ('fir_result', 'fir', 'FIR check')}
+
+
 def review_check(conn, uid, check, decision, reason, actor):
     import bgv_policy
-    reason = _reason(reason)
-    if check not in REVIEWABLE or decision not in DECISIONS:
-        raise ApiError('validation_error', 'Choose the check and Satisfied, Not satisfied or Waive.')
-    operation, key, label = REVIEWABLE[check]
+    import verification_rules
+    legal = check in LEGAL_REVIEW
+    if (check not in REVIEWABLE and not legal) or decision not in DECISIONS or (legal and decision == 'waived'):
+        raise ApiError('validation_error', 'Choose the check and Satisfied, Not satisfied or Waive (court and FIR cannot be waived).')
+    reason = _reason(reason, decision)
+    operation, key, label = LEGAL_REVIEW[check] if legal else REVIEWABLE[check]
+    rules = verification_rules.current(conn)['rules']
     user = db.fetch_one(conn, 'User', id=uid)
     case_check = db.fetch_one(conn, 'BgvCaseCheck', case_id=user.get('active_bgv_case_id'), check_definition_id=key) if user and user.get('active_bgv_case_id') else None
     if not case_check:
         raise ApiError('not_found', 'This member has no ' + label + ' check in their plan.', 404)
     row = _latest(conn, uid, operation)
     if decision != 'waived':
-        if not row or row['state'] not in PERSON_STATES[operation]:
+        reviewable = (PERSON_STATES.get(operation, set()) | ({'needs_review'} if legal else set())
+                      | ({'verified'} if verification_rules.needs_manual(rules, check) else set()))
+        if not row or row['state'] not in reviewable:
             raise ApiError('state_conflict', label + ' is not waiting for a person to review it.', 409)
     source = None if decision == 'waived' else _source(conn, uid, operation, case_check['id'])
     if decision != 'waived' and not source:
@@ -160,6 +168,28 @@ def review_check(conn, uid, check, decision, reason, actor):
     except ValueError:
         raise ApiError('state_conflict', label + ' cannot be reviewed in its current state. Refresh.', 409) from None
     return {'check': check, 'decision': decision, 'review_id': result['review_id'], **after_action(conn, uid)}
+
+
+def approve(conn, uid, reason, actor):
+    """quick-fixes item 15: the owner's final human approval (only when that rule is on). Audited by the route."""
+    import verification_rules
+    import timestamps
+    reason = _reason(reason, 'approve')
+    if not verification_rules.current(conn)['rules'][verification_rules.FINAL]['enabled']:
+        raise ApiError('state_conflict', 'Final human approval is off in Verification rules.', 409)
+    with auth_sessions.transaction(conn):
+        db.lock_user_rows(conn, uid)
+        user = db.fetch_one(conn, 'User', id=uid)
+        if not user:
+            raise ApiError('not_found', 'Member not found.', 404)
+        if user['bgv_status'] == 'verified':
+            raise ApiError('state_conflict', 'This member is already verified.', 409)
+        stats = json.loads(user.get('stats_json') or '{}')
+        if stats.get('final_approved_at'):
+            raise ApiError('state_conflict', 'Already approved. Refresh.', 409)
+        stats.update(final_approved_at=timestamps.utc_now_iso(), final_approved_by=actor, final_approval_reason=reason)
+        auth_sessions.sql(conn, 'UPDATE "User" SET stats_json=? WHERE id=?', (json.dumps(stats, ensure_ascii=False), uid))
+    return {'approved': True, **after_action(conn, uid)}
 
 
 def after_action(conn, uid):
@@ -176,26 +206,36 @@ def after_action(conn, uid):
 
 
 def member_checks(conn, uid):
-    """Plain state + next step + allowed owner actions per background check. No evidence values."""
+    """Plain state + next step + allowed owner actions per background check. No evidence values.
+    quick-fixes item 15: whether each check is required / optional / off and auto / manual comes from the
+    owner's Verification rules (verification_rules); the defaults are the behaviour before rules existed."""
     import bgv_app
     import bgv_policy
+    import verification_rules
     user = db.fetch_one(conn, 'User', id=uid)
     if not user:
         raise ApiError('not_found', 'Member not found.', 404)
     stats = json.loads(user.get('stats_json') or '{}')
+    rules = verification_rules.current(conn)['rules']
     try:
         protection = bgv_app.Protection()
     except Exception:   # noqa: BLE001 - shown as "setting missing" by the caller
         protection = None
     reviews = {c['key']: c.get('state') for c in bgv_policy.view(conn, uid).get('checks', [])}
-    salaried = stats.get('employment_category') == 'Salaried'
     out = []
     for operation, (key, label) in RESULT_OPS.items():
         row = _latest(conn, uid, operation)
         search = _latest(conn, uid, SEARCH_OF[operation])
         state = row['state'] if row else (search['state'] if search else 'not_started')
+        req = verification_rules.requirement(rules, key, stats)
+        manual = verification_rules.needs_manual(rules, key)
+        reviewed = reviews.get(verification_rules.STEPS[key]['case_check'])
+        review_state = reviewed if reviewed in ('reviewed_satisfied', 'reviewed_not_satisfied') else None
+        shown = review_state or state
         actions, nxt = [], None
-        if row and state == 'outcome_unknown':
+        if req == 'off':
+            nxt = 'Off in Verification rules: not run and never blocks'
+        elif row and state == 'outcome_unknown':
             how = recheck_options(conn, row, protection) if protection else 'manual'
             if how in ('reevaluate', 'first_lookup'):
                 actions = ['recheck']
@@ -203,38 +243,59 @@ def member_checks(conn, uid):
                        else 'Re-check result: the lookup never reached Signzy, so it runs once now (the paid search is not repeated)')
             else:
                 nxt = 'Ask Signzy for the result of this case; it may already have been fetched'
-        elif state == 'verified':
+        elif row and not review_state and (state == 'needs_review' or (state == 'verified' and manual)):
+            actions = ['satisfied', 'not_satisfied']
+            nxt = ('Always review is on: decide Satisfied or Not satisfied' if state == 'verified'
+                   else 'Possible records returned: check them with the partner, then decide Satisfied or Not satisfied')
+        elif shown in ('verified', 'reviewed_satisfied'):
             nxt = 'Nothing to do'
-        elif state == 'needs_review':
-            nxt = 'Possible records returned: review them with the partner before deciding'
         elif state in ('queued', 'processing', 'pending', 'result_available'):
             nxt = 'Running: nothing to do yet'
+        plain = PLAIN.get(shown, shown.replace('_', ' ').capitalize())
+        if state == 'verified' and manual and not review_state:
+            plain = 'Passed: waiting for your review'
         out.append({'check': key, 'label': label, 'operation': operation, 'request_id': row['id'] if row else None,
-                    'state': state, 'plain': PLAIN.get(state, state.replace('_', ' ').capitalize()),
-                    'required': True, 'actions': actions, 'next_step': nxt or 'Nothing to do yet'})
+                    'state': shown, 'raw_state': state, 'review_state': review_state, 'plain': plain,
+                    'requirement': req, 'review': rules[key]['review'], 'required': req == 'required',
+                    'actions': actions, 'next_step': nxt or 'Nothing to do yet'})
     for check, (operation, key, label) in REVIEWABLE.items():
         row = _latest(conn, uid, operation)
         state = row['state'] if row else 'not_started'
+        req = verification_rules.requirement(rules, check, stats)
+        manual = verification_rules.needs_manual(rules, check)
         reviewed = reviews.get(key)
-        shown = reviewed if reviewed in ('reviewed_satisfied', 'reviewed_not_satisfied', 'waived') else state
+        review_state = reviewed if reviewed in ('reviewed_satisfied', 'reviewed_not_satisfied', 'waived') else None
+        shown = review_state or state
         actions = []
-        if row and state in PERSON_STATES[operation] and shown == state:
+        if req != 'off' and row and not review_state and (state in PERSON_STATES[operation] or (state == 'verified' and manual)):
             actions = ['satisfied', 'not_satisfied', 'waived']
-        nxt = ('Decide: Satisfied, Not satisfied or Waive' if actions else
+        nxt = ('Off in Verification rules: never blocks' if req == 'off' else
+               'Decide: Satisfied, Not satisfied or Waive' if actions else
                'Nothing to do' if shown in ('verified', 'reviewed_satisfied', 'waived') else
                'The member must act: they were told what to do' if shown == 'reviewed_not_satisfied' else 'Nothing to do yet')
+        plain = PLAIN.get(shown, shown.replace('_', ' ').capitalize())
+        if state == 'verified' and manual and not review_state:
+            plain = 'Passed: waiting for your review'
         out.append({'check': check, 'label': label, 'operation': operation, 'request_id': row['id'] if row else None,
-                    'state': shown, 'plain': PLAIN.get(shown, shown.replace('_', ' ').capitalize()),
-                    'required': check == 'employment' and salaried, 'actions': actions, 'next_step': nxt})
+                    'state': shown, 'raw_state': state, 'review_state': review_state, 'plain': plain,
+                    'requirement': req, 'review': rules[check]['review'], 'required': req == 'required',
+                    'actions': actions, 'next_step': nxt})
     verified = user.get('bgv_status') == 'verified'
-    missing = [c['label'] for c in out if c['required'] and not (c['state'] in ('verified', 'reviewed_satisfied') or (c['check'] == 'employment' and c['state'] == 'waived'))]
+    missing = [c['label'] for c in out if c['required'] and verification_rules.outcome(rules, c['check'], c['raw_state'], c['review_state']) != 'passed']
+    final = rules[verification_rules.FINAL]['enabled']
+    final_pending = final and not verified and not stats.get('final_approved_at')
+    if final_pending:
+        missing.append('Final approval')
     return {'user_id': uid, 'overall': 'verified' if verified else 'in_progress',
             'overall_label': 'Verified' if verified else ('Waiting for: ' + ', '.join(missing) if missing else 'All checks passed; other steps still open'),
-            'checks': out, 'environment_note': 'Sandbox results stay labelled sandbox.'}
+            'checks': out, 'final_approval': {'enabled': final, 'approved': bool(stats.get('final_approved_at')) or verified,
+                                              'can_approve': final_pending and not [m for m in missing if m != 'Final approval']},
+            'environment_note': 'Sandbox results stay labelled sandbox.'}
 
 
 # ---- bgv-results "Verification page" (owner, 2 Dec 12:07): who needs what, in plain words ----
 BOARD_LIMIT = 200
+FOUND_RECORD = {'needs_review', 'history_available', 'record_available', 'employment_mismatch'}
 CHECK_WORDS = {
     'outcome_unknown': ('Result not collected', 'action'), 'verified': ('Done', 'done'), 'reviewed_satisfied': ('Done (reviewed)', 'done'),
     'waived': ('Waived', 'done'), 'needs_review': ('Waiting for review', 'action'), 'not_confirmed': ('No employment record found', 'action'),
@@ -349,20 +410,27 @@ def board(conn, now=None, can_act=False):
         if not touched and not stats.get('signup_submitted'):
             continue
         stage, turn = _stage(conn, uid, user)
-        checks = member_checks(conn, uid)['checks'] if stage == 'Background checks' else []
+        detail = member_checks(conn, uid) if stage == 'Background checks' else {'checks': [], 'final_approval': {}}
+        checks = detail['checks']
         rows, waits, blockers = [], [], []
         for c in checks:
+            if c.get('requirement') == 'off':
+                continue                                          # item 15: an Off check is not shown and never blocks
             words, tone = CHECK_WORDS.get(c['state'], (c['plain'], 'idle'))
+            if c['state'] == 'verified' and c['actions']:
+                words, tone = 'Passed: waiting for your review', 'action'   # item 15: "Always review" is on
             actions = [a for a in c['actions'] if not (c['check'] == 'documents' and a == 'waived')]
             if tone == 'action' and not actions:
                 tone = 'team'                                     # needs a person, but no safe button (manual)
-            if c['check'] == 'employment' and not c['required'] and tone in ('action', 'team'):
-                tone = 'info'                                     # not salaried: never blocks
+            optional_found = not c['required'] and (c['state'] in FOUND_RECORD or bool(actions))   # a record found, or something the owner can do
+            if not c['required'] and tone in ('action', 'team') and not optional_found:
+                tone = 'info'                                     # optional (e.g. not salaried) and nothing found: never blocks
             rows.append({'check': c['check'], 'label': CHECK_LABELS[c['check']], 'words': words, 'tone': tone,
                          'actions': actions if (can_act and tone == 'action') else [], 'request_id': c['request_id'],
                          'next_step': c['next_step'], 'required': c['required'], 'no_reset': NO_RESET[c['check']]})
             if tone in ('action', 'team'):
-                blockers.append(BLOCKERS[c['check']])
+                # item 15: an optional check that found a record is listed for the owner, but never blocks Verified.
+                blockers.append(BLOCKERS[c['check']] if c['required'] else 'Extra check: ' + BLOCKERS[c['check']] + ' (not blocking)')
                 row = _latest(conn, uid, c['operation'])
                 if row and _epoch(row['updated_at']):
                     waits.append(_epoch(row['updated_at']))
@@ -371,8 +439,12 @@ def board(conn, now=None, can_act=False):
             blockers.append(item['label'] + ' stuck: can be reset')
             if item.get('age_hours') is not None:
                 waits.append(now - int(item['age_hours'] * 3600))
+        final = detail.get('final_approval') or {}
+        if final.get('can_approve'):
+            blockers.append('Final approval waiting')             # item 15: every check passed; the owner approves
         card = {'user_id': uid, 'phone': _masked_phone(conn, uid), 'city': stats.get('city') or None, 'stage': stage,
-                'checks': rows, 'blockers': blockers, 'resets': resets}
+                'checks': rows, 'blockers': blockers, 'resets': resets,
+                'final_approval': {'waiting': bool(final.get('can_approve')), 'can_approve': bool(final.get('can_approve')) and can_act}}
         if blockers:
             since = min(waits) if waits else None
             card.update(waiting_since=since, waiting=waited(now - since) if since else None)
@@ -386,3 +458,53 @@ def board(conn, now=None, can_act=False):
     needs.sort(key=lambda c: c.get('waiting_since') or now)
     return {'needs_action': needs[:BOARD_LIMIT], 'in_progress': progress[:BOARD_LIMIT], 'counts': counts, 'can_act': can_act,
             'rule': BOARD_RULE, 'truncated': len(needs) > BOARD_LIMIT or len(progress) > BOARD_LIMIT}
+
+
+# ---- quick-fixes bugs 5 + 6 (owner, 2 Dec): ONE source of truth for the member's Verification steps ----
+# The app showed "Final approval: waiting for our team" and "Background checks: Working…" to a VERIFIED member:
+# nothing told the screen the member was verified, finished court/FIR searches stay "result_available" (read as
+# running), and an owner's Satisfied / Waive lives in the plan's review, not on the request row. member_status()
+# reads the same member_checks() the admin uses, plus the member's final status, and only shows states/flags.
+DONE_STATES = {'verified', 'reviewed_satisfied', 'waived'}
+RUNNING_STATES = {'queued', 'processing', 'pending'}
+
+
+def member_status(conn, uid):
+    user = db.fetch_one(conn, 'User', id=uid)
+    if not user:
+        raise ApiError('not_found', 'Account not found.', 404)
+    verified = user.get('bgv_status') == 'verified'
+    stats = json.loads(user.get('stats_json') or '{}')
+    import verification_rules
+    rules = verification_rules.current(conn)['rules']
+    try:
+        detail = member_checks(conn, uid)
+    except Exception:   # noqa: BLE001 - no key / no plan: the final status alone still answers
+        detail = {'checks': [], 'final_approval': {'enabled': rules[verification_rules.FINAL]['enabled'], 'approved': verified}}
+    checks = detail['checks']
+    out, stamps = [], []
+    for c in checks:
+        if c.get('requirement') == 'off':
+            continue                             # item 15: an Off check is hidden from the member
+        state = c['state']
+        # A court/FIR result row decides; its finished search ("result_available") is never "running" by itself
+        # once a result row exists (member_checks already prefers the result row).
+        running = state in RUNNING_STATES or (state == 'result_available' and c['request_id'] is None)
+        # item 15: passed by the owner's rules (auto: a clean result; manual: a person's Satisfied).
+        done = verification_rules.outcome(rules, c['check'], c.get('raw_state', state), c.get('review_state')) == 'passed'
+        if verified:
+            running, done = False, True          # the final decision settles every check
+        out.append({'check': c['check'], 'state': 'done' if done else 'running' if running else
+                    'attention' if state == 'reviewed_not_satisfied' else 'team' if c['actions'] or state in ('outcome_unknown', 'needs_review', 'not_confirmed', 'history_available', 'record_available', 'employment_mismatch', 'unavailable') else 'waiting',
+                    'required': c['required'], 'requirement': c.get('requirement', 'required' if c['required'] else 'optional'),
+                    'optional': c.get('requirement') == 'optional', 'label': c['label'],
+                    'reviewed': state in ('reviewed_satisfied', 'waived')})
+        row = _latest(conn, uid, c['operation']) if c['operation'] else None
+        if row:
+            stamps.append(row['updated_at'])
+    verified_at = stats.get('verified_at') or (max(stamps) if verified and stamps else None)
+    required = [c for c in out if c['required']]
+    return {'verified': verified, 'verified_at': verified_at if verified else None,
+            'checks': out, 'checks_done': verified or (bool(required) and all(c['state'] == 'done' for c in required)),
+            'checks_running': not verified and any(c['state'] == 'running' for c in out),
+            'final_approval': {'enabled': bool(detail['final_approval'].get('enabled')), 'approved': bool(detail['final_approval'].get('approved')) or verified}}

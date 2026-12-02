@@ -25,6 +25,7 @@ PARTS = {
     'face': '/api/v1/profile/liveness',
     'avatar': '/api/v1/profile/avatar',
     'payment': '/api/v1/verification/payment',
+    'status': '/api/v1/verification/status',     # quick-fixes bugs 5 + 6: one source of truth for the steps
 }
 FACE_FALLBACK = '/api/v1/profile/face-match'   # older face check, as the app's faceMatch.load() does
 

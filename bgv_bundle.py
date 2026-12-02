@@ -62,6 +62,10 @@ def schedule(conn, user_id=None, employment_only=False):
     from digilocker_photo_cache import purge_expired
     purge_expired(conn)
     sessions=sorted(db.fetch_all(conn,'DigiLockerSession',**({'user_id':user_id} if user_id else {})),key=lambda r:r['created_at'],reverse=True)
+    # quick-fixes item 15: a check the owner turned Off is never queued (no paid call). Turning it back on lets the
+    # next pass queue it once, through the same deterministic request ids (never charged twice).
+    import verification_rules
+    off=verification_rules.off_operations(verification_rules.current(conn)['rules'])
     seen=set()
     for row in sessions:
         uid=row['user_id']
@@ -75,7 +79,7 @@ def schedule(conn, user_id=None, employment_only=False):
             if identity_check!=row.get('case_check_id'):continue
             from digilocker_photo_cache import cache
             cache(conn,row)
-            for operation in (() if employment_only else ('individual_search','fir_search')):
+            for operation in (() if employment_only else tuple(op for op in ('individual_search','fir_search') if op not in off)):
                 inputs={'name':identity['name'],'address':identity['document_address'],'matchType':'exact'}
                 if operation=='individual_search':inputs['caseCategory']='criminal'
                 queue(conn,row,bundle,operation,inputs,{})
@@ -96,7 +100,7 @@ def schedule(conn, user_id=None, employment_only=False):
             import employment_lookup
             waiting_details=detail_request and detail_request['state'] in ('queued','processing','pending')
             employment_inputs=None if waiting_details else employment_lookup.inputs(conn,uid,identity,details)
-            if employment_inputs:
+            if employment_inputs and 'current_employer' not in off:
                 queue(conn,row,bundle,'current_employer',employment_inputs,{'name':identity['name'],**({'employer':bundle['employer']} if bundle.get('employer') else {})})
         except ApiError as error:
             import logging
@@ -110,7 +114,7 @@ def schedule(conn, user_id=None, employment_only=False):
         if not snapshot.get('bundle_session_id'):continue
         if row['operation'] in bgv_app.RESULTS and snapshot['inputs'].get('matchType')!='exact':continue
         try:
-            if row['operation'] in bgv_app.RESULTS and row['state']=='result_available' and not db.fetch_all(conn,'BgvRequest',parent_request_id=row['id']):
+            if row['operation'] in bgv_app.RESULTS and row['state']=='result_available' and bgv_app.RESULTS[row['operation']] not in off and not db.fetch_all(conn,'BgvRequest',parent_request_id=row['id']):
                 bgv_app.fetch_result(conn,row['user_id'],row['id'],request_id(row['id'],'result'))
             elif row['operation'] in bgv_app.RESULTS.values() and row['state']=='pending' and row.get('poll_count',0)<automatic_rechecks() and datetime.now(timezone.utc)-datetime.fromisoformat(row['updated_at'])>=timedelta(seconds=60):
                 bgv_app.check_again(conn,row['user_id'],row['id'])

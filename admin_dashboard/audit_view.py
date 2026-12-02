@@ -16,7 +16,7 @@ SECTION_NAMES = {
     'overview': 'Overview', 'users': 'Users', 'sessions': 'Sessions', 'checks': 'Verification & errors', 'marketing': 'Marketing',
     'audit': 'Access audit', 'activities': 'Activity review', 'markets': 'City readiness', 'waitlist': 'Waitlist invites',
     'problems': 'Problem reports', 'guru': 'Guru', 'signzy': 'Signzy pauses', 'payments': 'Payments', 'resets': 'Verification resets',
-    'providers': 'Provider status', 'deletions': 'Deleted accounts', 'funnel': 'Sign-up funnel', 'exports': 'Exports',
+    'providers': 'Provider status', 'rules': 'Verification rules', 'deletions': 'Deleted accounts', 'funnel': 'Sign-up funnel', 'exports': 'Exports',
 }
 PROVIDER_NAMES = {'signzy': 'Signzy', 'razorpay': 'Razorpay', 'msg91': 'MSG91', 'openai_text': 'OpenAI Guru (text)',
                   'openai_images': 'OpenAI Avatar (images)', 'firebase': 'Firebase', 'sentry': 'Sentry'}
@@ -39,6 +39,9 @@ EXACT = {
     'member_lock': ('Locked a member', 'change'), 'member_unlock': ('Unlocked a member', 'change'),
     'payment_refund': ('Refunded a payment', 'change'), 'payment_refund_refused': ('A refund was refused', 'change'),
     'bgv_result_recheck': ('Re-checked a background-check result', 'change'),
+    'verification_rules_saved': ('Changed the Verification rules', 'change'), 'verification_rules_restored': ('Restored an earlier version of the Verification rules', 'change'),
+    'verification_rules_refused': ('A Verification rules change was refused', 'change'), 'final_approval_given': ('Gave a member final approval', 'change'),
+    'final_approval_given_refused': ('A final approval was refused', 'change'),
     'session_revoke': ('Signed a member out of one session', 'change'), 'session_revoke_noop': ('Tried to end a session that had already ended', 'change'),
     'session_revoke_all': ('Signed a member out everywhere', 'change'),
     'waitlist_invite_replaced': ('Replaced a waitlist invite link', 'change'), 'waitlist_invite_marked_sent': ('Marked a waitlist invite as sent', 'change'),

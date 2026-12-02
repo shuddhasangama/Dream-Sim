@@ -144,11 +144,16 @@ for (const width of [320, 375, 414]) {
       for (const b of await quick.all()) expect((await b.boundingBox()).height).toBeGreaterThanOrEqual(44);
       await expect(page.locator('.guru-ask .p-quick-reply')).toHaveText(['What matters to you?', 'How matching works']);
       await expect(page.locator('.guru-tip')).toBeVisible();
-      await expect(page.getByText('Full coach replies are coming soon')).toBeVisible();
+      // quick-fixes bug 8 (owner, 2 Dec; deliberately reworded, same intent): the calm "not available" line.
+      await expect(page.getByText('Coach replies are not available right now')).toBeVisible();
       // owner icon rule (1 Dec; deliberately changed): our SVG icon + the word, never emoji.
       await expect(page.locator('#guru-note')).toHaveText('Only you can see this');   // the compose note (the empty-chat hint also says it)
       await expect(page.locator('#guru-note svg.icon-lock')).toHaveCount(1);
-      await expect(page.getByRole('button', {name: 'Speak your message'})).toBeHidden();      // no speech recogniser on the web
+      // quick-fixes bug 4 (owner, 2 Dec; deliberately changed, same intent: never a broken mic): the web uses the browser's
+      // Web Speech where it exists; where it does not, the mic is disabled with a calm line (guru-quickfixes.spec.js).
+      const mic = page.getByRole('button', {name: 'Speak your message'});
+      await expect(mic).toBeVisible();
+      if ((await mic.getAttribute('aria-disabled')) === 'true') await expect(page.locator('#guru-voice-note')).toHaveText("Voice input isn't available on this phone. You can type instead.");
       const chips = await page.locator('.guru-ask .p-quick-reply').first().boundingBox();
       expect(chips.x).toBeLessThan(40);                                                   // chips start at the left
       await shot(page, '02-guru-matching', width);
@@ -165,7 +170,7 @@ for (const width of [320, 375, 414]) {
       await expect(page.locator('.guru-msg.is-me .p-bubble-user')).toHaveText('How matching works');
       await expect(page.locator('.guru-msg.is-guru .p-bubble-guru')).toContainText('What would feel comfortable to you?');
       await expect(page.locator('.guru-mode')).toHaveText('Coach reply');                       // AI available
-      await expect(page.getByText('Full coach replies are coming soon')).toHaveCount(0);
+      await expect(page.getByText('Coach replies are not available right now')).toHaveCount(0);   // quick-fixes bug 8: reworded line
       await page.locator('.guru-suggestions .p-quick-reply').first().click();
       await expect(page.locator('#guru-message')).toHaveValue('Why do I see so few matches?');   // filled, not sent
       expect((await guru(page)).posts.filter((p) => p.action === 'message')).toHaveLength(1);

@@ -3,6 +3,7 @@
 // screen, scrolled to the end: with no tab bar the gap below the last content is at most
 // inset + 32 px; with the tab bar, nothing is under it and the gap is at most bar + 48 px.
 // (A desktop browser has no safe-area inset, so inset = 0 here; the CSS adds env() on a phone.)
+// quick-fixes item 17 (owner, 2 Dec; markup changed, same intent): the match button now reads "Interested" (was "Like").
 import {test, expect} from '@playwright/test';
 import {signUpWithCode, signInMember} from './fixtures/auth.js';
 import {bottomGap} from './fixtures/bottomGap.js';
@@ -91,7 +92,7 @@ for (const width of [320, 375, 414]) {
       await link(page, 'dhashu://week');
       await settled(page);
       await page.locator('.p-event-card').filter({hasText: 'Match 1'}).first().click();
-      await page.getByRole('button', {name: 'Like'}).click();
+      await page.getByRole('button', {name: 'Interested'}).click();
       await expect(page.getByRole('heading', {name: 'Your date preferences'})).toBeVisible();
       await check(page, 'date preferences', results);
       test.info().annotations.push({type: 'gaps', description: results.join(' | ')});

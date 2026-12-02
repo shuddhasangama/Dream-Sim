@@ -1,3 +1,4 @@
+// quick-fixes item 17 (owner, 2 Dec; markup changed, same intent): the match button now reads "Interested" (was "Like").
 import {test,expect} from '@playwright/test';
 import {signInMember, openCodeSignIn} from './fixtures/auth.js';
 
@@ -125,12 +126,12 @@ test('mutual interest locks in and REACH disappears from the tab bar live, not j
   // Actions and the reason field must not be nested inside the accordion button.
   const candidate = page.locator('.candidate-card');
   await expect(candidate.getByRole('button',{name:'Pass',exact:true})).toBeVisible();
-  await expect(candidate.getByRole('button',{name:'Like'})).toBeVisible();
+  await expect(candidate.getByRole('button',{name:'Interested'})).toBeVisible();
   await expect(page.locator('button .candidate-card')).toHaveCount(0);
   await candidate.locator('.pass-reason').fill('Draft only — interest is still available');
-  await expect(candidate.getByRole('button',{name:'Like'})).toBeVisible();
+  await expect(candidate.getByRole('button',{name:'Interested'})).toBeVisible();
 
-  await page.getByRole('button',{name:'Like'}).click();
+  await page.getByRole('button',{name:'Interested'}).click();
   await page.getByRole('button',{name:'Plan your date'}).click();   // ui-ux 9: the lock-in moment
   await expect(page.getByText('WEEK · LOCKED IN')).toBeVisible();
   await expect(page.getByText('Status')).toBeVisible();
@@ -149,7 +150,7 @@ test('full date pipeline: calendar overlap, plan, order-enforced ceremony, and t
 
   await tabbar(page).getByRole('button',{name:'Week'}).click();
   await eventCard(page,'Match 1').click();
-  await page.getByRole('button',{name:'Like'}).click();
+  await page.getByRole('button',{name:'Interested'}).click();
   await page.getByRole('button',{name:'Plan your date'}).click();   // ui-ux 9: the lock-in moment
   await page.getByRole('button',{name:'Confirm Date'}).click();
 
@@ -213,7 +214,7 @@ test('Week: the fixed weekend meal-slot template never reads as real bookings �
   await signIn(page);
   await tabbar(page).getByRole('button',{name:'Week'}).click();
   await eventCard(page,'Match 1').click();
-  await page.getByRole('button',{name:'Like'}).click();
+  await page.getByRole('button',{name:'Interested'}).click();
   await page.getByRole('button',{name:'Plan your date'}).click();   // ui-ux 9: the lock-in moment
 
   // Before any date is confirmed, Friday/Saturday/Sunday show none of the
@@ -282,7 +283,9 @@ test('Guru: quick replies answer from the same guidance response the dashboard r
   await expect(page.locator('.p-bubble-guru')).toContainText('both people');
   await expect(page.getByRole('button',{name:'Reflect on your date',exact:true})).toHaveCount(0);
   await page.getByRole('button',{name:'Something doesn’t feel right?',exact:true}).click();
-  await expect(page.locator('.p-bubble-guru')).toContainText('decline');
+  // quick-fixes item 18 (owner, 2 Dec; markup changed, same intent): help opens the on-phone support card (no server
+  // topic, never an error) instead of a chat bubble; it still says the member can decline.
+  await expect(page.locator('.guru-support')).toContainText('decline');
 
 });
 
@@ -506,7 +509,7 @@ test('ROAD: reachable at Relationship entry (now behind the avatar sheet), routi
 
   await tabbar(page).getByRole('button',{name:'Week'}).click();
   await eventCard(page,'Match 1').click();
-  await page.getByRole('button',{name:'Like'}).click();
+  await page.getByRole('button',{name:'Interested'}).click();
   await page.getByRole('button',{name:'Plan your date'}).click();   // ui-ux 9: the lock-in moment
   await page.getByRole('button',{name:'Confirm Date'}).click();
   await page.getByLabel('Fri Dinner').check();
@@ -682,7 +685,8 @@ test('simulated clock: labelled stepping controls on Week, gated on the server-r
   await expect(page.locator('.demo-clock')).toContainText('Tue 13:00');
 
   await page.locator('.demo-step',{hasText:'+1 week'}).click();
-  await expect(page.locator('.demo-clock')).toContainText('Week 2');
+  // quick-fixes item 11 (owner, 2 Dec; deliberately changed, same intent): members see real dates, not "Week 2".
+  await expect(page.locator('.demo-clock')).toContainText('This week · 12 – 18 Jan');
 });
 
 test('Vision: four pillars only, additive Add Detail, and Declare a Change gated on Reality Check (round3-fixes-spec.md §7)',async({page})=>{

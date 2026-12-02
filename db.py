@@ -42,7 +42,7 @@ TABLES = {
     "DigiLockerSession",
     "WaitlistEntry", "WaitlistMarket", "WaitlistAudit", "WaitlistInvite",
     "NotificationPreference", "ProblemReport",
-    "GuruChecklist", "GuruFeedback", "VerificationReset", "AdminNote", "GuruAccessGrant", "AppSetting", "AppSettingHistory", "GuruUsageDay",
+    "GuruChecklist", "GuruFeedback", "VerificationReset", "AdminNote", "GuruAccessGrant", "AppSetting", "AppSettingHistory", "GuruUsageDay", "VerificationRules",
     "BgvEvidence",
     "BgvRequest",
     "ProviderJob",

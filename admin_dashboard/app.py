@@ -15,7 +15,7 @@ from paging import page_number
 from . import reports, security
 
 # problems/guru/signzy are owner sections with their own owner-only routes (they were missing here, so their tabs never showed).
-SECTIONS = {'overview','users','sessions','checks','marketing','audit','activities','markets','waitlist','problems','guru','signzy','payments','resets','providers'}
+SECTIONS = {'overview','users','sessions','checks','marketing','audit','activities','markets','waitlist','problems','guru','signzy','payments','resets','providers','rules'}   # rules: quick-fixes item 15 (owner only)
 PERMISSIONS = {'owner':SECTIONS,'support':{'overview','users','sessions','checks'},'marketing':{'marketing'}}
 
 def payment_mode_label():
@@ -25,6 +25,13 @@ def payment_mode_label():
         return 'Bypass (dev)'
     mode = os.getenv('DHASHU_BILLING_MODE', 'disabled')
     return {'test': 'Test payments', 'sandbox': 'Test payments', 'live': 'Live payments', 'live_pilot': 'Live payments'}.get(mode, 'Payments off')
+
+
+def body_keys(body, keys):
+    """quick-fixes bug 3: exactly these keys, except that "reason" may be left out (the server stores a default).
+    A present reason must be text or null; its length is checked by admin_reason.clean (at most 1,000)."""
+    return (type(body) is dict and set(body) in (set(keys), set(keys) - {'reason'})
+            and (body.get('reason') is None or isinstance(body['reason'], str)))
 
 
 def missing_setting(exc):
@@ -219,11 +226,14 @@ def create_app():
             return jsonify(error='Choose a known city and all readiness switches.'), 400
         reason = body.get('reason')
         before = discovery.flags(discovery.market(get_db(), city['name']))
-        if discovery.impactful(before, values):
-            if not isinstance(reason, str) or not 10 <= len(reason.strip()) <= 300:
-                return jsonify(error='Give a reason of 10 to 300 characters for this change.', code='reason_required'), 400
-        elif reason is not None and (not isinstance(reason, str) or len(reason.strip()) > 300):
-            return jsonify(error='Keep the reason under 300 characters.'), 400
+        # quick-fixes bug 3 (owner, 2 Dec; deliberately changed from 10-300 required): optional, up to 1,000;
+        # an impactful change (Live / Pause / un-pause) stores the default reason when none is given.
+        import admin_reason
+        try:
+            if discovery.impactful(before, values) or reason is not None:
+                reason = admin_reason.clean(reason, 'readiness')
+        except ApiError as exc:
+            return jsonify(error=exc.message, code=exc.code), 400
         try:
             discovery.configure_market(get_db(), city['code'], values, actor=g.admin['admin_id'], reason=reason)
             with auth_sessions.transaction(get_db()):security.audit(get_db(),g.admin['admin_id'],'market_readiness',str(city['code']))
@@ -378,10 +388,10 @@ def create_app():
             return jsonify(error='Owner access required.'), 403
         import member_lock
         body = request.get_json(silent=True)
-        if type(body) is not dict or set(body) != {'user_id', 'reason'} or not isinstance(body['user_id'], str) or not 1 <= len(body['user_id']) <= 128:
-            return jsonify(error='Provide the member and a reason.'), 400
+        if not body_keys(body, {'user_id', 'reason'}) or not isinstance(body['user_id'], str) or not 1 <= len(body['user_id']) <= 128:
+            return jsonify(error='Choose the member. A reason is optional (up to 1,000 characters).'), 400
         try:
-            (member_lock.lock if action == 'lock' else member_lock.unlock)(get_db(), body['user_id'], g.admin['admin_id'], body['reason'])
+            (member_lock.lock if action == 'lock' else member_lock.unlock)(get_db(), body['user_id'], g.admin['admin_id'], body.get('reason'))
         except KeyError as exc:      # admin-fixes: a missing setting, not "not found"
             return jsonify(error=missing_setting(exc)), 503
         except LookupError as exc:
@@ -509,9 +519,9 @@ def create_app():
         if guru_owner(): return guru_owner()
         import guru_admin
         body = request.get_json(silent=True)
-        if type(body) is not dict or set(body) != {'mode', 'reason'} or body['mode'] not in guru_admin.MODES or not isinstance(body['reason'], str):
-            return jsonify(error='Choose Paid or Free for everyone and give a reason of 10 to 300 characters.'), 400
-        return guru_write('guru_mode_' + body['mode'], lambda: guru_admin.set_mode(get_db(), body['mode'], body['reason'], g.admin['admin_id']))
+        if not body_keys(body, {'mode', 'reason'}) or body['mode'] not in guru_admin.MODES:
+            return jsonify(error='Choose Paid or Free for everyone. A reason is optional (up to 1,000 characters).'), 400
+        return guru_write('guru_mode_' + body['mode'], lambda: guru_admin.set_mode(get_db(), body['mode'], body.get('reason'), g.admin['admin_id']))
 
     @app.post('/api/guru/grants')
     def guru_grant():
@@ -519,12 +529,12 @@ def create_app():
         import re
         import guru_admin
         body = request.get_json(silent=True)
-        if (type(body) is not dict or not {'user_id', 'reason'} <= set(body) or set(body) - {'user_id', 'reason', 'days', 'until_removed'}
-                or not isinstance(body['user_id'], str) or not re.fullmatch(GURU_UID, body['user_id']) or not isinstance(body['reason'], str)
+        if (type(body) is not dict or 'user_id' not in body or set(body) - {'user_id', 'reason', 'days', 'until_removed'}
+                or not isinstance(body['user_id'], str) or not re.fullmatch(GURU_UID, body['user_id']) or not (body.get('reason') is None or isinstance(body['reason'], str))
                 or type(body.get('until_removed', False)) is not bool or ('days' in body and type(body['days']) is not int)):
-            return jsonify(error='Choose the member, the end date and give a reason of 10 to 300 characters.'), 400
+            return jsonify(error='Choose the member and the end date. A reason is optional (up to 1,000 characters).'), 400
         return guru_write('guru_free_access_given', lambda: guru_admin.grant(
-            get_db(), body['user_id'], g.admin['admin_id'], body['reason'], body.get('days', guru_admin.DEFAULT_DAYS),
+            get_db(), body['user_id'], g.admin['admin_id'], body.get('reason'), body.get('days', guru_admin.DEFAULT_DAYS),
             body.get('until_removed', False), is_owner=g.admin['role'] == 'owner'))
 
     @app.post('/api/guru/grants/revoke')
@@ -533,9 +543,9 @@ def create_app():
         import re
         import guru_admin
         body = request.get_json(silent=True)
-        if type(body) is not dict or set(body) != {'user_id', 'reason'} or not isinstance(body['user_id'], str) or not re.fullmatch(GURU_UID, body['user_id']) or not isinstance(body['reason'], str):
-            return jsonify(error='Choose the member and give a reason of 10 to 300 characters.'), 400
-        return guru_write('guru_free_access_removed', lambda: guru_admin.revoke(get_db(), body['user_id'], g.admin['admin_id'], body['reason']))
+        if not body_keys(body, {'user_id', 'reason'}) or not isinstance(body['user_id'], str) or not re.fullmatch(GURU_UID, body['user_id']):
+            return jsonify(error='Choose the member. A reason is optional (up to 1,000 characters).'), 400
+        return guru_write('guru_free_access_removed', lambda: guru_admin.revoke(get_db(), body['user_id'], g.admin['admin_id'], body.get('reason')))
 
     @app.get('/api/guru/members/export')
     def guru_members_export():
@@ -628,14 +638,14 @@ def create_app():
     def payments_refund():
         if owner_only(): return owner_only()
         body = request.get_json(silent=True)
-        if type(body) is not dict or set(body) != {'purchase_id', 'reason'}:
-            return jsonify(error='Choose a payment and give a reason.'), 400
+        if not body_keys(body, {'purchase_id', 'reason'}):
+            return jsonify(error='Choose a payment. A reason is optional (up to 1,000 characters).'), 400
         if not auth_sessions.throttle(get_db(), ['admin-refund:' + auth_sessions.digest(g.admin['admin_id'])], 10, 600):
             return jsonify(error='Please wait a few minutes before refunding again.'), 429
         import admin_payments
         from api_contract import ApiError
         try:
-            result = admin_payments.refund(get_db(), body['purchase_id'], body['reason'], g.admin['admin_id'])
+            result = admin_payments.refund(get_db(), body['purchase_id'], body.get('reason'), g.admin['admin_id'])
         except ApiError as exc:
             with auth_sessions.transaction(get_db()):
                 security.audit(get_db(), g.admin['admin_id'], 'payment_refund_refused', 'payments')
@@ -658,12 +668,12 @@ def create_app():
     def verification_reset_route():
         if owner_only(): return owner_only()
         body = request.get_json(silent=True)
-        if type(body) is not dict or set(body) != {'user_id', 'step', 'reason', 'provider_checked'} or not isinstance(body['user_id'], str) or not 1 <= len(body['user_id']) <= 128:
-            return jsonify(error='Choose the member and step, confirm the provider check and give a reason.'), 400
+        if not body_keys(body, {'user_id', 'step', 'reason', 'provider_checked'}) or not isinstance(body['user_id'], str) or not 1 <= len(body['user_id']) <= 128:
+            return jsonify(error='Choose the member and step and confirm the provider check. A reason is optional (up to 1,000 characters).'), 400
         import verification_reset
         from api_contract import ApiError
         try:
-            result = verification_reset.reset(get_db(), g.admin['admin_id'], body['user_id'], body['step'], body['reason'], body['provider_checked'])
+            result = verification_reset.reset(get_db(), g.admin['admin_id'], body['user_id'], body['step'], body.get('reason'), body['provider_checked'])
         except ApiError as exc:
             return api_error(exc)
         with auth_sessions.transaction(get_db()):
@@ -715,13 +725,145 @@ def create_app():
             security.audit(get_db(), g.admin['admin_id'], 'bgv_board_view', 'checks')
         return jsonify({**value, 'generated_at': int(time.time())})
 
+    # ---- quick-fixes item 15: Verification rules (owner only) ------------------------------------------------
+    # Which background checks are required / optional / off and auto / manual review, plus final human approval.
+    # Every write: owner only, CSRF (before_request), a FRESH admin TOTP code (replay-guarded like sign-in), an
+    # optional reason (default stored, at most 1,000), the live-mode guard (typed CONFIRM before Court/FIR become
+    # optional or off while Signzy production or live billing is on), a rate limit, and an Access audit entry.
+    # Policy rows are never deleted; any version can be restored with the same confirmations.
+    RULES_WRITE_LIMIT = (10, 600)
+
+    def fresh_totp(code):
+        """True when `code` is a current, unused TOTP code for the signed-in admin (and burns it)."""
+        if not isinstance(code, str) or len(code) != 6 or not code.isdigit():
+            return False
+        with auth_sessions.transaction(get_db()):
+            suffix = ' FOR UPDATE' if db._is_postgres_connection(get_db()) else ''
+            row = auth_sessions.sql(get_db(), 'SELECT id, protected_totp, last_totp_counter FROM "AdminIdentity" WHERE id=?' + suffix, (g.admin['admin_id'],)).fetchone()
+            if not row:
+                return False
+            secret = security.protection().decrypt(row['protected_totp'].encode()).decode()
+            counter = security.counter_for(secret, code)
+            if counter is None or counter <= row['last_totp_counter']:
+                return False
+            auth_sessions.sql(get_db(), 'UPDATE "AdminIdentity" SET last_totp_counter=? WHERE id=?', (counter, row['id']))
+        return True
+
+    def rules_payload():
+        import verification_rules as vr
+        conn = get_db()
+        active = vr.current(conn)
+        emails = {r['id']: r['email'] for r in auth_sessions.sql(conn, 'SELECT id, email FROM "AdminIdentity"').fetchall()}
+        history = vr.history(conn, active['environment'])
+        for h in history:
+            h['created_by'] = emails.get(h['created_by'], 'an administrator')
+        steps = [{'key': k, 'label': v['label'], 'what': v['what'], 'cost': v['cost'], 'reviewable': True,
+                  'requirements': list(vr.REQUIREMENTS), 'scopes': list(vr.SCOPES) if k == 'employment' else None} for k, v in vr.STEPS.items()]
+        return {'environment': active['environment'], 'live': active['environment'] == 'live', 'version': active['version'],
+                'rules': active['rules'], 'defaults': vr.DEFAULTS, 'steps': steps, 'fixed': vr.FIXED,
+                'changed_at': active['created_at'], 'changed_by': emails.get(active['created_by']) if active['created_by'] else None,
+                'history': history, 'generated_at': int(time.time())}
+
+    @app.get('/api/reports/rules')
+    def rules_report():
+        if owner_only(): return owner_only()
+        value = rules_payload()
+        with auth_sessions.transaction(get_db()):
+            security.audit(get_db(), g.admin['admin_id'], 'report_view', 'rules')
+        return jsonify(value)
+
+    def live_guard(new_rules, confirm):
+        """Court/FIR made optional or off while live: the owner must also type CONFIRM."""
+        import verification_rules as vr
+        if vr.environment() != 'live':
+            return None
+        old = vr.current(get_db())['rules']
+        weakened = [vr.STEPS[k]['label'] for k in ('court', 'fir')
+                    if old[k]['requirement'] == 'required' and new_rules[k]['requirement'] != 'required']
+        if weakened and confirm != 'CONFIRM':
+            return jsonify(error=f'Live mode: type CONFIRM to make {" and ".join(weakened)} optional or off.', code='confirm_required'), 400
+        return None
+
+    @app.post('/api/verification/rules/preview')
+    def rules_preview():
+        if owner_only(): return owner_only()
+        import verification_rules as vr
+        from api_contract import ApiError
+        body = request.get_json(silent=True)
+        if type(body) is not dict or set(body) != {'rules'}:
+            return jsonify(error='Send the rules to preview.'), 400
+        if not auth_sessions.throttle(get_db(), ['admin-rules-preview:' + auth_sessions.digest(g.admin['admin_id'])], 30, 600):
+            return jsonify(error='Too many previews in a short time. Wait a few minutes.', code='rate_limited'), 429
+        try:
+            new = vr.validate(body['rules'])
+            result = vr.impact(get_db(), new)
+        except ApiError as exc:
+            return jsonify(error=exc.message, code=exc.code), exc.status
+        result.pop('_verify_ids', None)
+        return jsonify({**result, 'diff': vr.diff(vr.current(get_db())['rules'], new)})
+
+    def rules_write(kind, new_rules_of, body, keys):
+        import admin_reason
+        import verification_rules as vr
+        from api_contract import ApiError
+        if owner_only(): return owner_only()
+        if not body_keys(body, keys | {'reason'}) and not body_keys(body, keys | {'reason', 'confirm'}):
+            return jsonify(error='Send the change, your authenticator code and (optionally) a reason.'), 400
+        if not auth_sessions.throttle(get_db(), ['admin-rules-write:' + auth_sessions.digest(g.admin['admin_id'])], *RULES_WRITE_LIMIT):
+            return jsonify(error='Too many rule changes in a short time. Wait a few minutes.', code='rate_limited'), 429
+        try:
+            reason = admin_reason.clean(body.get('reason'), 'rules')
+            new = vr.validate(new_rules_of(body))
+        except ApiError as exc:
+            with auth_sessions.transaction(get_db()):
+                security.audit(get_db(), g.admin['admin_id'], 'verification_rules_refused', 'rules')
+            return jsonify(error=exc.message, code=exc.code), exc.status
+        if not fresh_totp(body.get('code')):
+            with auth_sessions.transaction(get_db()):
+                security.audit(get_db(), g.admin['admin_id'], 'verification_rules_refused', 'rules')
+            return jsonify(error='Enter a current 6-digit code from your authenticator app.', code='totp_required'), 403
+        guard = live_guard(new, body.get('confirm'))
+        if guard:
+            return guard
+        try:
+            preview = vr.impact(get_db(), new)
+            preview.pop('_verify_ids', None)
+            saved = vr.save(get_db(), new, g.admin['admin_id'], reason, impact=preview)
+        except ApiError as exc:
+            return jsonify(error=exc.message, code=exc.code), exc.status
+        applied = vr.apply_change(get_db())
+        with auth_sessions.transaction(get_db()):
+            security.audit(get_db(), g.admin['admin_id'], kind, 'rules')
+        return jsonify({**saved, 'impact': preview, 'applied': applied})
+
+    @app.post('/api/verification/rules')
+    def rules_save():
+        body = request.get_json(silent=True)
+        return rules_write('verification_rules_saved', lambda b: b['rules'], body, {'rules', 'code'})
+
+    @app.post('/api/verification/rules/restore')
+    def rules_restore():
+        import verification_rules as vr
+        body = request.get_json(silent=True)
+        if isinstance(body, dict) and type(body.get('version')) is not int:
+            return jsonify(error='Choose a version to restore.'), 400
+        return rules_write('verification_rules_restored', lambda b: vr.version_rules(get_db(), b['version']), body, {'version', 'code'})
+
+    @app.post('/api/verification/approve')
+    def verification_approve():
+        import bgv_repair
+        body = request.get_json(silent=True)
+        return bgv_action('final_approval_given', lambda: bgv_repair.approve(get_db(), body['user_id'], body.get('reason'), g.admin['admin_id']),
+                          body, {'user_id', 'reason'})
+    # ---- end quick-fixes item 15 --------------------------------------------------------------------------------
+
     def bgv_action(kind, run, body, keys):
         import re
         from api_contract import ApiError
         if owner_only():
             return owner_only()
-        if type(body) is not dict or set(body) != keys or not all(isinstance(body[k], str) for k in keys) or not re.fullmatch(UID_RE, body['user_id']):
-            return jsonify(error='Choose the member and check, and give a reason of 10 to 300 characters.'), 400
+        if not body_keys(body, keys) or not all(isinstance(body[k], str) for k in keys - {'reason'}) or not re.fullmatch(UID_RE, body['user_id']):
+            return jsonify(error='Choose the member and check. A reason is optional (up to 1,000 characters).'), 400
         if not auth_sessions.throttle(get_db(), ['admin-bgv-action:' + auth_sessions.digest(g.admin['admin_id'])], *BGV_ACTION_LIMIT):
             return jsonify(error='Too many review actions in a short time. Wait a few minutes and try again.', code='rate_limited'), 429
         try:
@@ -740,7 +882,7 @@ def create_app():
     def verification_recheck():
         import bgv_repair
         body = request.get_json(silent=True)
-        return bgv_action('bgv_result_recheck', lambda: bgv_repair.recheck_result(get_db(), body['user_id'], body['request_id'], body['reason']),
+        return bgv_action('bgv_result_recheck', lambda: bgv_repair.recheck_result(get_db(), body['user_id'], body['request_id'], body.get('reason')),
                           body, {'user_id', 'request_id', 'reason'})
 
     @app.post('/api/verification/review')
@@ -748,7 +890,7 @@ def create_app():
         import bgv_repair
         body = request.get_json(silent=True)
         return bgv_action('bgv_review_' + (body.get('decision', '') if isinstance(body, dict) and body.get('decision') in bgv_repair.DECISIONS else 'invalid'),
-                          lambda: bgv_repair.review_check(get_db(), body['user_id'], body['check'], body['decision'], body['reason'], g.admin['admin_id']),
+                          lambda: bgv_repair.review_check(get_db(), body['user_id'], body['check'], body['decision'], body.get('reason'), g.admin['admin_id']),
                           body, {'user_id', 'check', 'decision', 'reason'})
 
     @app.post('/api/guru/test-ai')
@@ -852,7 +994,7 @@ def create_app():
     # A reason is required; each revoke is audited; a revoked session's refresh token stops working.
     def revoke_body(keys):
         body = request.get_json(silent=True)
-        if type(body) is not dict or set(body) != keys or not isinstance(body.get('reason'), str) or not 3 <= len(body['reason'].strip()) <= 300:
+        if not body_keys(body, keys) or len(body.get('reason') or '') > 1000:   # quick-fixes bug 3: optional, up to 1,000
             return None
         return body
 

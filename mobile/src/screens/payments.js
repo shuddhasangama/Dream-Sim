@@ -5,6 +5,7 @@ import {date as istDate, dateTime, time as istTime} from '../dates.js';  // bgv-
 import {money, receiptText} from '../payments.js';
 import {policyLinks} from '../ui/payCard.js';
 import {confirmAction} from '../ui/confirmSheet.js';
+import {shareReceipt, firstName, download} from '../ui/receiptImage.js';   // quick-fixes item 10
 
 export async function load(session, params = {}) {
   const history = await session.get('/api/v1/payments/history');
@@ -50,7 +51,8 @@ export function render({data, safe, busy = false}) {
       ${r.paid_until ? `<p class="settings-fact"><span>Paid until</span><strong>${safe(day(r.paid_until))}</strong></p>` : ''}
       <p class="settings-fact"><span>Payment reference</span><strong>${safe(r.payment_reference || '—')}</strong></p>
       <p class="hint">${safe(r.note)}</p>
-      <button type="button" class="secondary" id="receipt-share">Share receipt</button></section>` : '';
+      <button type="button" class="secondary receipt-share" id="receipt-share" aria-describedby="receipt-share-note"><i class="icon-slot" data-icon="share" aria-hidden="true"></i> <span class="receipt-share-label">Share receipt</span></button>
+      <div class="receipt-share-note" id="receipt-share-note" role="status" aria-live="polite" hidden></div></section>` : '';
   const items = (data.payments || []).map((p) => `<li class="pay-history-item">
       <button type="button" class="settings-row" data-receipt="${safe(p.id)}" ${p.receipt ? '' : 'disabled'}>
         <span><strong>${safe(p.label)}</strong><small>${safe(when(p))} · ${safe(p.status_label)}${p.test_payment ? ' · Test' : ''}</small></span>
@@ -75,12 +77,27 @@ export function bind(root, ctx) {
     patch({...data, receipt}); ctx.rerender?.();
     root.querySelector('#pay-receipt-card')?.scrollIntoView?.({block: 'start'});
   })));
-  root.querySelector('#receipt-share')?.addEventListener('click', async () => {
-    const text = receiptText(data.receipt);
+  // quick-fixes item 10: Share turns the receipt into an image and opens the phone's share sheet (web: Web
+  // Share with the file, or a download). "Preparing…" while it is made; one tap at a time; closing the sheet
+  // is silent; a real failure shows a calm note in the card with "Download instead" (errors stay in the screen).
+  const shareButton = root.querySelector('#receipt-share');
+  shareButton?.addEventListener('click', async () => {
+    if (shareButton.dataset.busy === 'true') return;
+    const label = shareButton.querySelector('.receipt-share-label'); const note = root.querySelector('#receipt-share-note');
+    shareButton.dataset.busy = 'true'; shareButton.disabled = true; shareButton.setAttribute('aria-busy', 'true'); label.textContent = 'Preparing…';
+    if (note) { note.hidden = true; note.replaceChildren(); }
     try {
-      if (navigator.share) await navigator.share({title: 'DhaShu receipt', text});
-      else { await navigator.clipboard?.writeText(text); ctx.payments?.toast?.('Receipt copied.'); }
-    } catch { /* closed the share sheet */ }
+      const result = await (ctx.shareReceipt || shareReceipt)(data.receipt, {name: firstName(ctx.profile), platform: ctx.platform || 'web'});
+      if (result === 'downloaded') ctx.payments?.toast?.('Receipt image saved.');
+    } catch (error) {
+      if (note) {
+        const again = document.createElement('button'); again.type = 'button'; again.className = 'text-button'; again.textContent = 'Download instead';
+        again.addEventListener('click', () => { if (error.blob) { download(error.blob, error.fileName); note.hidden = true; } else { navigator.clipboard?.writeText(receiptText(data.receipt)); note.textContent = 'Receipt details copied.'; } });
+        note.replaceChildren(document.createTextNode("Couldn't open sharing on this phone. "), again); note.hidden = false;
+      }
+    } finally {
+      delete shareButton.dataset.busy; shareButton.disabled = false; shareButton.removeAttribute('aria-busy'); label.textContent = 'Share receipt';
+    }
   });
   root.querySelector('#guru-renew')?.addEventListener('click', () => navigateTo('pay', {product: 'guru', returnTo: 'guru'}));
   root.querySelector('#guru-cancel')?.addEventListener('click', async () => {

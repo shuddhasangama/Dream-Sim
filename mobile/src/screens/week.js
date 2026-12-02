@@ -1,4 +1,4 @@
-import {dateTime} from '../dates.js';  // bgv-results: one date format everywhere (en-IN, IST)
+import {dateTime, formatWeek} from '../dates.js';  // bgv-results: one date format everywhere (en-IN, IST)
 import { avatarMarkup } from '../ui/avatar.js';
 import { heightLabel } from '../heightUnits.js';
 import {render as matchChecks} from '../matchChecks.js';
@@ -21,6 +21,7 @@ import { pairContext } from './pairContext.js';
 // only ever expresses interest/pass on a slot the server already revealed.
 
 import { CALENDAR_VIDEO } from '../config.js';
+import { confirmAction } from '../ui/confirmSheet.js';
 
 // Called by main.js right after GET /api/v1/week on a screen load. The
 // server only sends `prepare_request` when the week is unprepared, the user
@@ -42,7 +43,7 @@ export async function ensurePrepared(session, data) {
 
 export function render(ctx) {
   const { data, safe } = ctx;
-  if (!data) return '<section class="intro"><h1>Week</h1></section><section class="card"><p>Loading…</p></section>';
+  if (!data) return weekSkeleton();
   if (data.mode === 'discovery') return discoveryView(ctx);
   if (data.mode === 'post_dating') return postDating(ctx);
   if (data.mode === 'locked_in') return lockedIn(ctx);
@@ -64,22 +65,91 @@ function postDating(ctx) {
   return `<section class="intro"><span class="p-eyebrow">WEEK</span></section>
     ${pairContext(ctx)}
     ${weekHeader(ctx)}
-    <section class="p-card" style="margin-top:20px;"><p style="margin:0;">REACH and the weekly matches have sunset for you — Guru and Journey are where things continue from here.</p></section>`;
+    <section class="p-card wk-calm"><i class="icon-slot wk-calm-icon" data-icon="together" aria-hidden="true"></i><p>REACH and the weekly matches have sunset for you — Guru and Journey are where things continue from here.</p></section>`;
 }
 
 function lockedIn(ctx) {
   const { data, safe } = ctx;
   const li = data.lock_in;
   return `<section class="intro"><span class="p-eyebrow">WEEK · LOCKED IN</span></section>
+    ${!data.date_plan && !(li?.dates_completed > 0) ? `<section class="p-card wk-mutual" aria-labelledby="wk-mutual-title"><span class="wk-ring" aria-hidden="true"><i class="icon-slot" data-icon="heart"></i></span><h2 id="wk-mutual-title">It's mutual</h2><p>You both said Interested. Next: choose the times you are free by Thu 12:00.</p></section>` : ''}
     ${confirmDateAvailable(ctx) ? '<section class="p-card guidance"><h2>Confirm Date</h2><p>Save your availability, then confirm a slot when you are both free.</p><button id="to-calendar" class="primary" type="button">Confirm Date <i class="icon-slot" data-icon="forward" aria-hidden="true"></i></button></section>' : ''}
     ${pairContext(ctx)}
     ${weekHeader(ctx)}
-    <section class="p-card" style="margin-top:20px;">
+    <section class="p-card wk-stats">
       <div class="stat-row"><span>Status</span><strong>${safe(li?.status)}</strong></div>
-      <div class="stat-row"><span>Since week</span><strong>${safe(li?.week)}</strong></div>
+      <div class="stat-row"><span>Since</span><strong>${safe(formatWeek(li?.week, {current: data.clock?.week}) || '—')}</strong></div>
       <div class="stat-row"><span>Dates completed</span><strong>${safe(li?.dates_completed ?? 0)}</strong></div>
     </section>
-    <section class="p-card" style="margin-top:14px;"><p style="margin:0;">No one else can be matched to you while you're locked in — REACH is closed for now.</p></section>`;
+    <section class="p-card wk-calm"><i class="icon-slot wk-calm-icon" data-icon="lock" aria-hidden="true"></i><p>No one else can be matched to you while you're locked in — REACH is closed for now.</p></section>`;
+}
+
+// ── item 17 (owner, 2 Dec): header stage pill + live countdown ────────────────────
+// The server's own `phase` (clock.phase) names the stage; the countdown counts to the
+// next §1 checkpoint (clock.py MATCH_*/CALENDAR_*/DATES_LIVE/FEEDBACK_OPENS). Pure
+// functions: render() reads them, bind() only refreshes the countdown TEXT in place.
+export const STAGES = {
+  before_week_start: 'Matches arrive Monday', match_1_open: 'Matches revealing', match_2_open: 'Matches revealing',
+  match_3_open: 'Matches revealing', calendar_open: 'Pick your times', calendar_closed: 'Date is being set',
+  dates_live: 'Date weekend', feedback_open: 'Reflect',
+};
+export function stageLabel(data) {
+  if (!data) return '';
+  if (data.mode === 'post_dating') return 'Together';
+  if (data.date_plan && ['calendar_open', 'calendar_closed', 'dates_live'].includes(data.phase)) return 'Date is set';
+  if (data.mode === 'locked_in' && !data.date_plan && ['calendar_open', 'match_3_open', 'match_2_open', 'match_1_open'].includes(data.phase)) return 'Pick your times';
+  return STAGES[data.phase] || 'This week';
+}
+const CHECKPOINTS = [['Mon', 12, 'Match 1'], ['Tue', 12, 'Match 2'], ['Wed', 12, 'Match 3'], ['Wed', 18, 'Calendar opens'],
+  ['Thu', 12, 'Calendar closes'], ['Thu', 18, 'Dates begin'], ['Sun', 21, 'Reflection opens']];
+const SIMULATED = new Set(['simulation', 'accelerated', 'rehearsal', 'async_rehearsal']);
+// Minutes since Monday 00:00 of the member's week: the real IST clock (ticks every
+// minute), or the server's simulated clock (whole hours; it only moves when stepped).
+export function weekMinute(clock, nowMs = Date.now()) {
+  if (!clock || DAY_ORDER.indexOf(clock.day) < 0) return null;
+  if (SIMULATED.has(clock.mode)) return DAY_ORDER.indexOf(clock.day) * 1440 + (clock.hour || 0) * 60;
+  const ist = new Date(nowMs + 330 * 60000);
+  return ((ist.getUTCDay() + 6) % 7) * 1440 + ist.getUTCHours() * 60 + ist.getUTCMinutes();
+}
+export function countdownText(clock, nowMs = Date.now()) {
+  const now = weekMinute(clock, nowMs);
+  if (now == null) return '';
+  let target = CHECKPOINTS.map(([d, h, label]) => ({at: DAY_ORDER.indexOf(d) * 1440 + h * 60, label})).find((c) => c.at > now);
+  if (!target) target = {at: 7 * 1440 + 12 * 60, label: 'Next Match 1'};          // Monday noon, next week
+  const left = target.at - now, days = Math.floor(left / 1440), hours = Math.floor((left % 1440) / 60), mins = left % 60;
+  const span = days ? `${days} d${hours ? ` ${hours} h` : ''}` : hours ? `${hours} h${mins ? ` ${mins} m` : ''}` : `${Math.max(mins, 1)} m`;
+  return `${target.label} in ${span}`;
+}
+// Days are "past", "today" or "ahead" by the server's own is_today flag (never the device clock).
+export function dayStates(grid) {
+  const today = grid.days.findIndex((d) => d.is_today);
+  return grid.days.map((d, i) => (today < 0 ? 'ahead' : i < today ? 'past' : i === today ? 'today' : 'ahead'));
+}
+const DAY_ICON = {match: 'heart', calendar: 'calendar', date: 'together', debrief: 'star'};
+export function dayIcon(moments) {
+  const m = (moments || []).find((x) => DAY_ICON[x.tone]);
+  return m ? DAY_ICON[m.tone] : null;
+}
+// A revealed match plays its soft reveal once; bind() remembers it (render only reads).
+const REVEAL_KEY = 'dhashu.week.revealed';
+function revealedSet(store = globalThis.localStorage) {
+  try { return new Set(JSON.parse(store?.getItem(REVEAL_KEY) || '[]')); } catch { return new Set(); }
+}
+export function shouldReveal(matchId, store) { return !!matchId && !revealedSet(store).has(matchId); }
+export function markRevealed(matchId, store = globalThis.localStorage) {
+  if (!matchId) return;
+  const seen = revealedSet(store); if (seen.has(matchId)) return;
+  seen.add(matchId);
+  try { store?.setItem(REVEAL_KEY, JSON.stringify([...seen].slice(-60))); } catch { /* private mode: plays again */ }
+}
+const deadlineText = (closes) => { const [d, h] = String(closes || '').split(':'); return DAY_ORDER.includes(d) ? `Decide by ${d} ${String(h || '0').padStart(2, '0')}:00` : ''; };
+const rangeOnly = (week, current) => String(formatWeek(week, {current}) || '').replace(/^(This|Next|Last) week · /, '');
+
+export function weekSkeleton() {
+  return `<div class="wk-skeleton" data-skeleton aria-busy="true"><span class="visually-hidden" role="status">Loading your week…</span>
+    <div class="wk-head"><span class="sk wk-sk-title"></span><span class="sk wk-sk-pill"></span></div>
+    <div class="p-day-strip">${'<span class="p-day-btn sk wk-sk-day"></span>'.repeat(7)}</div>
+    <div class="p-event-list">${'<span class="sk wk-sk-card"></span>'.repeat(3)}</div></div>`;
 }
 
 export function confirmDateAvailable(ctx) {
@@ -92,11 +162,12 @@ export function confirmDateAvailable(ctx) {
 function dating(ctx) {
   const { data } = ctx;
   if (!data.prepared) {
-    return `<section class="intro"><span class="p-eyebrow">WEEK ${ctx.safe(data.clock?.week)}</span></section>
+    return `<section class="intro"><span class="p-eyebrow">${ctx.safe(formatWeek(data.clock?.week, {current: data.clock?.week}))}</span></section>
       ${weekHeader(ctx)}
-      <p class="hint" style="margin-top:16px;">Your matches for this week appear here as the week opens.</p>`;
+      <section class="p-card wk-calm wk-waiting"><i class="icon-slot wk-calm-icon" data-icon="calendar" aria-hidden="true"></i><p>Your matches for this week appear here as the week opens.</p><p class="hint">${ctx.safe(countdownText(data.clock))}</p></section>`;
   }
-  return weekHeader(ctx);
+  const noMatch = data.prepared && !(data.matches || []).length;
+  return weekHeader(ctx) + (noMatch ? `<section class="p-card wk-calm wk-empty"><i class="icon-slot wk-calm-icon" data-icon="reach" aria-hidden="true"></i><h2>No match this week</h2><p>${ctx.safe(data.empty_message || 'Nobody fit both your REACH and theirs this week.')}</p><p class="hint">What happens next: REACH refreshes on Sunday night and new matches arrive Monday at 12:00.</p><button type="button" class="secondary" data-week-nav="reach">Review REACH filters</button></section>` : '');
 }
 
 // ── day math ─────────────────────────────────────────────────────────────
@@ -200,6 +271,10 @@ let selectedDay = null;
 // shut under the person's finger — its open state is remembered the same
 // way reach.js remembers "More filters"/the sheet.
 let videoOpen = false;
+// item 17: one countdown timer for the whole app (a re-render replaces it, never stacks),
+// and the direction of the last day swipe (bind() plays the slide once, then forgets it).
+let countdownTimer = null;
+let slideDir = null;
 
 function weekHeader(ctx) {
   const { data, safe, journey, simulatedClockBuild, navigateTo } = ctx;
@@ -234,7 +309,7 @@ function weekHeader(ctx) {
 
   const simClock = journey?.simulated_clock && simulatedClockBuild && !journey?.accelerated_test?.enabled && !journey?.async_rehearsal?.enabled ? `<div class="demo-bar">
       <span class="demo-tag">SIMULATION</span>
-      <span class="demo-clock">${safe(data.clock?.day)} ${String(data.clock?.hour ?? 0).padStart(2, '0')}:00 · Week ${safe(data.clock?.week)}</span>
+      <span class="demo-clock">${safe(data.clock?.day)} ${String(data.clock?.hour ?? 0).padStart(2, '0')}:00 · ${safe(formatWeek(data.clock?.week,{current:data.clock?.week}))}</span>
       <div class="demo-steps">
         <button class="demo-step" type="button" data-advance="1">+1 hour</button>
         <button class="demo-step" type="button" data-advance="24">+1 day</button>
@@ -242,21 +317,31 @@ function weekHeader(ctx) {
       </div>
     </div>` : '';
   const rehearsalCopy = journey?.async_rehearsal?.enabled
-    ? '<p class="hint" style="margin-top:8px;">Test clock: 3-minute steps until Wednesday 18:00, then partner actions. Revealed matches stay open.</p>' : '';
+    ? '<p class="hint wk-rehearsal">Test clock: 3-minute steps until Wednesday 18:00, then partner actions. Revealed matches stay open.</p>' : '';
+  const states = dayStates(grid);
+  const stage = stageLabel(data);
 
-  return `<section class="card"><h2>Next step</h2><p>${safe(journey?.next_action?.body || 'Open a match and choose Like or Pass.')}</p><details><summary>How decisions are made</summary><ul><li><strong>Suggestions:</strong> REACH and Vision must work both ways.</li><li><strong>Your choice:</strong> Like or Pass; nothing is chosen for you.</li><li><strong>Mutual Like:</strong> you become a pair.</li><li><strong>Your date:</strong> choose a shared time and both sign.</li></ul>${data.fixed_test_pair?'<p><strong>Test mode:</strong> you have an assigned partner.</p>':''}</details></section>${simClock}${rehearsalCopy}
-    <div class="p-week-header">
+  return `<section class="card"><h2>Next step</h2><p>${safe(journey?.next_action?.body || 'Open a match and choose Interested or Pass.')}</p><details><summary>How decisions are made</summary><ul><li><strong>Suggestions:</strong> REACH and Vision must work both ways.</li><li><strong>Your choice:</strong> Interested or Pass; nothing is chosen for you.</li><li><strong>Both interested:</strong> you become a pair.</li><li><strong>Your date:</strong> choose a shared time and both sign.</li></ul>${data.fixed_test_pair?'<p><strong>Test mode:</strong> you have an assigned partner.</p>':''}</details></section>${simClock}${rehearsalCopy}
+    <div class="p-week-header wk-head">
       <span class="p-week-title">This week</span>
+      <span class="wk-range">${safe(rangeOnly(data.clock?.week, data.clock?.week))}</span>
       <span class="p-now-pill">NOW · ${safe(String(data.clock?.day || '').toUpperCase())} ${String(data.clock?.hour ?? 0).padStart(2, '0')}:00</span>
     </div>
+    <div class="wk-stage-row">
+      <span class="wk-stage" role="status" aria-live="polite">${safe(stage)}</span>
+      <span class="wk-countdown" data-countdown aria-hidden="false">${safe(countdownText(data.clock))}</span>
+    </div>
+    <div class="wk-progress" aria-hidden="true"><span class="wk-progress-fill wk-p-${Math.max(0, states.indexOf('today') + 1)}"></span></div>
 
     <div class="p-day-strip">${grid.days.map((d, i) => {
       const dateNum = dateOfMonth(data.clock?.week, d.day);
       const dots = (byDay[d.day] || []).slice(0, 4);
-      return `<button type="button" class="p-day-btn ${i === selectedIdx ? 'is-selected' : (d.is_today ? 'is-today' : '')}" data-day="${i}">
+      const icon = dayIcon(byDay[d.day]);
+      return `<button type="button" class="p-day-btn ${i === selectedIdx ? 'is-selected' : (d.is_today ? 'is-today' : '')} day-${states[i]}" data-day="${i}" aria-label="${safe(DAY_FULL_NAMES[d.day] || d.day)}${d.is_today ? ', today' : ''}${dots.length ? `, ${dots.length} event${dots.length === 1 ? '' : 's'}` : ''}" ${i === selectedIdx ? 'aria-current="date"' : ''}>
         <span class="p-day-letter">${safe(d.day[0])}</span>
         <span class="p-day-date">${dateNum != null ? safe(dateNum) : safe(d.day)}</span>
-        <span class="p-day-dots">${dots.map((m) => `<span class="p-day-dot" style="background:${CATEGORY_COLOR[m.tone] || CATEGORY_COLOR.muted}"></span>`).join('')}</span>
+        ${icon ? `<i class="icon-slot p-day-icon" data-icon="${icon}" aria-hidden="true"></i>` : ''}
+        <span class="p-day-dots">${dots.map((m) => `<span class="p-day-dot tone-${safe(CATEGORY_COLOR[m.tone] ? m.tone : 'muted')}"></span>`).join('')}</span>
       </button>`;
     }).join('')}</div>
 
@@ -264,10 +349,28 @@ function weekHeader(ctx) {
       <span class="p-day-label">${safe(DAY_FULL_NAMES[selected.day] || selected.day)}${selected.is_today ? ' · today' : ''}</span>
       ${!selected.is_today ? '<button type="button" class="p-text-link" id="p-today-jump">Today</button>' : ''}
     </div>
-    <div class="p-event-list">${events.length ? events.map((m) => eventCard(m, selected.day, matchBySlot, ctx)).join('') : '<p class="hint">Nothing scheduled this day.</p>'}</div>
+    ${dateHero(ctx)}
+    <div class="p-event-list" data-swipe-days>${events.length ? events.map((m) => eventCard(m, selected.day, matchBySlot, ctx)).join('') : '<p class="hint wk-day-empty"><i class="icon-slot" data-icon="calendar" aria-hidden="true"></i> Nothing scheduled this day.</p>'}</div>
 
     <details class="tw-video" ${videoOpen ? 'open' : ''}><summary>How the week works (short video)</summary>
       <div class="tw-video-body" data-video-body>${videoOpen ? videoPlayerHtml(CALENDAR_VIDEO, safe) : ''}</div></details>`;
+}
+
+// The date-set hero: the confirmed (or awaiting-signatures) date, from the week read model's
+// own compact date_plan. Paying, signing, directions and the calendar file live on the
+// date-plan screen (plan.js), so every action here opens it — no second copy of those flows.
+function dateHero(ctx) {
+  const {data, safe} = ctx;
+  const plan = data.date_plan;
+  if (!plan?.datetime) return '';
+  const when = dateTime(plan.datetime.length <= 16 ? plan.datetime + ':00+05:30' : plan.datetime);
+  const signed = plan.status === 'confirmed';
+  const label = plan.readiness?.label || (plan.display_status === 'completed_awaiting_agreement' ? 'Date completed' : signed ? 'Your date is confirmed' : 'Date set: waiting for both signatures');
+  const planOk = ctx.journey?.surfaces?.find((s) => s.key === 'plan')?.eligible;
+  return `<section class="p-card wk-hero" aria-labelledby="wk-hero-title"><span class="wk-hero-eyebrow">YOUR DATE</span>
+    <h2 id="wk-hero-title">${safe(when || 'This weekend')}</h2><p>${safe(label)}</p>
+    <ul class="wk-hero-status"><li class="${signed ? 'is-done' : ''}"><i class="icon-slot" data-icon="${signed ? 'check' : 'todo'}" aria-hidden="true"></i> ${signed ? 'Signed by both of you' : 'Pay ₹999 each and sign the plan'}</li></ul>
+    ${planOk ? `<div class="wk-hero-actions"><button type="button" class="primary" data-week-nav="plan">${signed ? 'Open date plan' : 'Pay ₹999 and sign'} <i class="icon-slot" data-icon="forward" aria-hidden="true"></i></button><button type="button" class="secondary" data-week-nav="plan">Directions and calendar</button></div>` : ''}</section>`;
 }
 
 function eventCard(m, day, matchBySlot, ctx) {
@@ -283,29 +386,29 @@ function eventCard(m, day, matchBySlot, ctx) {
   const hasDetail = !!(m.means || (match && match.status !== 'not_yet_revealed') || navEligible);
 
   const row = `<div class="p-event-row">
-      <span class="p-event-dot" style="background:${CATEGORY_COLOR[m.tone] || CATEGORY_COLOR.muted}"></span>
+      <span class="p-event-dot tone-${safe(CATEGORY_COLOR[m.tone] ? m.tone : 'muted')}"></span>
       <span class="p-event-title">${safe(m.full_label || m.label)}</span>
       ${ctx.data.activity_status?.[m.key] ? `<span class="activity-complete"><i class="icon-slot" data-icon="check" aria-hidden="true"></i> ${safe(ctx.data.activity_status[m.key])}</span>` : ''}
       <span class="p-event-time">${safe(m.time || String(m.hour).padStart(2, '0')+':00')}</span>
     </div>`;
   const detail = open ? `<div class="p-event-detail">
-      ${m.means ? `<p class="hint" style="margin:0 0 10px;">${safe(m.means)}</p>` : ''}
+      ${m.means ? `<p class="hint wk-means">${safe(m.means)}</p>` : ''}
       ${match && match.status !== 'not_yet_revealed' ? matchSlot(match, safe, ctx.journey?.async_rehearsal?.enabled, ctx.folds?.chemistry?.data?.activities) : ''}
       ${navEligible ? `<button type="button" class="p-outline-cta" data-week-nav="${safe(navHere.surface)}">${safe(navHere.label)} <i class="icon-slot" data-icon="forward" aria-hidden="true"></i></button>` : ''}
     </div>` : '';
 
   return hasDetail
     ? `<div class="p-event-card" data-tone="${safe(m.tone)}"><button type="button" class="p-event-toggle" data-event="${safe(key)}" aria-expanded="${open}">${row}</button>${detail}</div>`
-    : `<div class="p-event-card" data-tone="${safe(m.tone)}" style="cursor:default;">${row}</div>`;
+    : `<div class="p-event-card is-static" data-tone="${safe(m.tone)}">${row}</div>`;
 }
 
 function matchSlot(m, safe, rehearsal = false, myActivities = {}) {
-  if (m.status === 'acted') return `<p class="hint" style="margin:0;">${m.candidate ? safe(m.candidate.display_name) + ' — ' : ''}<i class="icon-slot" data-icon="check" aria-hidden="true"></i> Your decision: ${safe(m.action==='interest'?'Like':'Pass')}. ${m.action==='interest'?'Next: wait for mutual interest, then save availability. Your choice is preserved while your partner is away.':'Next: review another revealed match when available.'}</p>`;
-  if (m.status === 'no_response') return '<p class="hint" style="margin:0;">Window closed with no response.</p>';
-  if (m.status === 'closed') return '<p class="hint" style="margin:0;">This window has closed.</p>';
+  if (m.status === 'acted') return `<p class="wk-decided">${m.candidate ? safe(m.candidate.display_name) + ' — ' : ''}<i class="icon-slot" data-icon="check" aria-hidden="true"></i> Your decision: ${safe(m.action==='interest'?'Interested':'Pass')}. ${m.action==='interest'?"We'll tell you if it's mutual. Next: wait for mutual interest, then save availability. Your choice is preserved while your partner is away.":'This match will not come back. Next: review another revealed match when available.'}</p>`;
+  if (m.status === 'no_response') return '<p class="hint wk-closed">Window closed with no response.</p>';
+  if (m.status === 'closed') return '<p class="hint wk-closed">This window has closed.</p>';
   const c = m.candidate;
-  return `<div class="candidate-card" data-match="${safe(m.id)}" style="margin-top:0;">
-    <div class="muted">${rehearsal ? 'Stays open during this test journey' : `Window closes ${safe(m.window_closes_at)}`}</div>
+  return `<div class="candidate-card wk-reveal${shouldReveal(m.id) ? ' is-new' : ''}" data-match="${safe(m.id)}" data-reveal-id="${safe(m.id)}">
+    <div class="wk-card-top"><span class="muted">${rehearsal ? 'Stays open during this test journey' : `Window closes ${safe(m.window_closes_at)}`}</span>${!rehearsal && deadlineText(m.window_closes_at) ? `<span class="wk-deadline"><i class="icon-slot" data-icon="calendar" aria-hidden="true"></i> ${safe(deadlineText(m.window_closes_at))}</span>` : ''}</div>
     ${c ? `<div class="candidate-name">${safe(c.display_name)}</div><div class="muted">${safe(c.city)}</div>
     ${c.photo ? `<img class="profile-portrait" src="${safe(c.photo)}" alt="Profile portrait">${c.avatar?'<p class="hint">AI avatar · Verification pending</p>':''}` : avatarMarkup({name: c.display_name, size: 'lg', alt: 'Profile picture'}, safe)}
     ${matchChecks(c.verification_summary,safe)}
@@ -319,11 +422,11 @@ function matchSlot(m, safe, rehearsal = false, myActivities = {}) {
     </details><details><summary>Bio</summary>${c.health?.consent ? `<h3>Shared health &amp; accessibility</h3><p>${safe((c.health.categories||[]).map(k=>c.health_labels?.[k]||k).join(', '))}</p><p>${safe(c.health.note||'')}</p><p class="hint">Self-declared; not medically verified.</p>` : '<p class="hint">Health/accessibility not shared. This does not indicate absence of a condition.</p>'}</details>
     <details><summary>Chemistry</summary>${c.avatar&&c.photo?`${m.viewer_avatar?.photo?`<img class="avatar-mini" src="${safe(m.viewer_avatar.photo)}" alt="Your avatar">`: ''}<img class="avatar-mini" src="${safe(c.photo)}" alt="Match avatar"><p class="hint">AI avatar · Verification pending</p>`:''}<p>Shared interests: ${safe(Object.entries(c.activities||{}).filter(([k,v])=>['good','improve'].includes(v)&&['good','improve'].includes(myActivities[k])).map(([k])=>k).join(', ')||'None recorded yet')}</p>${Object.entries(c.activities||{}).filter(([,v])=>v!=='no').map(([k,v])=>`<p>${safe(k)} · ${safe(({good:'Enjoys / skilled',improve:'Developing',maybe:'Open to trying'})[v]||v)}</p>`).join('')||'<p>Interests not shared yet.</p>'}
     ${c.partner_any?.length?`<p class="hint">Your answer doesn’t matter to this match for: ${safe(c.partner_any.join(', '))}.</p>`:''}<details><summary>Not for me</summary>${Object.entries(c.activities||{}).filter(([,v])=>v==='no').map(([k])=>`<p>${safe(k)}</p>`).join('')||'<p>None shared.</p>'}</details></details></div>` : ''}
-    ${m.their_interest ? '<p class="hint">They already Liked in you — Liking back will match you.</p>' : ''}
+    ${m.their_interest ? '<p class="hint">They are already interested in you — saying Interested will match you.</p>' : ''}
     ${m.allowed_actions?.includes('pass') ? '<textarea class="pass-reason" placeholder="Optional — why you\'re passing" maxlength="1000"></textarea>' : ''}
     <div class="action-row">
-      ${m.allowed_actions?.includes('pass') ? `<button class="secondary act" data-match="${safe(m.id)}" data-action="pass" type="button">Pass</button>` : ''}
-      ${m.allowed_actions?.includes('interest') ? `<button class="primary act" data-match="${safe(m.id)}" data-action="interest" type="button">Like</button>` : ''}
+      ${m.allowed_actions?.includes('pass') ? `<button class="secondary act wk-pass" data-match="${safe(m.id)}" data-action="pass" type="button">Pass</button>` : ''}
+      ${m.allowed_actions?.includes('interest') ? `<button class="primary act wk-interest" data-match="${safe(m.id)}" data-action="interest" type="button">Interested</button>` : ''}
     </div>
   </div>`;
 }
@@ -358,8 +461,38 @@ export function bind(root, ctx) {
 
 
   root.querySelectorAll('.p-day-btn').forEach((btn) => btn.addEventListener('click', () => run(async () => {
-    selectedDay = Number(btn.dataset.day);
+    const next = Number(btn.dataset.day);
+    const current = root.querySelector('.p-day-btn.is-selected')?.dataset.day;
+    slideDir = current != null && next !== Number(current) ? (next > Number(current) ? 'left' : 'right') : null;
+    selectedDay = next;
   })));
+  // item 17: swipe left / right on the day's cards moves one day (same as tapping the strip).
+  const list = root.querySelector('[data-swipe-days]');
+  if (list && slideDir) { list.classList.add(`wk-slide-${slideDir}`); slideDir = null; }
+  let startX = null, startY = null;
+  list?.addEventListener('pointerdown', (e) => { startX = e.clientX; startY = e.clientY; });
+  list?.addEventListener('pointerup', (e) => {
+    if (startX == null) return;
+    const dx = e.clientX - startX, dy = e.clientY - startY; startX = null;
+    if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+    const days = [...root.querySelectorAll('.p-day-btn')];
+    const current = days.findIndex((b) => b.classList.contains('is-selected'));
+    const target = days[current + (dx < 0 ? 1 : -1)];
+    target?.click();
+  });
+  // item 17: the countdown ticks in place (text only, never a re-render, so no scroll jump).
+  if (countdownTimer) { clearInterval(countdownTimer); countdownTimer = null; }
+  const countdown = root.querySelector('[data-countdown]');
+  const clock = ctx.data?.clock;
+  if (countdown && clock && !SIMULATED.has(clock.mode)) {
+    countdownTimer = setInterval(() => {
+      if (!countdown.isConnected) { clearInterval(countdownTimer); countdownTimer = null; return; }
+      const text = countdownText(clock);
+      if (countdown.textContent !== text) countdown.textContent = text;
+    }, 60000);
+  }
+  // item 17: a revealed match plays its soft reveal once; remember it after it has been shown.
+  root.querySelectorAll('[data-reveal-id]').forEach((card) => markRevealed(card.dataset.revealId));
   // Always the real "today", never the openMatchDayIdx smart default —
   // a "Today" action that didn't land on today would defeat its own point.
   root.querySelector('#p-today-jump')?.addEventListener('click', () => run(async () => {
@@ -393,7 +526,10 @@ export function bind(root, ctx) {
     patch(await ensurePrepared(session, await session.get('/api/v1/week')));
     await refreshJourney();
   })));
-  root.querySelectorAll('.act').forEach((btn) => btn.addEventListener('click', () => run(async () => {
+  root.querySelectorAll('.act').forEach((btn) => btn.addEventListener('click', async () => {
+    // item 17: Pass is final for this week's match, so it asks first; Interested goes straight through.
+    if (btn.dataset.action === 'pass' && !(await confirmAction({title: 'Pass on this match?', body: 'This match will not come back this week. Your reason, if you wrote one, stays private.', confirm: 'Pass', cancel: 'Keep deciding'}))) return;
+    return run(async () => {
     const matchId = btn.dataset.match;
     const action = btn.dataset.action;
     const card = btn.closest('[data-match]');
@@ -409,5 +545,6 @@ export function bind(root, ctx) {
     // the entire list (§2.3: lock-in clears every other candidate).
     patch(await session.get('/api/v1/week'));
     await refreshJourney();
-  })));
+    });
+  }));
 }

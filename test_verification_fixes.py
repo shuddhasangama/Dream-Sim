@@ -83,7 +83,8 @@ class ResetTests(_Hosted):
         found = verification_reset.candidates(self.conn)
         self.assertEqual([(c['user_id'], c['step'], c['state']) for c in found], [('owner', 'liveness', 'retrieving')])
         self.assertGreater(found[0]['age_hours'], 1)
-        for bad in ({'reason': 'short'}, {'provider_checked': False}):
+        # quick-fixes bug 3 (owner, 2 Dec; deliberately changed, same intent): a reason is optional with no minimum; only more than 1,000 characters is refused.
+        for bad in ({'reason': 'x' * 1001}, {'provider_checked': False}):
             with self.assertRaises(ApiError):
                 verification_reset.reset(self.conn, 'admin-1', 'owner', 'liveness', bad.get('reason', 'Signzy confirmed no result was produced'), bad.get('provider_checked', True))
         calls_before = len(FakeClient.calls)

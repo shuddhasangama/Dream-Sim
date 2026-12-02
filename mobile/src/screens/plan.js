@@ -1,3 +1,4 @@
+import {expectExternal} from '../appLock.js';   // quick-fixes item 14: hand-offs that must not re-lock
 import { pairContext } from './pairContext.js';
 import { restaurantPanel, bindRestaurant } from './restaurant.js';
 // Date plan (§2.4). Reached generically via journey/status's own "plan"
@@ -41,6 +42,7 @@ export function bind(root, ctx) {
   root.querySelector('#date-directions')?.addEventListener('click', () => {
     const url = ctx.realLife.mapsUrl(place, ctx.platform === 'ios' ? 'ios' : 'web');   // Android: the https link opens Google Maps
     if (!url) return;
+    expectExternal('maps');
     if (ctx.platform === 'ios') location.href = url; else (ctx.payments?.browser?.open({url}) || Promise.reject()).catch(() => window.open(url, '_blank', 'noopener'));
   });
   const { navigateTo } = ctx;

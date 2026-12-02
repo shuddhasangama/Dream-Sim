@@ -1,3 +1,4 @@
+import {expectExternal} from './appLock.js';   // quick-fixes item 14: hand-offs that must not re-lock
 // forms batch Part C: dates in real life. Add to calendar (an .ics file shared through the phone,
 // no calendar permission), Directions (Google Maps on Android, Apple Maps on iPhone, the web
 // otherwise) and LOCAL reminders (@capacitor/local-notifications, no Firebase). Lock-screen
@@ -50,6 +51,7 @@ export async function addToCalendar(plan, {platform = 'web', load = defaultLoad}
   }
   const {Filesystem, Directory, Encoding, Share} = await load();
   const saved = await Filesystem.writeFile({path: name, data: text, directory: Directory.Cache, encoding: Encoding.UTF8});
+  expectExternal('share');
   await Share.share({title: 'DhaShu date', files: [saved.uri], dialogTitle: 'Add to calendar'});
   return 'shared';
 }

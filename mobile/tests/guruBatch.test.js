@@ -66,7 +66,8 @@ test('suggested replies are short questions, never actions', () => {
 
 test('chat: coach vs guided label, thinking indicator, empty state, partner label in Talk together', () => {
   const base = {enabled: true, topics: [{id: 'values', label: 'What matters to you?'}], history: [], memories: [], shared_topics: [], discussions: []};
-  assert.match(renderChat(base, safe, {aiAvailable: false}), /Full coach replies are coming soon/);
+  // quick-fixes bug 8 (owner, 2 Dec; deliberately reworded, same intent): AI not configured -> a calm line.
+  assert.match(renderChat(base, safe, {aiAvailable: false}), /Coach replies are not available right now\. You can still use the guided topics\./);
   assert.match(renderChat(base, safe, {aiAvailable: false}), /Only you can see this/);
   const withReply = {...base, history: [{role: 'user', text: '<b>me</b>', at: 'a'}, {role: 'guru', text: 'Hi', at: 'b', topic: 'values', mode: 'ai'}], feedback: {b: 'up'}};
   const html = renderChat(withReply, safe, {aiAvailable: true});

@@ -1251,6 +1251,22 @@ CREATE TABLE IF NOT EXISTS "GuruUsageDay" (
 );
 CREATE INDEX IF NOT EXISTS idx_guru_usage_day ON "GuruUsageDay" (day);
 
+-- quick-fixes item 15: Verification rules, one row per saved version per environment (test | live).
+-- Never deleted (history); the newest version is active. With no row the code defaults apply.
+CREATE TABLE IF NOT EXISTS "VerificationRules" (
+    id           TEXT PRIMARY KEY,
+    environment  TEXT NOT NULL,
+    version      INTEGER NOT NULL,
+    rules_json   TEXT NOT NULL,
+    diff_json    TEXT,
+    impact_json  TEXT,
+    created_at   BIGINT NOT NULL,
+    created_by   TEXT NOT NULL,
+    reason       TEXT NOT NULL,
+    UNIQUE (environment, version)
+);
+CREATE INDEX IF NOT EXISTS idx_verification_rules_env ON "VerificationRules" (environment, version);
+
 
 -- guru-batch C: private date-prep checklist ticks (one row per member and current date).
 CREATE TABLE IF NOT EXISTS "GuruChecklist" (
