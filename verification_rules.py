@@ -109,6 +109,37 @@ def validate(rules):
     return out
 
 
+def validate_complete(rules):
+    """quick-fixes item 19 (owner, 2 Dec): a SAVE must send every setting explicitly. validate() fills a missing
+    setting from the defaults, which is fine for a preview but could silently change a saved rule."""
+    if not isinstance(rules, dict):
+        raise ApiError('validation_error', 'Send the rules as an object.')
+    missing = []
+    for key in STEPS:
+        need = {'requirement', 'review'} | ({'scope'} if key == 'employment' else set())
+        step = rules.get(key)
+        if not isinstance(step, dict) or need - set(step):
+            missing.append(STEPS[key]['label'])
+    if not isinstance(rules.get(FINAL), dict) or 'enabled' not in rules[FINAL]:
+        missing.append('Final human approval')
+    if missing:
+        raise ApiError('incomplete_rules', 'Send every setting explicitly. Missing: ' + ', '.join(missing) + '.')
+    return validate(rules)
+
+
+def check_declared(old_rules, new_rules, declared):
+    """quick-fixes item 19: refuse a save that would change anything the owner did not touch on the page
+    (e.g. a review mode flipped by a wrong default). declared = [{'key', 'field'}] from the page."""
+    if not isinstance(declared, list) or len(declared) > 64 or not all(
+            isinstance(d, dict) and set(d) == {'key', 'field'} and isinstance(d['key'], str) and isinstance(d['field'], str) for d in declared):
+        raise ApiError('validation_error', 'Send the list of settings you changed.')
+    touched = {(d['key'], d['field']) for d in declared}
+    hidden = [c for c in diff(old_rules, new_rules) if (c['key'], c['field']) not in touched]
+    if hidden:
+        raise ApiError('unexpected_change', 'This save would also change settings you did not touch: '
+                       + '; '.join(f"{c['step']} {c['setting']} ({c['from']} → {c['to']})" for c in hidden)[:400] + '. Reload the page and try again.', 409)
+
+
 # ---- storage --------------------------------------------------------------------------------------------
 def _latest_row(conn, env):
     row = auth_sessions.sql(conn, 'SELECT id, version, rules_json, created_at, created_by, reason FROM "VerificationRules" '
@@ -171,7 +202,7 @@ def diff(old, new):
         for setting, value in new[key].items():
             before = old.get(key, {}).get(setting)
             if before != value:
-                out.append({'step': STEPS[key]['label'] if key in STEPS else 'Final human approval', 'key': key, 'setting': names[setting],
+                out.append({'step': STEPS[key]['label'] if key in STEPS else 'Final human approval', 'key': key, 'field': setting, 'setting': names[setting],
                             'from': words.get(before, str(before)), 'to': words.get(value, str(value))})
     return out
 

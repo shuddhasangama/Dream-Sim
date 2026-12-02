@@ -1,6 +1,7 @@
 """quick-fixes item 15 (owner, 2 Dec): Verification rules: per check required / optional / off and auto / manual
 review, plus final human approval. One module (verification_rules) drives reconcile, scheduling, the admin board,
 the member status and match checks. Defaults = the behaviour before rules existed. Mock Signzy only."""
+import copy
 import itertools
 import json
 import os
@@ -184,7 +185,21 @@ class RulesRouteTests(Base):
         self.tick += 1
         return security.code(self.secret, self.now // 30 + self.tick), self.now + self.tick * 30
 
+    def explicit(self, body):
+        # quick-fixes item 19 (owner, 2 Dec; deliberately changed, same intent): a save now sends EVERY setting
+        # explicitly plus the list of settings the owner changed. A partial change in these tests is expanded from
+        # the current rules, declaring exactly what it changes.
+        partial = body.get('rules')
+        if not isinstance(partial, dict) or not partial or set(partial) - set(vr.STEPS) - {vr.FINAL} or not all(isinstance(v, dict) for v in partial.values()):
+            return body
+        full = copy.deepcopy(vr.current(self.conn)['rules'])
+        for key, fields in partial.items():
+            full[key] = {**full[key], **fields}
+        return {**body, 'rules': full, 'changes': [{'key': k, 'field': f} for k, fields in partial.items() for f in fields]}
+
     def post(self, path, body, fresh=True):
+        if path == '/api/verification/rules' and 'changes' not in body:
+            body = self.explicit(body)
         if fresh and 'code' not in body:
             code, at = self.code(); body = {**body, 'code': code}
             with patch('time.time', return_value=at):
@@ -219,8 +234,8 @@ class RulesRouteTests(Base):
             self.assertIn(r.status_code, (400, 403), code)
         code, at = self.code()
         with patch('time.time', return_value=at):
-            self.assertEqual(self.client.post('/api/verification/rules', json={'rules': {'fir': {'requirement': 'off'}}, 'code': code}, headers=self.headers()).status_code, 200)
-            again = self.client.post('/api/verification/rules', json={'rules': {'fir': {'requirement': 'optional'}}, 'code': code}, headers=self.headers())
+            self.assertEqual(self.client.post('/api/verification/rules', json=self.explicit({'rules': {'fir': {'requirement': 'off'}}, 'code': code}), headers=self.headers()).status_code, 200)
+            again = self.client.post('/api/verification/rules', json=self.explicit({'rules': {'fir': {'requirement': 'optional'}}, 'code': code}), headers=self.headers())
         self.assertEqual((again.status_code, again.get_json()['code']), (403, 'totp_required'))
         self.assertEqual(vr.current(self.conn)['version'], 1)
 
@@ -265,3 +280,43 @@ class RulesRouteTests(Base):
         r = self.client.post('/api/verification/approve', json={'user_id': self.m.uid}, headers=self.headers())
         self.assertEqual(r.status_code, 409)                              # final approval is off
         self.assertIn('final_approval_given_refused', [row['action'] for row in self.conn.execute('SELECT action FROM "AdminAudit"').fetchall()])
+
+
+class RulesItem19Tests(RulesRouteTests):
+    """quick-fixes item 19 (owner, 2 Dec): with the DEFAULT rules the page showed "Auto-pass clean results" OFF. The server
+    always held review = auto; the switch was bound inverted. A save must be explicit, and can never change a setting the
+    owner did not touch."""
+
+    def test_server_holds_auto_pass_on_by_default(self):
+        self.login()
+        page = self.client.get('/api/reports/rules').get_json()
+        self.assertEqual({k: page['rules'][k]['review'] for k in ('court', 'fir', 'employment')}, {'court': 'auto', 'fir': 'auto', 'employment': 'auto'})
+
+    def test_a_save_must_send_every_setting(self):
+        self.login()
+        code, at = self.code()
+        with patch('time.time', return_value=at):
+            r = self.client.post('/api/verification/rules', json={'rules': {'fir': {'requirement': 'off'}}, 'code': code, 'changes': [{'key': 'fir', 'field': 'requirement'}]}, headers=self.headers())
+        self.assertEqual((r.status_code, r.get_json()['code']), (400, 'incomplete_rules'))
+        self.assertEqual(vr.current(self.conn)['version'], 0)
+
+    def test_a_setting_the_owner_did_not_touch_can_never_change(self):
+        self.login()
+        rules = copy.deepcopy(vr.DEFAULTS)
+        rules['fir']['requirement'] = 'off'
+        rules['court']['review'] = 'manual'                              # e.g. a wrong default on the page
+        r = self.post('/api/verification/rules', {'rules': rules, 'changes': [{'key': 'fir', 'field': 'requirement'}]})
+        self.assertEqual((r.status_code, r.get_json()['code']), (409, 'unexpected_change'))
+        self.assertIn('Court record', r.get_json()['error'])
+        self.assertEqual(vr.current(self.conn)['version'], 0)            # nothing saved
+        rules['court']['review'] = 'auto'
+        r = self.post('/api/verification/rules', {'rules': rules, 'changes': [{'key': 'fir', 'field': 'requirement'}]})
+        self.assertEqual(r.status_code, 200, r.get_json())
+        self.assertEqual([(d['key'], d['field']) for d in r.get_json()['diff']], [('fir', 'requirement')])
+        self.assertEqual(vr.current(self.conn)['rules']['court']['review'], 'auto')
+
+    def test_changes_list_is_validated(self):
+        self.login()
+        for bad in ('fir', [{'key': 'fir'}], [{'key': 'fir', 'field': 'requirement', 'x': 1}], [7]):
+            r = self.post('/api/verification/rules', {'rules': copy.deepcopy(vr.DEFAULTS), 'changes': bad})
+            self.assertEqual(r.status_code, 400, bad)

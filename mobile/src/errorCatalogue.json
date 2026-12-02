@@ -825,6 +825,18 @@
    "action": "fix",
    "useServerMessage": true
   },
+  "incomplete_rules": {
+   "title": "Some settings are missing",
+   "message": "Reload the page and try again.",
+   "action": "refresh",
+   "useServerMessage": true
+  },
+  "unexpected_change": {
+   "title": "Unexpected change",
+   "message": "This save would change a setting you did not touch. Reload the page and try again.",
+   "action": "refresh",
+   "useServerMessage": true
+  },
   "reach_locked": {
    "title": "REACH is paused",
    "message": "You are in a match, so REACH is paused for now.",
