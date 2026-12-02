@@ -131,7 +131,7 @@ export function render({data,safe,busy=false}) {
   const pay=data.payment?.flow==='checkout'?(data.payment.can_begin?'':payCard.render({...data.payment,product:'verification',both_pay:false},safe,{id:'verification-pay',title:'Verification payment',busy})):verificationPayment.render(data.payment,safe,busy);
   const panText=bundle.pan_state==='received'?'PAN received':bundle.pan_state==='pending'?PLAIN.pan_pending:'PAN is needed for the employment check';
   const foldOpen=(id,auto)=>(data._verificationFolds?data._verificationFolds.includes(id):auto)?'open':'';
-  const summary=(title,status,running)=>`<summary class="verify-fold-summary"><span class="verify-fold-title">${safe(title)}</span>${badge(status,safe,running)}<span class="verify-chevron" aria-hidden="true">${ICON_SLOT('expand')}</span></summary>`;
+  const summary=(title,status,running)=>`<summary class="verify-fold-summary"><span class="verify-fold-title">${safe(title)}<span class="visually-hidden">, </span></span>${badge(status,safe,running)}<span class="verify-chevron" aria-hidden="true">${ICON_SLOT('expand')}</span></summary>`;
   return `<div class="bgv-compact verify-flow">${header(data,list,here,safe)}
     ${sequence(data,safe)}
     <div data-step-card="payment">${keep('payment',pay)}</div>
@@ -183,7 +183,7 @@ function header(data,list,here,safe){
   return `<header class="verify-here" data-keep="here" aria-labelledby="verify-title">
     <p class="verify-eyebrow">STAGE 1 · BEFORE YOU MEET · ${data.verified||!here?'All steps done':`Step ${number} of ${list.length}`}</p>
     <h1 id="verify-title">Your verification</h1>
-    <p class="verify-here-step">${here?badge(here.status,safe):''}<span>${safe(title)}</span></p>
+    <p class="verify-here-step">${here?`${badge(here.status,safe)}<span class="visually-hidden">: </span>`:''}<span>${safe(title)}</span></p>
     <p class="verify-here-text">${safe(text)}</p>
     ${here&&here.status==='working'?`<p class="verify-here-note">${safe(WORKING_NOTE)}</p>`:here&&here.status==='team'?`<p class="verify-here-note">${safe(TEAM_NOTE)}</p>`:''}
     <p class="verify-live" id="verify-live" role="status" aria-live="polite">${live?`<span class="verify-shimmer" aria-hidden="true"></span><span class="verify-live-list">${live.split(' · ').map(t=>{const [label,state]=t.includes(': ')?t.split(': '):[t,''];return `<span class="verify-live-item"><span>${safe(label)}${state?':':''}</span>${state?`<span class="verify-live-state"> ${safe(state)}</span>`:''}</span>`;}).join('<span class="visually-hidden"> · </span>')}</span>`:''}</p>

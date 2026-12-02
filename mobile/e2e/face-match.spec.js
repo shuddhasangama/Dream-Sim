@@ -1,7 +1,7 @@
 import {test,expect} from '@playwright/test';
 import {signUpWithCode} from './fixtures/auth.js';
 // 14c61fd (2026-11-05) moved the face comparison from the avatar screen into the
-// Verification screen ("3. Live face verification"), in its compact form: no
+// Verification screen ("3. Live face check"), in its compact form: no
 // separate "Selfie → Aadhaar" heading and no refresh button there (the screen
 // refreshes itself; verification-progress.spec.js asserts the button is absent).
 // What this test protects is unchanged: the face comparison is shown separately,
@@ -27,7 +27,8 @@ test('avatar flow shows separate face comparison without blocking the test journ
  if(!(await fold.evaluate(d=>d.open)))await fold.locator(':scope > summary').click();
  // a separate step of its own, which cannot start before DigiLocker identity is shared
  // (14c61fd/f0623e1: until then the step shows the prerequisite instead of the card)
- await expect(fold.locator(':scope > summary')).toContainText('Live face verification');
+ // bgv-results 6b (owner, 2 Dec; deliberately renamed, same intent): the step is "Live face check", the name admin uses too.
+ await expect(fold.locator(':scope > summary')).toContainText('Live face check');
  await expect(fold).toContainText('Complete DigiLocker identity sharing first.');
  await expect(page.locator('#face-match-start')).toHaveCount(0);
  await expect(page.locator('#face-match-consent:checked')).toHaveCount(0);  // consent is never pre-ticked

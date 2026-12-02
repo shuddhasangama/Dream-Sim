@@ -14,7 +14,7 @@ export async function load(session){
 }
 export function render(data,safe,compact=false){
  if(!data)return '';
- if(data.operation==='liveness_secure')return `<section class="card face-comparison">${compact?'':'<h2>Live face verification</h2>'}<p role="status">${safe(data.message)}</p>
+ if(data.operation==='liveness_secure')return `<section class="card face-comparison">${compact?'':'<h2>Live face check</h2>'}<p role="status">${safe(data.message)}</p>
  ${data.match_percentage!=null?`<p>Face match: ${safe(data.match_percentage)}% · Liveness: ${safe(data.liveness)}</p>`:''}
  ${data.enabled&&['not_started','reset'].includes(data.state)&&(!compact||data.reference_ready)?`${!data.reference_ready?'<p>Complete DigiLocker photo sharing first.</p>':''}<div class="before-camera"><p><strong>Before the camera opens</strong></p><ul><li>Find good light and face it; remove sunglasses or a mask.</li><li>Hold the phone at eye level and follow the on-screen prompts. It takes under a minute.</li><li>Your video is used only for this check and is not shown to anyone.</li></ul></div><label class="checkbox-row"><input type="checkbox" id="face-match-consent"> I agree to live capture and comparison with my Aadhaar photo.</label><details><summary>How this check works</summary><p>${safe(data.consent_text)}</p></details><button type="button" id="face-match-start" ${data.can_request?'':'disabled'}>Start face verification</button>`:''}
  ${data.capture_url?'<button type="button" id="face-hosted-open">Open Signzy capture</button>':''}

@@ -101,7 +101,9 @@ for (const width of [1280, 1024]) {
       await page.locator(`#navigation button[data-section="checks"]`).click();
       await expect(page.locator('#report .vinfo')).toContainText('No reset: A reset could repeat a paid search');
       await page.locator(`#navigation button[data-section="activities"]`).click();
-      await expect(page.locator('.empty')).toContainText('No activity suggestions to review');
+      // ci-81 (Verification page redesign, markup changed, same intent): that page now has several empty-state lines,
+      // so a bare '.empty' matched them while Activity review was still loading. Wait for Activity review's own empty state.
+      await expect(page.locator('.empty', {hasText: 'No activity suggestions to review'})).toBeVisible();
       await page.locator(`#navigation button[data-section="marketing"]`).click();          // a capped list never hides rows
       await expect(page.locator('#pagination')).toBeVisible();
       await expect(page.locator('#page-number')).toHaveText('Page 1');

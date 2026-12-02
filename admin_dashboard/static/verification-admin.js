@@ -208,13 +208,15 @@
 
   async function loadBoard(slot) {
     slot.setAttribute('aria-busy', 'true'); slot.replaceChildren(el('div', undefined, 'skeleton vskeleton'), el('div', undefined, 'skeleton vskeleton'), el('div', undefined, 'skeleton vskeleton'));
-    try { renderBoard(slot, await api('/api/verification/board')); }
+    try { const board = await api('/api/verification/board'); if (slot.isConnected) renderBoard(slot, board); }   // ci-81: drop a late answer after leaving the page
     catch (error) { retryLine(slot, error, () => loadBoard(slot)); }
   }
 
   async function loadResets(body, summary) {
     try {
       const data = await api('/api/reports/resets');
+      // ci-81: the owner may have opened another page meanwhile. Never write into (or take rows from) that page.
+      if (!body.isConnected) return;
       const history = data.history || [];
       summary.querySelector('h2').textContent = `Recent resets (${F.num(history.length)})`;
       if (!history.length) { body.append(el('p', 'No steps have been reset.', 'empty')); return; }
