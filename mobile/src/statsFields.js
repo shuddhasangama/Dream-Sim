@@ -11,6 +11,7 @@
 // stats_edit.py already defines, never business logic of its own.
 
 import { ftInInputs, readHeight, cmToFtIn, rangeText } from './heightUnits.js';
+import { optionLabel } from './choiceLabels.js';   // next-fixes item 8: Everything reads Non-vegetarian
 
 export const STAT_LABELS = {
   employment_category:'Employment category (self-declared)',
@@ -56,7 +57,7 @@ export function editableFieldsForm(data, safe, formId) {
   const off = (r) => (r.key === 'children_count' && childrenHidden ? 'disabled' : '');
   const cell = (r) => `<label class="field-cell" ${r.key==='children_count'?'data-children-count':''} ${r.key==='children_count'&&childrenHidden?'hidden':''}>
       <span class="field-label">${safe(label(r.key))}</span>
-      ${options[r.key] ? `<select name="${safe(r.key)}" ${off(r)}${invalid(r.key)}><option value="">Not set</option>${options[r.key].map((o) => `<option value="${safe(o)}" ${String(r.value) === o ? 'selected' : ''}>${safe(o)}</option>`).join('')}</select>`
+      ${options[r.key] ? `<select name="${safe(r.key)}" ${off(r)}${invalid(r.key)}><option value="">Not set</option>${options[r.key].map((o) => `<option value="${safe(o)}" ${String(r.value) === o ? 'selected' : ''}>${safe(optionLabel(r.key, o))}</option>`).join('')}</select>`
         : `<input type="number" inputmode="numeric" name="${safe(r.key)}" ${off(r)}${invalid(r.key)} value="${r.value ?? ''}" min="${ranges[r.key]?.[0] ?? ''}" max="${ranges[r.key]?.[1] ?? ''}" placeholder="${safe(STAT_UNITS[r.key] || '')}">${r.key === 'height_cm' ? ftInInputs(r.value, safe) : ''}`}
       ${ranges[r.key]?`<small class="hint">${r.key === 'height_cm' ? safe(rangeText(ranges[r.key][0], ranges[r.key][1])) : `${ranges[r.key][0]}–${ranges[r.key][1]} ${safe(STAT_UNITS[r.key]||'')}`}</small>`:''}
       ${err(r.key)}

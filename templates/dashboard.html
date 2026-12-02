@@ -39,7 +39,7 @@
     <div class="stat-row"><span>Weight</span><span>{{ user.stats.weight_kg }} kg</span></div>
     <div class="stat-row"><span>Waist</span><span>{{ user.stats.waist_in }} in</span></div>
     <div class="stat-row"><span>Income band</span><span>{{ user.stats.income_band }}</span></div>
-    <div class="stat-row"><span>Diet</span><span>{{ user.stats.diet }}</span></div>
+    <div class="stat-row"><span>Diet</span><span>{{ user.stats.diet | diet }}</span></div>
     <div class="stat-row"><span>Education</span><span>{{ user.stats.education }}</span></div>
     <div class="stat-row"><span>Nationality</span><span>{{ user.stats.nationality }}</span></div>
     <div class="stat-row"><span>Religion</span><span>{{ user.stats.religion }}</span></div>

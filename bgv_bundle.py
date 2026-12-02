@@ -6,7 +6,6 @@ Only a worker schedules linked results; uncertain calls require operator review.
 import json
 import os
 import uuid
-from datetime import datetime,timezone,timedelta
 import auth_sessions
 import db
 import bgv_app
@@ -15,9 +14,17 @@ from api_contract import ApiError
 from signzy.digilocker_details import documents
 from digilocker_signup import BUNDLE_VERSION, BUNDLE_CONSENT
 
+AUTO_RESULT_RECHECKS = 10   # next-fixes item 1: re-asks of a pending court/FIR RESULT within its 30-minute window
+
+
 def automatic_rechecks():
-    try:return max(0,min(5,int(os.getenv('DHASHU_BGV_AUTO_RESULT_RECHECKS','0'))))
-    except ValueError:return 0
+    """How many times the worker re-asks Signzy for a pending court/FIR result by itself. next-fixes item 1
+    (owner, 2 Dec): on by default (was 0, so only the member's tap ever collected a result). Only the result
+    lookup is re-asked, never the paid search. DHASHU_BGV_AUTO_RESULT_RECHECKS=0 turns it off (0-10)."""
+    raw=os.getenv('DHASHU_BGV_AUTO_RESULT_RECHECKS','').strip()
+    if not raw:return AUTO_RESULT_RECHECKS
+    try:return max(0,min(AUTO_RESULT_RECHECKS,int(raw)))
+    except ValueError:return AUTO_RESULT_RECHECKS
 
 def latest(conn,uid,environment):
     rows=[r for r in db.fetch_all(conn,'DigiLockerSession',user_id=uid) if r['environment']==environment]
@@ -116,8 +123,9 @@ def schedule(conn, user_id=None, employment_only=False):
         try:
             if row['operation'] in bgv_app.RESULTS and row['state']=='result_available' and bgv_app.RESULTS[row['operation']] not in off and not db.fetch_all(conn,'BgvRequest',parent_request_id=row['id']):
                 bgv_app.fetch_result(conn,row['user_id'],row['id'],request_id(row['id'],'result'))
-            elif row['operation'] in bgv_app.RESULTS.values() and row['state']=='pending' and row.get('poll_count',0)<automatic_rechecks() and datetime.now(timezone.utc)-datetime.fromisoformat(row['updated_at'])>=timedelta(seconds=60):
-                bgv_app.check_again(conn,row['user_id'],row['id'])
+            elif bgv_app.poll_due(row,automatic_rechecks()):
+                # next-fixes item 1: growing gaps (30 s, 1, 2, 4, 8 min) for 30 minutes; the same lookup, no new search.
+                bgv_app.auto_poll(conn,row)
         except ApiError:continue
 
 PAN_RETRY_LIMIT = (3, 3600)   # signup-pay: "Try again" after adding PAN in DigiLocker, 3 an hour

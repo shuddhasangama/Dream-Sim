@@ -7,6 +7,7 @@ import * as payScreen from './screens/pay.js';
 import {skeleton} from './ui/skeleton.js';
 import {confirmAction, PRESETS} from './ui/confirmSheet.js';
 import { editableFieldsForm, changedFields, fieldErrorsFromServer, fieldsEqual, withSubmittedValues } from './statsFields.js';
+import { optionLabel } from './choiceLabels.js';   // next-fixes item 8
 
 export const needsSignup = user => !!user && ['onboarding','dating'].includes(user.journey_state) && user.bgv_status !== 'verified';
 
@@ -194,7 +195,7 @@ export function createSignup({session, run, safe, finish, getBusy=()=>false, lat
         : modern ? signupStats.render(ctx())
         : `<section class="card"><h1>Your Stats</h1><p>Tell us about yourself. Save your details to continue.</p>
           ${editableFieldsForm(data, safe, 'signup-stats')}
-          ${(data.rows || []).filter(r=>!r.editable).map(r=>`<p class="hint">${safe(r.key.replaceAll('_',' '))}: ${safe(r.value)} · locked by your current journey</p>`).join('')}
+          ${(data.rows || []).filter(r=>!r.editable).map(r=>`<p class="hint">${safe(r.key.replaceAll('_',' '))}: ${safe(optionLabel(r.key,r.value))} · locked by your current journey</p>`).join('')}
           </section>`;   // bug-reach: "Saved." and errors show by the Save button (editableFieldsForm)
       return `${header()}
         ${body}${error ? `<p class="warn" role="alert">${safe(error)}</p>` : ''}

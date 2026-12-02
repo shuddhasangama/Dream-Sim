@@ -45,7 +45,7 @@
     <div class="stat-row"><span>Ethnicity</span><span>{{ draft.stats.ethnicity }}</span></div>
     <div class="stat-row"><span>Profession</span><span>{{ draft.stats.profession }}</span></div>
     <div class="stat-row"><span>Education</span><span>{{ draft.stats.education }}</span></div>
-    <div class="stat-row"><span>Diet</span><span>{{ draft.stats.diet }}</span></div>
+    <div class="stat-row"><span>Diet</span><span>{{ draft.stats.diet | diet }}</span></div>
     <div class="stat-row"><span>Marital history</span><span>{{ draft.stats.marital_history }}</span></div>
     <div class="stat-row"><span>Nationality · religion</span><span>{{ draft.stats.nationality }} · {{ draft.stats.religion }}</span></div>
     <div class="stat-row"><span>Languages</span><span>{{ draft.stats.languages|join(', ') }}</span></div>

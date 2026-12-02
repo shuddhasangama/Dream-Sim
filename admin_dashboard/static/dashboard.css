@@ -322,6 +322,8 @@ button.vchip:hover{border-color:var(--accent)}
 .vcard-head .stage{margin-left:auto}
 .member-link{font-weight:700;min-height:44px;padding:0 4px}
 .vblockers{margin:0;font-weight:600;color:#6B4200}
+.vinfo-line{margin:0;display:flex;align-items:center;gap:6px;font-size:14px;color:var(--muted)}
+.vinfo-line .icon{width:16px;height:16px;flex:none}
 .vrow{border-top:1px solid var(--line);padding:10px 0 0;display:grid;gap:6px}
 .vrow-title{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
 .vrow .note{margin:0}
@@ -533,16 +535,32 @@ button.mkt-card:hover{border-color:var(--accent)}
 .guru-radio{display:flex;align-items:center;gap:10px;min-height:44px;padding:8px 14px;border:1px solid var(--line);border-radius:12px;cursor:pointer}
 .guru-radio:has(input:checked){border-color:#9E4F35;background:#FBF6F2;font-weight:700}
 .guru-reason{flex:1 1 100%;width:100%;padding:9px 12px;font:inherit;border:1px solid var(--line);border-radius:10px}
-.guru-metrics{grid-template-columns:repeat(auto-fill,minmax(160px,1fr))}
+.guru-metrics{grid-template-columns:repeat(auto-fill,minmax(170px,1fr))}
+/* next-fixes item 7: the shared stat card (dashboard.js statCard) for Overview, Guru and Marketing. The title area is
+   always two lines tall, so every number sits on the same line; notes are short and wrap inside the card. */
+.cards .stat-card{min-height:0;display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;gap:6px;text-align:left}
+.stat-card .metric-label{margin:0;width:100%;font-size:13px;font-weight:600;line-height:1.35;color:var(--muted);min-height:2.7em;max-height:2.7em;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.stat-card .metric{margin:0;font-size:30px;line-height:1.15;font-weight:700;font-variant-numeric:tabular-nums;max-width:100%;overflow-wrap:anywhere}
+.stat-card .metric.is-unset{font-size:22px;color:var(--muted)}
+.stat-card .note{margin:0;font-size:12px;line-height:1.4;color:var(--muted);overflow-wrap:anywhere}
+.stat-code{display:block;max-width:100%;font-size:11px;line-height:1.35;color:var(--muted);background:#F3ECE7;border-radius:6px;padding:2px 6px;overflow-wrap:anywhere;word-break:break-all}
+/* next-fixes item 7: Messages per day chart (SVG): y-axis ticks, value labels, faint zero baseline, hover/focus tooltip */
+.guru-svg{display:block;width:100%;height:auto;max-height:260px;overflow:visible;font-family:inherit}
+.guru-grid{stroke:#E3D9D2;stroke-width:1}
+.guru-grid.is-base{stroke:#CDBFB6}
+.guru-tick,.guru-bar-day{font-size:12px;fill:#6B605B}
+.guru-bar-value{font-size:12px;font-weight:700;fill:#25211F}
+.guru-bar-fill{fill:#9E4F35;transform-box:fill-box;transform-origin:bottom;transition:fill .15s ease}
+.guru-bar-fill.is-zero{fill:#E3D9D2}
+.guru-bar-hit{fill:transparent}
+.guru-bar{cursor:default;outline:none}
+.guru-bar:hover .guru-bar-fill:not(.is-zero),.guru-bar:focus-visible .guru-bar-fill:not(.is-zero){fill:#ed7658}
+.guru-bar:focus-visible .guru-bar-hit{fill:#F3DFD5}
+.guru-svg.is-growing .guru-bar-fill{animation:guru-grow .3s ease-out both}
+@keyframes guru-grow{from{transform:scaleY(0)}to{transform:scaleY(1)}}
+.guru-chart-empty{margin:4px 0 8px}
 .guru-chart{margin:0}
 .guru-chart figcaption{font-weight:700;margin-bottom:10px}
-.guru-bars{display:grid;grid-template-columns:repeat(14,1fr);gap:6px;align-items:end;height:160px}
-.guru-bar{display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%;gap:4px}
-.guru-bar-fill{display:block;width:100%;min-height:2px;border-radius:6px 6px 2px 2px;background:#9E4F35;transform-origin:bottom}
-.guru-bars.is-growing .guru-bar-fill{animation:guru-grow .3s ease-out both}
-@keyframes guru-grow{from{transform:scaleY(0)}to{transform:scaleY(1)}}
-.guru-bar-day{font-size:11px;color:var(--muted,#6B625C)}
-.guru-bar-fill.h0{height:0%}.guru-bar-fill.h5{height:5%}.guru-bar-fill.h10{height:10%}.guru-bar-fill.h15{height:15%}.guru-bar-fill.h20{height:20%}.guru-bar-fill.h25{height:25%}.guru-bar-fill.h30{height:30%}.guru-bar-fill.h35{height:35%}.guru-bar-fill.h40{height:40%}.guru-bar-fill.h45{height:45%}.guru-bar-fill.h50{height:50%}.guru-bar-fill.h55{height:55%}.guru-bar-fill.h60{height:60%}.guru-bar-fill.h65{height:65%}.guru-bar-fill.h70{height:70%}.guru-bar-fill.h75{height:75%}.guru-bar-fill.h80{height:80%}.guru-bar-fill.h85{height:85%}.guru-bar-fill.h90{height:90%}.guru-bar-fill.h95{height:95%}.guru-bar-fill.h100{height:100%}
 .guru-search{display:flex;gap:8px;margin:8px 0}
 .guru-search input{flex:1;min-width:0}
 .guru-table{width:100%;border-collapse:collapse}
@@ -553,8 +571,8 @@ button.mkt-card:hover{border-color:var(--accent)}
 .guru-field-label{font-weight:600;font-size:14px}
 button.danger.outline{background:transparent;color:var(--bad);border:1px solid currentColor}
 .guru-skeleton{min-height:120px}.guru-skeleton.h140{min-height:140px}.guru-skeleton.h260{min-height:260px}.guru-skeleton.h320{min-height:320px}
-@media (max-width:767px){.guru-table thead{display:none}.guru-table tr{display:grid;grid-template-columns:1fr auto;border-top:1px solid var(--line);padding:8px 0}.guru-table td{border:0;padding:4px 0}.guru-bars{gap:3px}}
-@media (prefers-reduced-motion:reduce){.guru-bars.is-growing .guru-bar-fill{animation:none}}
+@media (max-width:767px){.guru-table thead{display:none}.guru-table tr{display:grid;grid-template-columns:1fr auto;border-top:1px solid var(--line);padding:8px 0}.guru-table td{border:0;padding:4px 0}}
+@media (prefers-reduced-motion:reduce){.guru-svg.is-growing .guru-bar-fill{animation:none}.guru-bar-fill{transition:none}}
 
 /* quick-fixes bug 2: the receipt's own actions in one clean row (no overlap), wrapping on narrow widths */
 .receipt-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
@@ -590,7 +608,15 @@ button.danger.outline{background:transparent;color:var(--bad);border:1px solid c
 #report .rules-off{color:#6B625C}
 #report .rules-footer{position:sticky;bottom:0;z-index:5;display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:12px 16px;margin-top:12px;background:#25211F;color:#FCFBF9;border-radius:14px;box-shadow:0 8px 24px #0003}
 #report .rules-footer strong{flex:1 1 auto}
-#report .rules-footer button{min-height:44px}
+#report .rules-footer button{min-height:44px;padding:8px 18px;font-weight:700}
+/* next-fixes item 6: one rule for every button on a dark surface (rules footer, undo toast, sidebar). The generic
+   button.quiet is ink text on a transparent background, so on #25211F it was an empty outlined box. */
+.on-dark button.quiet,#report .on-dark button.quiet{background:transparent;color:#FCFBF9;border:1.5px solid #FCFBF9B3;min-height:44px}
+.on-dark button.quiet:hover:not(:disabled),#report .on-dark button.quiet:hover:not(:disabled){background:#FFFFFF1F;color:#FFFFFF;border-color:#FFFFFF}
+.on-dark button.primary,#report .on-dark button.primary{background:#9E4F35;border:1.5px solid #9E4F35;color:#FFFFFF;min-height:44px}
+.on-dark button.primary:hover:not(:disabled),#report .on-dark button.primary:hover:not(:disabled){background:#B25C3F;border-color:#B25C3F}
+.on-dark button:focus-visible{outline:3px solid #ed7658;outline-offset:2px}
+.on-dark button:disabled{opacity:.6}
 #report .rules-sheet{border:2px solid #9E4F35;display:grid;gap:8px;margin-top:14px}
 #report .rules-diff,#report .rules-impact{margin:0;padding-left:20px;line-height:1.6}
 #report .rules-code,#report #rules-confirm{min-height:44px;max-width:220px;padding:8px 12px;font:inherit;font-variant-numeric:tabular-nums;letter-spacing:.2em;border:1px solid var(--line);border-radius:10px}

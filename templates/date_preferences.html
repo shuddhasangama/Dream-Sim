@@ -17,7 +17,7 @@
   <label>Diet{% if 'diet' in state.missing %} · needed{% endif %}
     <select name="diet" {% if state.diet_locked %}disabled{% endif %}>
       <option value="">Choose…</option>
-      {% for d in state.options.diet %}<option value="{{ d }}" {% if state['values'].diet == d %}selected{% endif %}>{{ d }}</option>{% endfor %}
+      {% for d in state.options.diet %}<option value="{{ d }}" {% if state['values'].diet == d %}selected{% endif %}>{{ d | diet }}</option>{% endfor %}
     </select>
   </label>
   {% if state.diet_locked %}<p class="hint">Change your diet on the Stats page.</p>{% endif %}

@@ -76,6 +76,7 @@ import {createAppLock, createPrivacy, LOCK_FLAG, LOCK_CHOICE_LABELS, setActiveLo
 import * as accountDeletion from './accountDeletion.js';
 import * as leaveGuard from './leaveGuard.js';
 import * as keepView from './ui/keepView.js';
+import {quietPaint} from './ui/quietPaint.js';   // next-fixes item 10: background refreshes patch in place
 import * as lockScreen from './screens/lockScreen.js';   // quick-fixes item 13
 import {markReturned as digilockerReturned} from './digilocker.js';
 import {markReturned as faceReturned} from './faceMatch.js';
@@ -354,6 +355,14 @@ function restoreFocus() {
 // keeps the scroll anchor and every open/closed section of the SAME screen (ui/keepView.js); it
 // never moves focus or scrolls to a result. A skeleton frame reuses the last real snapshot.
 let backgroundDepth = 0, lastKeep = null, coverKeep = null;
+// next-fixes item 10: the last full shell painted (per screen) and how many paints changed the DOM (the poll backs off
+// while this stays the same).
+let lastPaint = {key: null, html: null}, paintCount = 0;
+// A quiet paint skips the screen's bind(); the one thing bind() must still do after a refresh is keep the Verification
+// status poll going (it re-arms itself from bind, with backoff while nothing changes).
+function afterQuietPaint(current) {
+  if (!signupActive && current.key === 'verify' && screenData) verificationScreen.schedulePoll(screenData);
+}
 function render() {
   rememberFocus();
   const keepFrom = lastScreenKey;
@@ -423,7 +432,7 @@ function render() {
   }
   const current = nav.current;
   const tabs = signedIn ? primaryTabs(journey.surfaces) : [];
-  root.innerHTML = `<header class="brandbar">
+  const shellHtml = `<header class="brandbar">
       ${signedIn&&!signupActive&&!passwordSetup?'<button type="button" id="profile-settings" class="text-button" aria-label="Profile and settings">Settings</button>':''}<span class="brandmark"><span class="brand-glyph" aria-hidden="true"><svg viewBox="22 22 56 56"><path d="M34 28h14a22 22 0 0 1 0 44H34z" fill="none" stroke="currentColor" stroke-width="8"/><circle cx="46" cy="50" r="5" fill="#E8735A"/></svg></span><span class="brand-name">DhaShu</span></span>
       ${signedIn&&!signupActive&&!passwordSetup ? `<span class="verify-pill ${journey.user.bgv_status==='verified'?'is-verified':'is-pending'}"><span class="verify-dot" aria-hidden="true"></span>${journey.user.bgv_status==='verified'?'Verified':'Not verified'}</span>` : ''}
     </header>
@@ -432,6 +441,22 @@ function render() {
     ${apiConfig.badge?`<aside class="preview" data-api-mode="${safe(apiConfig.kind)}">${safe(apiConfig.badge)}${localProxy&&!signedIn?' · <a href="/pool">sign in at /pool</a>':''}</aside>`:''}
     ${passwordSetup ? `<main class="container"><section class="card"><h1>Set your password</h1><p>Next time, sign in with your phone number and this password.</p><form id="password-form"><label>Password<input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label><label>Confirm password<input name="confirmation" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label><p class="hint">Use 12 or more characters. A memorable passphrase works well.</p><button class="primary" ${busy?'disabled':''}>Save password and continue</button><button type="button" id="password-new-code" class="text-button">Request a new verification code</button></form></section></main>` : signedIn ? journey.account_deletion ? accountDeletion.renderScheduled(journey.account_deletion, safe) : deleteFlow ? accountDeletion.renderConfirm(deleteFlow, safe) : prefsFlow ? datePrefs.render(prefsFlow, safe) : signupActive ? (signupPaused ? renderSignupPaused() : `<main class="container">${signup.render()}</main>`) : renderChrome(current, tabs) : `<main class="container">${import.meta.env.MODE==='emulator'&&devLogin?devLogin.pickerHtml(devPicker,safe):''}${signin()}</main>`}
     ${signedIn ? '' : '<footer>Connection. Clarity. Together.</footer>'}`;   // signup-pay: no tagline under sign-up (it only added empty space)
+  // next-fixes item 10: a background render of the SAME screen never rebuilds it. Unchanged HTML touches nothing;
+  // changed text/attributes are patched on the same nodes (listeners, focus, scroll, open sections and typed text
+  // stay). Only a structural change falls back to the full paint below, which keepView then holds in place.
+  const paintKey = `${signupActive ? 'signup' : current.key}:${JSON.stringify(current.params || null)}`;
+  if (keep && lastPaint.key === paintKey && !busy) {
+    const result = quietPaint(root, shellHtml, lastPaint.html, {reducedMotion: reducedMotion()});
+    if (result !== 'full') {
+      lastPaint.html = shellHtml;
+      if (result === 'patched') { paintCount += 1; applyInlineStyles(root); hydrateIcons(root); }
+      afterQuietPaint(current);
+      return;
+    }
+  }
+  root.innerHTML = shellHtml;
+  lastPaint = {key: paintKey, html: shellHtml};
+  paintCount += 1;
   root.querySelector('#password-form')?.addEventListener('submit',e=>{
     e.preventDefault();const f=new FormData(e.target),password=String(f.get('password')||'');
     if(password!==f.get('confirmation')){message='Passwords do not match.';messageKind='error';render();return;}
@@ -953,10 +978,10 @@ function schedulePrefetch() {
 // ui-ux 13: a load that fails on the network shows the last good copy (memory only),
 // read-only, under the offline banner. Anything else is a real error.
 const cacheKey = (key, params) => key + (params ? ':' + JSON.stringify(params) : '');
-async function loadScreen(key, params) {
+async function loadScreen(key, params, {quiet = false} = {}) {
   offlineKey = null;
   try {
-    await loadScreenFresh(key, params);
+    await loadScreenFresh(key, params, {quiet});
     if (key !== 'dashboard' && screenData) lastGood.remember(cacheKey(key, params), screenData);
   } catch (e) {
     const cached = key === 'dashboard' ? journey : lastGood.get(cacheKey(key, params));
@@ -965,8 +990,10 @@ async function loadScreen(key, params) {
     offlineKey = key;
   }
 }
-async function loadScreenFresh(key, params) {
-  screenBlocked=null; screenUnavailable=false; screenData=null;
+async function loadScreenFresh(key, params, {quiet = false} = {}) {
+  // next-fixes item 10: a quiet (background) reload keeps the current screen data until the new data has arrived,
+  // so no render in between can show a skeleton.
+  if (!quiet) { screenBlocked=null; screenUnavailable=false; screenData=null; }
   if (key === 'dashboard') { await load(); return; }
   // A screen reached with its own params (e.g. ceremony, which has no
   // journey/status surface entry of its own — its real path always needs a
@@ -977,7 +1004,7 @@ async function loadScreenFresh(key, params) {
   const fresh = await fetchScreen(key, params);
   screenData = fresh.data; screenBlocked = fresh.blocked; screenUnavailable = fresh.unavailable;
 }
-async function reloadCurrent() {
+async function reloadCurrent({quiet = false} = {}) {
   offlineKey = null;
   try { await load(); }
   catch (e) {
@@ -988,7 +1015,7 @@ async function reloadCurrent() {
     offlineKey = key;
     return;
   }
-  if (nav.current.key !== 'dashboard') await loadScreen(nav.current.key, nav.current.params);
+  if (nav.current.key !== 'dashboard') await loadScreen(nav.current.key, nav.current.params, {quiet});
 }
 async function load() {
   const [nextJourney,nextProfile]=await Promise.all([session.get('/api/v1/journey/status'),session.get('/api/v1/profile')]);
@@ -1126,9 +1153,11 @@ wireKeyboardScroll();
 // Poll server time on both native platforms. Never advance time from a device,
 // overwrite an edited form, or interrupt a playing walkthrough.
 async function refreshAcceleratedClock() {
-  if (busy || !journey || document.hidden) return;
+  if (busy || !journey || document.hidden) return false;
+  const before = paintCount;
   backgroundDepth += 1;
   try { await backgroundRefresh(); } finally { backgroundDepth -= 1; }
+  return paintCount !== before;
 }
 async function backgroundRefresh() {
   if(signupActive){
@@ -1161,12 +1190,29 @@ async function backgroundRefresh() {
       if(hint) hint.textContent='Your journey has changed. Your unsaved screen is preserved. Save your edits, then refresh.';
       return;
     }
-    await run(async()=>{await reloadCurrent();clockPending=false;});
+    // next-fixes item 10: was run(reloadCurrent), which showed the busy state and cleared the screen data (a skeleton)
+    // before the same content came back. A quiet reload keeps the screen until the new data has arrived.
+    await reloadCurrent({quiet: true});clockPending=false;render();
   } catch {
     if(nav.current.key==='verify'&&screenData&&!busy){screenData={...screenData,_statusError:'Status updates paused. Check your connection.'};render();}
   }
 }
-setInterval(refreshAcceleratedClock, 15000);
+// next-fixes item 10: one self-scheduling poll instead of a fixed interval. 15 s while things change, doubling to
+// 60 s while nothing does; nothing at all while the app is hidden or the screen is off (document.hidden); after a
+// resume it starts again at 15 s (the resume itself did one quiet refresh).
+const POLL_GAPS_MS = [15000, 30000, 60000];
+let pollTimer = null, quietPolls = 0;
+function schedulePoll(gap = POLL_GAPS_MS[Math.min(quietPolls, POLL_GAPS_MS.length - 1)]) {
+  clearTimeout(pollTimer);
+  pollTimer = setTimeout(async () => {
+    if (document.hidden) { pollTimer = null; return; }          // paused; onForeground restarts it
+    let changed = false;
+    try { changed = await refreshAcceleratedClock(); } catch { changed = false; }
+    quietPolls = changed ? 0 : quietPolls + 1;
+    schedulePoll();
+  }, gap);
+}
+schedulePoll();
 // bgv-results 6b: while a provider step runs, the Verification screen asks for a refresh every 5 s
 // (verification.schedulePoll: only while something is running and the app is visible). It is a
 // background refresh: the scroll, focus and open sections stay where the member left them.
@@ -1177,13 +1223,15 @@ const resumeGuard=createResumeGuard({
   // bgv-results "Scroll jump": the privacy cover replaces the page while the app is away; the member's
   // place (scroll anchor + open sections) is put back when it lifts.
   setCovered:value=>{if(resumeCovered!==value){const keep=value?keepView.snapshot(root):null;if(keep)coverKeep=keep;resumeCovered=value;render();if(!value&&coverKeep){keepView.restore(root,coverKeep);coverKeep=null;}}},
-  onResumed:async()=>{backgroundDepth+=1;try{await reloadCurrent();render();}finally{backgroundDepth-=1;}},   // reloadCurrent() loads journey + the current screen; bgv-results: a resume keeps the scroll and open sections
+  onResumed:async()=>{backgroundDepth+=1;try{await reloadCurrent({quiet:true});render();}catch{}finally{backgroundDepth-=1;}},   // next-fixes item 10: one quiet refresh   // reloadCurrent() loads journey + the current screen; bgv-results: a resume keeps the scroll and open sections
   onSignedOut:async()=>{journey=null;profile=null;screenData=null;message='Your session ended. Please sign in again.';},
   appLock:()=>appLock,
   onLocked:async()=>{appLocked=true;lockEpisode+=1;},
 });
 function onForeground(active){
-  resumeGuard.handle(active).then(state=>{if(state==='resumed')refreshAcceleratedClock();}).catch(()=>{});
+  // next-fixes item 10: onResumed already reloaded quietly; a second refresh here made every resume load twice.
+  resumeGuard.handle(active).then(state=>{if(active&&state==='resumed'){quietPolls=0;schedulePoll();}}).catch(()=>{});
+  if(!active){clearTimeout(pollTimer);pollTimer=null;}
 }
 document.addEventListener('visibilitychange',()=>{if(!native)onForeground(!document.hidden);});
 if(native) import('@capacitor/app').then(({App})=>App.addListener('appStateChange',({isActive})=>onForeground(isActive)));

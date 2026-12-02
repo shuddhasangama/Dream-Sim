@@ -107,7 +107,8 @@ def validate(form: dict[str, Any], city: str | None = None) -> dict[str, Any]:
         return {"ok": False, "error": "Pick a budget band — it sets the bill clause.", "stats": None}
     stats["budget"] = sorted(chosen, key=bands.index)
 
-    diet = str(form.get("diet", "")).strip()
+    import diet_labels   # next-fixes item 8: "Non-vegetarian" is stored as "Everything"
+    diet = diet_labels.value(str(form.get("diet", "")).strip())
     if diet not in DIETS:
         return {"ok": False, "error": "Pick what you eat, so the venue carries it.", "stats": None}
     stats["diet"] = diet

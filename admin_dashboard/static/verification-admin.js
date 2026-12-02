@@ -74,6 +74,8 @@
     head.append(el('span', meta, 'muted'), el('span', card.stage, 'chip stage'));
     box.append(head);
     if (card.blockers?.length) box.append(el('p', 'Blocked by: ' + words(card.blockers), 'vblockers'));
+    // next-fixes item 3: an optional check never blocks: it is listed for information only.
+    if (card.info?.length) box.append(iel('p', 'eye', 'For information: ' + words(card.info), 'vinfo-line'));
     for (const c of card.checks || []) {
       const row = el('div', undefined, 'vrow'); row.dataset.check = c.check;
       const title = el('div', undefined, 'vrow-title');

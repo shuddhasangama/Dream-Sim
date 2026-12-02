@@ -70,8 +70,9 @@
   }
 
   function footer() {
-    const bar = el('div', undefined, 'rules-footer'); bar.setAttribute('role', 'region'); bar.setAttribute('aria-label', 'Unsaved changes');
-    const review = el('button', 'Review changes'); review.type = 'button';
+    // next-fixes item 6: the bar is dark (on-dark): Discard is a light outline, Review changes the terracotta primary.
+    const bar = el('div', undefined, 'rules-footer on-dark'); bar.setAttribute('role', 'region'); bar.setAttribute('aria-label', 'Unsaved changes');
+    const review = el('button', 'Review changes', 'primary'); review.type = 'button';
     const discard = el('button', 'Discard', 'quiet'); discard.type = 'button';
     discard.addEventListener('click', () => { draft = clone(page.rules); touched = new Set(); paint(); });
     review.addEventListener('click', () => reviewSheet({rules: draft}, review));

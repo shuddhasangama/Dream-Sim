@@ -196,7 +196,7 @@ function marketRow(item, data, live, refreshSummary) {
 // A toast with Undo for 5 seconds (simple switches only).
 function undoToast(text, undo) {
   document.querySelector('.market-undo')?.remove();
-  const t = el('div', undefined, 'admin-toast market-undo'); t.setAttribute('role', 'status');
+  const t = el('div', undefined, 'admin-toast market-undo on-dark'); t.setAttribute('role', 'status');
   const b = el('button', 'Undo', 'quiet'); b.type = 'button';
   t.append(el('span', text), b); document.body.append(t);
   setTimeout(() => t.classList.add('is-on'), 10);

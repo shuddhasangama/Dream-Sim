@@ -3,6 +3,7 @@
 // When the server refuses with 409 'date_preferences_required', main.js opens this
 // sheet with the server's own message; saving it returns the member to what they were
 // doing to try again. GET/PUT /api/v1/profile/date-preferences.
+import {dietLabel} from './choiceLabels.js';   // next-fixes item 8: Everything reads Non-vegetarian
 export const CODE = 'date_preferences_required';
 
 export function isPrompt(error) { return error?.code === CODE; }
@@ -21,7 +22,7 @@ export function render(state, safe) {
       ${(options.neighbourhoods || []).length ? `<fieldset><legend>Neighbourhood · up to three${needed('neighbourhoods')}</legend>
         ${ticks('neighbourhoods', options.neighbourhoods, values.neighbourhoods, (p) => p.name, (p) => p.id)}</fieldset>` : ''}
       <label>Diet${needed('diet')}<select name="diet" ${state.diet_locked ? 'disabled' : ''}><option value="">Choose…</option>
-        ${(options.diet || []).map((d) => `<option value="${safe(d)}" ${values.diet === d ? 'selected' : ''}>${safe(d)}</option>`).join('')}</select></label>
+        ${(options.diet || []).map((d) => `<option value="${safe(d)}" ${values.diet === d ? 'selected' : ''}>${safe(dietLabel(d))}</option>`).join('')}</select></label>
       ${state.diet_locked ? '<p class="hint">Change your diet in Stats.</p>' : ''}
       <fieldset><legend>Cuisine${needed('cuisine')}</legend>${ticks('cuisine', options.cuisine || [], values.cuisine)}</fieldset>
       <fieldset><legend>Budget per person${needed('budget')}</legend>${ticks('budget', options.budget || [], Array.isArray(values.budget) ? values.budget : values.budget ? [values.budget] : [])}</fieldset>

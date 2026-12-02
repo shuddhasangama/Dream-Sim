@@ -1,5 +1,6 @@
 import { slotPicker } from './slotPicker.js';
 import * as payCard from '../ui/payCard.js';
+import {dietLabel} from '../choiceLabels.js';   // next-fixes item 8
 // Date calendar (§2.4). Structured {day, meal_slot} objects throughout, per
 // the spec's explicit instruction — never the old web app's "day|meal" form
 // string. Every option list (valid_slots, alignment.options.*) comes from
@@ -25,7 +26,7 @@ export function render(ctx) {
       ${alignment.partner_missing.length ? `<p class="hint">Waiting on your match for: ${alignment.partner_missing.map(safe).join(', ')}</p>` : ''}
       <form id="alignment-form"><fieldset ${!data.editable ? 'disabled' : ''}>
         <div class="field"><label>Diet</label>
-          <select name="diet">${alignment.options.diet.map((d) => `<option value="${safe(d)}" ${d === alignment.mine.diet ? 'selected' : ''}>${safe(d)}</option>`).join('')}</select>
+          <select name="diet">${alignment.options.diet.map((d) => `<option value="${safe(d)}" ${d === alignment.mine.diet ? 'selected' : ''}>${safe(dietLabel(d))}</option>`).join('')}</select>
         </div>
         <div class="field"><label>Budget</label><div class="chips">${alignment.options.budget.map((b) => `<label class="checkbox-row"><input type="checkbox" name="budget" value="${safe(b)}" ${asArray(alignment.mine.budget).includes(b) ? 'checked' : ''}> ${safe(b)}</label>`).join('')}</div></div>
         <div class="field"><label>Cuisine</label><div class="chips">${alignment.options.cuisine.map((c) => `<label class="checkbox-row"><input type="checkbox" name="cuisine" value="${safe(c)}" ${asArray(alignment.mine.cuisine).includes(c) ? 'checked' : ''}> ${safe(c)}</label>`).join('')}</div></div>

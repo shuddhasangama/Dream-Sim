@@ -50,8 +50,9 @@
     return d;
   }
   function card(label, value, note, onClick) {
-    const c = el(onClick ? 'button' : 'div', undefined, 'card mkt-card'); if (onClick) { c.type = 'button'; c.addEventListener('click', onClick); }
-    c.append(el('span', label, 'metric-label'), countUp(el('strong', undefined, 'metric'), value)); if (note) c.append(el('span', note, 'note'));
+    // next-fixes item 7: the shared stat card (dashboard.js statCard), same structure as Overview and Guru.
+    const c = statCard(label, countUp(el('strong', undefined, 'metric'), value), note || undefined, onClick ? 'button' : 'div');
+    c.classList.add('mkt-card'); if (onClick) c.addEventListener('click', onClick);
     return c;
   }
   function paidModes(data) {
@@ -83,8 +84,8 @@
     cards.append(card('App sign-ups', sum.app_signups, 'Enabled accounts'));
     cards.append(card('Waitlist people', w && !w.unavailable ? w.people : null, w && !w.unavailable ? `${F.num(w.registrations)} registrations` : 'Not available'));
     cards.append(card('Paid verifications', sum.paid_verifications, 'Members'));
-    const paid = el('button', undefined, 'card mkt-card mkt-paid'); paid.type = 'button';
-    paid.append(el('span', 'Members who paid', 'metric-label'), el('strong', `Test ${F.num(modes.test)} · Live ${F.num(modes.live)}`, 'metric'), el('span', 'Open Payments', 'note'));
+    const paid = statCard('Members who paid', el('strong', `Test ${F.num(modes.test)} · Live ${F.num(modes.live)}`, 'metric'), 'Open Payments', 'button');
+    paid.classList.add('mkt-card', 'mkt-paid');
     paid.addEventListener('click', () => { payFilter = modes.live && !modes.test ? {mode: 'live'} : {mode: 'test'}; section = 'payments'; page = 1; applyChrome(); load(); });
     cards.append(paid); root.append(cards);
     // App sign-ups (accounts).

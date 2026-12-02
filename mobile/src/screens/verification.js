@@ -48,7 +48,7 @@ export function canAutoRefresh(data){return !data?.avatar?._stagedSelfie&&!data?
 // attention / Locked / To do): six plain states, each the word + our own icon (never colour alone).
 //   done     Done                  check mark draws in
 //   turn     Your turn             terracotta, gentle pulse (only the step the member must do now)
-//   working  Working…              spinner: our partner is checking, usually under 2 minutes
+//   working  Working…              spinner: our partner is checking, usually a few minutes
 //   team     Waiting for our team  clock: a person reviews it; we will notify you
 //   attention Needs attention      amber, with the exact action
 //   locked   Not started           grey (opens after the previous step)
@@ -77,8 +77,13 @@ export const PLAIN={
   not_confirmed:"No employment record was found. Our team reviews it; you don't need to do anything.",
   reviewed_not_satisfied:'Our team needs to talk to you about this check. Contact support.',
 };
-const WORKING_NOTE='Checking with our partner, usually under 2 minutes.';
+// next-fixes item 2: court and FIR results are collected by our worker (it keeps asking for up to 30 minutes), so the
+// calm line says "a few minutes" and the member never has a retrieve button.
+const WORKING_NOTE='Checking with our partner, usually a few minutes.';
 const TEAM_NOTE='Waiting for our team. We will notify you.';
+// next-fixes item 4: the step's own sentence when a person decides next. It used to BE TEAM_NOTE, so the summary card
+// showed "Waiting for our team. We will notify you." twice (headline text and note) and again on the Next line.
+const TEAM_STEP='Every check has run. Our team is looking at a result.';
 const badge=(status,safe,running=false)=>{const [tone,label,glyph]=STATUS[status]||STATUS.locked;return `<span class="bgv-badge ${tone}">${running||status==='working'?'<span class="bgv-progress-dot" aria-hidden="true"></span>':''}${ICON_SLOT(glyph)}${safe(label)}</span>`;};
 // signup-pay (owner, 1 Dec): DigiLocker returned Aadhaar but the member's DigiLocker has no PAN
 // document. One clear screen, one action. Try again reads the same consent session again, so it
@@ -174,7 +179,6 @@ export function render({data,safe,busy=false}) {
     ${identity?`<details class="bgv-details verify-details has-chevron" id="verification-details"><summary class="verify-fold-summary"><span class="verify-fold-title">View document details</span><span class="verify-chevron" aria-hidden="true">${ICON_SLOT('expand')}</span></summary><p>${safe(identity.name)}</p><p>Age ${safe(identity.age)} · Verified from Aadhaar</p><p>${safe(identity.document_address)}</p><p class="hint">The document address does not confirm your current residence. Received details are not a comparison against your profile declarations.</p><p>PAN: ${safe(({received:'Received from DigiLocker',pending:PLAIN.pan_pending,not_shared:'Not shared through DigiLocker',unavailable:PLAIN.outcome_unknown,needs_review:'Our team is reviewing it'})[bundle.pan_state]||'Not requested in this consent session')}</p>${s?.received_at||s?.updated_at?`<p class="hint">Received ${safe(dateTime(s.received_at||s.updated_at))}</p>`:''}</details>`:''}
     ${identity&&bundle.enabled&&!bundle.consented?`<form id="bgv-bundle-form" class="card"><h2>Continue background checks</h2><label class="bgv-consent"><input type="checkbox" name="consent" required> ${safe(bundle.consent_text)}</label><button type="submit" class="primary">Start relevant checks</button><p class="hint">Employment screening requires your issued PAN document from DigiLocker. Aadhaar alone does not supply PAN; an employer name is not required.</p></form>`:''}
     ${identity&&s.can_request_photo?`<details class="bgv-details has-chevron"><summary class="verify-fold-summary"><span class="verify-fold-title">Share a fresh DigiLocker session including PAN</span><span class="verify-chevron" aria-hidden="true">${ICON_SLOT('expand')}</span></summary>${demote(digilocker.render(data.digilocker,safe,true))}</details>`:''}
-    ${results.filter(r=>r.can_check_again&&r.state==='pending').map(r=>`<button type="button" class="secondary" data-bgv-poll="${safe(r.id)}">Retrieve ${r.operation==='fir_result'?'FIR':'Court'} result</button>`).join('')}
     ${!processing(data)||data._statusError?`<button type="button" id="bgv-refresh" class="secondary" ${busy?'disabled':''}>Check for updates</button>`:''}
     <p class="hint">Each check has its own result. A completed search with no records means that search returned nothing; it is not a full criminal clearance.</p>
     <section class="card verify-final ${data.verified?'is-done':''}" data-step-card="verified"><div class="verify-card-head"><h2>Final approval</h2>${data.verified?`<span class="bgv-badge good">${ICON_SLOT('check')}Approved</span>`:badge('team',safe)}</div><p>${data.verified?`Approved${data.verified_at?` on ${safe(dateTime(data.verified_at))}`:''}. You are verified: your matches can see that you are a real, checked member.`:finalRule.enabled?"Final approval: our team reviews within 24 h. You don't need to do anything; we will let you know.":"When every check is done, our team gives final approval. You don't need to do anything; we will let you know."}</p>${data.verified?'<button type="button" class="primary" id="verify-go-home">Go to Home</button>':''}</section>
@@ -201,7 +205,7 @@ function header(data,list,here,safe){
     <h1 id="verify-title">Your verification</h1>
     <p class="verify-here-step">${here?`${badge(here.status,safe)}<span class="visually-hidden">: </span>`:''}<span>${safe(title)}</span></p>
     <p class="verify-here-text">${safe(text)}</p>
-    ${here&&here.status==='working'?`<p class="verify-here-note">${safe(WORKING_NOTE)}</p>`:here&&here.status==='team'?`<p class="verify-here-note">${safe(TEAM_NOTE)}</p>`:''}
+    ${(()=>{const note=here?.status==='working'?WORKING_NOTE:here?.status==='team'?TEAM_NOTE:'';return note&&note!==text?`<p class="verify-here-note">${safe(note)}</p>`:'';})()}
     <p class="verify-live" id="verify-live" role="status" aria-live="polite">${live?`<span class="verify-shimmer" aria-hidden="true"></span><span class="verify-live-list">${live.split(' · ').map(t=>{const [label,state]=t.includes(': ')?t.split(': '):[t,''];return `<span class="verify-live-item"><span>${safe(label)}${state?':':''}</span>${state?`<span class="verify-live-state"> ${safe(state)}</span>`:''}</span>`;}).join('<span class="visually-hidden"> · </span>')}</span>`:''}</p>
   </header>`;
 }
@@ -213,12 +217,18 @@ export function skeleton(){
 }
 // bgv-results 6b: success moment when a step turns Done (check draws in via CSS + one light haptic),
 // and a live poll every 5 s while something is running (stops when idle or hidden).
-let lastDone=null, pollTimer=null;
+let lastDone=null, pollTimer=null, lastPollSig=null, samePolls=0;
 const haptics=createHaptics({native:!!globalThis.Capacitor?.isNativePlatform?.()});
+// next-fixes item 10: 5 s while the status is moving, backing off to 10, 20 and then 30 s while each answer is the
+// same as the last (a court search can take minutes); paused while the app is hidden; any change starts at 5 s again.
+export const POLL_GAPS=[5000,10000,20000,30000];
+export function pollGap(same){return POLL_GAPS[Math.min(Math.max(same,0),POLL_GAPS.length-1)];}
 export function schedulePoll(data,win=globalThis){
   if(pollTimer){win.clearTimeout?.(pollTimer);pollTimer=null;}
-  if(!processing(data)||win.document?.hidden)return false;
-  pollTimer=win.setTimeout?.(()=>{pollTimer=null;win.dispatchEvent?.(new CustomEvent('dhashu:verify-poll'));},5000);
+  if(!processing(data)||win.document?.hidden){lastPollSig=null;samePolls=0;return false;}
+  const sig=JSON.stringify(data,(k,v)=>(k.startsWith('_')?undefined:v));   // the server's answer, not local UI state
+  samePolls=sig===lastPollSig?samePolls+1:0; lastPollSig=sig;
+  pollTimer=win.setTimeout?.(()=>{pollTimer=null;win.dispatchEvent?.(new CustomEvent('dhashu:verify-poll'));},pollGap(samePolls));
   return true;
 }
 export function celebrate(root,data){
@@ -271,7 +281,6 @@ export function bind(root,ctx) {
   root.querySelector('#bgv-refresh')?.addEventListener('click',()=>run(refresh));
   root.querySelector('#verify-go-home')?.addEventListener('click',()=>{try{Promise.resolve(need('navigateTo')('dashboard')).catch(shown);}catch(e){shown(e);}});
   root.querySelector('#digilocker-pan-retry')?.addEventListener('click',()=>run(async()=>{await session.post('/api/v1/verification/digilocker/pan-retry',{});await refresh();}));
-  root.querySelectorAll?.('[data-bgv-poll]').forEach(button=>button.addEventListener('click',()=>run(async()=>{await session.post(`/api/v1/verification/${button.dataset.bgvPoll}/check-again`,{});await refresh();})));
   root.querySelectorAll?.('form input,form select,form textarea').forEach(input=>input.addEventListener('input',()=>{ctx.data._verificationEditing=true;}));
   const form=root.querySelector('#bgv-bundle-form');
   form?.addEventListener('submit',event=>{
@@ -308,7 +317,7 @@ export function steps(data){
   {key:'avatar',name:'Avatar',status:!live?'locked':avatarDone?'done':avatarRunning?'working':'turn',
    text:!live?'Opens after the live face check.':avatarDone?'Your avatar is ready.':avatarRunning?'Your avatar is being made.':'Review your verified selfie and create your avatar.'},
   {key:'checks',name:'Background checks',status:!(identity&&data.bundle?.consented)?'locked':checksDone?'done':checkAttention?'attention':checkRunning?'working':'team',
-   text:!(identity&&data.bundle?.consented)?'Employment, court and FIR checks start automatically after DigiLocker and your consent.':checksDone?'All checks are complete.':checkAttention?'One check needs you. See it below.':checkRunning?"Employment, court and FIR checks are running. You don't need to do anything.":TEAM_NOTE},
+   text:!(identity&&data.bundle?.consented)?'Employment, court and FIR checks start automatically after DigiLocker and your consent.':checksDone?'All checks are complete.':checkAttention?'One check needs you. See it below.':checkRunning?"Employment, court and FIR checks are running. You don't need to do anything.":TEAM_STEP},
  ];
  // quick-fixes bug 5: a verified member is approved: every step is Done, whatever an old row still says.
  if(data.verified)for(const x of list){x.status='done';x.text={payment:'Your verification payment is confirmed.',digilocker:'Aadhaar details received.',face:'Your live face check passed.',avatar:'Your avatar is ready.',checks:'All checks are complete.'}[x.key];}
@@ -321,7 +330,7 @@ export function sequence(data,safe){
  return `<section class="card verification-sequence verify-stepper" aria-labelledby="verify-steps-title"><h2 id="verify-steps-title">Your steps</h2>
   <div class="verify-progress" role="progressbar" aria-valuemin="0" aria-valuemax="${list.length}" aria-valuenow="${done}" aria-label="Verification progress"><span style="width:${Math.round(done*100/list.length)}%"></span></div>
   <p class="hint">${done} of ${list.length} steps done</p>
-  ${next?`<p role="status" class="verify-next"><strong>Next:</strong> ${safe(next.text)}</p>`:'<p role="status" class="verify-next">Every step is done. Our team gives final approval next.</p>'}
+  ${next?`<p role="status" class="verify-next"><strong>Next:</strong> ${safe(['working','team'].includes(next.status)?`${next.name}. Nothing for you to do right now.`:next.text)}</p>`:'<p role="status" class="verify-next">Every step is done. Our team gives final approval next.</p>'}
   <ol class="verify-steps">${list.map((x,i)=>{const [tone,label,glyph]=STATUS[x.status];return `<li class="verify-step is-${x.status}" data-step="${x.key}"><button type="button" class="verify-step-btn" data-step-go="${x.key}" ${x===next?'aria-current="step"':''} ${x.status==='locked'?'aria-disabled="true"':''}><span class="verify-step-num" aria-hidden="true">${x.status==='done'?ICON_SLOT('check'):i+1}</span><span class="verify-step-body"><span class="verify-step-name">${safe(x.name)} <span class="bgv-badge ${tone}">${x.status==='working'?'<span class="bgv-progress-dot" aria-hidden="true"></span>':''}${ICON_SLOT(glyph)}${safe(label)}</span></span><span class="verify-step-text">${safe(x.text)}</span></span></button></li>`;}).join('')}</ol>
   <div class="verify-step-final ${data.verified?'is-done':''}" data-step="verified"><span class="verify-step-num" aria-hidden="true">${ICON_SLOT(data.verified?'check':'verified')}</span><span class="verify-final-name">Verified</span><span class="hint">${data.verified?(data.verified_at?`Approved ${safe(dateTime(data.verified_at))}`:'Approved'):'After every step'}</span></div>
   <p class="hint" id="verify-step-note" role="status" aria-live="polite"></p>

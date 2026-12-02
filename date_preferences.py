@@ -88,6 +88,8 @@ def save(conn, uid, body):
         if 'neighbourhoods' in body:
             stats['neighbourhoods'] = neighbourhood_catalog.validate(stats.get('city'), body['neighbourhoods'] or [])
         if 'diet' in body and body['diet'] not in (None, ''):
+            import diet_labels   # next-fixes item 8: "Non-vegetarian" is stored as "Everything"
+            body['diet'] = diet_labels.value(body['diet'])
             if body['diet'] not in opts['diet']:
                 raise ApiError('validation_error', 'Choose a listed diet.')
             current = stats.get('diet')

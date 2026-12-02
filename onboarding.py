@@ -25,6 +25,7 @@ import re
 import uuid
 from typing import Any
 
+import diet_labels
 import locale_defaults
 from generate_users import (
     AGE_BANDS,
@@ -455,7 +456,7 @@ OPTIONAL_CHOICE_STATS = [
     ("profession", "Profession", PROFESSIONS),
     ('employment_category','Employment category (self-declared)',['Salaried','Self-employed','Freelancer','Business owner','Other']),
     ('share_verification_summary','Share check statuses and dates with matches',['Yes','No']),
-    ("diet", "Dietary preference", DIETS),
+    ("diet", "Dietary preference", diet_labels.ordered(DIETS)),   # next-fixes item 8: display order
     ("smoking", "Smoking", SMOKING),
     ("drinking", "Drinking", DRINKING),
     ("fitness_routine", "Fitness routine", FITNESS_ROUTINES),

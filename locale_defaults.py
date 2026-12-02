@@ -93,7 +93,9 @@ def languages_for(city: str | None) -> list[str]:
 
 
 def diets_for(city: str | None) -> list[str]:
-    return _shortlist_first(_entry(city)["diets"], DIETS)
+    # next-fixes item 8: the city's shortlist keeps its own order; the rest follow the owner's display order.
+    import diet_labels
+    return _shortlist_first(_entry(city)["diets"], diet_labels.ordered(DIETS))
 
 
 def suggested_languages(city: str | None) -> list[str]:

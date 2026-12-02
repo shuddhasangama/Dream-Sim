@@ -33,7 +33,10 @@ PLAIN = {'verified': 'Passed', 'outcome_unknown': 'Result not received', 'needs_
          'queued': 'Waiting to run', 'processing': 'Running now', 'pending': 'Partner still working',
          'result_available': 'Search done, result lookup next', 'unavailable': 'Could not run',
          'reviewed_satisfied': 'Reviewed: satisfied', 'reviewed_not_satisfied': 'Reviewed: not satisfied',
-         'waived': 'Waived by the owner', 'not_started': 'Not started', 'partially_verified': 'Partly matched'}
+         'waived': 'Waived by the owner', 'not_started': 'Not started', 'partially_verified': 'Partly matched',
+         'overdue': 'Result not ready after 30 min'}
+# next-fixes item 1: a court/FIR result Signzy still calls "processing" after the worker's 30-minute automatic window.
+OVERDUE = {'court': 'Court result not ready after 30 min', 'fir': 'FIR result not ready after 30 min'}
 
 
 def _reason(reason, action):
@@ -75,6 +78,9 @@ def never_sent(conn, row, protection):
 
 
 def recheck_options(conn, row, protection):
+    import bgv_app
+    if row['operation'] in RESULT_OPS and bgv_app.result_overdue(row):
+        return 'poll_again'                     # next-fixes item 1: ask Signzy for the SAME result again, no new search
     if row['operation'] not in RESULT_OPS or row['state'] != 'outcome_unknown':
         return None
     evidence = _evidence(row, protection)
@@ -94,10 +100,14 @@ def recheck_result(conn, uid, request_id, reason):
         row = db.fetch_one(conn, 'BgvRequest', id=request_id, user_id=uid)
         if not row or row['operation'] not in RESULT_OPS:
             raise ApiError('not_found', 'Result check not found for this member.', 404)
-        if row['state'] != 'outcome_unknown':
-            raise ApiError('state_conflict', 'This result is not waiting for a re-check any more. Refresh.', 409)
         how = recheck_options(conn, row, protection)
-        if how == 'reevaluate':
+        if row['state'] != 'outcome_unknown' and how != 'poll_again':
+            raise ApiError('state_conflict', 'This result is not waiting for a re-check any more. Refresh.', 409)
+        if how == 'poll_again':
+            state = 'queued'
+            changed = auth_sessions.sql(conn, 'UPDATE "BgvRequest" SET state=?,updated_at=?,poll_count=poll_count+1 WHERE id=? AND state=?',
+                                        (state, bgv_app.stamp(), row['id'], 'pending'))
+        elif how == 'reevaluate':
             from signzy.client import OPERATIONS
             from verification_progress import record_dates
             import bgv_result_policy
@@ -233,8 +243,15 @@ def member_checks(conn, uid):
         review_state = reviewed if reviewed in ('reviewed_satisfied', 'reviewed_not_satisfied') else None
         shown = review_state or state
         actions, nxt = [], None
+        overdue = bool(row) and not review_state and bgv_app.result_overdue(row)
+        if overdue:
+            shown = 'overdue'
         if req == 'off':
             nxt = 'Off in Verification rules: not run and never blocks'
+        elif overdue:
+            actions = ['recheck']
+            nxt = (OVERDUE[key] + '. Re-check result asks Signzy for it again: the paid search is not repeated'
+                   if protection else OVERDUE[key])
         elif row and state == 'outcome_unknown':
             how = recheck_options(conn, row, protection) if protection else 'manual'
             if how in ('reevaluate', 'first_lookup'):
@@ -303,6 +320,7 @@ CHECK_WORDS = {
     'employment_mismatch': ('Different employer found', 'action'), 'reviewed_not_satisfied': ('Not satisfied: member told', 'failed'),
     'queued': ('Working… (Signzy)', 'working'), 'processing': ('Working… (Signzy)', 'working'), 'pending': ('Working… (Signzy)', 'working'),
     'result_available': ('Working… (Signzy)', 'working'), 'unavailable': ('Could not run', 'failed'), 'not_started': ('Not started', 'idle'),
+    'overdue': ('Result not ready after 30 min', 'action'),
 }
 CHECK_LABELS = {'court': 'Court record', 'fir': 'FIR', 'employment': 'Employment', 'documents': 'DigiLocker details'}
 BLOCKERS = {'court': 'Court result not collected', 'fir': 'FIR result not collected',
@@ -412,7 +430,7 @@ def board(conn, now=None, can_act=False):
         stage, turn = _stage(conn, uid, user)
         detail = member_checks(conn, uid) if stage == 'Background checks' else {'checks': [], 'final_approval': {}}
         checks = detail['checks']
-        rows, waits, blockers = [], [], []
+        rows, waits, blockers, info = [], [], [], []
         for c in checks:
             if c.get('requirement') == 'off':
                 continue                                          # item 15: an Off check is not shown and never blocks
@@ -430,7 +448,9 @@ def board(conn, now=None, can_act=False):
                          'next_step': c['next_step'], 'required': c['required'], 'no_reset': NO_RESET[c['check']]})
             if tone in ('action', 'team'):
                 # item 15: an optional check that found a record is listed for the owner, but never blocks Verified.
-                blockers.append(BLOCKERS[c['check']] if c['required'] else 'Extra check: ' + BLOCKERS[c['check']] + ' (not blocking)')
+                # next-fixes item 3: listed as information only, never under "Blocked by".
+                said = OVERDUE[c['check']] if c['state'] == 'overdue' else BLOCKERS[c['check']]
+                (blockers if c['required'] else info).append(said if c['required'] else 'Extra check: ' + said + ' (not blocking)')
                 row = _latest(conn, uid, c['operation'])
                 if row and _epoch(row['updated_at']):
                     waits.append(_epoch(row['updated_at']))
@@ -443,9 +463,9 @@ def board(conn, now=None, can_act=False):
         if final.get('can_approve'):
             blockers.append('Final approval waiting')             # item 15: every check passed; the owner approves
         card = {'user_id': uid, 'phone': _masked_phone(conn, uid), 'city': stats.get('city') or None, 'stage': stage,
-                'checks': rows, 'blockers': blockers, 'resets': resets,
+                'checks': rows, 'blockers': blockers, 'info': info, 'resets': resets,
                 'final_approval': {'waiting': bool(final.get('can_approve')), 'can_approve': bool(final.get('can_approve')) and can_act}}
-        if blockers:
+        if blockers or info:
             since = min(waits) if waits else None
             card.update(waiting_since=since, waiting=waited(now - since) if since else None)
             needs.append(card); counts['waiting_for_team'] += 1

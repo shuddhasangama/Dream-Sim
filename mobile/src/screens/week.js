@@ -1,6 +1,7 @@
-import {dateTime, formatWeek} from '../dates.js';  // bgv-results: one date format everywhere (en-IN, IST)
+import {dateTime, formatWeek, weekMoment} from '../dates.js';  // bgv-results: one date format everywhere (en-IN, IST)
 import { avatarMarkup } from '../ui/avatar.js';
 import { heightLabel } from '../heightUnits.js';
+import { optionLabel } from '../choiceLabels.js';   // next-fixes item 8: diet Everything reads Non-vegetarian
 import {render as matchChecks} from '../matchChecks.js';
 import { pairContext } from './pairContext.js';
 // Week & Match (§2.2) and Lock-in (§2.3) — presentation redesigned per
@@ -90,13 +91,16 @@ function lockedIn(ctx) {
 // functions: render() reads them, bind() only refreshes the countdown TEXT in place.
 export const STAGES = {
   before_week_start: 'Matches arrive Monday', match_1_open: 'Matches revealing', match_2_open: 'Matches revealing',
-  match_3_open: 'Matches revealing', calendar_open: 'Pick your times', calendar_closed: 'Date is being set',
+  // next-fixes item 9: calendar_open is 'Pick your times' only for a locked-in pair (stageLabel below); any
+  // other member in that phase has nothing to pick and is waiting for next week's matches.
+  match_3_open: 'Matches revealing', calendar_open: 'Waiting for next week', calendar_closed: 'Date is being set',
   dates_live: 'Date weekend', feedback_open: 'Reflect',
 };
 export function stageLabel(data) {
   if (!data) return '';
   if (data.mode === 'post_dating') return 'Together';
   if (data.date_plan && ['calendar_open', 'calendar_closed', 'dates_live'].includes(data.phase)) return 'Date is set';
+  if (data.waiting && data.mode === 'dating' && data.phase !== 'before_week_start') return 'Waiting for next week';   // next-fixes item 9
   if (data.mode === 'locked_in' && !data.date_plan && ['calendar_open', 'match_3_open', 'match_2_open', 'match_1_open'].includes(data.phase)) return 'Pick your times';
   return STAGES[data.phase] || 'This week';
 }
@@ -116,9 +120,37 @@ export function countdownText(clock, nowMs = Date.now()) {
   if (now == null) return '';
   let target = CHECKPOINTS.map(([d, h, label]) => ({at: DAY_ORDER.indexOf(d) * 1440 + h * 60, label})).find((c) => c.at > now);
   if (!target) target = {at: 7 * 1440 + 12 * 60, label: 'Next Match 1'};          // Monday noon, next week
-  const left = target.at - now, days = Math.floor(left / 1440), hours = Math.floor((left % 1440) / 60), mins = left % 60;
-  const span = days ? `${days} d${hours ? ` ${hours} h` : ''}` : hours ? `${hours} h${mins ? ` ${mins} m` : ''}` : `${Math.max(mins, 1)} m`;
-  return `${target.label} in ${span}`;
+  return `${target.label} in ${spanText(target.at - now)}`;
+}
+// next-fixes item 9: a member with no match this week counts down to the next Match 1 (Monday 12:00).
+const spanText = (left) => { const days = Math.floor(left / 1440), hours = Math.floor((left % 1440) / 60), mins = left % 60;
+  return days ? `${days} d${hours ? ` ${hours} h` : ''}` : hours ? `${hours} h${mins ? ` ${mins} m` : ''}` : `${Math.max(mins, 1)} m`; };
+export function waitingCountdown(clock, nowMs = Date.now()) {
+  const now = weekMinute(clock, nowMs);
+  if (now == null) return '';
+  const target = now < 12 * 60 ? 12 * 60 : 7 * 1440 + 12 * 60;
+  return `${spanText(target - now)} to go`;   // the arrival line beside it already says "Your matches arrive …"
+}
+export const countdownFor = (data, nowMs = Date.now()) => (data?.waiting ? waitingCountdown(data.clock, nowMs) : countdownText(data?.clock, nowMs));
+// The exact next arrival from the server (week/day/hour), in IST words: "Mon 7 Dec, 12:00".
+export const arrivalText = (waiting) => (waiting?.next ? weekMoment(waiting.next.week, waiting.next.day, waiting.next.hour) : '');
+// next-fixes item 9 (c): plain words for the moments members misread, each with a one-line description.
+// The web grid keeps its short cell labels (week_map.MOMENTS); only the app's event list reads these.
+export function plainMoment(m, day) {
+  const close = (h) => `${String(h).padStart(2, '0')}:00`;
+  switch (m?.key) {
+    case 'rc_ends': return {label: 'Weekly matching closes', hint: "Last week's matching and Reality Check close before new matches arrive."};
+    case 'match_1': return {label: 'Match 1 revealed', hint: 'Your first match of the week. Open it to decide.'};
+    case 'match_1_closes': return {label: `Decide on match 1 by ${day} ${close(m.hour + 1)}`, hint: 'After this, Match 1 closes and Match 2 is revealed.', time: close(m.hour + 1)};
+    case 'slots': return {label: 'Choose your date times', hint: 'The calendar opens. Offer the weekend times that suit you.'};
+    case 'calendar_closes': return {label: 'Your date time is announced', hint: 'The calendar closes and your shared time is published to you both.'};
+    default: return null;
+  }
+}
+// next-fixes item 9 (e): what the day-strip icons mean, drawn with the same icons (DAY_ICON below).
+export function dayLegend() {
+  const items = [['heart', 'Matches'], ['calendar', 'Calendar'], ['together', 'Date'], ['star', 'Debrief']];
+  return `<ul class="wk-legend" aria-label="What the day icons mean">${items.map(([icon, words]) => `<li><i class="icon-slot" data-icon="${icon}" aria-hidden="true"></i> ${words}</li>`).join('')}</ul>`;
 }
 // Days are "past", "today" or "ahead" by the server's own is_today flag (never the device clock).
 export function dayStates(grid) {
@@ -167,7 +199,14 @@ function dating(ctx) {
       <section class="p-card wk-calm wk-waiting"><i class="icon-slot wk-calm-icon" data-icon="calendar" aria-hidden="true"></i><p>Your matches for this week appear here as the week opens.</p><p class="hint">${ctx.safe(countdownText(data.clock))}</p></section>`;
   }
   const noMatch = data.prepared && !(data.matches || []).length;
-  return weekHeader(ctx) + (noMatch ? `<section class="p-card wk-calm wk-empty"><i class="icon-slot wk-calm-icon" data-icon="reach" aria-hidden="true"></i><h2>No match this week</h2><p>${ctx.safe(data.empty_message || 'Nobody fit both your REACH and theirs this week.')}</p><p class="hint">What happens next: REACH refreshes on Sunday night and new matches arrive Monday at 12:00.</p><button type="button" class="secondary" data-week-nav="reach">Review REACH filters</button></section>` : '');
+  return weekHeader(ctx) + (noMatch ? `<section class="p-card wk-calm wk-empty"><i class="icon-slot wk-calm-icon" data-icon="reach" aria-hidden="true"></i><h2>No match this week</h2>${emptyBody(ctx)}</section>` : '');
+}
+
+// next-fixes item 9 (b): the server's own reason (week_waiting.py); the REACH button only when filters are the reason.
+function emptyBody(ctx) {
+  const {data, safe} = ctx, w = data.waiting, when = arrivalText(w);
+  if (!w) return `<p>${safe(data.empty_message || 'Nobody fit both your REACH and theirs this week.')}</p><p class="hint">What happens next: REACH refreshes on Sunday night and new matches arrive Monday at 12:00.</p><button type="button" class="secondary" data-week-nav="reach">Review REACH filters</button>`;
+  return `<p data-waiting-reason="${safe(w.code)}">${safe(w.message)}</p>${when ? `<p class="hint">What happens next: your matches arrive ${safe(when)}.</p>` : ''}${w.review_reach ? '<button type="button" class="secondary" data-week-nav="reach">Review REACH filters</button>' : ''}`;
 }
 
 // ── day math ─────────────────────────────────────────────────────────────
@@ -276,6 +315,13 @@ let videoOpen = false;
 let countdownTimer = null;
 let slideDir = null;
 
+// next-fixes item 9 (d): a waiting member's next step names the exact day and time (IST).
+export function nextStepText(ctx) {
+  const w = ctx.data?.waiting, when = arrivalText(w);
+  if (w && when) return w.review_reach ? `Your matches arrive ${when}. Reviewing your REACH filters before then can widen who fits.` : `Your matches arrive ${when}. Nothing for you to do until then.`;
+  return ctx.journey?.next_action?.body || 'Open a match and choose Interested or Pass.';
+}
+
 function weekHeader(ctx) {
   const { data, safe, journey, simulatedClockBuild, navigateTo } = ctx;
   const schedule = data.schedule;
@@ -321,7 +367,7 @@ function weekHeader(ctx) {
   const states = dayStates(grid);
   const stage = stageLabel(data);
 
-  return `<section class="card"><h2>Next step</h2><p>${safe(journey?.next_action?.body || 'Open a match and choose Interested or Pass.')}</p><details><summary>How decisions are made</summary><ul><li><strong>Suggestions:</strong> REACH and Vision must work both ways.</li><li><strong>Your choice:</strong> Interested or Pass; nothing is chosen for you.</li><li><strong>Both interested:</strong> you become a pair.</li><li><strong>Your date:</strong> choose a shared time and both sign.</li></ul>${data.fixed_test_pair?'<p><strong>Test mode:</strong> you have an assigned partner.</p>':''}</details></section>${simClock}${rehearsalCopy}
+  return `<section class="card"><h2>Next step</h2><p>${safe(nextStepText(ctx))}</p><details><summary>How decisions are made</summary><ul><li><strong>Suggestions:</strong> REACH and Vision must work both ways.</li><li><strong>Your choice:</strong> Interested or Pass; nothing is chosen for you.</li><li><strong>Both interested:</strong> you become a pair.</li><li><strong>Your date:</strong> choose a shared time and both sign.</li></ul>${data.fixed_test_pair?'<p><strong>Test mode:</strong> you have an assigned partner.</p>':''}</details></section>${simClock}${rehearsalCopy}
     <div class="p-week-header wk-head">
       <span class="p-week-title">This week</span>
       <span class="wk-range">${safe(rangeOnly(data.clock?.week, data.clock?.week))}</span>
@@ -329,8 +375,9 @@ function weekHeader(ctx) {
     </div>
     <div class="wk-stage-row">
       <span class="wk-stage" role="status" aria-live="polite">${safe(stage)}</span>
-      <span class="wk-countdown" data-countdown aria-hidden="false">${safe(countdownText(data.clock))}</span>
+      <span class="wk-countdown" data-countdown aria-hidden="false">${safe(countdownFor(data))}</span>
     </div>
+    ${data.waiting && arrivalText(data.waiting) ? `<p class="wk-arrive">Your matches arrive <strong>${safe(arrivalText(data.waiting))}</strong></p>` : ''}
     <div class="wk-progress" aria-hidden="true"><span class="wk-progress-fill wk-p-${Math.max(0, states.indexOf('today') + 1)}"></span></div>
 
     <div class="p-day-strip">${grid.days.map((d, i) => {
@@ -344,6 +391,7 @@ function weekHeader(ctx) {
         <span class="p-day-dots">${dots.map((m) => `<span class="p-day-dot tone-${safe(CATEGORY_COLOR[m.tone] ? m.tone : 'muted')}"></span>`).join('')}</span>
       </button>`;
     }).join('')}</div>
+    ${dayLegend()}
 
     <div class="p-day-label-row">
       <span class="p-day-label">${safe(DAY_FULL_NAMES[selected.day] || selected.day)}${selected.is_today ? ' · today' : ''}</span>
@@ -385,11 +433,12 @@ function eventCard(m, day, matchBySlot, ctx) {
     && (navHere.surface !== 'calendar' || confirmDateAvailable(ctx));
   const hasDetail = !!(m.means || (match && match.status !== 'not_yet_revealed') || navEligible);
 
+  const plain = plainMoment(m, day);
   const row = `<div class="p-event-row">
       <span class="p-event-dot tone-${safe(CATEGORY_COLOR[m.tone] ? m.tone : 'muted')}"></span>
-      <span class="p-event-title">${safe(m.full_label || m.label)}</span>
+      <span class="p-event-text"><span class="p-event-title">${safe(plain?.label || m.full_label || m.label)}</span>${plain?.hint ? `<span class="p-event-hint">${safe(plain.hint)}</span>` : ''}</span>
       ${ctx.data.activity_status?.[m.key] ? `<span class="activity-complete"><i class="icon-slot" data-icon="check" aria-hidden="true"></i> ${safe(ctx.data.activity_status[m.key])}</span>` : ''}
-      <span class="p-event-time">${safe(m.time || String(m.hour).padStart(2, '0')+':00')}</span>
+      <span class="p-event-time">${safe(plain?.time || m.time || String(m.hour).padStart(2, '0')+':00')}</span>
     </div>`;
   const detail = open ? `<div class="p-event-detail">
       ${m.means ? `<p class="hint wk-means">${safe(m.means)}</p>` : ''}
@@ -417,7 +466,7 @@ function matchSlot(m, safe, rehearsal = false, myActivities = {}) {
     <details><summary>Vision</summary>${c.avatar&&c.photo?`${m.viewer_avatar?.photo?`<img class="avatar-mini" src="${safe(m.viewer_avatar.photo)}" alt="Your avatar">`: ''}<img class="avatar-mini" src="${safe(c.photo)}" alt="Match avatar"><p class="hint">AI avatar · Verification pending</p>`:''}<p>${safe(c.vision_template||'Individual Vision')}</p>
     <div class="chips">${(c.visions || []).map(v=>`<span>${safe(v.key)} · ${safe(Array.isArray(v.stance)?v.stance.join(', '):v.stance||'')}</span>`).join('')}</div>
     <p>Future children: ${safe(({want:'Want children',no:'Do not want additional children',open:'Open to children',undecided:'Undecided'})[c.kids_intent]||'Undecided')}</p></details>
-    <details><summary>Stats</summary>${c.avatar&&c.photo?`${m.viewer_avatar?.photo?`<img class="avatar-mini" src="${safe(m.viewer_avatar.photo)}" alt="Your avatar">`: ''}<img class="avatar-mini" src="${safe(c.photo)}" alt="Match avatar"><p class="hint">AI avatar · Verification pending</p>`:''}<div class="stat-grid">${Object.entries(c.stats || {}).filter(([k,v])=>v!=null && !['health_shared','health_openness'].includes(k)).map(([k,v])=>`<div>${k==='height_cm'?'Height':safe(k.replaceAll('_',' '))}: ${safe(k==='height_cm'?heightLabel(v):v)} <small>${c.verified_fields?.includes(k)?'<i class="icon-slot" data-icon="check" aria-hidden="true"></i> Verified':'Self-declared'}</small></div>`).join('')}</div>
+    <details><summary>Stats</summary>${c.avatar&&c.photo?`${m.viewer_avatar?.photo?`<img class="avatar-mini" src="${safe(m.viewer_avatar.photo)}" alt="Your avatar">`: ''}<img class="avatar-mini" src="${safe(c.photo)}" alt="Match avatar"><p class="hint">AI avatar · Verification pending</p>`:''}<div class="stat-grid">${Object.entries(c.stats || {}).filter(([k,v])=>v!=null && !['health_shared','health_openness'].includes(k)).map(([k,v])=>`<div>${k==='height_cm'?'Height':safe(k.replaceAll('_',' '))}: ${safe(k==='height_cm'?heightLabel(v):optionLabel(k,v))} <small>${c.verified_fields?.includes(k)?'<i class="icon-slot" data-icon="check" aria-hidden="true"></i> Verified':'Self-declared'}</small></div>`).join('')}</div>
     <p>Ethnicity: ${safe((c.ethnicity||[]).join(', ')||'Not shared')} · self-declared</p>
     </details><details><summary>Bio</summary>${c.health?.consent ? `<h3>Shared health &amp; accessibility</h3><p>${safe((c.health.categories||[]).map(k=>c.health_labels?.[k]||k).join(', '))}</p><p>${safe(c.health.note||'')}</p><p class="hint">Self-declared; not medically verified.</p>` : '<p class="hint">Health/accessibility not shared. This does not indicate absence of a condition.</p>'}</details>
     <details><summary>Chemistry</summary>${c.avatar&&c.photo?`${m.viewer_avatar?.photo?`<img class="avatar-mini" src="${safe(m.viewer_avatar.photo)}" alt="Your avatar">`: ''}<img class="avatar-mini" src="${safe(c.photo)}" alt="Match avatar"><p class="hint">AI avatar · Verification pending</p>`:''}<p>Shared interests: ${safe(Object.entries(c.activities||{}).filter(([k,v])=>['good','improve'].includes(v)&&['good','improve'].includes(myActivities[k])).map(([k])=>k).join(', ')||'None recorded yet')}</p>${Object.entries(c.activities||{}).filter(([,v])=>v!=='no').map(([k,v])=>`<p>${safe(k)} · ${safe(({good:'Enjoys / skilled',improve:'Developing',maybe:'Open to trying'})[v]||v)}</p>`).join('')||'<p>Interests not shared yet.</p>'}
@@ -487,7 +536,7 @@ export function bind(root, ctx) {
   if (countdown && clock && !SIMULATED.has(clock.mode)) {
     countdownTimer = setInterval(() => {
       if (!countdown.isConnected) { clearInterval(countdownTimer); countdownTimer = null; return; }
-      const text = countdownText(clock);
+      const text = countdownFor(ctx.data);
       if (countdown.textContent !== text) countdown.textContent = text;
     }, 60000);
   }
