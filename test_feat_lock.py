@@ -28,7 +28,8 @@ class AdminLockTests(unittest.TestCase):
         member_session = sessions.issue(self.conn, 'u1')
         self.assertEqual(self.f.login().status_code, 200)
         self.assertEqual(self.lock({'user_id': 'u1', 'reason': REASON}, headers=ORIGIN).status_code, 403)   # no CSRF
-        for bad in ({'user_id': 'u1'}, {'user_id': 'u1', 'reason': 'short'}, {'user_id': 'u1', 'reason': REASON, 'x': 1}):
+        # quick-fixes bug 3 (owner, 2 Dec; deliberately changed, same intent): a reason is optional with no minimum; only more than 1,000 characters is refused.
+        for bad in ({'user_id': 'u1', 'reason': 'x' * 1001}, {'user_id': 'u1', 'reason': 7}, {'user_id': 'u1', 'reason': REASON, 'x': 1}):
             self.assertEqual(self.lock(bad).status_code, 400, bad)
         self.assertEqual(self.lock({'user_id': 'nobody', 'reason': REASON}).status_code, 404)
         self.assertEqual(self.lock({'user_id': 'seed_without_account', 'reason': REASON}).status_code, 404)

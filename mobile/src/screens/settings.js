@@ -74,6 +74,14 @@ export function pushLine(s, safe) {
   return `<p class="hint" id="settings-push-state" role="status">${safe(state.text)}</p>${action}`;
 }
 
+// quick-fixes item 14 (owner, 2 Dec): "Lock DhaShu", shown only while App lock is on. Immediately is the default
+// (also for members who turned the lock on before this choice existed).
+export const LOCK_AFTER_OPTIONS = [['immediately', 'Immediately', 'Whenever you leave DhaShu or lock your phone'], ['1m', 'After 1 minute', 'Away for more than a minute'], ['5m', 'After 5 minutes', 'Away for more than 5 minutes']];
+export function lockAfterChoice(s, safe) {
+  const current = s.lockAfter || 'immediately';
+  return `<fieldset class="settings-lock-after" role="radiogroup" aria-labelledby="settings-lock-after-title"><legend id="settings-lock-after-title">Lock DhaShu</legend>${LOCK_AFTER_OPTIONS.map(([value, label, hint]) =>
+    `<label class="settings-choice"><input type="radio" name="settings-lock-after" value="${value}" ${value === current ? 'checked' : ''}><span><strong>${safe(label)}</strong><small>${safe(hint)}</small></span></label>`).join('')}</fieldset>`;
+}
 export function render(ctx) {
   const {data, safe, settings: s = {}} = ctx;
   if (!data) return '<section class="card">Loading settings…</section>';
@@ -90,7 +98,7 @@ export function render(ctx) {
       ${row('settings-payments', 'Payments and receipts', 'History, receipts and your Guru subscription')}
       <a class="settings-row" href="#" id="settings-refund-policy"><span>Refund &amp; cancellation policy</span><span aria-hidden="true" class="settings-chevron"><i class="icon-slot" data-icon="chevron" aria-hidden="true"></i></span></a>`)}
     ${group('Security', 'set-security', `
-      ${s.lockAvailable ? `<label class="settings-switch"><span><strong>App lock</strong><small>Fingerprint, face or device PIN when you open DhaShu</small></span><input type="checkbox" id="settings-app-lock" role="switch" ${s.lockEnabled ? 'checked' : ''}></label>`
+      ${s.lockAvailable ? `<label class="settings-switch"><span><strong>App lock</strong><small>Fingerprint, face or device PIN when you open DhaShu</small></span><input type="checkbox" id="settings-app-lock" role="switch" ${s.lockEnabled ? 'checked' : ''}></label>${s.lockEnabled ? lockAfterChoice(s, safe) : ''}`
         : '<p class="hint">App lock needs fingerprint, face or a device PIN set up on this phone.</p>'}
       ${securityNotices(data.notices, safe)}
       <p class="hint">Signed in on another phone you no longer use? Sign out of all devices above.</p>`)}
@@ -131,6 +139,7 @@ export function bind(root, ctx) {
   root.querySelector('#settings-signout')?.addEventListener('click', () => s.signOut?.());
   root.querySelector('#settings-signout-all')?.addEventListener('click', () => s.signOutAll?.());
   root.querySelector('#settings-app-lock')?.addEventListener('change', (e) => s.setLock?.(e.target.checked));
+  root.querySelectorAll('input[name="settings-lock-after"]').forEach((input) => input.addEventListener('change', () => { if (input.checked) s.setLockAfter?.(input.value); }));
   root.querySelector('#settings-report')?.addEventListener('click', () => ctx.navigateTo('report'));
   root.querySelector('#settings-payments')?.addEventListener('click', () => ctx.navigateTo('payments'));
   root.querySelector('#settings-refund-policy')?.addEventListener('click', (e) => { e.preventDefault(); ctx.payments?.openPolicy?.(); });

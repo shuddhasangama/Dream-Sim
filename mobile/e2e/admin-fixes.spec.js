@@ -141,13 +141,14 @@ for (const width of [1280, 1024, 768]) {
       const confirm = card.locator('.refund-confirm');
       await expect(confirm).toContainText('Refund ₹1,999 in full to member su_907ff5744d19?');
       await expect(refund).toBeDisabled();
-      for (const part of [confirm, confirm.locator('input[name="refund_reason"]'), confirm.getByRole('button', {name: 'Confirm refund'}), confirm.getByRole('button', {name: 'Cancel'})]) await inside(part);
+      for (const part of [confirm, confirm.getByRole('textbox'), confirm.getByRole('button', {name: 'Confirm refund'}), confirm.getByRole('button', {name: 'Cancel'})]) await inside(part);
       await noSideScroll(page);
       await page.screenshot({path: info.outputPath(`refund-confirm-${width}.png`), clip: await card.boundingBox()});
-      await confirm.getByRole('button', {name: 'Confirm refund'}).click();             // no reason: refused, nothing sent
-      await expect(page.locator('#report-error')).toContainText('at least 5 characters');
+      // quick-fixes bug 3 (owner, 2 Dec; deliberately changed, same intent): the reason is optional and prefilled with a
+      // default, so an empty reason is no longer refused; the owner's own reason is still sent as typed.
+      await expect(confirm.getByRole('textbox')).toHaveValue('Refund requested');
       expect(state.refunds).toEqual([]);
-      await confirm.locator('input[name="refund_reason"]').fill('Charged twice by mistake');
+      await confirm.getByRole('textbox').fill('Charged twice by mistake');
       await confirm.getByRole('button', {name: 'Confirm refund'}).click();
       await expect.poll(() => state.refunds).toEqual([{purchase_id: 'p1', reason: 'Charged twice by mistake'}]);
       // A paid payment that cannot be refunded here says why, with the button off.

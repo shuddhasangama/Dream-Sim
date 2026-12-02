@@ -1,6 +1,7 @@
 // payments-verify Part A: the app side of every paid step. The server owns the price, the
 // order and the result; this module only asks, opens the hosted checkout in the in-app
 // browser, and reads back the server-confirmed state. Nothing here unlocks anything.
+import {expectExternal} from './appLock.js';   // quick-fixes item 14: hand-offs that must not re-lock
 import {dateTime} from './dates.js';  // bgv-results: one date format everywhere (en-IN, IST)
 import {Browser} from '@capacitor/browser';
 
@@ -61,6 +62,7 @@ export async function start({session, product, reference, key, apiOrigin, browse
   if (reference) body.reference = reference;
   const result = await session.post('/api/v1/payments/orders', body);
   if (result?.state === 'checkout' && result.checkout_path) {
+    expectExternal('razorpay');
     await browser.open({url: checkoutUrl(apiOrigin, result.checkout_path), presentationStyle: 'popover', toolbarColor: '#FCFBF9'});
   }
   return result;

@@ -3,6 +3,7 @@
 // confirmation (password, or a code sent to the member's own phone) and shows state.
 import {longDate} from './dates.js';  // bgv-results: one date format everywhere (en-IN, IST)
 import { supportLine } from './config.js';
+import * as otpInput from './ui/otpInput.js';   // quick-fixes item 12: real code cells
 export function dueDate(epochSeconds) {
   return longDate(epochSeconds);
 }
@@ -16,9 +17,9 @@ export function renderConfirm(state, safe) {
        without your personal details. To recognise a returning member we keep only a one-way scrambled copy of your phone
        number (or email) and whether you left in good standing, for 2 years, then delete it.</p>
     <p>You can cancel by signing in within ${safe(days)} days.</p>
-    ${state?._error ? `<p role="alert" class="warn">${safe(state._error)}</p>` : ''}
+    ${state?._error ? `<p role="alert" class="warn" id="delete-error">${safe(state._error)}</p>` : ''}
     ${state?.challenge_id
-      ? `<form id="delete-code-form" data-autofocus><label>Code sent to your phone<input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" required></label>
+      ? `<form id="delete-code-form" data-autofocus><label for="delete-code">Code sent to your phone</label>${otpInput.render({id: 'delete-code', describedBy: state?._error ? 'delete-error' : '', error: !!state?._error, enterkeyhint: 'done'})}
          <button class="secondary" type="submit">Delete my account</button></form>`
       : `<form id="delete-password-form" data-autofocus><label>Your password<input name="password" type="password" autocomplete="current-password" maxlength="128" required></label>
          <button class="secondary" type="submit">Delete my account</button></form>

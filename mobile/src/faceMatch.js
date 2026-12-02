@@ -1,3 +1,4 @@
+import {expectExternal} from './appLock.js';   // quick-fixes item 14: hand-offs that must not re-lock
 import {dateTime} from './dates.js';  // bgv-results: one date format everywhere (en-IN, IST)
 import {Browser} from '@capacitor/browser';
 let returnListener=null;
@@ -59,6 +60,7 @@ export function bind(root,{session,run},data,refresh,browser=Browser,pause){
     const listener=returnListener;returnListener=null;listener?.remove();
     run(()=>complete(face.session_id));
    });
+   expectExternal('facecheck');
    await browser.open({url:url.href});
   };
   root.querySelector('#face-retry')?.addEventListener('click',()=>{

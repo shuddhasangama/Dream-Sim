@@ -19,6 +19,14 @@ def register(api, get_db):
     @api.get('/verification')
     def verification_read():
         return response(actor())
+    # quick-fixes bugs 5 + 6: the member's own step states from ONE source (bgv_repair.member_status, the same
+    # check states the admin sees) plus the final status. States and flags only: no admin actions, no evidence.
+    @api.get('/verification/status')
+    def verification_status():
+        import bgv_repair
+        result=jsonify(bgv_repair.member_status(get_db(),actor()))
+        result.headers['Cache-Control']='no-store'
+        return result
     @api.get('/verification/plan')
     def verification_plan():
         uid=actor()

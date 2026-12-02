@@ -36,10 +36,10 @@ def _now(at=None):
     return int(at if at is not None else time.time())
 
 
-def _reason(reason):
-    if not isinstance(reason, str) or not 10 <= len(reason.strip()) <= 300:
-        raise ApiError('validation_error', 'Give a reason of 10 to 300 characters.')
-    return reason.strip()
+def _reason(reason, action):
+    # quick-fixes bug 3 (owner, 2 Dec): optional reason, default stored when empty, at most 1,000 characters.
+    import admin_reason
+    return admin_reason.clean(reason, action)
 
 
 def _missing_table(error):
@@ -131,7 +131,7 @@ def set_mode(conn, mode, reason, actor, at=None):
     """Owner only (the route checks the role; audited there). Never cancels or refunds a subscription."""
     if mode not in MODES:
         raise ApiError('validation_error', 'Choose Paid or Free for everyone.')
-    reason = _reason(reason)
+    reason = _reason(reason, 'guru_mode')
     at = _now(at)
     current = access_mode(conn)
     if mode == current:
@@ -182,7 +182,7 @@ def active_grant(conn, uid, at=None):
 
 
 def grant(conn, uid, actor, reason, days=DEFAULT_DAYS, until_removed=False, is_owner=False, at=None):
-    reason = _reason(reason)
+    reason = _reason(reason, 'guru_grant')
     at = _now(at)
     if until_removed:
         if not is_owner:
@@ -206,7 +206,7 @@ def grant(conn, uid, actor, reason, days=DEFAULT_DAYS, until_removed=False, is_o
 
 
 def revoke(conn, uid, actor, reason, at=None):
-    reason = _reason(reason)
+    reason = _reason(reason, 'guru_revoke')
     at = _now(at)
     with auth_sessions.transaction(conn):
         db.lock_user_rows(conn, uid)

@@ -87,20 +87,24 @@ class RouteTests(Base):
     def test_live_pause_and_unpause_need_a_reason(self):
         self.login()
         self.post('BLR', NOT_READY)
-        for reason in (None, 'too short', 'x' * 301):
+        # quick-fixes bug 3 (owner, 2 Dec; deliberately changed, same intent): a reason is optional with no minimum; only more than 1,000 characters is refused.
+        for reason in ('x' * 1001,):
             r = self.post('BLR', ALL_ON, reason)
             self.assertEqual(r.status_code, 400, reason)
-            self.assertEqual(r.get_json().get('code'), 'reason_required')
+            self.assertEqual(r.get_json().get('code'), 'validation_error')
+            self.assertIn('1,000 characters', r.get_json()['error'])
         self.assertFalse(discovery.market(self.conn, 'Bangalore')['ready'])        # nothing changed
         self.assertEqual(self.post('BLR', ALL_ON, 'Bangalore launch approved.').status_code, 200)
         self.assertTrue(discovery.market(self.conn, 'Bangalore')['ready'])
         paused = {**ALL_ON, 'paused': True}
-        self.assertEqual(self.post('BLR', paused).status_code, 400)
-        self.assertEqual(self.post('BLR', paused, 'Emergency stop for a venue issue.').status_code, 200)
-        self.assertEqual(self.post('BLR', ALL_ON).status_code, 400)                # un-pause needs a reason too
+        # quick-fixes bug 3: pausing with no reason is accepted and records the default reason; un-pausing with an
+        # over-long reason is refused (nothing changes); every impactful change still carries a reason in history.
+        self.assertEqual(self.post('BLR', paused).status_code, 200)
+        self.assertEqual(self.post('BLR', ALL_ON, 'x' * 1001).status_code, 400)
+        self.assertTrue(discovery.market(self.conn, 'Bangalore')['paused'])        # still paused
         self.assertEqual(self.post('BLR', ALL_ON, 'Venue issue resolved today.').status_code, 200)
         history = self.report()['history']
-        self.assertEqual([h['reason'] for h in history[:3]], ['Venue issue resolved today.', 'Emergency stop for a venue issue.', 'Bangalore launch approved.'])
+        self.assertEqual([h['reason'] for h in history[:3]], ['Venue issue resolved today.', 'City readiness changed by the owner', 'Bangalore launch approved.'])
         self.assertEqual((history[0]['status_before'], history[0]['status_after']), ('paused', 'live'))
         self.assertEqual(history[1]['changes'], [{'switch': 'paused', 'before': False, 'after': True}])
 

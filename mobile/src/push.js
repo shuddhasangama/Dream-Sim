@@ -12,6 +12,7 @@
 // - Tap: the notification's data.link (a dhashu:// deep link) opens the right screen.
 // - Foreground: shown as our in-app toast, never a system banner.
 // The plugin is passed in (load), so the web preview and tests never need the native plugin.
+import {expectExternal} from './appLock.js';   // quick-fixes item 14: hand-offs that must not re-lock
 import {EXPLAIN, DENIED} from './ui/permissions.js';
 
 const ASKED = 'dhashu.push.asked';
@@ -61,6 +62,7 @@ async function run({env = {}, load = null, session, ask, toast = () => {}, openL
     if (box.getItem(ASKED)) return {enabled: false, reason: box.getItem(ASKED) === 'denied' ? 'denied' : 'not_asked'};
     box.setItem(ASKED, '1');                                   // asked once: a "Not now" is respected
     if (!(await ask?.(EXPLAIN.push))) return {enabled: false, reason: 'not_now'};
+    expectExternal('permission');
     try { state = (await PushNotifications.requestPermissions()).receive === 'granted' ? 'granted' : 'denied'; } catch { state = 'denied'; }
     if (state === 'denied') box.setItem(ASKED, 'denied');      // blocked: never nag again (Settings only)
     current.state = state;

@@ -1,4 +1,4 @@
-import {dayMonth} from '../dates.js';  // bgv-results: one date format everywhere (en-IN, IST)
+import {dayMonth, formatWeek} from '../dates.js';  // bgv-results: one date format everywhere (en-IN, IST)
 import { heightLabel } from '../heightUnits.js';
 import * as leaveGuard from '../leaveGuard.js';
 import { avatarMarkup, uploadPrompt } from '../ui/avatar.js';
@@ -206,7 +206,7 @@ export function render(ctx) {
 
   return `<section class="p-home-header">
       <div>
-        ${journey.clock ? `<div class="p-eyebrow">WEEK ${safe(journey.clock.week)} · ${safe(String(journey.clock.day || '').toUpperCase())}</div>` : ''}
+        ${journey.clock ? `<div class="p-eyebrow">${safe(formatWeek(journey.clock.week, {current: journey.clock.week}))} · ${safe(String(journey.clock.day || '').toUpperCase())}</div>` : ''}
         <h1 class="p-hi">Hi, ${firstName}</h1>
       </div>
       <button type="button" id="p-avatar" class="p-avatar" aria-label="Choose your avatar" ${busy ? 'disabled' : ''}>${avatarMarkup({photo: journey.own_avatar?.photo, name: user.display_name, size: 'sm', alt: 'Your avatar'}, safe)}</button>

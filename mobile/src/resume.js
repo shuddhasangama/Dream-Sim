@@ -9,8 +9,10 @@
 // current screen reloaded with fresh data.
 // Calls are serialized: rapid background/foreground flips run one check at a time.
 
-// cq-applock: with the optional app lock on, the member unlocks (biometrics / device PIN)
-// after more than 60 s away, behind the same cover, before anything private is shown.
+// cq-applock: with the optional app lock on, the member unlocks (biometrics / device PIN) on return
+// according to "Lock DhaShu" (quick-fixes item 14: Immediately by default, or after 1 / 5 minutes; an
+// expected hand-off DhaShu opened itself returns without locking), behind the same cover, before anything
+// private is shown.
 export function createResumeGuard({session, isSignedIn, setCovered, onResumed, onSignedOut, appLock = null, onLocked = () => {}}) {
   let chain = Promise.resolve();
   const lock = () => (typeof appLock === 'function' ? appLock() : appLock);   // may load later

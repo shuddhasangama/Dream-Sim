@@ -4,7 +4,7 @@
 // uses its globals: el, iel, icon, api, toast, fail, table, date, plain, openMember, F (AdminFormat), countUp.
 //  1. Summary chips (distinct members) that filter the lists below.
 //  2. "Needs your action": one card per member, oldest wait first, one row per check with a plain chip and
-//     only the buttons that apply (owner). Every action: confirm + reason (10-300), busy, toast, the card
+//     only the buttons that apply (owner). Every action: confirm + reason (optional, up to 1,000), busy, toast, the card
 //     updates in place and shows "Verified" when the member passed. Reset this step only where allowed.
 //  3. "Members in progress": compact rows (member's turn / working / waiting for our team / failed).
 //  4. Provider pauses and Recent application errors (last 7 days; Show older), each its own section.
@@ -38,26 +38,15 @@
     return d;
   }
 
-  function confirmBox(row, what, extra, send) {
-    row.querySelector('.bgv-confirm')?.remove();
+  // quick-fixes bug 3: the shared reason confirm (dashboard.js reasonConfirm): optional reason with a default,
+  // up to 1,000 characters, busy Confirm, and any error under the box instead of silently at the top of the page.
+  function confirmBox(row, what, extra, send, action) {
     const buttons = [...row.querySelectorAll('.vactions button')]; buttons.forEach((b) => { b.disabled = true; });
-    const form = el('div', undefined, 'refund-confirm bgv-confirm'); form.setAttribute('role', 'group'); form.setAttribute('aria-label', what);
-    const reason = el('textarea'); reason.rows = 2; reason.maxLength = 300; reason.className = 'bgv-reason';
-    reason.placeholder = 'Reason (10–300 characters, kept with the decision)'; reason.setAttribute('aria-label', 'Reason');
-    const count = el('span', '0 / 300', 'note'); reason.addEventListener('input', () => { count.textContent = `${reason.value.trim().length} / 300`; });
-    const ok = el('button', 'Confirm'); ok.type = 'button'; const cancel = el('button', 'Cancel', 'quiet'); cancel.type = 'button';
-    const close = () => { form.remove(); buttons.forEach((b) => { b.disabled = false; }); };
-    cancel.addEventListener('click', close);
-    ok.addEventListener('click', async () => {
-      const text = reason.value.trim();
-      if (text.length < 10 || text.length > 300) { fail(new Error('Give a reason of 10 to 300 characters.')); reason.focus(); return; }
-      if (extra && !extra.checked) { fail(new Error('Confirm you checked with the provider first.')); extra.focus(); return; }
-      ok.disabled = true; cancel.disabled = true; ok.setAttribute('aria-busy', 'true'); ok.textContent = 'Saving…';
-      try { await send(text); } catch (error) { ok.disabled = false; cancel.disabled = false; ok.removeAttribute('aria-busy'); ok.textContent = 'Confirm'; fail(error); }
-    });
-    form.append(el('p', what));
-    if (extra) { const l = el('label', undefined, 'toggle-line'); l.append(extra, el('span', 'I checked with Signzy that nothing completed and nothing was charged')); form.append(l); }
-    form.append(reason, count, ok, cancel); row.append(form); reason.focus();
+    let extraLine = null;
+    if (extra) { extraLine = el('label', undefined, 'toggle-line'); extraLine.append(extra, el('span', 'I checked with Signzy that nothing completed and nothing was charged')); }
+    reasonConfirm(row, {action, cls: 'bgv-confirm', question: what, confirmLabel: 'Confirm', extra: extraLine,
+      check: () => (extra && !extra.checked ? 'Tick the box to confirm you checked with the provider first.' : null),
+      onClose: () => buttons.forEach((b) => { b.disabled = false; }), run: send});
   }
 
   async function afterAction(cardEl, card, result, said) {
@@ -103,7 +92,7 @@
                 ? await api('/api/verification/recheck', {method: 'POST', body: JSON.stringify({user_id: card.user_id, request_id: c.request_id, reason})})
                 : await api('/api/verification/review', {method: 'POST', body: JSON.stringify({user_id: card.user_id, check: c.check, decision: a, reason})});
               await afterAction(box, card, r, a === 'recheck' ? (r.mode === 'reevaluate' ? 'Saved answer re-read' : 'Result lookup queued') : 'Decision saved');
-            }));
+            }, a));
           acts.append(b);
         }
         if (c.actions.includes('recheck')) acts.append(el('span', 'No new search, no extra charge.', 'note'));
@@ -124,7 +113,7 @@
         confirmBox(row, `Reset ${r.label} for this member. Nothing is sent to the provider; the member can start this step again.`, check, async (reason) => {
           await api('/api/verification/reset', {method: 'POST', body: JSON.stringify({user_id: card.user_id, step: r.step, reason, provider_checked: true})});
           await afterAction(box, card, null, 'Step reset');
-        }); });
+        }, 'reset'); });
       acts.append(b); row.append(acts); box.append(row);
     }
     return box;

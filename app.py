@@ -116,6 +116,10 @@ VISION_STANCE_OPTIONS = {
 app = Flask(__name__)
 import web_icons as _web_icons   # owner icon rule: DhaShu's own SVG icons in every web template
 app.jinja_env.globals['icon'] = _web_icons.icon
+# quick-fixes item 11: member pages show real dates ("This week · 30 Nov – 6 Dec"), admin keeps the number.
+import week_label as _week_label
+app.jinja_env.globals['week_label'] = lambda week: _week_label.week_label(week, get_clock().week)
+app.jinja_env.globals['admin_week'] = lambda week: _week_label.admin_label(week, get_clock().week)
 # c-scale-budget: registered first so it runs last (after the API envelope).
 import compression
 compression.register(app)
@@ -963,6 +967,39 @@ SLIDER_LEVERS = [
     {"key": "distance_km", "label": "Distance", "unit": "km", "min": 0, "max": 1600, "step": 10},
 ]
 _SLIDER_KEYS = {s["key"] for s in SLIDER_LEVERS}
+# quick-fixes item 16: the distance quick stops the app offers ("Widen to 50 km"), and the one rule for any
+# range a member saves or previews: numbers only, clamped to the slider's own track, snapped to its step.
+DISTANCE_STOPS = (10, 25, 50, 100, 200, 500, 1000, 1600)
+
+
+def _clean_range(lever: str, lo, hi) -> tuple[float, float]:
+    import math
+    spec = next(s for s in SLIDER_LEVERS if s["key"] == lever)
+    try:
+        lo, hi = float(lo), float(hi)
+    except (TypeError, ValueError):
+        raise ValueError("Use numbers for your range.") from None
+    if not (math.isfinite(lo) and math.isfinite(hi)):
+        raise ValueError("Use numbers for your range.")
+    lo, hi = min(lo, hi), max(lo, hi)
+    step = spec["step"]
+    # The distance quick stops (10, 25, 50, 100 ... km) are exact; everything else snaps to the step, half up (as the app).
+    def snap(v):
+        clamped = min(spec["max"], max(spec["min"], v))
+        if lever == "distance_km" and clamped in DISTANCE_STOPS:
+            return clamped
+        return min(spec["max"], max(spec["min"], spec["min"] + math.floor((v - spec["min"]) / step + 0.5) * step))
+    lo, hi = snap(lo), snap(hi)
+    return (int(lo) if float(lo).is_integer() else lo, int(hi) if float(hi).is_integer() else hi)
+
+
+def _widen_to(user: dict) -> int | None:
+    """The next distance quick stop above the member's own maximum: what "Widen to N km" applies."""
+    adj = (user.get("preferences") or {}).get("adjustable") or {}
+    rng = adj.get("distance_km")
+    if not rng or "distance_km" in ((user.get("preferences") or {}).get("ignored") or []):
+        return None
+    return next((stop for stop in DISTANCE_STOPS if stop > rng[1]), None)
 _PARTNER_GENDER = {"female": "male", "male": "female"}
 
 
@@ -1125,6 +1162,16 @@ def zero_reason(user: dict, pool: list[dict], counts: dict, counting_unverified:
     here is estimated: every count is a real count of the pool."""
     if (counts or {}).get("mutual_open", 0) > 0:
         return None
+    result = _zero_reason(user, pool, counts, counting_unverified, filters)
+    # quick-fixes item 16: a distance fix also carries the server's suggestion ("Widen to 50 km", applied at once).
+    if result and any(f.get("filter") == "distance_km" for f in result.get("fixes") or []):
+        to = _widen_to(user)
+        if to:
+            result["widen_to"] = to
+    return result
+
+
+def _zero_reason(user: dict, pool: list[dict], counts: dict, counting_unverified: bool, filters: list[dict]) -> dict | None:
     fixes = []
     if counting_unverified:
         fixes_tail = [{"action": "finish_verification", "label": "Finish verification"}]
@@ -1151,7 +1198,9 @@ def zero_reason(user: dict, pool: list[dict], counts: dict, counting_unverified:
     # signup-pay (owner, 1 Dec): say exactly WHOSE filter stops the matches, name it as a filter
     # ("Your nationality filter"), never as a profile field to fill, and only offer a fix the
     # member can actually make. side = "yours" | "theirs" | "both".
-    loosen = max((f for f in (filters or []) if not f.get("ignored") and (f.get("delta_if_ignored") or 0) > 0),
+    # quick-fixes item 16: nationality and religion are never suggested as a filter to loosen (REACH's rule).
+    loosen = max((f for f in (filters or []) if not f.get("ignored") and (f.get("delta_if_ignored") or 0) > 0
+                  and not f.get("sensitive") and f.get("name") not in ("nationality", "religion")),
                  key=lambda f: f["delta_if_ignored"], default=None)
     widen = {"action": "open_filters", "filter": "distance_km", "label": "Widen your distance"}
     if loosen:
@@ -1369,13 +1418,35 @@ def reach_set_range():
     if lever not in _SLIDER_KEYS:
         return jsonify({"error": f"unknown slider lever {lever!r}"}), 400
     try:
-        lo, hi = float(payload.get("min")), float(payload.get("max"))
-    except (TypeError, ValueError):
-        return jsonify({"error": "min/max must be numbers"}), 400
+        lo, hi = _clean_range(lever, payload.get("min"), payload.get("max"))   # quick-fixes item 16
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
 
     updated = matching.set_range(user, lever, lo, hi)
     save_preferences(user["user_id"], updated["preferences"])
     return jsonify(_reach_state(user["user_id"]))
+
+
+@app.route("/reach/preview-range", methods=["POST"])
+@login_required
+def reach_preview_range():
+    """quick-fixes item 16: the counts a range WOULD give, for the live line while dragging. Nothing is saved;
+    the member's own filters only (no other member's data or ids), the same counting as the screen."""
+    user = current_user()
+    if reach_locked(user):
+        return jsonify({"error": "REACH is locked once you're past Dating"}), 403
+    payload = request.get_json(silent=True) or {}
+    lever = payload.get("lever")
+    if lever not in _SLIDER_KEYS:
+        return jsonify({"error": f"unknown slider lever {lever!r}"}), 400
+    try:
+        lo, hi = _clean_range(lever, payload.get("min"), payload.get("max"))
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    fresh = load_user(user["user_id"])
+    candidate = matching.set_range(fresh, lever, lo, hi)
+    pool, _ = reach_pool(fresh)
+    return jsonify({"lever": lever, "min": lo, "max": hi, "counts": matching.reciprocity_counts(candidate, pool)})
 
 
 # ── Dating stage (docs/dating-stage-spec.md) ───────────────────────────────
@@ -5062,7 +5133,7 @@ register_api(
     match_action=lambda user, match_id, body: week_service.decide(
         get_db(), user['user_id'], match_id, body['action'], body.get('pass_reason'), get_clock()),
     reach_actions={"work-verification": reach_work_verification, "health": reach_health_update, "ignore": reach_ignore, "show-all": reach_show_all,
-                   "widen": reach_widen, "set-range": reach_set_range},
+                   "widen": reach_widen, "set-range": reach_set_range, "preview-range": reach_preview_range},
     get_clock=get_clock, set_clock=set_clock,
 )
 

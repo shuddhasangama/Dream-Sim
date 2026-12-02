@@ -5,6 +5,21 @@ import { confirmAction } from '../ui/confirmSheet.js';
 import * as voice from '../ui/voice.js';
 import * as payCard from '../ui/payCard.js';
 import {icon as sharedIcon} from '../icons.js';   // Dec: one icon set
+import {SUPPORT_EMAIL} from '../config.js';
+// quick-fixes item 18 (owner, 2 Dec): "Need help?" must work at EVERY stage with no error. It is answered here on
+// the phone (no server topic, so no 409 'stale_stage' and no network needed): the safety text, Report a problem,
+// Contact support and the emergency line.
+export function supportCard(safe) {
+  return `<section class="card guru-support" id="guru-support" role="region" aria-labelledby="guru-support-title" tabindex="-1">
+    <h2 id="guru-support-title">Need help?</h2>
+    <p>You can decline a request, pause or end a connection at any time. Nothing is shared with your match without you.</p>
+    <p class="guru-support-urgent"><strong>If you feel unsafe</strong>, leave and go somewhere public, contact someone you trust, and call <a href="tel:112">112</a> (India emergency) if you are in danger.</p>
+    <div class="guru-support-actions"><button type="button" class="primary" data-support="report">Report a problem</button>
+      <a class="secondary button-link" href="mailto:${safe(SUPPORT_EMAIL)}" data-support="mail">Contact support</a>
+      <button type="button" class="text-button" data-support="close">Close</button></div>
+  </section>`;
+}
+let supportOpen = false;
 
 // guru-batch: the redesigned Guru tab. Top to bottom: header (breathing G, stage pill,
 // "Need help?"), your next step, quick actions, Ask Guru topic chips, daily tip, date-prep
@@ -28,7 +43,7 @@ let reachCache = null;
 let contextKey = null;
 let introIndex = 0;
 
-export function _resetForTest() { qa = null; reachCache = null; contextKey = null; introIndex = 0; }
+export function _resetForTest() { qa = null; reachCache = null; contextKey = null; introIndex = 0; supportOpen = false; }
 
 const TOPICS = {
   intentions: ['Agree on your next step', 'You want different next steps, and neither person is wrong. Ask: what would another date help us understand? What pace feels comfortable? Share only what you choose through a shared Guru conversation, if available. Discussion does not accept another date. Return to Debrief to confirm your choice or end the pairing.', 'debrief'],
@@ -218,8 +233,8 @@ export function render(ctx) {
       <div class="guru-avatar guru-orb ${thinking ? 'is-thinking' : ''}" aria-hidden="true">G</div>
       <div class="guru-head-text"><div class="guru-name">Guru</div><div class="p-guru-role">Your relationship guide</div>
         <span class="guru-stage-pill">${safe(STAGE_LABELS[stage] || 'Dating')}</span>${accessPill}</div>
-      <button type="button" class="text-button guru-help-link" data-quick="help">Need help?</button>
-    </section>
+      <button type="button" class="text-button guru-help-link" data-quick="help" aria-controls="guru-support" aria-expanded="${supportOpen}">Need help?</button>
+    </section>${supportOpen ? supportCard(safe) : ''}
     <section class="card guru-next" aria-labelledby="guru-next-title">
       <span class="eyebrow">YOUR NEXT STEP</span>
       <h2 id="guru-next-title">${safe(data.headline || 'Your next step')}</h2>
@@ -333,7 +348,8 @@ export function bind(root, ctx) {
   }));
   const actions = quickActionsFor(data, journey?.surfaces || []);
   root.querySelectorAll('[data-quick]').forEach((btn) => btn.addEventListener('click', async () => {
-    const a = actions.find((x) => x.id === btn.dataset.quick) || (btn.dataset.quick === 'help' ? {id: 'help', ...QUICK_ACTIONS.help} : null);
+    if (btn.dataset.quick === 'help') { openSupport(); return; }
+    const a = actions.find((x) => x.id === btn.dataset.quick);
     if (!a) return;
     if (a.go) { navigateTo?.(a.go); return; }
     if (a.scroll) { const el = root.querySelector(a.scroll); el?.scrollIntoView?.({block: 'start'}); el?.querySelector('input,button,textarea')?.focus?.(); return; }
@@ -344,19 +360,51 @@ export function bind(root, ctx) {
     }
     if (a.answer) ask(a.answer);
   }));
+  function bindSupport(card) {
+    card.querySelector('[data-support="report"]')?.addEventListener('click', () => { try { navigateTo?.('report'); } catch { /* the card stays */ } });
+    card.querySelector('[data-support="close"]')?.addEventListener('click', () => { supportOpen = false; card.remove(); root.querySelector('.guru-help-link')?.setAttribute('aria-expanded', 'false'); root.querySelector('.guru-help-link')?.focus(); });
+  }
+  function openSupport() {
+    supportOpen = true;
+    let card = root.querySelector('#guru-support');
+    if (!card) { root.querySelector('.guru-head')?.insertAdjacentHTML('afterend', supportCard(ctx.safe || ((v) => String(v ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)))); card = root.querySelector('#guru-support'); bindSupport(card); }
+    root.querySelector('.guru-help-link')?.setAttribute('aria-expanded', 'true');
+    card?.scrollIntoView?.({block: 'nearest'}); card?.focus?.({preventScroll: true});
+  }
+  const openCard = root.querySelector('#guru-support'); if (openCard) bindSupport(openCard);
   root.querySelector('#guru-tip-hide')?.addEventListener('click', () => { hideTip(); root.querySelector('.guru-tip')?.remove(); });
   // Extra C: checklist ticks are saved on the server; the box shows the server's answer.
   root.querySelectorAll('[data-check]').forEach((box) => box.addEventListener('change', () => run(async () => {
     const saved = await session.put('/api/v1/guru/checklist', {ticks: {[box.dataset.check]: box.checked}});
     ctx.patch?.({...data, navigator: {...data.navigator, checklist: saved}});
   })));
-  // Extra D: voice input. Hidden unless speech recognition works on this phone; the
-  // words go into the box for the member to edit; nothing is sent automatically.
+  // Extra D + quick-fixes bug 4: voice input. The words go into the box for the member to edit;
+  // nothing is sent automatically. Listening shows live words; a second tap (or silence) stops it.
+  // Where voice cannot work (no recogniser, or the microphone is not allowed) the mic says so calmly.
   const mic = root.querySelector('#guru-mic');
-  if (mic) voice.available().then((ok) => { mic.hidden = !ok; }).catch(() => {});
+  const voiceNote = root.querySelector('#guru-voice-note');
+  const say = (text) => { if (voiceNote) voiceNote.textContent = text || ''; };
+  const voiceOff = () => { mic.dataset.voice = 'off'; mic.setAttribute('aria-disabled', 'true'); say(voice.UNAVAILABLE); };   // disabled, with a calm line
+  if (mic) voice.available().then((ok) => { if (!ok) voiceOff(); }).catch(voiceOff);
+  let listening = null;
   mic?.addEventListener('click', async () => {
     const box = root.querySelector('#guru-message');
-    const words = await voice.listen();
+    if (mic.dataset.voice === 'off') { say(voice.UNAVAILABLE); return; }
+    if (listening) { listening.stop?.(); return; }
+    listening = {};
+    const base = box?.value || '';
+    let why = '';
+    const words = await voice.listen({controller: listening, reason: (r) => { why = r; },
+      onPartial: (w) => { if (box) { box.value = (base ? base + ' ' : '') + w; box.dispatchEvent(new Event('input')); } },
+      onState: (state) => {
+        const on = state === 'listening';
+        mic.classList.toggle('is-listening', on); mic.setAttribute('aria-pressed', String(on));
+        mic.setAttribute('aria-label', on ? 'Stop listening' : 'Speak your message');
+        say(on ? 'Listening… tap the mic again to stop.' : '');
+      }});
+    listening = null;
+    if (box) box.value = base;
     if (words && box) { box.value = (box.value ? box.value + ' ' : '') + words; box.dispatchEvent(new Event('input')); box.focus(); }
+    else if (why) say(why === 'denied' ? 'The microphone is not allowed for DhaShu. You can type instead.' : voice.UNAVAILABLE);
   });
 }

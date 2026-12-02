@@ -141,18 +141,20 @@ def reconcile(conn,uid):
     ids={r['id'] for r in db.fetch_all(conn,'BgvCaseCheck',case_id=user.get('active_bgv_case_id'))}
     source=db.fetch_one(conn,'DigiLockerSession',id=stats.get('identity_session_id'))
     if not source or source.get('case_check_id') not in ids:return
-    latest={}
-    for r in sorted(db.fetch_all(conn,'BgvRequest',user_id=uid),key=lambda r:r['created_at'],reverse=True):
-        if r.get('case_check_id') in ids and r['environment']==case['environment'] and r['operation'] not in latest:latest[r['operation']]=r
-    required=['individual_result','fir_result']+(['current_employer'] if stats.get('employment_category')=='Salaried' else [])
-    import bgv_policy
-    checks=bgv_policy.view(conn,uid).get('checks',[])
-    # bgv-results: an owner waiver (audited, with a reason) also settles employment. Court and FIR cannot be waived.
-    employment_reviewed=any(c.get('key')=='current_employer' and c.get('state') in ('reviewed_satisfied','waived') for c in checks)
-    if any(latest.get(op,{}).get('state')!='verified' and not (op=='current_employer' and employment_reviewed) for op in required):return
+    # quick-fixes item 15: which background checks must pass comes from the owner's Verification rules (one
+    # module, verification_rules); the defaults are the rule this replaced: court + FIR required, employment
+    # required for Salaried members, an owner Satisfied (or, for employment, Waive) settles a check.
+    import verification_rules
+    rules=verification_rules.current(conn)['rules']
+    member=verification_rules.member_states(conn,[{**user,'stats_json':json.dumps(stats)}])[uid]
+    if verification_rules.blocking(rules,stats,member['states'],member['final_approved']):return
     with auth_sessions.transaction(conn):
         changed=auth_sessions.sql(conn,'UPDATE "User" SET bgv_status=?,journey_state=? WHERE id=? AND journey_state=?',('verified','dating',uid,'onboarding'))
         if getattr(changed,'rowcount',0)==1:
+            # quick-fixes bug 5: remember when the member was approved, for "Approved <date>" on Verification.
+            import timestamps
+            user,stats=parts(conn,uid);stats['verified_at']=timestamps.utc_now_iso()
+            auth_sessions.sql(conn,'UPDATE "User" SET stats_json=? WHERE id=?',(json.dumps(stats,ensure_ascii=False),uid))
             import push_service   # push batch: "Your verification is complete."
             push_service.notify(conn,uid,'verification_done','admitted')
 

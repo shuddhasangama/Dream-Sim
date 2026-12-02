@@ -5,6 +5,7 @@
 //   Week -> match (lock-in moment) -> date planning -> Settings (all groups, notification
 //   choices) -> Report a problem -> forgot password -> session expiry returns to the same
 //   screen -> locked account screen -> update screen -> delete account (grace) -> sign out.
+// quick-fixes item 17 (owner, 2 Dec; markup changed, same intent): the match button now reads "Interested" (was "Like").
 import {test, expect} from '@playwright/test';
 import {signInMember, signUpWithCode, openCodeSignIn, PREVIEW_CODE} from './fixtures/auth.js';
 
@@ -93,7 +94,7 @@ for (const width of WIDTHS) {
       await shot(page, '11-reach', width);
       await tabbar(page).getByRole('button', {name: 'Week'}).click();
       await page.locator('.p-event-card').filter({hasText: 'Match 1'}).first().click();
-      await page.getByRole('button', {name: 'Like'}).click();
+      await page.getByRole('button', {name: 'Interested'}).click();
       await expect(page.getByRole('heading', {name: 'It is a match'})).toBeVisible();
       await shot(page, '12-match', width);
       await page.getByRole('button', {name: 'Plan your date'}).click();

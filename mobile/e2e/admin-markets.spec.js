@@ -125,8 +125,9 @@ test.describe('saving (1280 px)', () => {
     await confirm.getByRole('button', {name: 'Cancel'}).click();
     await expect(confirm).toHaveCount(0);
     await sw(page, 'Bangalore', 'restaurants').click();
-    await page.locator('.market-confirm').getByRole('button', {name: 'Make live'}).click();
-    await expect(page.locator('#report-error')).toContainText('Give a reason of 10 to 300 characters.');
+    // quick-fixes bug 3 (owner, 2 Dec; deliberately changed, same intent): the reason is optional and prefilled with a default,
+    // so an empty reason is no longer refused; the owner's typed reason is still sent as typed.
+    await expect(page.locator('.market-reason')).toHaveValue('City readiness changed by the owner');
     expect(api.posts.length).toBe(0);
     await page.locator('.market-reason').fill('Bangalore launch approved today.');
     await page.locator('.market-confirm').getByRole('button', {name: 'Make live'}).click();

@@ -23,35 +23,10 @@
 
   function chip(text, tone) { return el('span', text, 'chip guru-chip ' + (tone || '')); }
 
-  function reasonBox(label) {
-    const area = el('textarea'); area.rows = 2; area.maxLength = 300; area.className = 'guru-reason';
-    area.placeholder = 'Reason (10–300 characters, kept in the audit trail)'; area.setAttribute('aria-label', label || 'Reason');
-    const count = el('span', '0 / 300', 'note'); area.addEventListener('input', () => { count.textContent = `${area.value.trim().length} / 300`; });
-    return {area, count, value: () => area.value.trim()};
-  }
-
-  // A confirm step with a reason, shown in place (Escape cancels). onConfirm(reason) returns a promise.
-  function confirmBox(host, text, confirmLabel, onConfirm, extra) {
-    host.querySelector('.guru-confirm')?.remove();
-    const box = el('div', undefined, 'refund-confirm guru-confirm'); box.setAttribute('role', 'group'); box.setAttribute('aria-label', confirmLabel);
-    const reason = reasonBox(confirmLabel + ': reason');
-    const ok = el('button', confirmLabel); ok.type = 'button';
-    const cancel = el('button', 'Cancel', 'quiet'); cancel.type = 'button';
-    const close = () => box.remove();
-    cancel.addEventListener('click', close);
-    box.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } });
-    ok.addEventListener('click', async () => {
-      const text = reason.value();
-      if (text.length < 10 || text.length > 300) { fail(new Error('Give a reason of 10 to 300 characters.')); reason.area.focus(); return; }
-      ok.disabled = true; cancel.disabled = true; const old = ok.textContent; ok.textContent = 'Saving…'; ok.setAttribute('aria-busy', 'true');
-      try { await onConfirm(text); close(); }
-      catch (error) { ok.disabled = false; cancel.disabled = false; ok.textContent = old; ok.removeAttribute('aria-busy'); fail(error); }
-    });
-    box.append(el('p', text));
-    if (extra) box.append(extra);
-    box.append(reason.area, reason.count, ok, cancel);
-    host.append(box); reason.area.focus();
-    return box;
+  // quick-fixes bug 3: the shared reason confirm (optional reason with a default, up to 1,000 characters, busy
+  // Confirm, error under the box). action picks the default: guru_mode / guru_grant / guru_revoke.
+  function confirmBox(host, text, confirmLabel, onConfirm, extra, action) {
+    return reasonConfirm(host, {action: action || 'guru_mode', cls: 'guru-confirm', question: text, confirmLabel, extra, label: confirmLabel + ': reason (optional)', run: onConfirm});
   }
 
   function statusStrip(root, data) {
@@ -174,7 +149,7 @@
       confirmBox(slot, `Give ${id} free Guru access ${until.checked ? 'until you remove it' : `for ${n} day${n === 1 ? '' : 's'}`}. It is a gift: no payment, no receipt, not revenue.`, 'Confirm free access', async (reason) => {
         await api('/api/guru/grants', {method: 'POST', body: JSON.stringify(until.checked ? {user_id: id, reason, until_removed: true} : {user_id: id, reason, days: n})});
         toast('Free access given'); await after();
-      });
+      }, null, 'guru_grant');
     });
     host.append(form);
   }
@@ -184,7 +159,7 @@
     b.addEventListener('click', () => confirmBox(host, `Remove ${uid}'s free Guru access now. They will see the normal subscribe offer.`, 'Confirm removal', async (reason) => {
       await api('/api/guru/grants/revoke', {method: 'POST', body: JSON.stringify({user_id: uid, reason})});
       toast('Free access removed'); await after();
-    }));
+    }, null, 'guru_revoke'));
     host.append(b);
   }
 

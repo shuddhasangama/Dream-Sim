@@ -102,8 +102,9 @@ for (const width of [1280, 1024, 768]) {
       await page.getByRole('radio', {name: 'Free for everyone'}).check();
       const confirm = page.locator('.guru-confirm');
       await expect(confirm).toContainText('1 active subscriber will NOT be cancelled or refunded');
-      await confirm.getByRole('button', {name: 'Confirm: free for everyone'}).click();
-      await expect(page.locator('#report-error')).toHaveText('Give a reason of 10 to 300 characters.');
+      // quick-fixes bug 3 (owner, 2 Dec; deliberately changed, same intent): the reason is optional and prefilled with a
+      // default, so an empty reason is no longer refused; the owner's own reason is still sent as typed.
+      await expect(confirm.getByRole('textbox')).toHaveValue('Guru access changed by the owner');
       expect(state.posts.filter(([p]) => p === '/api/guru/mode')).toHaveLength(0);
       await confirm.getByRole('textbox').fill('Launch week: Guru free for all.');
       await confirm.getByRole('button', {name: 'Confirm: free for everyone'}).click();

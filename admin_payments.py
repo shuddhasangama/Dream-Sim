@@ -128,7 +128,8 @@ def receipt(conn, purchase_id):
 def refund(conn, purchase_id, reason, actor):
     if not isinstance(purchase_id, str) or not 1 <= len(purchase_id) <= 64:
         raise ApiError('validation_error', 'Choose a payment.')
-    if not isinstance(reason, str) or not 5 <= len(reason.strip()) <= 300:
-        raise ApiError('validation_error', 'Give a reason of 5 to 300 characters.')
-    result = billing_service.refund(conn, purchase_id, reason=reason.strip(), actor=actor)
+    # quick-fixes bug 3 (owner, 2 Dec): optional reason, default stored when empty, at most 1,000 characters.
+    import admin_reason
+    reason = admin_reason.clean(reason, 'refund')
+    result = billing_service.refund(conn, purchase_id, reason=reason, actor=actor)
     return {'id': purchase_id, 'refund_status': result['refund_status'], 'status': result['status']}

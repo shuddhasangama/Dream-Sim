@@ -55,7 +55,12 @@ export function previewTransport() {
   // this fixture (a slider or filter entry exists for all seven), so
   // there is nothing to list here — matches the real API always
   // including the key, empty or not.
-  function reachState() { return { ...reach, work_verification_filter:{categories:workCategories,preferences:workPreferences,ignored:workIgnored}, locked_levers: globalThis.__previewLockedLevers || [] /* tests may set the filters a member has not unlocked */, ...reachIgnoredSummary() }; }
+  // quick-fixes item 16: like the server, the counts follow the distance range (unchanged at the fixture's 0-40 km),
+  // set-range clamps to the track and snaps to its step, and preview-range counts a range without saving it.
+  function distanceBonus(dist) { if (!dist) return 0; if (dist.ignored) return dist.delta_if_ignored || 0; const hi = dist.current[1]; return hi <= 40 ? 0 : hi <= 50 ? 1 : hi <= 100 ? 3 : 4; }
+  function countsFor(dist) { const bonus = distanceBonus(dist); return { ...reach.counts, mutual_open: reach.counts.mutual_open + bonus, fits_user_filters: reach.counts.fits_user_filters + bonus }; }
+  function cleanRange(slider, lo, hi) { const stops = [0, 10, 25, 50, 100, 200, 500, 1000, 1600]; const snap = (v) => { const c = Math.min(slider.max, Math.max(slider.min, v)); if (slider.key === 'distance_km' && stops.includes(c)) return c; return Math.min(slider.max, Math.max(slider.min, slider.min + Math.floor((v - slider.min) / slider.step + 0.5) * slider.step)); }; const [a, b] = [Math.min(lo, hi), Math.max(lo, hi)]; return [snap(a), snap(b)]; }
+  function reachState() { return { ...reach, counts: countsFor(reach.sliders.find((x) => x.key === 'distance_km')), work_verification_filter:{categories:workCategories,preferences:workPreferences,ignored:workIgnored}, locked_levers: globalThis.__previewLockedLevers || [] /* tests may set the filters a member has not unlocked */, ...reachIgnoredSummary() }; }
 
   // "The week" grid, mirroring week_map.py's own algorithm (BANDS/MOMENTS)
   // against a fixed clock — a faithful preview fixture, not a second copy
@@ -637,8 +642,14 @@ export function previewTransport() {
     }
     if (path.endsWith('/reach/set-range')) {
       const slider = reach.sliders.find((s) => s.key === body.lever);
-      if (slider) slider.current = [body.min, body.max];
+      if (slider) slider.current = cleanRange(slider, body.min, body.max);
       return ok(reachState());
+    }
+    if (path.endsWith('/reach/preview-range')) {
+      const slider = reach.sliders.find((s) => s.key === body.lever);
+      if (!slider) return {status: 400, data: {data: null, error: {code: 'validation_error', message: 'That filter is not available for your profile.'}}};
+      const [lo, hi] = cleanRange(slider, body.min, body.max);
+      return ok({ lever: body.lever, min: lo, max: hi, counts: countsFor({ ...slider, ignored: false, current: [lo, hi] }) });
     }
     if (path.endsWith('/reach/ignore')) {
       const target = reach.sliders.find((s) => s.key === body.filter) || reach.filters.find((f) => f.name === body.filter);

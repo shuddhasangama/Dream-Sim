@@ -252,13 +252,15 @@ test('haptics: light on save, medium on a match, warning on an error, silent on 
   const mod = {Haptics: {impact: async (o) => calls.push(['impact', o.style]), notification: async (o) => calls.push(['notify', o.type])},
     ImpactStyle: {Light: 'LIGHT', Medium: 'MEDIUM'}, NotificationType: {Warning: 'WARNING'}};
   const h = createHaptics({native: true, load: async () => mod});
+  // quick-fixes item 7 extra (owner, 2 Dec; deliberately changed, same intent): errors never vibrate and every
+  // haptic is one light tap (medium is the same tap, so it is dropped as a repeat within the same action).
   await h.tap(); await h.medium(); await h.warning();
-  assert.deepEqual(calls, [['impact', 'LIGHT'], ['impact', 'MEDIUM'], ['notify', 'WARNING']]);
+  assert.deepEqual(calls, [['impact', 'LIGHT']]);
   const web = createHaptics({native: false, load: async () => { throw new Error('must not load'); }});
   await web.tap();                                                               // no-op, no throw
   const broken = createHaptics({native: true, load: async () => ({Haptics: {impact: async () => { throw new Error('x'); }}, ImpactStyle: {}})});
   await broken.tap();                                                            // never throws
-  assert.equal(forOutcome({error: true}), 'warning');
+  assert.equal(forOutcome({error: true}), null);                               // item 7 extra: a failure never vibrates
   assert.equal(forOutcome({message: 'Date preferences saved. Try again now.'}), 'tap');
   assert.equal(forOutcome({message: 'Loading'}), null);
   assert.equal(success.MOMENTS.lock_in.haptic, 'medium');

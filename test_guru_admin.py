@@ -122,7 +122,8 @@ class AccessRuleTests(_Flow):
         for days in (0, 366, '30', None):
             with self.assertRaises(ApiError):
                 guru_admin.grant(self.conn, 'owner', 'admin1', REASON, days=days)
-        for reason in ('short', 'x' * 301):
+        # quick-fixes bug 3 (owner, 2 Dec; deliberately changed, same intent): a reason is optional with no minimum; only more than 1,000 characters is refused.
+        for reason in ('x' * 1001,):
             with self.assertRaises(ApiError):
                 guru_admin.grant(self.conn, 'owner', 'admin1', reason, days=30)
         with self.assertRaises(ApiError):
@@ -221,7 +222,8 @@ class AdminGuruRouteTests(_Admin):
         self.login()
         body = {'mode': 'free_for_all', 'reason': 'Free week for all verified members.'}
         self.assertEqual(self.post('/api/guru/mode', body, csrf=False).status_code, 403)
-        self.assertEqual(self.post('/api/guru/mode', {**body, 'reason': 'short'}).status_code, 400)
+        # quick-fixes bug 3 (owner, 2 Dec; deliberately changed, same intent): a reason is optional with no minimum; only more than 1,000 characters is refused.
+        self.assertEqual(self.post('/api/guru/mode', {**body, 'reason': 'x' * 1001}).status_code, 400)
         self.assertEqual(self.post('/api/guru/mode', {**body, 'mode': 'half_price'}).status_code, 400)
         r = self.post('/api/guru/mode', body)
         self.assertEqual(r.status_code, 200, r.get_json())
@@ -235,7 +237,7 @@ class AdminGuruRouteTests(_Admin):
         self.login()
         give = {'user_id': 'u1', 'reason': REASON, 'days': 30}
         self.assertEqual(self.post('/api/guru/grants', give, csrf=False).status_code, 403)
-        for bad in ({**give, 'days': 366}, {**give, 'days': 0}, {**give, 'reason': 'too short'}, {**give, 'user_id': 'bad id!'}, {**give, 'days': '30'}):
+        for bad in ({**give, 'days': 366}, {**give, 'days': 0}, {**give, 'reason': 'x' * 1001}, {**give, 'user_id': 'bad id!'}, {**give, 'days': '30'}):
             self.assertIn(self.post('/api/guru/grants', bad).status_code, (400, 404), bad)
         r = self.post('/api/guru/grants', give)
         self.assertEqual(r.status_code, 200, r.get_json())

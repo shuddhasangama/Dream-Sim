@@ -82,7 +82,7 @@ class BaselineMigrationTests(unittest.TestCase):
         self.assertEqual(actual[0] ^ expected[0], set())
         self.assertEqual(actual[1] ^ expected[1], set())
         version = self.control.execute(f'SELECT version_num FROM "{migrated}".alembic_version').fetchall()
-        self.assertEqual([r['version_num'] for r in version], ['0019_guru_access_settings'])   # guru-admin (deliberate): 0017 Account.name_index, 0018 admin notes + problem triage, then 0019 Guru gifts / settings / usage is the head
+        self.assertEqual([r['version_num'] for r in version], ['0020_verification_rules'])   # quick-fixes item 15 (deliberate): 0019 Guru gifts / settings / usage, then 0020 Verification rules is the head
 
     def test_query_indexes_upgrade_and_downgrade(self):
         schema = self.schema()
@@ -135,6 +135,24 @@ class BaselineMigrationTests(unittest.TestCase):
         self.assertTrue(added_indexes.isdisjoint(indexes()))
         self.assertIn(('AdminNote', 'body'), columns())                       # only 0019 was removed
         self.alembic(schema, 'upgrade', 'head')                               # and up again cleanly
+        self.assertTrue(added <= columns())
+
+    def test_verification_rules_migration_upgrade_and_downgrade(self):
+        # quick-fixes item 15: 0020 (VerificationRules), both ways; 0019 stays.
+        schema = self.schema()
+        added = {('VerificationRules', 'rules_json'), ('VerificationRules', 'environment'), ('VerificationRules', 'impact_json')}
+        columns = lambda: {(r[0], r[1]) for r in self.shape(schema)[0]}      # noqa: E731
+        indexes = lambda: {r[1] for r in self.shape(schema)[1]}              # noqa: E731
+        self.alembic(schema, 'upgrade', '0019_guru_access_settings')
+        self.assertTrue(added.isdisjoint(columns()))
+        self.alembic(schema, 'upgrade', 'head')
+        self.assertTrue(added <= columns())
+        self.assertIn('idx_verification_rules_env', indexes())
+        self.alembic(schema, 'downgrade', '0019_guru_access_settings')
+        self.assertTrue(added.isdisjoint(columns()))
+        self.assertNotIn('idx_verification_rules_env', indexes())
+        self.assertIn(('GuruUsageDay', 'messages'), columns())                # only 0020 was removed
+        self.alembic(schema, 'upgrade', 'head')
         self.assertTrue(added <= columns())
 
     def test_upgrade_is_idempotent_and_stamp_adopts_an_existing_database(self):

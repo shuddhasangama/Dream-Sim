@@ -801,6 +801,30 @@
    "action": "wait",
    "useServerMessage": true
   },
+  "confirm_required": {
+   "title": "Please confirm",
+   "message": "Type CONFIRM to make this change.",
+   "action": "fix",
+   "useServerMessage": true
+  },
+  "fixed_step": {
+   "title": "This step is fixed",
+   "message": "This verification step is always required and cannot be changed.",
+   "action": "back",
+   "useServerMessage": true
+  },
+  "no_change": {
+   "title": "Nothing to save",
+   "message": "Nothing has changed.",
+   "action": "back",
+   "useServerMessage": true
+  },
+  "totp_required": {
+   "title": "Code needed",
+   "message": "Enter the 6-digit code from your authenticator app.",
+   "action": "fix",
+   "useServerMessage": true
+  },
   "reach_locked": {
    "title": "REACH is paused",
    "message": "You are in a match, so REACH is paused for now.",

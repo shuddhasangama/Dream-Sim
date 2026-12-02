@@ -1,6 +1,7 @@
 // e2e-flow 10: explain before asking for a permission (camera for selfie / liveness /
 // photo, biometrics for app lock), and handle "denied" and "denied forever" with a way to
 // the phone's Settings. Uses the shared confirm sheet; nothing is stored.
+import {expectExternal} from '../appLock.js';   // quick-fixes item 14: hand-offs that must not re-lock
 import {confirmAction} from './confirmSheet.js';
 
 export const EXPLAIN = {
@@ -35,6 +36,7 @@ export async function ensureCamera(camera, {ask = confirmAction, openSettings} =
   if (step === 'go') return true;
   if (step === 'explain') {
     if (!(await ask(EXPLAIN.camera))) return false;
+    expectExternal('permission');
     try { state = (await camera.requestPermissions({permissions: ['camera']})).camera; } catch { return false; }
     step = nextStep(state);
     if (step === 'go') return true;

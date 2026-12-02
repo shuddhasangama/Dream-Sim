@@ -555,3 +555,43 @@ button.danger.outline{background:transparent;color:var(--bad);border:1px solid c
 .guru-skeleton{min-height:120px}.guru-skeleton.h140{min-height:140px}.guru-skeleton.h260{min-height:260px}.guru-skeleton.h320{min-height:320px}
 @media (max-width:767px){.guru-table thead{display:none}.guru-table tr{display:grid;grid-template-columns:1fr auto;border-top:1px solid var(--line);padding:8px 0}.guru-table td{border:0;padding:4px 0}.guru-bars{gap:3px}}
 @media (prefers-reduced-motion:reduce){.guru-bars.is-growing .guru-bar-fill{animation:none}}
+
+/* quick-fixes bug 2: the receipt's own actions in one clean row (no overlap), wrapping on narrow widths */
+.receipt-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
+.receipt-actions>button{position:static;float:none;margin:0;min-height:44px;display:inline-flex;align-items:center;gap:8px}
+@media print{.receipt-actions{display:none}}
+/* quick-fixes bug 3: the shared reason box: label, textarea, live counter, inline error, action row */
+.reason-field{display:grid;gap:4px;flex:1 1 100%;margin:6px 0}
+.reason-label{font-weight:600;font-size:13px}
+.reason-input{width:100%;min-height:64px;padding:9px 12px;font:inherit;border:1px solid var(--line);border-radius:10px;resize:vertical;background:#fff;color:#25211F}
+.reason-input:focus-visible{outline:2px solid #9E4F35;outline-offset:2px}
+.reason-input[aria-invalid="true"]{border-color:#B3261E}
+.reason-count{justify-self:end;font-size:12px}
+.reason-count.is-over{color:#B3261E;font-weight:700}
+.reason-error{margin:0;padding:8px 10px;border-radius:8px;background:#FBEAE7;color:#8A1C14;font-size:13px;font-weight:600}
+.reason-actions{display:flex;flex-wrap:wrap;gap:8px;flex:1 1 100%}
+.reason-actions button{min-height:44px}
+
+/* rules-admin: quick-fixes item 15, Verification rules */
+#report .rules-top{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-bottom:10px}
+#report .rules-live-warn{flex:1 1 100%;margin:0;padding:8px 12px;border-radius:10px;background:#FBEBD3;color:#6B4200;font-weight:600}
+#report .rules-tabs{display:flex;gap:6px;margin:6px 0 14px}
+#report .rules-tab{min-height:44px;padding:8px 16px;border-radius:999px;border:1px solid var(--line);background:#fff;color:#25211F}
+#report .rules-tab[aria-selected="true"]{background:#9E4F35;color:#fff;border-color:#9E4F35}
+#report .rules-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px;margin-bottom:16px}
+#report .rules-card{display:grid;gap:10px;align-content:start;animation:admin-in .18s ease-out both}
+#report .rules-card h3{margin:0;display:flex;align-items:center;gap:8px;font-family:'Newsreader',Georgia,serif;font-size:19px}
+#report .rules-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+#report .rules-card.is-locked{background:#F7F2EE;border-style:dashed}
+#report .rules-seg{display:inline-flex;border:1px solid var(--line);border-radius:999px;overflow:hidden;background:#fff;flex-wrap:wrap}
+#report .rules-seg-btn{min-height:44px;padding:8px 14px;border:0;border-radius:0;background:transparent;color:#25211F;font-weight:600}
+#report .rules-seg-btn[aria-checked="true"]{background:#9E4F35;color:#fff}
+#report .rules-seg-btn:focus-visible{outline:2px solid #9E4F35;outline-offset:-3px}
+#report .rules-off{color:#6B625C}
+#report .rules-footer{position:sticky;bottom:0;z-index:5;display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:12px 16px;margin-top:12px;background:#25211F;color:#FCFBF9;border-radius:14px;box-shadow:0 8px 24px #0003}
+#report .rules-footer strong{flex:1 1 auto}
+#report .rules-footer button{min-height:44px}
+#report .rules-sheet{border:2px solid #9E4F35;display:grid;gap:8px;margin-top:14px}
+#report .rules-diff,#report .rules-impact{margin:0;padding-left:20px;line-height:1.6}
+#report .rules-code,#report #rules-confirm{min-height:44px;max-width:220px;padding:8px 12px;font:inherit;font-variant-numeric:tabular-nums;letter-spacing:.2em;border:1px solid var(--line);border-radius:10px}
+@media (prefers-reduced-motion:reduce){#report .rules-card{animation:none}}

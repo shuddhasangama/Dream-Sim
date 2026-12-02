@@ -194,8 +194,8 @@ class RepairTests(Base):
         body = {'user_id': self.m.uid, 'request_id': court['request_id'], 'reason': REASON}
         # CSRF: no token -> refused, nothing changed.
         self.assertEqual(self.client.post('/api/verification/recheck', json=body, headers={'Origin': 'http://localhost'}).status_code, 403)
-        # Reason length 10-300.
-        for reason in ('too short', 'x' * 301):
+        # quick-fixes bug 3 (owner, 2 Dec; deliberately changed, same intent): a reason is optional with no minimum; only more than 1,000 characters is refused.
+        for reason in ('x' * 1001,):
             r = self.client.post('/api/verification/recheck', json={**body, 'reason': reason}, headers=self.headers())
             self.assertEqual(r.status_code, 400, reason)
         self.assertEqual(self.m.row('individual_result')['state'], 'outcome_unknown')

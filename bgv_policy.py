@@ -115,6 +115,13 @@ def view(conn,uid):
             if review['decision']=='waived' or review['source_id']==current_source:
                 entry['review_decision']=review['decision']
                 entry['state']='waived' if review['decision']=='waived' else 'reviewed_'+review['decision']
+        # quick-fixes item 15: the owner's Verification rules for this check (required / optional / off; auto / manual).
+        rule_key={'criminal_court':'court','fir':'fir','current_employer':'employment','identity_details':'documents'}.get(item['key'])
+        if rule_key:
+            import verification_rules
+            rules=verification_rules.current(conn)['rules']
+            entry['requirement']=verification_rules.requirement(rules,rule_key,json.loads(user.get('stats_json') or '{}'))
+            entry['review']=rules[rule_key]['review']
         checks.append(entry)
     return {'assigned':True,'case_id':case['id'],'policy_id':case['policy_id'],'country':case['country_code'],
             'city':case['city_code'],'environment':case['environment'],'checks':checks,

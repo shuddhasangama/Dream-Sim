@@ -3,7 +3,7 @@
 {% block content %}
 <div class="eyebrow">Admin</div>
 <h1>Simulation clock</h1>
-<div class="micro">Week {{ clock.week }} · {{ clock.day }} {{ "%02d"|format(clock.hour) }}:00 · phase: {{ phase }}</div>
+<div class="micro">{{ admin_week(clock.week) }} · {{ clock.day }} {{ "%02d"|format(clock.hour) }}:00 · phase: {{ phase }}</div>
 
 <div class="card">
   <div class="micro">Jump to a checkpoint — docs/dating-stage-spec.md §1's weekly timeline. Steppable here instead of waiting real hours.</div>

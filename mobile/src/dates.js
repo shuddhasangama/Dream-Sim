@@ -36,3 +36,45 @@ export function date(value) { const p = ist(value); return p ? `${p.d} ${SHORT[p
 export function longDate(value) { const p = ist(value); return p ? `${p.d} ${LONG[p.m]} ${p.y}` : ''; }
 export function dayMonth(value) { const p = ist(value); return p ? `${p.d} ${SHORT[p.m]}` : ''; }
 export function dateTime(value) { const p = ist(value); return p ? `${date(value)}, ${time(value)}` : ''; }
+
+// quick-fixes item 11 (owner, 2 Dec): members never see "Week 48"; they see real dates in IST.
+//   formatWeek(48) -> "This week · 30 Nov – 6 Dec" (when 48 is the current week)
+//   next / previous week -> "Next week · 7 – 13 Dec" / "Last week · 23 – 29 Nov"; any other week -> "14 – 20 Dec"
+//   a year is added only when it differs from the current year: "28 Dec 2026 – 3 Jan 2027"
+// WEEK_ONE_MONDAY is the ONE mobile copy of the server's clock.WEEK_ONE_MONDAY (the API sends only the week
+// number); tests/weekDates.test.js pins it to clock.py, so the two can never drift apart.
+export const WEEK_ONE_MONDAY = '2026-01-05';
+const DAY_MS = 86400000;
+const weekOneUtc = () => Date.parse(WEEK_ONE_MONDAY + 'T00:00:00Z');
+// The calendar week (1 = the week of 5 Jan 2026) that contains this moment in India time.
+export function weekOf(value = Date.now()) {
+  const d = toDate(value);
+  if (!d) return null;
+  const istDay = Math.floor((d.getTime() + IST_MS) / DAY_MS) * DAY_MS;      // IST midnight, as a UTC day
+  return Math.floor((istDay - weekOneUtc()) / (7 * DAY_MS)) + 1;
+}
+// Monday and Sunday of a week as {d, m, y} calendar dates (no time zone: they are dates, not moments).
+export function weekDays(week) {
+  const start = new Date(weekOneUtc() + (Number(week) - 1) * 7 * DAY_MS), end = new Date(start.getTime() + 6 * DAY_MS);
+  const parts = (x) => ({d: x.getUTCDate(), m: x.getUTCMonth(), y: x.getUTCFullYear()});
+  return {start: parts(start), end: parts(end)};
+}
+export function weekRange(week, {now = Date.now()} = {}) {
+  if (week === null || week === undefined || week === '' || !Number.isInteger(Number(week))) return '';
+  const {start: a, end: b} = weekDays(week);
+  const year = (toDate(now) && new Date(toDate(now).getTime() + IST_MS).getUTCFullYear()) || b.y;
+  const day = (p, withYear) => `${p.d} ${SHORT[p.m]}${withYear ? ' ' + p.y : ''}`;
+  if (a.y !== b.y) return `${day(a, true)} – ${day(b, true)}`;            // crosses a year: written out in full
+  const otherYear = a.y !== year;
+  if (a.m !== b.m) return `${day(a, false)} – ${day(b, otherYear)}`;      // crosses a month
+  return `${a.d} – ${day(b, otherYear)}`;
+}
+// current: the journey clock's week when the app has it (simulated clocks follow it); else this IST week.
+export function formatWeek(week, {current, now = Date.now()} = {}) {
+  const range = weekRange(week, {now});
+  if (!range) return '';
+  const here = Number.isInteger(Number(current)) && current !== null && current !== undefined ? Number(current) : weekOf(now);
+  const n = Number(week);
+  const label = n === here ? 'This week' : n === here + 1 ? 'Next week' : n === here - 1 ? 'Last week' : '';
+  return label ? `${label} · ${range}` : range;
+}

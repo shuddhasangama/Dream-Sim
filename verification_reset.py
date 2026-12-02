@@ -148,8 +148,9 @@ def reset(conn, actor, user_id, step, reason, provider_checked):
         raise ApiError('validation_error', 'Unknown verification step.')
     if provider_checked is not True:
         raise ApiError('validation_error', 'Confirm you checked with the provider first.')
-    if not isinstance(reason, str) or not 10 <= len(reason.strip()) <= 300:
-        raise ApiError('validation_error', 'Give a reason of 10 to 300 characters.')
+    # quick-fixes bug 3 (owner, 2 Dec): optional reason, default stored when empty, at most 1,000 characters.
+    import admin_reason
+    reason = admin_reason.clean(reason, 'reset')
     now = int(time.time())
     stamp = datetime.now(timezone.utc).isoformat()
     with auth_sessions.transaction(conn):

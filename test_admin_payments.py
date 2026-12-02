@@ -59,7 +59,8 @@ class AdminPaymentsTests(_Admin):
         self.assertEqual(self.client.get('/api/reports/payments?status=nonsense').status_code, 400)
         refundable = {p['product']: p['can_refund'] for p in data['payments']}
         self.assertEqual(refundable, {'verification': True, 'guru': False})            # subscriptions: cancel, not refund here
-        self.assertEqual(self.post('/api/payments/refund', {'purchase_id': 'p' * 32, 'reason': 'no'}).status_code, 400)
+        # quick-fixes bug 3 (owner, 2 Dec; deliberately changed, same intent): a reason is optional with no minimum; only more than 1,000 characters is refused.
+        self.assertEqual(self.post('/api/payments/refund', {'purchase_id': 'p' * 32, 'reason': 'x' * 1001}).status_code, 400)
         ok = self.post('/api/payments/refund', {'purchase_id': 'p' * 32, 'reason': 'Charged twice by mistake'})
         self.assertEqual(ok.status_code, 200, ok.get_json())
         self.assertEqual(ok.get_json()['refund_status'], 'processed')

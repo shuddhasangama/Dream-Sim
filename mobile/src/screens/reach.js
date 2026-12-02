@@ -19,6 +19,8 @@
 //     moved off the main screen per the spec's own instruction.
 import { skeleton } from '../ui/skeleton.js';
 import { editableFieldsForm, changedFields, fieldErrorsFromServer, fieldsEqual, withSubmittedValues, bindStatsForm } from '../statsFields.js';
+import { QUICK_PICKS, fmt, readout, chipValue, valueText, quickRange, nextStop, impactLine, debounce, previewCache, bindRangeSlider, toPct, scaleFor } from '../ui/rangeSlider.js';
+import { createHaptics } from '../ui/haptics.js';
 
 // Position of a value along a min..max track, as a percentage clamped to
 // the track (round4-fixes-spec.md §3: 38 on the 21–80 age track is 28.8%).
@@ -59,7 +61,7 @@ const PAIR_GROUP_LABELS = { wants_kids: 'Kids', no_kids_wanted: 'Kids', no_exist
 function sliderUnit(s) {
   const [lo, hi] = s.current || [s.min, s.max];
   return { kind: 'slider', chipKey: s.key, label: s.label, active: !s.ignored,
-    valueText: s.ignored ? 'Any' : `${lo}–${hi} ${s.unit}`, hasSheet: true, raw: s };
+    valueText: chipValue(s, lo, hi), hasSheet: true, raw: s };
 }
 function singleUnit(f) {
   return { kind: 'single', chipKey: f.name, label: f.label, active: !f.ignored,
@@ -116,8 +118,8 @@ export function render(ctx) {
   const status=ctx.onboarding ? (ctx.signupStep<3?'Setup incomplete':'Verification not complete') : data.counting_unverified?'Explore before verification':mutual===0?'No matches with current filters':'Potential matches right now';
   const guidance=ctx.onboarding ? (ctx.signupStep<3?'Finish your profile to continue. You can explore potential compatibility here first.':'Complete any outstanding verification steps. If a check is pending, your progress is saved while it finishes.') : mutual===0?'Review your filters or return as more people join. A zero here does not mean your signup failed.':'These profiles fit your preferences. A date requires mutual interest and confirmation.';
   return `<section class="reach-review-heading"><span class="p-eyebrow">REACH</span><p class="reach-status">${safe(status)}</p><div class="reach-count" data-count="${safe(mutual)}" aria-hidden="true">${safe(mutual)}</div><h1 class="reach-headline" data-reach-headline>${safe(headline(data, mutual, ctx))}</h1><p>${safe(fit)} fit your filters · ${data.counting_unverified?'Includes unverified profiles':'Verified profiles only'}</p></section>
-    ${zero&&!ctx.onboarding?`<section class="card zero-reason" role="status" data-zero-reason="${safe(zero.code)}"><p>${safe(zero.message)}</p><div class="zero-fixes">${(zero.fixes||[]).map(f=>`<button type="button" class="secondary" data-zero-fix="${safe(f.action)}" data-zero-filter="${safe(f.filter||'')}">${safe(f.label)}</button>`).join('')}</div></section>`:`<p class="reach-guidance" role="status">${safe(guidance)}</p>`}
-    ${ctx.onboarding ? '' : primaryAction(data, mutual, safe)}
+    ${widenShown()}${zero&&!ctx.onboarding?zeroCard(zero, safe):`<p class="reach-guidance" role="status">${safe(guidance)}</p>`}
+    ${ctx.onboarding || (zero && primaryState(data, mutual).kind === 'fix') ? '' : primaryAction(data, mutual, safe)}
     <p class="hint">REACH shows potential compatibility, not a reserved date. New Wednesday–Sunday entrants join matching next week.</p>
     <p class="hint reach-stats-only">REACH filters use your Stats only.</p>
     ${data.discovery?`<section class="card"><h2>Available to explore</h2><p>${safe(data.discovery.message)}</p>${data.discovery.profiles.map(p=>`<div class="stat-row"><strong>${safe(p.age)} years · ${safe(p.city)}</strong><span>${safe(p.verification)}</span><p>${p.pillars.map(safe).join(' · ')}</p></div>`).join('')||`<p>${safe(data.discovery.empty_message)}</p>`}<p class="hint">Private preview only. No identity documents or background-check details are shared. After verification, use Week to express interest.</p></section>`:''}
@@ -128,24 +130,24 @@ export function render(ctx) {
 
     <div class="p-chip-row">${units.map((u) => chip(u, safe)).join('')}</div>
 
-    <div class="p-card" style="margin-top:20px;">
-      <div class="p-detail-title" style="font-size:15px;">Missing a filter you expected?</div>
+    <div class="p-card reach-missing">
+      <div class="p-detail-title reach-missing-title">Missing a filter you expected?</div>
       <div class="hint">A filter only appears once you've told us the matching stat — add it here without leaving REACH.</div>
       ${(data.locked_levers || []).length ? `<ul class="locked-levers">${data.locked_levers.map((l) => `<li><span>${safe(l.label)} <span class="hint">— add ${safe(l.needs)} to filter on it</span></span>${l.stat ? `<button type="button" class="secondary" data-lever-stat="${safe(l.stat)}">Add ${safe(l.needs)}</button>` : ''}</li>`).join('')}</ul>` : ''}
       ${data._stats ? `${editableFieldsForm(data._stats, safe, 'inline-stats-form')}
-        <button id="cancel-stats-edit" class="secondary" type="button" style="margin-top:8px;">Cancel</button>`
+        <button id="cancel-stats-edit" class="secondary reach-cancel-stats" type="button">Cancel</button>`
         : `${data._statsSaved ? '<p class="save-note" role="status">Saved. REACH is updated.</p>' : ''}<button id="edit-stats-toggle" class="p-outline-cta" type="button">Edit your stats</button>`}
     </div>
 
-    ${sheetKey ? renderSheet(sheetKey, units, safe) : ''}
+    ${sheetKey ? renderSheet(sheetKey, units, safe, data) : ''}
 
-    <section class="card guru-card" style="margin-top:20px;"><div class="guru-avatar">G</div><div>Nationality and religion are yours to explore — I'll never suggest widening them.</div></section>`;
+    <section class="card guru-card reach-guru-note"><span class="reach-guru-icon" aria-hidden="true"><i class="icon-slot" data-icon="guru"></i></span><div>Nationality and religion are yours to explore — I'll never suggest widening them.</div></section>`;
 }
 
 function chip(u, safe) {
   return `<div class="filter-chip ${u.active ? 'is-active' : ''}" data-chip="${safe(u.chipKey)}">
     <button type="button" class="chip-tap" data-toggle="${safe(u.chipKey)}" aria-label="${safe(u.label)}${u.sensitive ? ' (yours — never suggested)' : ''}, ${u.active ? safe(u.valueText) : 'Any'}">
-      ${u.active ? '<i class="icon-slot chip-check" data-icon="check" data-filled aria-hidden="true"></i>' : ''}<span class="chip-label">${safe(u.label)}</span><span class="chip-value">${safe(u.valueText)}</span>
+      ${u.active ? '<i class="icon-slot chip-check" data-icon="check" data-filled aria-hidden="true"></i>' : ''}<span class="chip-label">${safe(u.label)}</span><span class="chip-sep" aria-hidden="true"> · </span><span class="chip-value">${safe(u.valueText)}</span>
     </button>
     ${u.hasSheet ? `<button type="button" class="chip-more" data-open-sheet="${safe(u.chipKey)}" aria-expanded="${sheetKey === u.chipKey}" aria-label="Adjust ${safe(u.label)}"><i class="icon-slot" data-icon="chevron" aria-hidden="true"></i></button>` : ''}
   </div>`;
@@ -157,42 +159,83 @@ function chip(u, safe) {
 let sheetKey = null;
 let sheetFocus = null;   // signup-pay: the filter a zero-reason fix opened, shown highlighted
 
-function renderSheet(key, units, safe) {
+// quick-fixes item 16: the zero card says what stops the matches and offers exactly ONE primary action and at most
+// one secondary. For distance: "Widen to <server suggested> km" (applies at once) + "Adjust" (opens the sheet).
+// Before: the card's own fix button AND the page's "Fix this" both just opened the same sheet.
+export function zeroButtons(zero) {
+  const seen = new Set();
+  const fixes = (zero?.fixes || []).filter((f) => { const k = `${f.action}|${f.filter || ''}`; if (seen.has(k)) return false; seen.add(k); return true; });
+  const distance = fixes.find((f) => f.action === 'open_filters' && f.filter === 'distance_km');
+  const out = [];
+  if (zero?.widen_to && distance) {
+    out.push({kind: 'widen', label: `Widen to ${fmt(zero.widen_to)} km`, to: zero.widen_to, primary: true});
+    out.push({kind: 'fix', label: 'Adjust', action: distance.action, filter: 'distance_km', primary: false});
+    for (const f of fixes) if (f !== distance) out.push({kind: 'fix', label: f.label, action: f.action, filter: f.filter || '', primary: false});
+  } else {
+    fixes.forEach((f, n) => out.push({kind: 'fix', label: f.label, action: f.action, filter: f.filter || '', primary: n === 0}));
+  }
+  return out;
+}
+function zeroCard(zero, safe) {
+  const icon = (zero.fixes || []).some((f) => f.filter === 'distance_km') ? 'travel' : 'reach';
+  const buttons = zeroButtons(zero).map((b) => b.kind === 'widen'
+    ? `<button type="button" class="primary zero-widen" data-reach-primary="fix" data-zero-widen="${safe(b.to)}">${safe(b.label)}</button>`
+    : (f => `<button type="button" class="${b.primary ? 'primary' : 'secondary'} zero-fix"${b.primary ? ' data-reach-primary="fix"' : ''} data-zero-fix="${safe(f.action)}" data-zero-filter="${safe(f.filter||'')}">${safe(b.label)}</button>`)(b)).join('');
+  return `<section class="card zero-reason" role="status" data-zero-reason="${safe(zero.code)}"><div class="zero-head"><span class="zero-icon" aria-hidden="true"><i class="icon-slot" data-icon="${icon}"></i></span><p>${safe(zero.message)}</p></div><div class="zero-fixes">${buttons}</div></section>`;
+}
+// After "Widen to N km": a short success line ("+3 matches"), shown for a few seconds.
+let widenNote = null;
+function widenShown() {
+  if (!widenNote || Date.now() - widenNote.at > 6000) { widenNote = null; return ''; }
+  const {to, adds} = widenNote;
+  return `<p class="reach-widened" role="status"><i class="icon-slot" data-icon="check" aria-hidden="true"></i>Widened to ${fmt(to)} km · ${adds > 0 ? `+${fmt(adds)} ${adds === 1 ? 'match' : 'matches'}` : 'no new matches yet'}</p>`;
+}
+
+// The sheet's local draft (dragging never saves); Apply saves once.
+let draft = null;        // {key, lo, hi}
+let sheetError = null;   // a calm inline message after a failed save, with Retry
+function draftFor(s) {
+  if (!draft || draft.key !== s.key) { const [lo, hi] = s.current || [s.min, s.max]; draft = {key: s.key, lo, hi}; }
+  return draft;
+}
+function isDirty(s) { const [lo, hi] = s.current || [s.min, s.max]; return !!draft && draft.key === s.key && !s.ignored && (draft.lo !== lo || draft.hi !== hi); }
+
+function renderSheet(key, units, safe, data) {
   const unit = units.find((u) => u.chipKey === key);
   if (!unit) return '';
-  const body = unit.kind === 'slider' ? sliderSheetBody(unit.raw) : pairedSheetBody(unit.raw, safe);
+  const slider = unit.kind === 'slider' ? unit.raw : null;
+  const body = slider ? sliderSheetBody(slider, safe, data) : pairedSheetBody(unit.raw, safe);
+  const title = slider?.key === 'distance_km' ? 'How far would you travel for a date?' : `Your ${unit.label.toLowerCase()} filter`;
+  const dirty = slider && isDirty(slider);
   return `<div class="p-chip-sheet-backdrop" data-close-sheet></div>
-    <div class="p-chip-sheet${sheetFocus ? ' is-highlighted' : ''}" role="dialog" aria-label="Adjust your ${safe(unit.label.toLowerCase())} filter" ${sheetFocus ? `data-highlight-filter="${safe(sheetFocus)}" tabindex="-1"` : ''}>
-      <div class="p-sheet-handle" aria-hidden="true"></div>
-      <div class="p-detail-title" style="margin-bottom:10px;">Your ${safe(unit.label.toLowerCase())} filter</div>
+    <div class="p-chip-sheet reach-sheet${sheetFocus ? ' is-highlighted' : ''}" role="dialog" aria-modal="true" aria-labelledby="reach-sheet-title" data-sheet-key="${safe(key)}" ${sheetFocus ? `data-highlight-filter="${safe(sheetFocus)}" tabindex="-1"` : ''}>
+      <div class="p-sheet-handle" data-sheet-handle aria-hidden="true"></div>
+      <h2 class="p-detail-title reach-sheet-title" id="reach-sheet-title">${safe(title)}</h2>
       ${sheetFocus ? '<p class="hint zero-focus-note" role="status">This is the filter that stops your matches. Set it to Any or widen it.</p>' : ''}
       ${body}
-      <button type="button" class="secondary" data-close-sheet style="margin-top:14px;">Done</button>
+      <p class="reach-sheet-error" role="alert"${sheetError ? '' : ' hidden'}>${sheetError ? `${safe(sheetError)} <button type="button" class="text-button" data-sheet-retry>Retry</button>` : ''}</p>
+      <div class="reach-sheet-actions">${slider ? `<button type="button" class="primary" data-sheet-apply>${dirty ? 'Apply' : 'Done'}</button>` : '<button type="button" class="secondary" data-close-sheet>Done</button>'}</div>
     </div>`;
 }
 
-function sliderSheetBody(s) {
-  const [lo, hi] = s.current || [s.min, s.max];
-  return `<div class="filter${s.ignored ? ' is-any' : ''}" data-lever="${s.key}" data-min="${s.min}" data-max="${s.max}" data-step="${s.step}">
-    <div class="filter-head">
-      <span class="filter-readout"><span class="sv-min">${lo}</span>–<span class="sv-max">${hi}</span> ${s.unit}</span>
-      <label class="any-switch"><input type="checkbox" class="filter-any" data-filter="${s.key}" ${s.ignored ? 'checked' : ''}><span>Any</span></label>
+function sliderSheetBody(s, safe, data) {
+  const d = draftFor(s), isDistance = s.key === 'distance_km', unit = isDistance ? ' km' : '';
+  const thumb = (which, label) => `<div class="rs-thumb" data-thumb="${which}" role="slider" tabindex="${s.ignored ? -1 : 0}" aria-label="${safe(label)} ${safe(s.label.toLowerCase())}" aria-valuemin="${s.min}" aria-valuemax="${s.max}" aria-valuenow="${d[which]}" aria-valuetext="${safe(valueText(s, d[which]))}"${s.ignored ? ' aria-disabled="true"' : ''}></div>`;
+  const quick = isDistance ? `<div class="reach-quick" role="group" aria-label="Quick distances">${QUICK_PICKS.map((km) => { const on = !s.ignored && d.lo <= s.min && d.hi === km; return `<button type="button" class="reach-quick-chip${on ? ' is-active' : ''}" data-quick-km="${km}" aria-pressed="${on}">${fmt(km)} km</button>`; }).join('')}<button type="button" class="reach-quick-chip${s.ignored ? ' is-active' : ''}" data-quick-any aria-pressed="${s.ignored}">Anywhere in India</button></div>` : '';
+  const anyHint = s.ignored ? (isDistance ? "Distance isn't used to count people. Switch this off to set a range." : "This filter isn't used. Switch it off to set a range.")
+    : (s.delta_if_ignored > 0 ? `+${fmt(s.delta_if_ignored)} on Any` : '');
+  const foot = `${s.self_value != null ? `You: ${s.self_value} ${s.unit}` : ''}${s.suggested ? ` · suggested ${s.suggested[0]}–${s.suggested[1]}` : ''}`;
+  return `<div class="filter reach-range${s.ignored ? ' is-any' : ''}" data-lever="${safe(s.key)}" data-min="${s.min}" data-max="${s.max}" data-step="${s.step}">
+    <div class="reach-readout"><strong class="reach-readout-value" data-readout>${safe(s.ignored ? (isDistance ? 'No distance limit' : 'Any') : readout(s, d.lo, d.hi))}</strong>${isDistance && data.city ? `<span class="reach-readout-from">from ${safe(data.city)}</span>` : ''}</div>
+    <div class="slider-track-wrap range-slider${s.ignored ? ' is-disabled' : ''}" data-range="${safe(s.key)}">
+      <div class="slider-track rs-track"><div class="slider-selected rs-fill"></div>${s.self_value != null ? `<div class="slider-self" title="You: ${safe(s.self_value)} ${safe(s.unit)}"></div>` : ''}</div>
+      ${thumb('lo', 'Minimum')}${thumb('hi', 'Maximum')}
     </div>
-    <div class="slider-track-wrap">
-      <div class="slider-rail">
-      <div class="slider-track"></div>
-      ${s.suggested ? '<div class="slider-suggested"></div>' : ''}
-      <div class="slider-selected"></div>
-      ${s.self_value != null ? `<div class="slider-self" title="You: ${s.self_value} ${s.unit}"></div>` : ''}
-      </div>
-      <input type="range" class="range-min" aria-label="Minimum ${s.label}" min="${s.min}" max="${s.max}" step="${s.step}" value="${lo}">
-      <input type="range" class="range-max" aria-label="Maximum ${s.label}" min="${s.min}" max="${s.max}" step="${s.step}" value="${hi}">
-    </div>
-    <div class="slider-scale" aria-label="${s.label} scale ${s.min} to ${s.max}"><span class="scale-min">${s.min}</span><span class="scale-max">${s.max}</span></div>
-    <div class="filter-foot">
-      <span>${s.self_value != null ? `You: ${s.self_value} ${s.unit}` : ''}${s.suggested ? ` · suggested ${s.suggested[0]}–${s.suggested[1]}` : ''}</span>
-      <span class="filter-delta">${s.ignored ? (s.delta_if_ignored > 0 ? `−${s.delta_if_ignored} if you set a range` : '') : (s.delta_if_ignored > 0 ? `+${s.delta_if_ignored} on Any` : '')}</span>
-    </div>
+    <div class="slider-scale" aria-hidden="true"><span class="scale-min">${fmt(s.min)}${unit}</span><span class="scale-max">${fmt(s.max)}${unit}</span></div>
+    ${quick}
+    <label class="reach-any"><span class="reach-any-copy"><strong>${isDistance ? 'No distance limit' : 'Any'}</strong>${anyHint ? `<span class="hint">${safe(anyHint)}</span>` : ''}</span><input type="checkbox" role="switch" class="filter-any" data-filter="${safe(s.key)}" ${s.ignored ? 'checked' : ''}></label>
+    ${isDistance && !s.ignored ? '<p class="reach-impact" data-impact role="status" aria-live="polite"></p>' : ''}
+    ${foot ? `<p class="hint filter-foot">${safe(foot)}</p>` : ''}
   </div>`;
 }
 
@@ -231,8 +274,8 @@ export function bind(root, ctx) {
     patch(await session.post('/api/v1/reach/ignore', { filter: unit.chipKey, ignore: unit.active }));
   })));
 
-  root.querySelectorAll('[data-open-sheet]').forEach((btn) => btn.addEventListener('click', () => run(async () => { sheetKey = btn.dataset.openSheet; sheetFocus = null; })));
-  root.querySelectorAll('[data-close-sheet]').forEach((el) => el.addEventListener('click', () => run(async () => { sheetKey = null; sheetFocus = null; })));
+  root.querySelectorAll('[data-open-sheet]').forEach((btn) => btn.addEventListener('click', () => run(async () => { sheetKey = btn.dataset.openSheet; sheetFocus = null; draft = null; sheetError = null; })));
+  root.querySelectorAll('[data-close-sheet]').forEach((el) => el.addEventListener('click', () => run(async () => { sheetKey = null; sheetFocus = null; draft = null; sheetError = null; })));
   root.querySelector('.p-chip-sheet[data-highlight-filter]')?.focus?.({preventScroll: true});
 
   // Inside the sheet: the same ignore/paired/slider wiring the old
@@ -276,7 +319,8 @@ export function bind(root, ctx) {
   root.querySelector('[data-reach-primary]')?.addEventListener('click', (e) => {
     const kind = e.currentTarget.dataset.reachPrimary;
     if (kind === 'verify') { ctx.navigateTo?.('verify'); return; }
-    if (kind === 'fix') { root.querySelector('[data-zero-fix]')?.click(); return; }
+    // quick-fixes item 16: the card's own buttons are the main action now; never re-click a second one.
+    if (kind === 'fix') { if (!e.currentTarget.matches?.('[data-zero-fix],[data-zero-widen]')) root.querySelector('[data-zero-fix]')?.click(); return; }
     if (kind === 'edit') run(async () => { const first = chipUnits(data).find((u) => u.hasSheet); sheetKey = first ? first.chipKey : null; sheetFocus = null; });
   });
   const countEl = root.querySelector('.reach-count[data-count]');
@@ -303,7 +347,7 @@ export function bind(root, ctx) {
       const filter = btn.dataset.zeroFilter;
       const unit = filter ? chipUnits(data).find((u) => u.chipKey.split('|').includes(filter)) : null;
       sheetKey = unit ? unit.chipKey : (chipUnits(data)[0]?.chipKey || null);
-      sheetFocus = unit ? filter : null;
+      sheetFocus = unit ? filter : null; draft = null; sheetError = null;
     });
   }));
   root.querySelector('#inline-stats-form')?.addEventListener('submit', (e) => {
@@ -348,50 +392,94 @@ export function bind(root, ctx) {
     });
   });
 
-  // Dual overlaid range inputs, sheet-only now: dragging redraws the bar
-  // locally (no request per pixel); releasing (the "change" event) commits.
-  root.querySelectorAll('.p-chip-sheet .filter[data-lever]').forEach((card) => {
-    const minInput = card.querySelector('.range-min');
-    const maxInput = card.querySelector('.range-max');
-    const min = parseFloat(card.dataset.min), max = parseFloat(card.dataset.max);
-    const redraw = () => {
-      const lo = parseFloat(minInput.value), hi = parseFloat(maxInput.value);
-      const loPct = ((lo - min) / (max - min)) * 100, hiPct = ((hi - min) / (max - min)) * 100;
-      const selected = card.querySelector('.slider-selected');
-      selected.style.left = loPct + '%';
-      selected.style.width = Math.max(0, hiPct - loPct) + '%';
-      card.querySelector('.sv-min').textContent = lo;
-      card.querySelector('.sv-max').textContent = hi;
+  // quick-fixes item 16: the sheet's custom dual-thumb control. Dragging only redraws locally; after the member
+  // stops for 300 ms ONE cached preview asks for the counts (never a request per pixel); Apply saves once with an
+  // optimistic update and rolls back with a calm inline message + Retry on error.
+  const sheet = root.querySelector('.p-chip-sheet[data-sheet-key]');
+  const card = sheet?.querySelector('.reach-range[data-lever]');
+  const slider = card ? (data.sliders || []).find((x) => x.key === card.dataset.lever) : null;
+  const closeSheet = () => run(async () => { sheetKey = null; sheetFocus = null; draft = null; sheetError = null; });
+  if (sheet) {
+    sheet.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); closeSheet(); } });
+    // Swipe down on the handle / title area closes the sheet.
+    const grip = sheet.querySelector('[data-sheet-handle]');
+    let startY = null;
+    for (const el of [grip, sheet.querySelector('.reach-sheet-title')]) {
+      el?.addEventListener('pointerdown', (e) => { startY = e.clientY; });
+    }
+    sheet.addEventListener('pointerup', (e) => { if (startY != null && e.clientY - startY > 70) closeSheet(); startY = null; });
+  }
+  if (card && slider) {
+    const readoutEl = card.querySelector('[data-readout]');
+    const impactEl = card.querySelector('[data-impact]');
+    const applyBtn = sheet.querySelector('[data-sheet-apply]');
+    const preview = previewCache(async (lever, lo, hi) => (await session.post('/api/v1/reach/preview-range', {lever, min: lo, max: hi})).counts);
+    const showImpact = debounce(async (lo, hi) => {
+      if (!impactEl) return;
+      impactEl.classList.add('is-loading');
+      try {
+        const next = nextStop(hi);
+        const [now, wider] = await Promise.all([preview(slider.key, lo, hi), next ? preview(slider.key, lo, next) : Promise.resolve(null)]);
+        impactEl.textContent = impactLine(now?.mutual_open, hi, wider?.mutual_open, next);
+      } catch { impactEl.textContent = ''; }
+      finally { impactEl.classList.remove('is-loading'); }
+    }, 300);
+    const update = (lo, hi) => {
+      draft = {key: slider.key, lo, hi};
+      if (readoutEl) readoutEl.textContent = readout(slider, lo, hi);
+      if (applyBtn) applyBtn.textContent = isDirty(slider) ? 'Apply' : 'Done';
+      card.querySelectorAll('[data-quick-km]').forEach((b) => { const on = lo <= slider.min && hi === Number(b.dataset.quickKm); b.classList.toggle('is-active', on); b.setAttribute('aria-pressed', String(on)); });
     };
-    const clampAndDraw = (active) => {
-      if (parseFloat(minInput.value) > parseFloat(maxInput.value)) {
-        if (active === minInput) maxInput.value = minInput.value; else minInput.value = maxInput.value;
-      }
-      redraw();
-    };
-    minInput.addEventListener('pointerdown', () => { minInput.style.zIndex = 3; maxInput.style.zIndex = 2; });
-    maxInput.addEventListener('pointerdown', () => { maxInput.style.zIndex = 3; minInput.style.zIndex = 2; });
-    minInput.addEventListener('input', () => clampAndDraw(minInput));
-    maxInput.addEventListener('input', () => clampAndDraw(maxInput));
-    const commit = () => {
-      if (card.classList.contains('is-any')) return;
+    const control = slider.ignored ? null : bindRangeSlider(card.querySelector('.range-slider'), slider, {lo: draftFor(slider).lo, hi: draftFor(slider).hi,
+      onChange: (lo, hi) => update(lo, hi), onSettle: (lo, hi) => showImpact(lo, hi)});
+    if (control) showImpact(draftFor(slider).lo, draftFor(slider).hi);
+    else { const r = card.querySelector('.range-slider'); const [lo, hi] = slider.current || [slider.min, slider.max]; const sc = scaleFor(slider);
+      r.querySelector('.rs-fill').style.left = toPct(lo, sc) + '%'; r.querySelector('.rs-fill').style.width = Math.max(0, toPct(hi, sc) - toPct(lo, sc)) + '%';
+      r.querySelectorAll('[data-thumb]').forEach((t) => { t.style.left = toPct(t.dataset.thumb === 'lo' ? lo : hi, sc) + '%'; }); }
+    const self = card.querySelector('.slider-self');
+    if (self && slider.self_value != null) self.style.left = toPct(slider.self_value, scaleFor(slider)) + '%';
+    const haptic = createHaptics({native: !!globalThis.Capacitor?.isNativePlatform?.()});
+    card.querySelectorAll('[data-quick-km]').forEach((b) => b.addEventListener('click', () => {
+      const [lo, hi] = quickRange(slider, Number(b.dataset.quickKm));
+      if (slider.ignored) { draft = {key: slider.key, lo, hi}; run(async () => { patch(await session.post('/api/v1/reach/ignore', {filter: slider.key, ignore: false})); }); return; }
+      control?.set(lo, hi); update(lo, hi); showImpact(lo, hi); haptic.tap?.();     // a soft tap at a quick stop only
+    }));
+    card.querySelector('[data-quick-any]')?.addEventListener('click', () => { if (!slider.ignored) run(async () => { patch(await session.post('/api/v1/reach/ignore', {filter: slider.key, ignore: true})); }); });
+    // patch() only stores data; run() redraws when it starts (so the optimistic chip shows at once) and again
+    // when the save finishes (the real count animates in, or the old filter comes back with Retry).
+    const apply = () => {
+      if (!isDirty(slider)) { closeSheet(); return; }
+      const before = data, {lo, hi} = draft;
+      const optimistic = {...data, sliders: data.sliders.map((x) => (x.key === slider.key ? {...x, current: [lo, hi]} : x))};
+      sheetKey = null; sheetFocus = null; sheetError = null;
+      patch(optimistic);                                                                 // the chip updates at once
       run(async () => {
-        patch(await session.post('/api/v1/reach/set-range', { lever: card.dataset.lever, min: parseFloat(minInput.value), max: parseFloat(maxInput.value) }));
+        try {
+          const fresh = await session.post('/api/v1/reach/set-range', {lever: slider.key, min: lo, max: hi});
+          draft = null; patch(fresh);                                                    // the count animates to the real number
+        } catch (err) {
+          sheetKey = slider.key; draft = {key: slider.key, lo, hi};
+          sheetError = "Couldn't save your distance. Your previous filter is still in place.";
+          patch(before);                                                                 // rolled back, calm message + Retry
+        }
       });
     };
-    minInput.addEventListener('change', commit);
-    maxInput.addEventListener('change', commit);
-    // Property assignments work under the installed app's strict CSP. Inline
-    // style attributes in HTML strings were blocked outside Vite preview.
-    redraw();
-    const slider = data.sliders.find((s) => s.key === card.dataset.lever);
-    const self = card.querySelector('.slider-self');
-    if (self) self.style.left = trackPct(min, max, slider.self_value) + '%';
-    const suggested = card.querySelector('.slider-suggested');
-    if (suggested) {
-      const left = trackPct(min, max, slider.suggested[0]);
-      suggested.style.left = left + '%';
-      suggested.style.width = (trackPct(min, max, slider.suggested[1]) - left) + '%';
-    }
+    applyBtn?.addEventListener('click', apply);
+    sheet.querySelector('[data-sheet-retry]')?.addEventListener('click', apply);
+  } else if (sheet) {
+    sheet.querySelector('[data-sheet-apply]')?.addEventListener('click', closeSheet);
+  }
+
+  // The zero card's primary: apply the server's suggested distance at once, then say what it added.
+  root.querySelector('[data-zero-widen]')?.addEventListener('click', (e) => {
+    const to = Number(e.currentTarget.dataset.zeroWiden);
+    const dist = (data.sliders || []).find((x) => x.key === 'distance_km');
+    if (!dist || !(to > 0)) return;
+    const was = data.counts?.mutual_open ?? 0, lo = (dist.current || [dist.min])[0];
+    run(async () => {
+      const fresh = await session.post('/api/v1/reach/set-range', {lever: 'distance_km', min: lo, max: to});
+      widenNote = {to, adds: Math.max(0, (fresh.counts?.mutual_open ?? 0) - was), at: Date.now()};
+      patch(fresh);
+    });
   });
 }

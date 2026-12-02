@@ -185,7 +185,16 @@ def stage_guidance(user, guidance):
     return result
 
 
-def respond(message, topic, history, guidance):
+# quick-fixes bug 8 (owner, 2 Dec): with coach replies off, every free question after a topic's guided
+# questions used to get "Your notes are saved here…", and the owner thought Guru was broken.
+COACH_OFF = ('Coach replies are off, so I can only ask the guided questions for this topic. '
+             'Turn on coach replies to get a real answer to your question.')
+COACH_UNAVAILABLE = 'Coach replies are not available right now. You can still use the guided topics.'
+
+
+def respond(message, topic, history, guidance, coach=None):
+    """coach: None (AI was wanted; this is its fallback), 'off' (member has coach replies off) or
+    'unavailable' (not configured). Only the last two change the reply once the guided questions run out."""
     # No claims about partner intent, inferred health/culture, or unperformed actions.
     lower=message.lower()
     if any(w in lower for w in ('unsafe','afraid','threat','violence','forced','hurt myself','suicide')):
@@ -195,6 +204,8 @@ def respond(message, topic, history, guidance):
     prompts=TOPICS[topic][1]
     count=sum(x.get('role')=='user' and x.get('topic')==topic for x in history)
     if count>=len(prompts):
+        if coach == 'off': return COACH_OFF
+        if coach == 'unavailable': return COACH_UNAVAILABLE
         return 'Your notes are saved here. You can revise them, take time, or choose what to discuss with your partner. Nothing is shared automatically.'
     return prompts[count]
 
@@ -235,9 +246,10 @@ def send_message(conn,uid,guidance,body,refresh_guidance=None):
         value['pending']={'id':token,'until':now+30}
         save_private(conn,uid,value)
     # Never hold a database transaction/lock during an external request.
-    answer=respond(message,topic,value['history'],guidance)
-    mode='guided'
     wanted=wants_ai(value,message)
+    coach=None if value.get('ai_consent') else ('off' if guru_provider.available() else 'unavailable')
+    answer=respond(message,topic,value['history'],guidance,coach)
+    mode='guided'
     generated=None
     if wanted:
         generated=guru_provider.reply(message,topic,value['history'],value['memories'] if value['remember'] else [],guidance)
@@ -255,7 +267,8 @@ def send_message(conn,uid,guidance,body,refresh_guidance=None):
         current.pop('pending',None)
         current['history']=(current['history']+[
             {'role':'user','text':message,'topic':topic,'at':stamp()},
-            {'role':'guru','text':answer,'topic':topic,'at':stamp(),'mode':mode}])[-100:]
+            {'role':'guru','text':answer,'topic':topic,'at':stamp(),'mode':mode,
+             **({'coach_off':True} if mode=='guided' and answer.endswith(COACH_OFF) else {})}])[-100:]   # bug 8: the app shows an inline Turn on
         current['receipts']=(current['receipts']+[{'id':rid,'text':message,'topic':topic}])[-50:]
         save_private(conn,uid,current)
         import guru_admin   # guru-admin: counts only (never text); never fails the reply

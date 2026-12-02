@@ -37,7 +37,8 @@ class SessionCapTests(test_admin_dashboard.AdminDashboardTests):
         self.conn.execute('UPDATE "AdminIdentity" SET role=?', ('owner',)); self.conn.commit()
         rows = self.client.get('/api/reports/sessions?member=u1&status=Access%20valid').get_json()['rows']
         self.assertEqual(len(rows), 3)
-        self.assertEqual(self.client.post('/api/sessions/revoke', json={'session_id': rows[0]['_session_id']}, headers=self.headers()).status_code, 400)   # reason required
+        # quick-fixes bug 3 (owner, 2 Dec; deliberately changed, same intent): a reason is optional with no minimum; only more than 1,000 characters is refused.
+        self.assertEqual(self.client.post('/api/sessions/revoke', json={'session_id': rows[0]['_session_id'], 'reason': 'x' * 1001}, headers=self.headers()).status_code, 400)
         r = self.client.post('/api/sessions/revoke', json={'session_id': rows[0]['_session_id'], 'reason': 'old reinstall'}, headers=self.headers())
         self.assertEqual(r.get_json(), {'revoked': True})
         r = self.client.post('/api/sessions/revoke-member', json={'user_id': 'u1', 'reason': 'member asked'}, headers=self.headers())
