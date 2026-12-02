@@ -349,14 +349,22 @@ Totals: disabled-with-sign-in 12, member 181, member-web 109, public 19, server-
 | POST | `/api/activities/review` | admin: owner |
 | GET | `/api/check-records` | admin: role section |
 | POST | `/api/deleted-contacts/lookup` | admin: role section |
+| GET | `/api/export/<kind>` | admin: role section |
+| GET | `/api/funnel` | admin: role section |
 | POST | `/api/guru/test-ai` | admin: owner |
 | POST | `/api/login` | public |
 | POST | `/api/logout` | admin: role section |
 | POST | `/api/markets/readiness` | admin: owner |
 | GET | `/api/members/<user_id>` | admin: role section |
+| GET | `/api/members/<user_id>/notes` | admin: role section |
+| GET | `/api/members/<user_id>/timeline` | admin: role section |
 | POST | `/api/members/lock` | admin: owner |
+| POST | `/api/members/notes` | admin: role section |
+| POST | `/api/members/notes/delete` | admin: role section |
 | POST | `/api/members/unlock` | admin: owner |
+| GET | `/api/payments/receipt/<purchase_id>` | admin: role section |
 | POST | `/api/payments/refund` | admin: owner |
+| POST | `/api/problems/triage` | admin: role section |
 | POST | `/api/providers/check` | admin: role section |
 | POST | `/api/providers/sentry-test` | admin: role section |
 | POST | `/api/providers/test-avatar` | admin: role section |
