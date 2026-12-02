@@ -50,9 +50,19 @@ def enabled_test_switches(env=None) -> list[str]:
     return sorted(active)
 
 
+def guru_testers_with_live_billing(env=None) -> bool:
+    """guru-testers: DHASHU_GURU_TESTERS is a TEST-mode list. Together with live billing it is refused."""
+    env = os.environ if env is None else env
+    return bool(str(env.get("DHASHU_GURU_TESTERS", "")).strip()) and str(env.get("DHASHU_BILLING_MODE", "")).strip().lower() == "live"
+
+
 def assert_safe_startup(env=None) -> None:
     """Fail closed in production if any test-only behavior is configured."""
     env = os.environ if env is None else env
+    if guru_testers_with_live_billing(env):
+        # Any environment: live billing means real members and real money.
+        log.error("Startup refused: DHASHU_GURU_TESTERS is set while DHASHU_BILLING_MODE=live; remove DHASHU_GURU_TESTERS")
+        raise RuntimeError("DHASHU_GURU_TESTERS is for test billing only; remove it when DHASHU_BILLING_MODE=live")
     if not production(env):
         return
     active = enabled_test_switches(env)

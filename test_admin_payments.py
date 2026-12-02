@@ -96,3 +96,18 @@ class AdminPaymentsTests(_Admin):
         self.assertEqual(history[0]['reason'], 'Checked with Signzy: no request completed')
         self.assertIn('verification_reset_digilocker', self.actions())
         self.assertIn('resets', self.client.get('/api/session').get_json()['sections'])
+
+    def test_resets_page_lists_an_unavailable_digilocker_session_with_its_reason(self):
+        # digilocker-stuck (2 Dec): a member held up by a Signzy refusal is visible to the owner.
+        old = (datetime.now(timezone.utc) - timedelta(days=1, hours=14)).isoformat()
+        db.insert_row(self.conn, 'DigiLockerSession', {'id': 's-refused', 'user_id': 'u2', 'environment': 'preproduction', 'state': 'unavailable',
+                      'consent_version': 'digilocker-screening-v3', 'created_at': old, 'updated_at': old, 'expires_at': old, 'attempts': 0})
+        self.login()
+        rows = self.client.get('/api/reports/resets').get_json()['rows']
+        self.assertEqual([(r['user_id'], r['step'], r['state']) for r in rows], [('u2', 'digilocker', 'unavailable')])
+        self.assertTrue(rows[0]['reason'].startswith('Signzy refused the request'))
+        self.assertGreater(rows[0]['age_hours'], 30)
+        r = self.post('/api/verification/reset', {'user_id': 'u2', 'step': 'digilocker', 'reason': 'Signzy key failure, nothing was charged', 'provider_checked': True})
+        self.assertEqual(r.status_code, 200, r.get_json())
+        self.assertEqual(db.fetch_one(self.conn, 'DigiLockerSession', id='s-refused')['state'], 'reset')
+        self.assertIn('verification_reset_digilocker', self.actions())

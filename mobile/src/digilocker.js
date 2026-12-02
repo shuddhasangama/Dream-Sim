@@ -1,5 +1,6 @@
 // Consent confirmation is a retrieval trigger, never a client-side verification.
 import { Browser } from '@capacitor/browser';
+export const RESTORED = 'The service is available again. You can start a new DigiLocker link.';
 export async function load(session) {
   return session.get('/api/v1/verification/digilocker');
 }
@@ -14,12 +15,15 @@ export function render(data, safe, compact=false) {
     needs_review:'Your result needs review. Contact support.', unavailable:'Aadhaar could not be verified right now. Please try again later.',
     outcome_unknown:'The provider response could not be confirmed. Contact support before starting again.'};
   // The server's own words for this outcome (catalogue messages from signzy/errors.py), never provider text.
-  const said = s && s.state !== 'complete' && s.message ? s.message : '';
+  // digilocker-stuck: a Signzy pause that has since been resolved is not the member's problem any more.
+  // The old pause text is not shown; a plain line and the normal "Try again" button are.
+  const restored = !!(s && s.service_restored && s.can_restart);
+  const said = restored ? RESTORED : s && s.state !== 'complete' && s.message ? s.message : '';
   const label = s ? (said || labels[s.state] || '') : '';
   const retryAt = s?.cooling_down && s.state !== 'complete' && s.cooldown_until ? new Date(s.cooldown_until).toLocaleString() : '';
   return `<section class="card"><h2>Connect DigiLocker</h2>
     ${data.provider_issue?.user_message ? `<p class="notice" role="status">${safe(data.provider_issue.user_message)}</p>` : ''}
-    ${label && s.state !== 'complete' ? `<p class="verify-state is-${safe(s.state)}" role="status">${safe(label)}</p>` : ''}
+    ${label && s.state !== 'complete' ? `<p class="verify-state is-${restored?'restored':safe(s.state)}" role="status">${safe(label)}</p>` : ''}
     ${Number.isInteger(data.attempts_left)&&s&&s.state!=='complete'?`<p class="hint">${safe(data.attempts_left)} of ${safe(data.daily_link_limit||5)} DigiLocker tries left today.</p>`:''}
     ${compact?'<p>Aadhaar is required. PAN is required for employment screening; salaried employment checks use PAN.</p><p class="hint">Enter Aadhaar and OTP only on DigiLocker.</p>':'<p>Share Aadhaar details and available PAN records. Enter Aadhaar and OTP only on DigiLocker. If you have Aadhaar but no DigiLocker account, set one up in DigiLocker first. If you do not have Aadhaar, contact support; installing DigiLocker does not issue Aadhaar.</p>'}
     ${!s || s.state==='expired' || s.can_request_photo || s.can_restart ? `<form id="digilocker-start"><label><input type="checkbox" name="consent" required> ${compact?'I agree to share Aadhaar details and available PAN records.':safe(data.consent_text)}</label>${compact?`<details><summary>Sharing details</summary><p>${safe(data.consent_text)}</p></details>`:''}<button class="primary" type="submit">${s?.can_request_photo?'Create a new document-sharing link':s?.can_restart?'Try again':'Create DigiLocker link'}</button></form>` : s.recovery_required ? `<p role="status">This check was interrupted. Your progress is saved. Contact support before starting another request.</p>` : ''}

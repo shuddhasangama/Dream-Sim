@@ -75,6 +75,44 @@ def link(code: str) -> str:
     return origin + '/invite/' + pretty(code)
 
 
+LINK_PROBLEM = 'Set AUTH_PUBLIC_ORIGIN on dhashu-admin to the public https address of the app (for example https://app.shuddhasangama.org). Until then no invite link can be made; share the code instead.'
+
+
+def deployed(env=None) -> bool:
+    """admin-fixes: a deployed process (Railway or an explicit production setting), where a
+    localhost or plain-http invite link would be wrong for the person receiving it."""
+    import prod_guard
+    env = os.environ if env is None else env
+    return prod_guard.production(env) or any(k.startswith('RAILWAY_') and v for k, v in env.items())
+
+
+def link_problem(env=None) -> str | None:
+    """Why no invite link may be shown here, or None. Locally the old localhost fallback stays."""
+    env = os.environ if env is None else env
+    if not deployed(env):
+        return None
+    origin = urllib.parse.urlsplit(env.get('AUTH_PUBLIC_ORIGIN', '').strip())
+    host = (origin.hostname or '').lower()
+    if origin.scheme != 'https' or not host or host in ('localhost', '127.0.0.1', '::1') or host.endswith('.localhost'):
+        return LINK_PROBLEM
+    return None
+
+
+SETTINGS = (('WAITLIST_HASH_KEY', 'the invite-code hash key (32 characters or more)'),
+            ('WAITLIST_ENCRYPTION_KEY', 'the waitlist encryption key'))
+
+
+def missing_settings(env=None) -> list[dict]:
+    """admin-fixes: settings the invite page needs that are missing or unusable on this service."""
+    env = os.environ if env is None else env
+    out = []
+    for name, what in SETTINGS:
+        value = env.get(name, '')
+        if not value or (name == 'WAITLIST_HASH_KEY' and len(value) < 32):
+            out.append({'setting': name, 'message': f'Set {name} on dhashu-admin ({what}) to create invites.'})
+    return out
+
+
 def status_of(row, now=None) -> str:
     now = int(time.time()) if now is None else now
     if row['status'] in ('used', 'revoked'):
@@ -134,8 +172,13 @@ def create(conn, entry_id: str, actor: str, *, now=None) -> dict:
         if entry['status'] != 'invited':
             auth_sessions.sql(conn, '''UPDATE "WaitlistEntry" SET status = 'invited' WHERE id = ?''', (entry_id,))
         _audit(conn, invite_id, 'invite:create', actor)
-    return {'invite_id': invite_id, 'code': pretty(code), 'link': link(code), 'expires_at': expires,
-            'status': 'pending', 'can_send': sending_enabled()}
+    problem = link_problem()
+    return {'invite_id': invite_id, 'entry_id': entry_id, 'code': pretty(code), 'link': None if problem else link(code),
+            'link_problem': problem, 'expires_at': expires, 'status': 'pending', 'can_send': sending_enabled()}
+
+
+class SettingMissing(RuntimeError):
+    """A setting this service needs is not set. The message names it; never a raw key error."""
 
 
 def send_sms(phone: str, code: str) -> None:
@@ -164,6 +207,11 @@ def create_and_send(conn, entry_id: str, actor: str, phone: str | None = None, *
             raise ValueError('Enter an Indian mobile number as +91XXXXXXXXXX.')
         if not sending_enabled():
             raise ValueError('Sending is switched off. Copy the link instead.')
+        if link_problem():
+            raise ValueError(LINK_PROBLEM)   # never text a localhost / http link to someone
+    missing = missing_settings()
+    if missing:
+        raise SettingMissing(missing[0]['message'])
     result = create(conn, entry_id, actor, now=now)
     if phone is not None:
         send_sms(mobile.lstrip('+'), normalize(result['code']))
@@ -196,12 +244,46 @@ def listing(conn, *, now=None) -> list[dict]:
              'expires_at': r['expires_at'], 'sent_at': r['sent_at'], 'used_at': r['used_at']} for r in rows]
 
 
+def _private(entry) -> dict:
+    try:
+        return json.loads(service.cipher().decrypt(entry['protected_data'].encode()))
+    except Exception:   # noqa: BLE001 - unreadable: no grouping, never the raw value
+        return {}
+
+
+is_test_entry = service.is_test_entry   # one rule for the invites page and Admin > Marketing
+
+
+STATUS_ORDER = {'invited': 0, 'invitation_expired': 1, 'waiting': 2}
+
+
 def waiting_entries(conn) -> list[dict]:
+    """People waiting. admin-fixes: the same person (same name and email) registered twice shows
+    once with the number of registrations (no row is deleted; the invite goes to the oldest
+    registration, or the one already invited). The deployment smoke-test entry is marked
+    test_entry and listed last."""
     rows = auth_sessions.sql(conn, '''SELECT id, market_id, status, protected_data, created_at FROM "WaitlistEntry"
-        WHERE user_id IS NULL AND status IN ('waiting','invited','invitation_expired') ORDER BY created_at LIMIT 500''').fetchall()
+        WHERE user_id IS NULL AND status IN ('waiting','invited','invitation_expired') ORDER BY created_at, id LIMIT 500''').fetchall()
     cities = {m['id']: launch_cities.display(m.get('city', m['id'])) for m in service.markets()}
-    return [{'entry_id': r['id'], 'city': cities.get(r['market_id'], r['market_id']), 'status': r['status'],
-             'contact': masked_contact(r), 'created_at': r['created_at']} for r in rows]
+    groups, order = {}, []
+    for r in rows:
+        data = _private(r)
+        email = str(data.get('email') or '').strip().lower()
+        name = ' '.join(str(data.get('name') or '').casefold().split())
+        key = ('person', name, email) if email else ('row', r['id'])
+        if key not in groups:
+            groups[key] = []
+            order.append(key)
+        groups[key].append((r, data))
+    out = []
+    for key in order:
+        members = groups[key]
+        lead = min(members, key=lambda m: (STATUS_ORDER.get(m[0]['status'], 3), m[0]['created_at'], m[0]['id']))[0]
+        test = any(is_test_entry(d) for _, d in members)
+        out.append({'entry_id': lead['id'], 'city': cities.get(lead['market_id'], lead['market_id']), 'status': lead['status'],
+                    'contact': masked_contact(lead), 'created_at': lead['created_at'], 'registrations': len(members),
+                    'entry_ids': [m[0]['id'] for m in members], 'test_entry': test})
+    return [e for e in out if not e['test_entry']] + [e for e in out if e['test_entry']]
 
 
 def _live(conn, code):

@@ -25,7 +25,7 @@ TABLES = ['User', 'UserActivity', 'BgvRequest', 'BillingPurchase', 'DigiLockerSe
           'MemberLockEvent', 'SignzyGuard', 'LivenessSession', 'FaceMatchJob', 'AvatarJob', 'AdminAudit']
 # Tables that hold secrets: only these columns.
 COLUMNS = {
-    'Account': ['id', 'user_id', 'email', 'phone', 'phone_index', 'auth_enabled', 'verified_email', 'verified_phone',
+    'Account': ['id', 'user_id', 'email', 'phone', 'phone_index', 'name_index', 'auth_enabled', 'verified_email', 'verified_phone',
                 'verification_required', 'created_at', 'locked_at', 'lock_reason'],
     'AuthSession': ['id', 'user_id', 'kind', 'created_at', 'access_expires_at', 'expires_at', 'revoked_at'],
     'AuthRefresh': ['session_id', 'consumed_at', 'expires_at'],

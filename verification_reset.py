@@ -19,6 +19,11 @@ STALLED_SECONDS = 600
 STEPS = {'digilocker': ('DigiLocker (Aadhaar + PAN)', 'Signzy DigiLocker'),
          'liveness': ('Live face check', 'Signzy liveness')}
 DIGILOCKER_STUCK = ('outcome_unknown', 'creating', 'retrieving')
+# digilocker-stuck (2 Dec): a DigiLocker session that ended 'unavailable' (Signzy answered with an
+# error status, so nothing ran there) is listed too, with its catalogue reason, so the owner sees
+# members held up by a provider refusal. Resetting it only lets the member start a new link; the
+# Signzy pause, cooldown, daily limit and payment rule still apply when they do.
+DIGILOCKER_UNAVAILABLE = 'unavailable'
 LIVENESS_STUCK = ('unknown', 'creating', 'retrieving', 'expired')
 
 
@@ -31,7 +36,7 @@ def _epoch(value):
 
 
 def _stuck_digilocker(row, now):
-    if row['state'] == 'outcome_unknown':
+    if row['state'] in ('outcome_unknown', DIGILOCKER_UNAVAILABLE):
         return True
     since = _epoch(row['updated_at'])
     return row['state'] in ('creating', 'retrieving') and since is not None and now - since > STALLED_SECONDS
@@ -54,13 +59,16 @@ def candidates(conn, now=None):
     now = int(now or time.time())
     out = []
     latest = {}
-    for row in auth_sessions.sql(conn, 'SELECT id, user_id, state, created_at, updated_at FROM "DigiLockerSession"').fetchall():
+    for row in auth_sessions.sql(conn, 'SELECT id, user_id, environment, state, protected_result, created_at, updated_at FROM "DigiLockerSession"').fetchall():
         row = dict(row)
         if row['user_id'] not in latest or row['created_at'] > latest[row['user_id']]['created_at']:
             latest[row['user_id']] = row
     for row in latest.values():
         if _stuck_digilocker(row, now):
-            out.append({'user_id': row['user_id'], 'step': 'digilocker', 'state': row['state']})
+            item = {'user_id': row['user_id'], 'step': 'digilocker', 'state': row['state']}
+            if row['state'] == DIGILOCKER_UNAVAILABLE:
+                item.update(_unavailable_reason(conn, row))
+            out.append(item)
     for row in auth_sessions.sql(conn, 'SELECT id, state, updated_at FROM "LivenessSession"').fetchall():
         row = dict(row)
         if _stuck_liveness(row, now):
@@ -69,7 +77,7 @@ def candidates(conn, now=None):
         source = _latest_digilocker(conn, item['user_id']) if item['step'] == 'digilocker' else db.fetch_one(conn, 'LivenessSession', id=item['user_id'])
         since = _epoch(source['updated_at']) if source else None
         item.update(label=STEPS[item['step']][0], provider=STEPS[item['step']][1], resettable=True,
-                    next_action='Check with Signzy that nothing completed, then Reset this step',
+                    next_action=item.get('next_action') or 'Check with Signzy that nothing completed, then Reset this step',
                     age_hours=None if since is None else round((now - since) / 3600, 1))
     # full-journey (admin fix 7): every stuck or unknown background-check step is listed here too, one
     # row per member and step, so this page and Verification & errors agree. These are NOT reset here:
@@ -95,6 +103,35 @@ def candidates(conn, now=None):
                     'age_hours': None if since is None else round((now - since) / 3600, 1)})
     out.sort(key=lambda m: (not m.get('resettable'), -(m['age_hours'] or 0)))
     return out[:200]
+
+
+def _unavailable_reason(conn, row):
+    """Catalogue code and plain next step for an 'unavailable' DigiLocker session. Error code only:
+    never provider text or member data. Nothing is sent to the provider."""
+    import digilocker_signup
+    from signzy.errors import action
+    try:
+        code = digilocker_signup.issue_code(row) or 'unknown'
+    except Exception:
+        code = 'unknown'      # evidence key not available here: still list the member
+    paused = None
+    if code in digilocker_signup.OPERATOR_REFUSALS:
+        try:
+            cfg = digilocker_signup.configuration(row['user_id'])
+            if cfg.environment == row.get('environment'):
+                paused = not digilocker_signup.operator_refusal_cleared(conn, cfg, row)
+        except Exception:
+            paused = None
+    reason = 'Signzy refused the request: ' + code
+    if paused is True:
+        nxt = 'Signzy pause still active: resolve it on Signzy pauses; the member can then start a new link'
+    elif paused is False:
+        nxt = 'Signzy pause resolved: the member can start a new link from the app (Reset only if they still cannot)'
+    elif code in digilocker_signup.RETRY_AFTER_COOLDOWN:
+        nxt = 'Temporary: the member can start a new link after the cooldown'
+    else:
+        nxt = action(code)['next_action'] if code != 'unknown' else 'Check Signzy pauses and Provider status, then Reset this step if needed'
+    return {'reason': reason, 'error_code': code, 'pause_active': paused, 'next_action': nxt}
 
 
 BGV_LABELS = {'individual_search': 'Criminal court search', 'individual_result': 'Criminal court result', 'fir_search': 'FIR search',

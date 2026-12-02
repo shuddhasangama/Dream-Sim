@@ -56,6 +56,17 @@ def create_identity(conn, email, password, secret, supplied_code, role='owner'):
         audit(conn, uid, 'identity_created', role)
     return uid
 
+def throttle_wait(conn, email, ip):
+    """admin-fixes item 10: seconds until a throttled sign-in may try again (read-only; the same keys and
+    limit as login()). Says nothing about whether the email exists: the email key is counted either way."""
+    now = int(time.time()); email = str(email).strip().lower()
+    waits = []
+    for key in (digest('email:' + email), digest('network:' + ip)):
+        row = auth_sessions.sql(conn, 'SELECT attempts, expires_at FROM "AdminThrottle" WHERE id=?', (key,)).fetchone()
+        if row and row['expires_at'] > now and row['attempts'] >= 10:
+            waits.append(row['expires_at'] - now)
+    return max(waits, default=0)
+
 def login(conn, email, password, otp, ip):
     now = int(time.time()); email = str(email).strip().lower()
     # Durable throttles cover both email and network source across workers.

@@ -29,3 +29,15 @@ def apply(conn,uid,sid,identity,environment):
         import matching
         user['preferences_json']=json.dumps(matching.unlock_levers_for(json.loads(user['preferences_json'] or '{}'),stats),ensure_ascii=False)
     db.insert_row(conn,'User',user)
+    set_name_index(conn,uid,identity.get('name'))
+
+
+def set_name_index(conn,uid,name):
+    """admin-fixes: keep Account.name_index (HMAC of the verified full name) in step, so the admin
+    Users search finds the member by full name. Only the keyed hash is stored; no key, no index."""
+    import member_crypto,auth_sessions
+    import sqlite3
+    try:
+        auth_sessions.sql(conn,'UPDATE "Account" SET name_index=? WHERE user_id=?',(member_crypto.name_index(name),uid))
+    except sqlite3.OperationalError as exc:   # slim test databases without the Account table only
+        if 'no such table' not in str(exc):raise

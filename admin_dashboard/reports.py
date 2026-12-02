@@ -33,7 +33,7 @@ def scalar(c, sql, args=()):
     return next(iter(result[0].values())) if result else 0
 
 def js(c, key):
-    if key not in {'city','signup_version','signup_stats_saved','signup_submitted','vision_schema_version'}:
+    if key not in {'city','signup_version','signup_stats_saved','signup_submitted','vision_schema_version','chemistry_saved_at'}:
         raise ValueError('Unapproved projection')
     if db._is_postgres_connection(c):
         return f"(u.stats_json::jsonb ->> '{key}')"
@@ -120,12 +120,18 @@ def member_detail(c, user_id):
     problems = rows(c, 'SELECT category,status,app_version,created_at FROM "ProblemReport" WHERE user_id=? ORDER BY created_at DESC LIMIT 20', (user_id,))
     return {'account': {**row, 'phone': '•••• ' + phone[-4:] if phone else 'Not set', 'auth_enabled': bool(row['auth_enabled']),
                         'verified_phone': bool(row['verified_phone']), 'city': launch_cities.display(str(stats.get('city') or 'Not set'))[:80],
-                        'signup_flow': 'Current signup' if stats.get('signup_version') == 3 else 'Existing / beta'},
+                        'signup_flow': 'Current signup' if stats.get('signup_version') == 3 else 'Existing / beta', 'guru': guru_line(user_id)},
             'sessions': [{'reference': s['id'][:12], 'type': s['kind'], 'signed_in_at': s['created_at'],
                           'status': 'Revoked' if s['revoked_at'] is not None else 'Expired' if s['expires_at'] <= now else 'Live'} for s in sessions_rows],
             'verification': [{'step': 'digilocker', 'state': d['state'], 'detail': d['consent_version'], 'updated_at': d['updated_at']} for d in digilocker] +
                             [{'step': s['operation'], 'state': s['state'], 'detail': s['environment'], 'updated_at': s['updated_at']} for s in steps],
             'payments': payments, 'problems': problems}
+
+
+def guru_line(user_id):
+    """guru-testers: how this member gets Guru, for the member page (test-mode testers only)."""
+    import pay_service, billing_catalog
+    return 'Tester access (test mode)' if billing_catalog.mode() == 'test' and user_id in pay_service.guru_testers() else None
 
 
 def cohort(c, name):
@@ -143,38 +149,93 @@ def cohort(c, name):
     if name.startswith('payment:') and name[8:] in ('sandbox','live','test'):
         return '''a.auth_enabled=1 AND EXISTS (SELECT 1 FROM "BillingPurchase" b WHERE b.user_id=a.user_id AND b.mode=? AND b.payment_status='captured' AND b.refund_status='none')''',(name[8:],)
     if name.startswith('stage:') and len(name)<=80:return 'a.auth_enabled=1 AND u.journey_state=?',(name[6:],)
+    if name.startswith('stuck:'):   # admin-fixes (feature A): reached the step before, not this one
+        from admin_dashboard import features
+        return features.stuck_condition(c,name[6:])
     if name not in allowed:raise ValueError('Invalid account filter')
     return allowed[name]
 
 USER_SORTS = {'created': 'a.created_at DESC', 'active': 'v.last_seen_at DESC', 'oldest': 'a.created_at ASC', 'account': 'a.user_id ASC'}
 
 
-def users(c, query='', page=1, filter_name='', sort=''):
+SEARCH_MAX = 128
+PHONE_SLOTS = 3
+NAME_SLOTS = 20
+SEARCH_NOTE = ('Search by full name (as on Aadhaar), member id or part of it, phone (with or without +91) or email. '
+               'Phone values remain masked in results. No identity documents or private profile disclosures are returned.')
 
-    query=str(query).strip()[:128]; args=[]; where=''
-    if query:
-        escaped=query.lower().replace('\\','\\\\').replace('%','\\%').replace('_','\\_')
-        phone=''.join(x for x in query if x.isdigit())
-        import member_crypto   # sec-enc: encrypted phones are found by their blind index
-        index=member_crypto.blind_index('+'+phone) if phone else None
-        where=" WHERE (LOWER(a.user_id) LIKE ? ESCAPE '\\' OR REPLACE(REPLACE(COALESCE(a.phone,''),'+',''),' ','')=? OR a.phone_index=?)"
-        args=['%'+escaped+'%',phone or '-',index or '-']
+
+def search_text(query):
+    """admin-fixes: the admin's search text, validated. One space between words; at most
+    SEARCH_MAX characters; no control characters. Raises ValueError (the route answers 400)."""
+    if not isinstance(query, str) or any(ord(ch) < 32 or ord(ch) == 127 for ch in query):
+        raise ValueError('Invalid search.')
+    text = ' '.join(query.split())
+    if len(text) > SEARCH_MAX:
+        raise ValueError('Search text is too long.')
+    return text
+
+
+def phone_forms(text):
+    """Digits a phone search may be stored as: as typed, and with or without India's 91."""
+    import re
+    if not re.fullmatch(r'\+?[\d\s().-]{8,24}', text):
+        return []
+    digits = ''.join(ch for ch in text if ch.isdigit())
+    if not 8 <= len(digits) <= 15:
+        return []
+    forms = [digits]
+    if len(digits) == 10:
+        forms.append('91' + digits)
+    elif len(digits) == 12 and digits.startswith('91'):
+        forms.append(digits[2:])
+    return forms
+
+
+def name_matches(admin_conn, text):
+    """Member ids whose verified full name matches, through Account.name_index (HMAC blind index).
+    Runs on the admin's own connection; nothing is decrypted. [] when there is no key or no letters."""
+    import member_crypto
+    if not text or not any(ch.isalpha() for ch in text):
+        return []
+    index = member_crypto.name_index(text)
+    if not index:
+        return []
+    found = rows(admin_conn, 'SELECT user_id FROM "Account" WHERE name_index=? ORDER BY user_id LIMIT 20', (index,))
+    return [r['user_id'] for r in found]
+
+
+def users(c, query='', page=1, filter_name='', sort='', name_ids=()):
+    import member_crypto
+    text = search_text(str(query or ''))
+    args = []; where = ''
+    if text:
+        like = '%' + text.lower().replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_') + '%'
+        forms = phone_forms(text)
+        plain = (forms + ['-'] * PHONE_SLOTS)[:PHONE_SLOTS]
+        indexes = ([member_crypto.blind_index('+' + f) or '-' for f in forms] + ['-'] * PHONE_SLOTS)[:PHONE_SLOTS]
+        ids = (list(name_ids)[:NAME_SLOTS] + [''] * NAME_SLOTS)[:NAME_SLOTS]
+        # One literal statement with fixed placeholder slots; unused slots hold values no row has.
+        where = (" WHERE (LOWER(a.user_id) LIKE ? ESCAPE '\\' OR LOWER(COALESCE(a.email,'')) LIKE ? ESCAPE '\\'"
+                 " OR REPLACE(REPLACE(REPLACE(COALESCE(a.phone,''),'+',''),' ',''),'-','') IN (?,?,?)"
+                 " OR a.phone_index IN (?,?,?)"
+                 " OR a.user_id IN (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?))")
+        args = [like, like, *plain, *indexes, *ids]
     if filter_name:
-        condition,values=cohort(c,filter_name)
-        where+=(' AND ' if where else ' WHERE ')+condition
+        condition, values = cohort(c, filter_name)
+        where += (' AND ' if where else ' WHERE ') + condition
         args.extend(values)
-    result=rows(c,'SELECT a.user_id,a.phone,a.auth_enabled,a.verified_phone,a.created_at,u.journey_state,u.bgv_status,u.stats_json,v.last_seen_at FROM "Account" a JOIN "User" u ON u.id=a.user_id LEFT JOIN "UserActivity" v ON v.user_id=a.user_id'+where+' ORDER BY '+USER_SORTS.get(sort,'a.created_at DESC,a.user_id')+' LIMIT 51 OFFSET ?',(*args,(page-1)*50))
-    output=[]
+    result = rows(c, 'SELECT a.user_id,a.phone,a.auth_enabled,a.verified_phone,a.created_at,u.journey_state,u.bgv_status,u.stats_json,v.last_seen_at FROM "Account" a JOIN "User" u ON u.id=a.user_id LEFT JOIN "UserActivity" v ON v.user_id=a.user_id' + where + ' ORDER BY ' + USER_SORTS.get(sort, 'a.created_at DESC,a.user_id') + ' LIMIT 51 OFFSET ?', (*args, (page - 1) * 50))
+    output = []
+    import launch_cities
     for row in result[:50]:
-        try: stats=json.loads(row.pop('stats_json') or '{}')
-        except (ValueError,TypeError): stats={}
-        import member_crypto
-        phone=''.join(x for x in str(member_crypto.open_quiet(row.pop('phone'),'') or '') if x.isdigit())
-        row['auth_enabled']=bool(row['auth_enabled']);row['verified_phone']=bool(row['verified_phone'])
-        import launch_cities
-        output.append({**row,'phone':'•••• '+phone[-4:] if phone else 'Not set','city':launch_cities.display(str(stats.get('city') or 'Not set'))[:80],
-            'signup_flow':'Current signup' if stats.get('signup_version')==3 else 'Existing / beta'})
-    return {'rows':output,'page':page,'has_more':len(result)>50,'notes':['Search using a full phone number or part of a user ID. Phone values remain masked in results. No identity documents or private profile disclosures are returned.']}
+        try: stats = json.loads(row.pop('stats_json') or '{}')
+        except (ValueError, TypeError): stats = {}
+        phone = ''.join(x for x in str(member_crypto.open_quiet(row.pop('phone'), '') or '') if x.isdigit())
+        row['auth_enabled'] = bool(row['auth_enabled']); row['verified_phone'] = bool(row['verified_phone'])
+        output.append({**row, 'phone': '•••• ' + phone[-4:] if phone else 'Not set', 'city': launch_cities.display(str(stats.get('city') or 'Not set'))[:80],
+            'signup_flow': 'Current signup' if stats.get('signup_version') == 3 else 'Existing / beta'})
+    return {'rows': output, 'page': page, 'has_more': len(result) > 50, 'searched': bool(text), 'notes': [SEARCH_NOTE]}
 
 SESSION_STATUSES=('Access valid','Refresh available','Login required','Expired','Revoked','Account disabled','Tester session disabled')
 
@@ -248,7 +309,7 @@ def audit_log(c):
 def user_summary(c, user_id):
     account=rows(c,'SELECT a.user_id,a.auth_enabled,a.locked_at,a.lock_reason,u.journey_state,u.bgv_status FROM "Account" a JOIN "User" u ON u.id=a.user_id WHERE a.user_id=?',(user_id,))
     if not account:return None
-    for item in account:item['locked']=item.get('locked_at') is not None
+    for item in account:item['locked']=item.get('locked_at') is not None;item['auth_enabled']=bool(item['auth_enabled'])   # admin-fixes: Yes/No, never 1/0
     lock_history=rows(c,'SELECT action,reason,admin_id,created_at FROM "MemberLockEvent" WHERE user_id=? ORDER BY created_at DESC LIMIT 20',(user_id,))
     checks=rows(c,'SELECT operation,environment,state,created_at,updated_at FROM "BgvRequest" WHERE user_id=? ORDER BY created_at DESC LIMIT 50',(user_id,))
     for table,label in [('DigiLockerSession','DigiLocker'),('LivenessSession','Hosted liveness'),('FaceMatchJob','Face comparison'),('AvatarJob','Avatar generation')]:

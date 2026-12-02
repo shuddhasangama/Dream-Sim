@@ -63,7 +63,8 @@ for (const width of [1280, 1024]) {
       const errors = [];
       await open(page, errors);
       await expect(page.locator('link[rel="icon"][href="/static/favicon.svg"]')).toHaveCount(1);
-      await expect(page.locator('#fees-policy')).toHaveText('Test payments');            // admin fix 8: the real mode
+      // admin-fixes item 8 (owner, 2 Dec; deliberately changed): no billing-mode chip in the header; the mode is on Payments.
+      await expect(page.locator('#fees-policy')).toHaveCount(0);
       for (const s of SECTIONS) {
         const label = await page.locator(`#navigation button[data-section="${s}"]`).textContent();
         await page.locator(`#navigation button[data-section="${s}"]`).click();

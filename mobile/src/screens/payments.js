@@ -14,6 +14,7 @@ export async function load(session, params = {}) {
 const day = (epoch) => epoch ? new Date(epoch * 1000).toLocaleDateString('en-IN', {day: 'numeric', month: 'short', year: 'numeric'}) : '—';
 
 export function guruLine(g) {
+  if (g?.tester) return {tone: 'done', text: 'Tester access (test mode)'};   // guru-testers: no subscription, no receipt
   if (!g || !g.required) return null;
   switch (g.state) {
     case 'active': return {tone: 'done', text: `Active · renews on ${day(g.next_renewal)}`, cancel: true};

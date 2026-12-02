@@ -45,7 +45,12 @@ def listing(conn, filters=None):
                     'updated_at': r['updated_at'], 'paid_until': r['paid_until'] if r['product'] == 'guru' else None,
                     'subscription_status': r.get('subscription_status') if r['product'] == 'guru' else None,
                     'refund_reason': r.get('refund_reason'),
-                    'can_refund': state == 'paid' and r['product'] != 'guru' and r['mode'] == catalog.mode()})
+                    'can_refund': state == 'paid' and r['product'] != 'guru' and r['mode'] == catalog.mode(),
+                    # admin-fixes: the member's receipt, as the admin sees it (no card or UPI details)
+                    'receipt': state in ('paid', 'refunded', 'cancelled'), 'receipt_number': receipt_number(r),
+                    'payment_reference': masked_reference(r.get('payment_id')),
+                    'paid_at': r['updated_at'] if state in ('paid', 'refunded', 'cancelled') else None,
+                    'refund_note': refund_note(r, state)})
         if len(out) >= 300:
             break
     totals = {}
@@ -60,6 +65,45 @@ def listing(conn, filters=None):
             'webhook_last_received_at': webhook_at, 'results': len(out),
             'webhook_hint': None if webhook_at else 'No Razorpay webhook has arrived yet. In Razorpay › Webhooks, point a webhook at /billing/webhooks/razorpay with RAZORPAY_WEBHOOK_SECRET, then make a test payment.',
             'abuse_24h': payment_guard.counters(conn)}
+
+
+def receipt_number(row):
+    """The member's receipt number (same rule as pay_service.receipt)."""
+    return 'DS-' + row['id'][:10].upper()
+
+
+def masked_reference(payment_id):
+    """Razorpay payment id for the admin: prefix and last four only (pay_…8F2k)."""
+    if not isinstance(payment_id, str) or not payment_id:
+        return None
+    prefix, _, rest = payment_id.partition('_')
+    return (prefix + '_…' + rest[-4:]) if rest else '…' + payment_id[-4:]
+
+
+def refund_note(row, state):
+    """Why a payment cannot be refunded here, in plain words (None when it can)."""
+    if state == 'paid' and row['product'] != 'guru' and row['mode'] == catalog.mode():
+        return None
+    if state in ('refunded', 'refund_pending'):
+        return 'Already refunded.' if state == 'refunded' else 'A refund is already in progress.'
+    if state != 'paid':
+        return 'Only a completed payment can be refunded.'
+    if row['product'] == 'guru':
+        return "Guru subscriptions are cancelled from the member's app, not refunded here."
+    return f'Paid in {row["mode"]} mode; billing is now in {catalog.mode()} mode, so it is refunded from the Razorpay dashboard.'
+
+
+def receipt(conn, purchase_id):
+    """admin-fixes: the same receipt the member sees in Settings › Payments, for the owner. The
+    Razorpay payment id is masked; there are no card or UPI details in a receipt."""
+    import pay_service
+    if not isinstance(purchase_id, str) or not 1 <= len(purchase_id) <= 64:
+        raise ApiError('validation_error', 'Choose a payment.')
+    row = db.fetch_one(conn, 'BillingPurchase', id=purchase_id)
+    if not row:
+        raise ApiError('not_found', 'Payment not found.', 404)
+    result = pay_service.receipt(conn, row['user_id'], purchase_id)
+    return {**result, 'payment_reference': masked_reference(result.get('payment_reference')), 'member': row['user_id']}
 
 
 def refund(conn, purchase_id, reason, actor):

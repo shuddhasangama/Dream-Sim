@@ -19,6 +19,8 @@ test('metric list, account detail, refresh and back',async({page})=>{
  await page.getByRole('button',{name:'Refresh report'}).click();await expect(page.getByRole('heading',{name:'Account',exact:true})).toBeVisible();
  await page.getByRole('button',{name:'Back to list'}).click();await page.getByRole('button',{name:'Back to overview'}).click();
  await page.screenshot({path:'../outputs/password-login/dashboard-links.png',fullPage:true});
+ // admin-fixes item 4 (owner, 2 Dec; deliberately changed): below 1024 px the menu opens from the Menu button.
+ await page.getByRole('button',{name:'Menu'}).click();
  await page.getByRole('button',{name:'Verification & errors',exact:true}).click();await page.getByRole('button',{name:'1',exact:true}).click();
  expect(requests.some(x=>x.includes('/api/check-records?'))).toBe(true);await expect(page.getByRole('button',{name:'synthetic-user'})).toBeVisible();
 });

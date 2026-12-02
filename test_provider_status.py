@@ -145,11 +145,12 @@ class ProviderRouteTests(test_admin_dashboard.AdminDashboardTests):
         self.assertEqual(self.client.post('/api/providers/check', json={'provider': 'sentry'}, headers=self.headers()).status_code, 403)
         self.conn.execute('UPDATE "AdminIdentity" SET role=?', ('owner',)); self.conn.commit()   # role is read on every request
         self.assertEqual(self.client.post('/api/providers/check', json={'provider': 'stripe'}, headers=self.headers()).status_code, 400)
-        codes = [self.client.post('/api/providers/check', json={'provider': 'sentry'}, headers=self.headers()).status_code for _ in range(6)]
-        self.assertEqual(codes[:5], [200] * 5)
-        self.assertEqual(codes[5], 429)
+        # provider-limit (owner, 2 Dec; number deliberately changed from 5): 20 checks per 10 minutes, then refused.
+        codes = [self.client.post('/api/providers/check', json={'provider': 'sentry'}, headers=self.headers()).status_code for _ in range(21)]
+        self.assertEqual(codes[:20], [200] * 20)
+        self.assertEqual(codes[20], 429)
         audited = [r[0] for r in self.conn.execute('SELECT action FROM "AdminAudit" WHERE section=?', ('providers',)).fetchall()]
-        self.assertGreaterEqual(sum(a.startswith('provider_check_sentry_') for a in audited), 5)
+        self.assertGreaterEqual(sum(a.startswith('provider_check_sentry_') for a in audited), 20)
 
     def test_test_push_needs_the_owners_own_member_id(self):
         self.login(role='owner')

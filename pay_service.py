@@ -115,6 +115,16 @@ def both_paid(conn, uid, product, reference):
 
 # ── Guru subscription access (active / grace / locked) ───────────────────────────────
 
+GURU_TESTER_ID = re.compile(r'[A-Za-z0-9_:.-]{1,64}')
+
+
+def guru_testers(env=None):
+    """guru-testers: member ids in DHASHU_GURU_TESTERS (comma-separated, trimmed). Anything that is not
+    a member id is ignored; empty means nobody. Only ever used in test billing (guru_access)."""
+    raw = os.environ.get('DHASHU_GURU_TESTERS', '') if env is None else env.get('DHASHU_GURU_TESTERS', '')
+    return {part.strip() for part in str(raw).split(',') if GURU_TESTER_ID.fullmatch(part.strip())}
+
+
 def guru_access(conn, uid, at=None):
     """Owner decision: Rs 199 a month, auto-renewing; cancel anytime (access to the end of
     the paid month); a failed renewal gets 3 days of grace with a reminder, then Guru locks.
@@ -122,6 +132,10 @@ def guru_access(conn, uid, at=None):
     at = at or now()
     if catalog.payment_bypass() or os.getenv('DHASHU_BILLING_MODE', 'disabled') not in catalog.CHECKOUT_MODES:
         return {'required': False, 'state': 'open', 'locked': False}
+    # guru-testers (owner, 2 Dec): listed members use Guru without a subscription, in TEST billing only.
+    # Live billing ignores the list (and prod_guard refuses to start with both set). No purchase row.
+    if catalog.mode() == 'test' and uid in guru_testers():
+        return {'required': False, 'state': 'tester', 'locked': False, 'tester': True}
     # prd-pricing (Option A): ONE Guru entitlement whichever store sold it (Razorpay today;
     # Google Play / App Store purchases are recorded with their own provider later).
     rows = [r for r in _rows(conn, uid, 'guru', uid, catalog.GURU_PROVIDERS) if r['payment_status'] == 'captured' and r['refund_status'] == 'none']
