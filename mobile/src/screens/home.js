@@ -1,6 +1,7 @@
 import {dayMonth, formatWeek} from '../dates.js';  // bgv-results: one date format everywhere (en-IN, IST)
 import { heightLabel } from '../heightUnits.js';
 import * as leaveGuard from '../leaveGuard.js';
+import { optionLabel } from '../choiceLabels.js';   // next-fixes item 8
 import { avatarMarkup, uploadPrompt } from '../ui/avatar.js';
 import * as personal from './personal.js';
 let personalData=null, personalOwner=null;
@@ -150,7 +151,7 @@ function ringTiles(key, ctx) {
   const rows = statsSummary?.rows || [];
   const byKey = new Map(rows.map((r) => [r.key, r]));
   const verified = DASHBOARD_STAT_ROWS.filter(([k]) => byKey.get(k)?.group === 'verified').slice(0, 4);
-  const shown = (k) => (k === 'height_cm' && byKey.get(k)?.value != null ? heightLabel(byKey.get(k).value) : byKey.get(k)?.value);
+  const shown = (k) => (k === 'height_cm' && byKey.get(k)?.value != null ? heightLabel(byKey.get(k).value) : optionLabel(k, byKey.get(k)?.value));
   // icon batch fix (found in the merge run): the verified mark is drawn by the tile, outside the
   // escaped value. Building it into the value made the escaped HTML show as text.
   const tiles = verified.map(([k, label]) => ({ key: label, verified: byKey.get(k)?.check === 'verified', value: String(shown(k) ?? (byKey.get(k)?.check === 'verified' ? '' : '—')) }));

@@ -299,6 +299,13 @@ body.keyboard-open main.container{padding-bottom:16px!important}
 .verify-progress span{display:block;height:100%;background:var(--brand-terracotta);border-radius:4px;transition:width var(--ui-med) var(--ui-ease)}
 .before-camera{background:var(--brand-clay);border-radius:12px;padding:10px 14px;margin:8px 0}.before-camera p{margin:0 0 4px}.before-camera ul{margin:0;padding-left:18px;line-height:1.5;font-size:14px}
 .verify-state{font-weight:600}
+/* next-fixes item 5: one calm DigiLocker status block (never red-and-bold twice) */
+.dl-status{margin:8px 0 12px;padding:12px 14px;border-radius:12px;background:#F3DFD5;color:#25211F;border:1px solid rgba(158,79,53,.18)}
+.dl-status p{margin:0}
+.dl-status p+p{margin-top:6px}
+.dl-status-text{font-size:15px;line-height:1.45}
+.dl-status-when{font-size:14px;color:#25211F}
+.dl-status.is-restored{background:#FCFBF9}
 
 /* payments-verify: pay card, pay screen, receipts, Payments settings (brand theme). */
 .pay-card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}
@@ -877,3 +884,17 @@ button.chevron-btn:focus-visible{outline:3px solid var(--brand-coral,#ed7658);ou
 @keyframes rd-shimmer{to{background-position:-200% 0}}
 @media (max-width:360px){.reach-readout-value{font-size:26px}.reach-sheet-title{font-size:21px}.reach-quick-chip{padding:8px 11px}}
 @media (prefers-reduced-motion:reduce){.p-chip-sheet.reach-sheet,.p-chip-sheet-backdrop,.reach-widened,.reach-impact.is-loading,.reach-range .rs-thumb{animation:none!important;transition:none!important}}
+/* next-fixes item 9: Week page for a member with no match this week. Plain event labels carry a one-line
+   description; the arrival line and the icon legend sit under the header and the day strip. */
+.p-event-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.p-event-text .p-event-title{flex:none;white-space:normal;overflow-wrap:anywhere}
+.p-event-hint{font-size:13px;line-height:1.35;color:var(--text-2,#5A524C);font-weight:400}
+.wk-arrive{margin:-2px 0 10px;font-size:15px;color:#25211F}
+.wk-arrive strong{font-variant-numeric:tabular-nums;white-space:nowrap}
+.wk-legend{list-style:none;display:flex;flex-wrap:wrap;gap:6px 14px;margin:8px 0 4px;padding:0;font-size:13px;color:var(--text-2,#5A524C)}
+.wk-legend li{display:inline-flex;align-items:center;gap:6px;min-height:24px}
+.wk-legend .icon-slot{width:16px;height:16px;color:#9E4F35}
+/* next-fixes item 10: a value a background refresh changed fades in once (150-200 ms); nothing else moves. */
+.bg-updated{animation:bg-updated .18s ease-out}
+@keyframes bg-updated{from{opacity:.35}to{opacity:1}}
+@media (prefers-reduced-motion: reduce){.bg-updated{animation:none}}

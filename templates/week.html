@@ -171,7 +171,7 @@
       <div class="stat-row"><span>Height</span><span>{{ s.candidate.stats.get('height_cm')|height }}</span></div>
       <div class="stat-row"><span>Income band</span><span>{{ s.candidate.stats.income_band }}</span></div>
       <div class="stat-row"><span>Education</span><span>{{ s.candidate.stats.education }}</span></div>
-      <div class="stat-row"><span>Diet</span><span>{{ s.candidate.stats.diet }}</span></div>
+      <div class="stat-row"><span>Diet</span><span>{{ s.candidate.stats.diet | diet }}</span></div>
     </div>
     <div class="micro" style="margin-top:6px;">Photo (identity-verified) shown after Vision in the real product — not rendered in this simulation.</div>
 

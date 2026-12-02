@@ -12,7 +12,7 @@
 {% if r.state == 'shortlist' %}{% for q in r.options %}
 <section class="card"><h2>{{ q.name }}</h2><p>{{ q.neighbourhood }} · {{ q.distance_km }} km · {{ q.date_time }}</p>
 {% if q.provider_label %}<p>Via {{ q.provider_label }}</p>{% endif %}
-<p>{{ q.cuisines | join(', ') }} · {{ q.diets | join(', ') }}</p>
+<p>{{ q.cuisines | join(', ') }} · {{ q.diets | diet | join(', ') }}</p>
 <p>Estimated food per person: {{ q.currency }} {{ q.estimate_per_person_minor / (10 ** q.currency_exponent) }}.</p>
 {% if q.estimated_total_minor is defined %}<p>Estimated total for two: {{ q.estimated_total_minor / (10 ** q.currency_exponent) }} {{ q.currency }} · Pay upfront: {{ q.upfront_minor / (10 ** q.currency_exponent) }} {{ q.currency }}.</p>{% endif %}
 <p>Table deposit: {{ q.currency }} {{ q.deposit_minor / (10 ** q.currency_exponent) }} total; food credit: {{ q.food_credit_minor / (10 ** q.currency_exponent) }}; booking fee: {{ q.booking_fee_minor / (10 ** q.currency_exponent) }}.</p>

@@ -36,7 +36,7 @@
     <select class="field-input" name="diet" style="margin-top:10px;">
       <option value="">Choose…</option>
       {% for option in options.diet %}
-      <option value="{{ option }}" {% if saved.get('diet') == option %}selected{% endif %}>{{ option }}</option>
+      <option value="{{ option }}" {% if saved.get('diet') == option %}selected{% endif %}>{{ option | diet }}</option>
       {% endfor %}
     </select>
   </div>

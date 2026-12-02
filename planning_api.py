@@ -128,6 +128,8 @@ def register(api, get_db, get_clock, slot_datetime, agreement_context):
         body = json_object(required={'budget', 'diet', 'cuisine'}, optional={'neighbourhoods'})
         if not isinstance(body['diet'], str) or any(not isinstance(body[k], list) or not body[k] or any(not isinstance(v, str) for v in body[k]) for k in ('budget', 'cuisine')):
             raise ApiError('validation_error', 'Budget and cuisine require arrays; diet requires text.')
+        import diet_labels   # next-fixes item 8: "Non-vegetarian" is stored as "Everything"
+        body['diet'] = diet_labels.value(body['diet'])
         # Reject unsupported choices instead of silently dropping them.
         choices = calendar(lid)['alignment']['options']
         if body['diet'] not in choices['diet'] or any(len(body[k]) != len(set(body[k])) or any(v not in choices[k] for v in body[k]) for k in ('budget', 'cuisine')):

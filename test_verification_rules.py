@@ -138,7 +138,10 @@ class RulesInActionTests(Base):
         self.save(vr.validate({'court': {'requirement': 'optional'}}))
         board = bgv_repair.board(self.conn, can_act=True)
         card = next(c for c in board['needs_action'] if c['user_id'] == self.m.uid)
-        self.assertIn('Extra check: Court result not collected (not blocking)', card['blockers'])   # still listed for the owner, marked not blocking
+        # next-fixes item 3 (owner, 2 Dec; deliberately changed): still listed for the owner, now as information
+        # only, never under "Blocked by" (was card['blockers']).
+        self.assertIn('Extra check: Court result not collected (not blocking)', card['info'])
+        self.assertNotIn('Extra check: Court result not collected (not blocking)', card['blockers'])
 
     def test_verified_members_are_never_unverified_by_a_rule_change(self):
         self.collect()

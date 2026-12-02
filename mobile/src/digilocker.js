@@ -28,10 +28,17 @@ export function render(data, safe, compact=false) {
   const said = restored ? RESTORED : s && s.state !== 'complete' && s.message ? s.message : '';
   const label = s ? (said || labels[s.state] || '') : '';
   const retryAt = s?.cooling_down && s.state !== 'complete' && s.cooldown_until ? dates.dateTime(s.cooldown_until) : '';
+  // next-fixes item 5 (owner, 2 Dec): "Verification is temporarily unavailable. Please try again later." showed twice
+  // (the provider pause notice in red AND the session's own message in bold, the same sentence). ONE calm status
+  // block now: each distinct sentence once, then when the member can try again and how many tries are left.
+  const stateLine = label && s.state !== 'complete' ? label : '';
+  const issue = data.provider_issue?.user_message || '';
+  const lines = [...new Set([stateLine, issue].filter(Boolean))];
+  const tries = Number.isInteger(data.attempts_left) && s && s.state !== 'complete' ? `${data.attempts_left} of ${data.daily_link_limit || 5} DigiLocker tries left today.` : '';
+  const calm = lines.length ? `<div class="dl-status is-${restored ? 'restored' : safe(s?.state || 'paused')}" role="status">${lines.map((t) => `<p class="dl-status-text">${safe(t)}</p>`).join('')}${retryAt ? `<p class="dl-status-when">Cooldown ends: ${safe(retryAt)}. You can start again after that time.</p>` : ''}${tries ? `<p class="hint">${safe(tries)}</p>` : ''}</div>`
+    : `${retryAt ? `<p role="status">Cooldown ends: ${safe(retryAt)}. You can start again after that time.</p>` : ''}${tries ? `<p class="hint">${safe(tries)}</p>` : ''}`;
   return `<section class="card"><h2>Connect DigiLocker</h2>
-    ${data.provider_issue?.user_message ? `<p class="notice" role="status">${safe(data.provider_issue.user_message)}</p>` : ''}
-    ${label && s.state !== 'complete' ? `<p class="verify-state is-${restored?'restored':safe(s.state)}" role="status">${safe(label)}</p>` : ''}
-    ${Number.isInteger(data.attempts_left)&&s&&s.state!=='complete'?`<p class="hint">${safe(data.attempts_left)} of ${safe(data.daily_link_limit||5)} DigiLocker tries left today.</p>`:''}
+    ${calm}
     ${compact?'<p>Aadhaar is required. PAN is required for employment screening; salaried employment checks use PAN.</p><p class="hint">Enter Aadhaar and OTP only on DigiLocker.</p>':'<p>Share Aadhaar details and available PAN records. Enter Aadhaar and OTP only on DigiLocker. If you have Aadhaar but no DigiLocker account, set one up in DigiLocker first. If you do not have Aadhaar, contact support; installing DigiLocker does not issue Aadhaar.</p>'}
     ${!s || s.state==='expired' || s.can_request_photo || s.can_restart ? `<form id="digilocker-start"><label><input type="checkbox" name="consent" required> ${compact?'I agree to share Aadhaar details and available PAN records.':safe(data.consent_text)}</label>${compact?`<details><summary>Sharing details</summary><p>${safe(data.consent_text)}</p></details>`:''}<button class="primary" type="submit">${s?.can_request_photo?'Create a new document-sharing link':s?.can_restart?'Try again':'Create DigiLocker link'}</button></form>` : s.recovery_required ? `<p role="status">This check was interrupted. Your progress is saved. Contact support before starting another request.</p>` : ''}
     ${s?.consent_url?`<button type="button" id="digilocker-open" class="primary">Open DigiLocker to complete OTP and consent</button>
@@ -41,7 +48,6 @@ export function render(data, safe, compact=false) {
     ${s?.identity?`<dl><dt>Name</dt><dd>${safe(s.identity.name)}</dd><dt>Age</dt><dd>${safe(s.identity.age)} · Verified from Aadhaar</dd><dt>Document address</dt><dd>${safe(s.identity.document_address)}</dd></dl>
       <p class="hint">Your date of birth stays private; only your age is shown. The document address does not confirm your current residence.</p>`:''}
     ${s?.state==='complete'?`<p>Document photo: ${s.reference_photo_available?'reference received securely':'not available from this consent session'}. Liveness and face comparison are separate checks.</p>`:''}
-    ${retryAt ? `<p role="status">No further retrieval will be sent for this link. Cooldown ends: ${safe(retryAt)}. You can start again after that time.</p>` : ''}
     ${s?.recovery_required ? `<p class="hint">Our team has been told about this. Write to us if you would like help: <a href="mailto:hello@dhashu.com">hello@dhashu.com</a>.</p>` : ''}
     ${compact?'':'<button type="button" id="digilocker-refresh" class="secondary">Refresh DigiLocker status</button>'}</section>`;
 }

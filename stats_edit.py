@@ -236,6 +236,9 @@ def coerce(field: str, raw: Any, ranges: dict[str, tuple[int, int]],
         return {"ok": True, "value": None, "error": None}
 
     if field not in ranges:
+        if field == "diet":                    # next-fixes item 8: "Non-vegetarian" is stored as "Everything"
+            import diet_labels
+            raw = diet_labels.value(raw)
         return {"ok": True, "value": raw, "error": None}
 
     try:

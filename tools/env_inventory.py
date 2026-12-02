@@ -29,6 +29,7 @@ PURPOSE = {
     'DHASHU_PROCESS_ROLE': 'web, worker or admin: what service_entrypoint starts.',
     'DHASHU_BILLING_MODE': 'disabled / sandbox / test / live_pilot / live (see docs/PAYMENTS.md).',
     'DHASHU_PAYMENT_BYPASS': 'Development bypass for paid steps; refused with live billing.',
+    'DHASHU_BGV_AUTO_RESULT_RECHECKS': 'Automatic court/FIR result look-ups for up to 30 min (default 10; 0 turns them off).',
     'RAZORPAY_KEY_ID': 'Razorpay key id (rzp_test_… or rzp_live_…).',
     'RAZORPAY_KEY_SECRET': 'Razorpay key secret.',
     'RAZORPAY_WEBHOOK_SECRET': 'Verifies Razorpay webhooks (16+ characters).',

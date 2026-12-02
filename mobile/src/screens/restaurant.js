@@ -1,4 +1,5 @@
 // Simulation-only restaurant selection. All prices and states come from server.
+import {dietLabel} from '../choiceLabels.js';   // next-fixes item 8
 export function restaurantPanel(r, safe) {
   if (!r) return '';
   const money = (amount, currency, exponent = 2) => safe(new Intl.NumberFormat(undefined, { style:'currency', currency }).format(amount / (10 ** exponent)));
@@ -12,7 +13,7 @@ export function restaurantPanel(r, safe) {
     ${r.state === 'shortlist' ? r.options.map(q => `<article class="card"><h3>${safe(q.name)}</h3>
       ${q.provider_label ? `<p>Via ${safe(q.provider_label)}</p>` : ''}
       <p>${safe(q.neighbourhood)} · ${safe(q.distance_km)} km · ${safe(q.date_time)}</p>
-      <p>${q.cuisines.map(safe).join(', ')} · ${q.diets.map(safe).join(', ')}</p>
+      <p>${q.cuisines.map(safe).join(', ')} · ${q.diets.map((d) => safe(dietLabel(d))).join(', ')}</p>
       <p>Estimated food: ${money(q.estimate_per_person_minor,q.currency,q.currency_exponent)} per person.</p>
       ${Number.isInteger(q.estimated_total_minor) ? `<p>Estimated total for two: ${money(q.estimated_total_minor,q.currency,q.currency_exponent)} · Pay upfront: ${money(q.upfront_minor,q.currency,q.currency_exponent)}.</p>` : ''}
       <p>Table deposit: ${money(q.deposit_minor,q.currency,q.currency_exponent)} total; ${money(q.food_credit_minor,q.currency,q.currency_exponent)} redeemable against food. Booking fee: ${money(q.booking_fee_minor,q.currency,q.currency_exponent)}.</p>

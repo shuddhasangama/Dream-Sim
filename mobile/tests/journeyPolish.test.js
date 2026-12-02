@@ -44,5 +44,6 @@ test('repeat-date week removes new-match and Rank events',()=>{
  const data={mode:'locked_in',clock:{day:'Mon',hour:12},lock_in:{dates_completed:1},schedule:{grid:{days:[{day:'Mon',is_today:true}],rows:[{days:[{day:'Mon',moments:[{key:'match_1',label:'Match 1',hour:12,tone:'match'},{key:'rank',label:'Rank',hour:11,tone:'muted'},{key:'slots',label:'Slots',hour:18,tone:'calendar'}]}]}]}}};
  const html=week({safe:String,data,journey:{surfaces:[]}});
  assert.doesNotMatch(html,/p-event-title">Match 1|p-event-title">Rank/);
- assert.match(html,/p-event-title">Slots/);
+ // next-fixes item 9 (deliberate wording change): the Slots moment now reads "Choose your date times".
+  assert.match(html,/p-event-title">Choose your date times/);
 });

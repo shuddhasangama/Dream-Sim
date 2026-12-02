@@ -78,3 +78,13 @@ export function formatWeek(week, {current, now = Date.now()} = {}) {
   const label = n === here ? 'This week' : n === here + 1 ? 'Next week' : n === here - 1 ? 'Last week' : '';
   return label ? `${label} · ${range}` : range;
 }
+
+// next-fixes item 9 (owner, 2 Dec): an exact checkpoint in a week, in IST words: weekMoment(49, 'Mon', 12) -> "Mon 7 Dec, 12:00".
+// Built on weekDays (the same WEEK_ONE_MONDAY epoch), so it can never disagree with formatWeek.
+const DAY_KEYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+export function weekMoment(week, day, hour = 0) {
+  const i = DAY_KEYS.indexOf(day);
+  if (i < 0 || week === null || week === undefined || week === '' || !Number.isInteger(Number(week))) return '';
+  const d = new Date(weekOneUtc() + ((Number(week) - 1) * 7 + i) * DAY_MS);
+  return `${day} ${d.getUTCDate()} ${SHORT[d.getUTCMonth()]}, ${String(Number(hour) || 0).padStart(2, '0')}:00`;
+}

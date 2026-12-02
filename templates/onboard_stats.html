@@ -62,7 +62,7 @@
         <span class="field-label">{{ label }}</span>
         <select class="field-input" name="{{ key }}">
           <option value="">Choose…</option>
-          {% for o in options %}<option value="{{ o }}" {% if (submitted.get(key) or saved.get(key)) == o %}selected{% endif %}>{{ o }}</option>{% endfor %}
+          {% for o in options %}<option value="{{ o }}" {% if (submitted.get(key) or saved.get(key)) == o %}selected{% endif %}>{{ o | diet if key == 'diet' else o }}</option>{% endfor %}
         </select>
       </label>
       {% endfor %}
@@ -114,7 +114,7 @@
         <select class="field-input" name="{{ key }}">
           <option value="">Skip</option>
           {% for o in (locale.diets if key == 'diet' else options) %}
-          <option value="{{ o }}" {% if (submitted.get(key) or saved.get(key)) == o %}selected{% endif %}>{{ o }}</option>
+          <option value="{{ o }}" {% if (submitted.get(key) or saved.get(key)) == o %}selected{% endif %}>{{ o | diet if key == 'diet' else o }}</option>
           {% endfor %}
         </select>
       </label>

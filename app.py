@@ -706,6 +706,15 @@ def fmtval(value):
     return value
 
 
+@app.template_filter("diet")
+def diet_filter(value):
+    """next-fixes item 8: the stored diet "Everything" reads "Non-vegetarian" (stored value unchanged)."""
+    import diet_labels
+    if isinstance(value, list):
+        return [diet_labels.label(v) for v in value]
+    return diet_labels.label(value)
+
+
 @app.template_filter("slot")
 def humanise_slot(value):
     """Turn a DatePlan's stored ISO slot into something a person reads.
@@ -4960,7 +4969,12 @@ def _api_week_state(user):
                                                 personal_pool_return=personal_pool_return),
                          'legend': week_map.legend()},
             'lock_in': state['current_lock_in'], 'date_plan': state['current_date_plan'],
-            'matches': [_api_match_view(user, row) for row in sorted(rows, key=lambda r: r['slot'])]}
+            'matches': [_api_match_view(user, row) for row in sorted(rows, key=lambda r: r['slot'])],
+            # next-fixes item 9: a dating member with no match this week gets the real reason and the exact
+            # next arrival (week/day/hour; the app formats it in IST), instead of one generic REACH line.
+            'waiting': ({**__import__('week_waiting').reason(get_db(), user, clock),
+                         'next': __import__('week_waiting').next_matches(clock)}
+                        if mode == 'dating' and not rows else None)}
 
 
 def _api_journey_state(user):

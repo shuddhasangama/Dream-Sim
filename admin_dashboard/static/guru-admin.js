@@ -86,9 +86,75 @@
     root.append(card);
   }
 
+  // next-fixes item 7: every number card is the shared statCard (dashboard.js): a two-line title area, so every number
+  // sits on the same line, and a short one-line note.
   function metric(label, value, format) {
-    const card = el('div', undefined, 'card guru-metric'); const number = el('p', '', 'metric');
-    countUp(number, value, format || F().num); card.append(el('p', label, 'metric-label'), number); return card;
+    const number = el('p', '', 'metric'); countUp(number, value, format || F().num);
+    const card = statCard(label, number); card.classList.add('guru-metric'); return card;
+  }
+
+  function costCard(u) {
+    // next-fixes item 7: with no cost per reply set, a calm "Not set" and one short hint. The setting's name only
+    // appears in a small wrapping code line and the tooltip, never overflowing the card.
+    const unset = u.cost_per_reply_inr === null || u.cost_per_reply_inr === undefined;
+    const value = el('p', unset ? 'Not set' : (u.cost_estimate_30d_inr === null ? F().NOTHING : '₹' + F().num(u.cost_estimate_30d_inr, 2)), 'metric' + (unset ? ' is-unset' : ''));
+    const note = el('p', unset ? 'Set a cost per AI reply in settings to see an estimate.' : `${F().num(u.ai_replies_30d)} AI replies × ₹${u.cost_per_reply_inr} each. An estimate, not a bill.`, 'note');
+    const card = statCard('OpenAI cost, 30 days (estimate)', value, note); card.classList.add('guru-metric', 'guru-cost');
+    if (unset) {
+      card.title = 'Setting: DHASHU_GURU_REPLY_COST_INR (₹ per AI reply)';
+      card.append(el('code', 'DHASHU_GURU_REPLY_COST_INR', 'stat-code'));
+    }
+    return card;
+  }
+
+  const SVG = 'http://www.w3.org/2000/svg';
+  function svg(tag, attrs, text) {
+    const node = document.createElementNS(SVG, tag);
+    for (const [k, v] of Object.entries(attrs || {})) node.setAttribute(k, String(v));
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+  // Four round whole-number y-axis ticks (0, step, 2·step, 3·step); 3·step always covers the biggest day.
+  function ticks(max) {
+    const raw = Math.max(1, max) / 3;
+    const mag = 10 ** Math.floor(Math.log10(raw));
+    const step = Math.max(1, [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw && Number.isInteger(s)));
+    return [0, step, 2 * step, 3 * step];
+  }
+  window.guruChartTicks = ticks;   // read by the admin spec
+
+  function chartSvg(days) {
+    const W = 700, H = 220, left = 40, right = 8, top = 20, bottom = 28;
+    const plotH = H - top - bottom, slot = (W - left - right) / days.length, barW = Math.min(28, slot * 0.6);
+    const max = Math.max(0, ...days.map((d) => d.messages)); const marks = ticks(max); const yMax = marks[marks.length - 1];
+    const y = (v) => top + plotH - (v / yMax) * plotH;
+    const root = svg('svg', {viewBox: `0 0 ${W} ${H}`, class: 'guru-svg', role: 'list', 'aria-label': 'Messages per day, last 14 days'});
+    const axis = svg('g', {class: 'guru-axis', 'aria-hidden': 'true'});
+    for (const v of marks) {
+      axis.append(svg('line', {x1: left, x2: W - right, y1: y(v), y2: y(v), class: v === 0 ? 'guru-grid is-base' : 'guru-grid'}));
+      axis.append(svg('text', {x: left - 8, y: y(v) + 4, 'text-anchor': 'end', class: 'guru-tick'}, F().num(v)));
+    }
+    root.append(axis);
+    const bars = svg('g', {class: 'guru-bars'});
+    days.forEach((d, i) => {
+      const cx = left + slot * i + slot / 2;
+      const label = `${dayText(d.day)}: ${F().num(d.messages)} message${d.messages === 1 ? '' : 's'}, ${F().num(d.members)} member${d.members === 1 ? '' : 's'}`;
+      const g = svg('g', {class: 'guru-bar', role: 'listitem', tabindex: 0, 'aria-label': label});
+      g.append(svg('title', {}, label));
+      g.append(svg('rect', {x: cx - slot / 2, y: top, width: slot, height: plotH, class: 'guru-bar-hit'}));   // the whole column hovers
+      if (d.messages > 0) {
+        const h = Math.max(2, (d.messages / yMax) * plotH);
+        g.append(svg('rect', {x: cx - barW / 2, y: top + plotH - h, width: barW, height: h, rx: 4, class: 'guru-bar-fill'}));
+        g.append(svg('text', {x: cx, y: top + plotH - h - 6, 'text-anchor': 'middle', class: 'guru-bar-value'}, F().num(d.messages)));
+      } else {
+        // A zero day is a faint baseline mark, never an empty gap.
+        g.append(svg('rect', {x: cx - barW / 2, y: top + plotH - 2, width: barW, height: 2, rx: 1, class: 'guru-bar-fill is-zero'}));
+      }
+      g.append(svg('text', {x: cx, y: H - 8, 'text-anchor': 'middle', class: 'guru-bar-day'}, String(d.day).slice(8)));
+      bars.append(g);
+    });
+    root.append(bars);
+    return root;
   }
 
   function usage(root, u) {
@@ -97,26 +163,20 @@
     cards.append(metric('Members today', u.members_today), metric('Members, 7 days', u.members_7d), metric('Members, 30 days', u.members_30d),
       metric('Messages today', u.messages_today), metric('Messages, 7 days', u.messages_7d), metric('AI replies, 7 days', u.ai_replies_7d),
       metric('Guided replies, 7 days', u.guided_replies_7d), metric('Talk together, 7 days', u.together_7d),
-      metric('Helpful, 30 days', u.helpful_30d), metric('Not helpful, 30 days', u.not_helpful_30d));
-    const cost = el('div', undefined, 'card guru-metric');
-    cost.append(el('p', 'OpenAI cost, 30 days (estimate)', 'metric-label'), el('p', u.cost_estimate_30d_inr === null ? F().NOTHING : '₹' + F().num(u.cost_estimate_30d_inr, 2), 'metric'),
-      el('p', u.cost_per_reply_inr === null ? 'Set DHASHU_GURU_REPLY_COST_INR (₹ per AI reply) to estimate.' : `${F().num(u.ai_replies_30d)} AI replies × ₹${u.cost_per_reply_inr} each. An estimate, not a bill.`, 'note'));
-    cards.append(cost);
+      metric('Helpful, 30 days', u.helpful_30d), metric('Not helpful, 30 days', u.not_helpful_30d), costCard(u));
     root.append(cards);
-    const chart = el('figure', undefined, 'card guru-chart'); const max = Math.max(1, ...u.chart.map((d) => d.messages));
+    const chart = el('figure', undefined, 'card guru-chart');
     chart.append(el('figcaption', 'Messages per day, last 14 days'));
-    const bars = el('div', undefined, 'guru-bars'); bars.setAttribute('role', 'list');
-    for (const d of u.chart) {
-      const item = el('div', undefined, 'guru-bar'); item.setAttribute('role', 'listitem');
-      const label = `${dayText(d.day)}: ${F().num(d.messages)} message${d.messages === 1 ? '' : 's'}, ${F().num(d.members)} member${d.members === 1 ? '' : 's'}`;
-      item.setAttribute('aria-label', label); item.title = label;
-      const fill = el('span', undefined, 'guru-bar-fill'); fill.dataset.height = String(Math.round((d.messages / max) * 100));
-      item.append(fill, el('span', d.day.slice(8), 'guru-bar-day')); bars.append(item);
+    const days = u.chart || [];
+    if (!days.some((d) => d.messages > 0)) {
+      chart.append(el('p', 'No Guru messages in the last 14 days. The chart fills in as members use Guru.', 'empty guru-chart-empty'));
+    } else {
+      const plot = chartSvg(days); chart.append(plot);
+      // Bars grow from the baseline once (instantly with reduced motion).
+      if (!reduce()) requestAnimationFrame(() => plot.classList.add('is-growing'));
     }
-    chart.append(bars, el('p', u.counting_since ? `Counted since ${dayText(u.counting_since)}.` : 'No Guru messages counted yet. Counting started with this release.', 'note'));
+    chart.append(el('p', u.counting_since ? `Counted since ${dayText(u.counting_since)}.` : 'No Guru messages counted yet. Counting started with this release.', 'note'));
     root.append(chart);
-    // Bars grow from 0 once on screen (instantly with reduced motion). Heights via a class per 5%.
-    requestAnimationFrame(() => { for (const f of bars.querySelectorAll('.guru-bar-fill')) f.classList.add('h' + Math.round(Number(f.dataset.height) / 5) * 5); if (!reduce()) bars.classList.add('is-growing'); });
   }
 
   function subscribers(root, s) {

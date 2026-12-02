@@ -202,6 +202,90 @@ def check_again(conn, uid, rid):
         if changed.rowcount != 1:
             raise ApiError('request_conflict','A result lookup is already queued.',409)
 
+# next-fixes item 1 (owner, 2 Dec evening): court and FIR results stayed "processing" until the member tapped
+# "Retrieve … result". Root cause: a result lookup that Signzy answered "still processing" (state pending) was only
+# ever re-asked by that tap (check_again) or by bgv_bundle.schedule when DHASHU_BGV_AUTO_RESULT_RECHECKS was set,
+# and it defaulted to 0. The worker now re-asks by itself with growing gaps for RESULT_WINDOW_SECONDS after the
+# lookup was created; after that the owner sees it under "Needs your action". Only the RESULT lookup is re-asked:
+# the paid search (individual_search / fir_search) is never queued again.
+RESULT_WINDOW_SECONDS = 30 * 60
+POLL_GAPS = (30, 60, 120, 240, 480)          # seconds before re-asking, by how many times we already asked
+
+def _age(value, now=None):
+    now = now or datetime.now(timezone.utc)
+    try:
+        moment = datetime.fromisoformat(str(value).replace('Z', '+00:00'))
+    except ValueError:
+        return 0
+    return (now - (moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc))).total_seconds()
+
+def poll_gap(poll_count):
+    return POLL_GAPS[min(max(int(poll_count or 0), 0), len(POLL_GAPS) - 1)]
+
+def result_overdue(row, now=None):
+    """A court/FIR result lookup Signzy still calls "processing" after the automatic window."""
+    return bool(row and row['operation'] in RESULTS.values() and row['state'] == 'pending'
+                and _age(row['created_at'], now) >= RESULT_WINDOW_SECONDS)
+
+def poll_due(row, limit, now=None):
+    return bool(row['operation'] in RESULTS.values() and row['state'] == 'pending' and not result_overdue(row, now)
+                and (row.get('poll_count') or 0) < limit and _age(row['updated_at'], now) >= poll_gap(row.get('poll_count')))
+
+def auto_poll(conn, row):
+    """Queue the SAME result lookup again (pending -> queued). Compare-and-set: two workers never both queue it."""
+    with auth_sessions.transaction(conn):
+        changed = auth_sessions.sql(conn, 'UPDATE "BgvRequest" SET state=?,updated_at=?,poll_count=poll_count+1 WHERE id=? AND state=?',
+                                    ('queued', stamp(), row['id'], 'pending'))
+    return changed.rowcount == 1
+
+def settle_member(conn, uid):
+    """next-fixes item 1: a finished check decides the member at once (no member tap, no admin tap). The same
+    idempotent reconcile the app and the admin run; a failure here never loses the saved result."""
+    try:
+        import self_signup
+        self_signup.reconcile(conn, uid)
+    except Exception as exc:   # noqa: BLE001 - reconcile runs again when the member next opens the app
+        import contextlib
+        with contextlib.suppress(Exception):   # a broken connection cannot roll back; the error below is what counts
+            conn.rollback()
+        import provider_failure
+        provider_failure.step_failed('bgv', 'reconcile', exc, uid, 'unchanged')
+
+def _plain_name(value):
+    import re
+    return ' '.join(re.sub(r'[^\w\s]', ' ', value or '').casefold().split())
+
+def _plain_dob(value):
+    if not isinstance(value, str) or not value.strip():
+        return None
+    for fmt in ('%Y-%m-%d', '%d-%m-%Y', '%d/%m/%Y', '%d%m%Y'):
+        try:
+            return datetime.strptime(value.strip(), fmt).date().isoformat()
+        except ValueError:
+            continue
+    return None
+
+def details_state(conn, snapshot, body, protection):
+    """next-fixes item 3: DigiLocker details match. 'verified' only when the listing's name AND date of birth are
+    present and agree with the Aadhaar identity of the SAME DigiLocker session; anything else is 'needs_review'.
+    Whether 'verified' passes by itself is the owner's rule (Auto-pass); verification_rules decides that."""
+    from signzy.digilocker_details import documents
+    try:
+        documents(body)
+    except ValueError:
+        return 'needs_review'
+    user = body['result']['userDetails']
+    session = db.fetch_one(conn, 'DigiLockerSession', id=snapshot.get('bundle_session_id')) if snapshot.get('bundle_session_id') else None
+    if not session or session.get('state') != 'complete' or not session.get('protected_result'):
+        return 'needs_review'
+    identity = protection.open(session['protected_result'])
+    name, dob = user.get('name'), _plain_dob(user.get('dob'))
+    if not isinstance(name, str) or not _plain_name(name) or not dob:
+        return 'needs_review'
+    if _plain_name(name) != _plain_name(identity.get('name')) or dob != _plain_dob(identity.get('dob')):
+        return 'needs_review'
+    return 'verified'
+
 def public_message(operation,state,summary):
     if state=='outcome_unknown':return 'The provider outcome is unknown. Contact support before resubmitting.'
     if state=='unavailable':return 'Provider access or availability needs support review.'
@@ -361,11 +445,18 @@ def work_one(conn, request_id=None):
             elif row['operation']=='current_employer':
                 state,extra=bgv_result_policy.employment(item['provider_response'].get('json'),summary,state,bool(data.get('declared',{}).get('employer')))
                 public.update(extra)
+            elif row['operation']=='digilocker_details' and state=='needs_review' and summary.get('http_status')==200 and not summary.get('error_code'):
+                # next-fixes item 3: a clean, consistent listing is 'verified' (it never was before, so it never auto-passed).
+                state=details_state(conn,data,(item.get('provider_response') or {}).get('json'),protection)
+                public['message']=('Name and date of birth match your Aadhaar.' if state=='verified'
+                                   else 'Name or date of birth needs a person to compare with your Aadhaar.')
         from verification_progress import record_dates
         record_dates(public,state,stamp())
         with auth_sessions.transaction(conn):
             auth_sessions.sql(conn, 'UPDATE "BgvRequest" SET state=?,summary_json=?,updated_at=? WHERE id=?',
                 (state, json.dumps(public), stamp(), row['id']))
+        if state not in ('queued','processing','pending','result_available'):
+            settle_member(conn,row['user_id'])   # next-fixes item 1: verify with no member or admin tap
     except Exception as exc:
         # bgv-results: never silent. One structured line + a scrubbed Sentry event (class only),
         # then the same safe state: nothing is re-sent automatically.
