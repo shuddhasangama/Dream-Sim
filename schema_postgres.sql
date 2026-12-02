@@ -668,6 +668,8 @@ CREATE TABLE IF NOT EXISTS "Account" (
     phone           TEXT,
     -- sec-enc: HMAC blind index of the canonical phone (lookup/uniqueness when phone is encrypted).
     phone_index     TEXT,
+    -- admin-fixes: HMAC blind index of the verified full name (admin search by full name).
+    name_index      TEXT,
     password_hash   TEXT,
     auth_enabled    INTEGER NOT NULL DEFAULT 0 CHECK (auth_enabled IN (0, 1)),
     verified_email  INTEGER NOT NULL DEFAULT 0 CHECK (verified_email IN (0, 1)),
@@ -690,6 +692,7 @@ CREATE TABLE IF NOT EXISTS "Account" (
     UNIQUE (user_id)
 );
 CREATE INDEX IF NOT EXISTS idx_account_email ON "Account" (email);
+CREATE INDEX IF NOT EXISTS idx_account_name_index ON "Account" (name_index);
 CREATE INDEX IF NOT EXISTS idx_account_phone ON "Account" (phone);
 
 --  Verification: per-field background checks (Segment B) 
@@ -1173,10 +1176,32 @@ CREATE TABLE IF NOT EXISTS "ProblemReport" (
     message     TEXT NOT NULL,
     app_version TEXT,
     status      TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new','seen','closed')),
-    created_at  BIGINT NOT NULL
+    created_at  BIGINT NOT NULL,
+    -- admin-fixes (feature D): admin triage. open / in_progress / resolved (NULL = open; "closed" reads as resolved).
+    triage      TEXT,
+    assignee    TEXT,
+    reply_note  TEXT,
+    triaged_at  BIGINT,
+    triaged_by  TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_problem_report_created ON "ProblemReport" (created_at);
 CREATE INDEX IF NOT EXISTS idx_problem_report_user ON "ProblemReport" (user_id, created_at);
+-- admin-fixes (features C + D, owner 2 Dec): internal notes on a member, written by admins only.
+-- Append-only: an edit adds a new row (replaces_id) and marks the old one superseded; a delete is
+-- owner-only and soft (deleted_at/deleted_by), kept for the audit. Never read by any member API.
+CREATE TABLE IF NOT EXISTS "AdminNote" (
+    id            TEXT PRIMARY KEY,
+    user_id       TEXT NOT NULL,
+    body          TEXT NOT NULL,
+    author_id     TEXT NOT NULL,
+    author_email  TEXT NOT NULL,
+    created_at    BIGINT NOT NULL,
+    replaces_id   TEXT,
+    superseded_at BIGINT,
+    deleted_at    BIGINT,
+    deleted_by    TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_admin_note_user ON "AdminNote" (user_id, created_at);
 
 -- guru-batch C: private date-prep checklist ticks (one row per member and current date).
 CREATE TABLE IF NOT EXISTS "GuruChecklist" (

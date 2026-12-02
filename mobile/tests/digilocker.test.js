@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {render,bind} from '../src/digilocker.js';
+import {render,bind,RESTORED} from '../src/digilocker.js';
 const safe=v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;');
 test('DigiLocker requires explicit consent and shows no developer text',()=>{
   // payments-verify B2 (behaviour replaced): the "Sandbox test" line was developer text and is gone.
@@ -43,4 +43,19 @@ test('payments-verify B4: a cancel offers Try again at once and shows the tries 
 test('payments-verify B3: identity shows Age · Verified from Aadhaar, never the date of birth',()=>{
   const html=render({enabled:true,session:{state:'complete',identity:{name:'Test',age:31,dob:'1995-01-01',document_address:'Addr'}}},safe);
   assert.match(html,/31 · Verified from Aadhaar/); assert.doesNotMatch(html,/1995-01-01|Date of birth/);
+});
+
+test('digilocker-stuck: a resolved Signzy pause shows Try again and a plain line, never the old pause text',()=>{
+  const paused='Verification is temporarily unavailable. Please try again later.';
+  const restored=render({enabled:true,consent_text:'Consent',attempts_left:4,daily_link_limit:5,provider_issue:{},
+    session:{state:'unavailable',message:RESTORED,cooling_down:false,can_restart:true,service_restored:true}},safe);
+  assert.match(restored,/Try again/); assert.match(restored,/id="digilocker-start"/);
+  assert.ok(restored.includes(RESTORED)); assert.ok(!restored.includes(paused));
+  // Even if an older server still sends the stored pause text, a restored session shows the plain line.
+  const older=render({enabled:true,consent_text:'Consent',session:{state:'unavailable',message:paused,can_restart:true,service_restored:true}},safe);
+  assert.ok(older.includes(RESTORED)); assert.ok(!older.includes(paused));
+  // While the pause is still active: today's message, no new link.
+  const still=render({enabled:true,consent_text:'Consent',provider_issue:{error_code:'authentication_failed',provider_paused:true,user_message:paused},
+    session:{state:'unavailable',error_code:'authentication_failed',message:paused,can_restart:false,service_restored:false}},safe);
+  assert.ok(still.includes(paused)); assert.doesNotMatch(still,/id="digilocker-start"/); assert.ok(!still.includes(RESTORED));
 });

@@ -52,6 +52,11 @@ const P = {
   mic: '<rect class="f" x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',
   send: '<path class="f" d="M4 12 20 4l-6 16-3-7z"/>',
   help: '<circle class="f" cx="12" cy="12" r="9"/><circle class="cut" cx="12" cy="12" r="3.5"/><path class="cut" d="M5.6 5.6l3.9 3.9M14.5 14.5l3.9 3.9M18.4 5.6l-3.9 3.9M9.5 14.5l-3.9 3.9"/>',
+  // admin-fixes (2 Dec): admin menu, notes and receipts, same grid and stroke
+  users: '<circle class="f" cx="9" cy="8.5" r="3.2"/><path class="f" d="M3.5 19a5.5 5.5 0 0 1 11 0z"/><path d="M15.2 5.6a3 3 0 0 1 0 5.8M17 14.2a5.2 5.2 0 0 1 3.5 4.8"/>',
+  audit: '<rect class="f" x="5" y="3.5" width="14" height="17" rx="2.2"/><path class="cut" d="M8.5 8h7M8.5 12h7M8.5 16h4"/>',
+  receipt: '<path class="f" d="M6 3.5h12v17l-2-1.4-2 1.4-2-1.4-2 1.4-2-1.4-2 1.4z"/><path class="cut" d="M9 8h6M9 11.5h6M9 15h3.5"/>',
+  search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>',
 };
 export const ICONS = Object.freeze(Object.keys(P));
 

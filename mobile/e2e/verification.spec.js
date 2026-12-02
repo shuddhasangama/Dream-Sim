@@ -7,6 +7,8 @@ import {test, expect} from '@playwright/test';
 import {signInMember} from './fixtures/auth.js';
 
 const UIDAI = 'Aadhaar could not be verified right now. This can happen in test mode or when UIDAI is busy. Please try again later.';
+const PAUSED = 'Verification is temporarily unavailable. Please try again later.';
+const RESTORED = 'The service is available again. You can start a new DigiLocker link.';
 const PATCH = `
 export function previewTransport() {
   const base = baseTransport();
@@ -52,6 +54,20 @@ const CASES = [
   {name: 'provider paused', digilocker: dl(null, {provider_issue: {error_code: 'authentication_failed', provider_paused: true, user_message: 'Verification is temporarily unavailable. Please try again later.'}}),
     expect: async (page) => {
       await expect(page.getByText('Verification is temporarily unavailable. Please try again later.')).toBeVisible();
+    }},
+  // digilocker-stuck (2 Dec): a session refused by Signzy (authentication_failed) while a pause was active.
+  {name: 'Signzy refusal while the pause is still active', digilocker: dl({id: 's1', state: 'unavailable', error_code: 'authentication_failed', message: PAUSED, cooling_down: false, can_restart: false, service_restored: false},
+      {provider_issue: {error_code: 'authentication_failed', provider_paused: true, user_message: PAUSED}}),
+    expect: async (page) => {
+      await expect(page.getByText(PAUSED).first()).toBeVisible();
+      await expect(page.locator('#digilocker-start')).toHaveCount(0);           // still blocked while paused
+      await expect(page.getByText(RESTORED)).toHaveCount(0);
+    }},
+  {name: 'Signzy refusal after the pause was resolved', digilocker: dl({id: 's1', state: 'unavailable', message: RESTORED, cooling_down: false, can_restart: true, service_restored: true}),
+    expect: async (page) => {
+      await expect(page.getByText(RESTORED)).toBeVisible();
+      await expect(page.locator('#digilocker-start button[type="submit"]')).toHaveText('Try again');
+      await expect(page.getByText(PAUSED)).toHaveCount(0);                       // the old pause text is gone
     }},
   {name: 'service not open', digilocker: {enabled: false},
     expect: async (page) => {

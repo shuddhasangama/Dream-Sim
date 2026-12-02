@@ -69,7 +69,31 @@ def update(conn, sid, **values):
 # passed the member may start a new link (the daily link limit and provider pause still apply).
 RETRY_AFTER_COOLDOWN = {'uidai_unavailable', 'provider_unavailable', 'provider_error', 'invalid_input'}
 
-def retry_after_cooldown(row):
+# digilocker-stuck (2 Dec): Signzy REFUSED the call because of something on our side (key,
+# wallet, entitlement, rate). The provider answered with an HTTP status, so nothing ran and
+# nothing was charged. While the Signzy pause for digilocker_create_url is active the member
+# keeps today's message; once the pause is resolved (and the cooldown has passed) the member
+# may start a new link. The daily link limit, payment and consent version still apply in
+# create(). outcome_unknown / creating / retrieving are never made restartable here.
+OPERATOR_REFUSALS = {'authentication_failed', 'credits_unavailable', 'payment_required', 'access_denied', 'rate_limited'}
+SERVICE_RESTORED_MESSAGE = 'The service is available again. You can start a new DigiLocker link.'
+
+def issue_code(row):
+    """The catalogue error code stored for an 'unavailable' session (never provider text)."""
+    if row['state'] != 'unavailable' or not row.get('protected_result'):
+        return None
+    issue = Protection().open(row['protected_result']).get('provider_issue', {}) or {}
+    return issue.get('error_code')
+
+def operator_refusal_cleared(conn, cfg, row):
+    """True only for an 'unavailable' operator-side refusal whose Signzy pause is no longer active."""
+    if conn is None or cfg is None or issue_code(row) not in OPERATOR_REFUSALS:
+        return False
+    # The new link starts with digilocker_create_url; a per-API pause on the retrieval
+    # (access_denied / rate_limited on digilocker_eaadhaar) would only fail later, so both must be clear.
+    return not any(signzy_guard.blocked(conn, cfg, op) for op in ('digilocker_create_url', 'digilocker_eaadhaar'))
+
+def retry_after_cooldown(row, conn=None, cfg=None):
     if row['state'] == 'reset':
         return True          # payments-verify B6: the owner reset a stuck step
     if cooling(row):
@@ -77,9 +101,17 @@ def retry_after_cooldown(row):
     if row['state'] == 'not_confirmed':
         return True
     if row['state'] == 'unavailable' and row.get('protected_result'):
-        issue = Protection().open(row['protected_result']).get('provider_issue', {}) or {}
-        return issue.get('error_code') in RETRY_AFTER_COOLDOWN
+        if issue_code(row) in RETRY_AFTER_COOLDOWN:
+            return True
+        return operator_refusal_cleared(conn, cfg, row)
     return False
+
+def _paid(conn, uid):
+    import verification_payment
+    try:
+        return bool(verification_payment.view(conn, uid).get('can_begin'))
+    except ApiError:
+        return False
 
 # payments-verify B4 (owner decision): 5 DigiLocker links per member per rolling 24 hours.
 # This is OUR limit (here, per member). Signzy's own limits are per account/API key and are
@@ -122,9 +154,17 @@ def view(conn, uid):
         item['portrait_download_state']=photo.get('download_state','not_started')
         item['cooldown_until']=row.get('cooldown_until')
         item['cooling_down']=cooling(row)
-        item['can_restart']=retry_after_cooldown(row)
+        item['can_restart']=retry_after_cooldown(row, conn, cfg)
+        # digilocker-stuck: an operator-side refusal whose pause is resolved is offered again only
+        # when a new link could really start (tries left today and the payment still in place).
+        restored=item['can_restart'] and issue_code(row) in OPERATOR_REFUSALS
+        if restored and not (result['attempts_left']>0 and _paid(conn,uid)):
+            item['can_restart']=restored=False
+        item['service_restored']=restored
         item['can_request_photo']=state=='complete' and not cooling(row) and (row['consent_version']!=BUNDLE_VERSION or not row.get('protected_photo'))
-        if state!='complete' and row.get('protected_result'):
+        if restored:
+            item['message']=SERVICE_RESTORED_MESSAGE   # never the old pause message once it is resolved
+        elif state!='complete' and row.get('protected_result'):
             issue=Protection().open(row['protected_result']).get('provider_issue',{})
             if issue: item.update(message=issue.get('user_message'),error_code=issue.get('error_code'))
         result['session'] = item
@@ -164,7 +204,7 @@ def create(conn, uid, body):
         if previous:
             last = previous[0]
             old_completed=last['state']=='complete' and (last['consent_version']!=BUNDLE_VERSION or not last.get('protected_photo'))
-            may_retry=retry_after_cooldown(last)
+            may_retry=retry_after_cooldown(last, conn, cfg)
             if not old_completed and not may_retry and (last['state'] in ('creating','retrieving','outcome_unknown','complete') or now() < datetime.fromisoformat(last['expires_at'])):
                 raise ApiError('session_exists', 'Resume your existing DigiLocker session or contact support.', 409)
         signzy_guard.require_available(conn,cfg,'digilocker_create_url')

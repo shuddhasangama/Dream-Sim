@@ -82,7 +82,7 @@ class BaselineMigrationTests(unittest.TestCase):
         self.assertEqual(actual[0] ^ expected[0], set())
         self.assertEqual(actual[1] ^ expected[1], set())
         version = self.control.execute(f'SELECT version_num FROM "{migrated}".alembic_version').fetchall()
-        self.assertEqual([r['version_num'] for r in version], ['0016_query_indexes'])   # adithya-merge (deliberate): his index migration, renumbered after 0015_push_devices, is the head
+        self.assertEqual([r['version_num'] for r in version], ['0018_admin_notes_problem_triage'])   # admin-fixes (deliberate): 0017 Account.name_index, then 0018 admin notes + problem triage, is the head
 
     def test_query_indexes_upgrade_and_downgrade(self):
         schema = self.schema()
@@ -95,6 +95,28 @@ class BaselineMigrationTests(unittest.TestCase):
         self.assertTrue(names <= {row[1] for row in self.shape(schema)[1]})
         self.alembic(schema, 'downgrade', '0015_push_devices')
         self.assertTrue(names.isdisjoint({row[1] for row in self.shape(schema)[1]}))
+
+    def test_admin_fixes_migrations_upgrade_and_downgrade(self):
+        # admin-fixes: 0017 (Account.name_index) and 0018 (AdminNote + ProblemReport triage), both ways.
+        schema = self.schema()
+        added_columns = {('Account', 'name_index'), ('ProblemReport', 'triage'), ('ProblemReport', 'assignee'),
+                         ('ProblemReport', 'reply_note'), ('ProblemReport', 'triaged_at'), ('ProblemReport', 'triaged_by'), ('AdminNote', 'body')}
+        added_indexes = {'idx_account_name_index', 'idx_admin_note_user'}
+        columns = lambda: {(r[0], r[1]) for r in self.shape(schema)[0]}      # noqa: E731
+        indexes = lambda: {r[1] for r in self.shape(schema)[1]}              # noqa: E731
+        self.alembic(schema, 'upgrade', '0016_query_indexes')
+        self.assertTrue(added_columns.isdisjoint(columns()))
+        self.alembic(schema, 'upgrade', 'head')
+        self.assertTrue(added_columns <= columns())
+        self.assertTrue(added_indexes <= indexes())
+        self.alembic(schema, 'downgrade', '0017_account_name_index')
+        self.assertNotIn(('AdminNote', 'body'), columns())
+        self.assertIn(('Account', 'name_index'), columns())
+        self.alembic(schema, 'downgrade', '0016_query_indexes')
+        self.assertTrue(added_columns.isdisjoint(columns()))
+        self.assertTrue(added_indexes.isdisjoint(indexes()))
+        self.alembic(schema, 'upgrade', 'head')                               # and up again cleanly
+        self.assertTrue(added_columns <= columns())
 
     def test_upgrade_is_idempotent_and_stamp_adopts_an_existing_database(self):
         existing = self.init_db_schema()
@@ -156,3 +178,19 @@ class ReconcileSettingTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class RevisionIdLengthTests(unittest.TestCase):
+    """admin-fixes: alembic_version.version_num is VARCHAR(32) on PostgreSQL. A longer revision id is
+    accepted by SQLite but breaks `alembic upgrade` on PostgreSQL, so every id must fit (runs without a DSN)."""
+    def test_every_revision_id_fits_the_version_column(self):
+        import re
+        versions = Path(__file__).resolve().parent / 'migrations' / 'versions'
+        ids = {}
+        for path in versions.glob('*.py'):
+            found = re.search(r"^revision\s*=\s*'([^']+)'", path.read_text(encoding='utf-8'), re.M)
+            if found:
+                ids[path.name] = found.group(1)
+        self.assertGreaterEqual(len(ids), 18)
+        too_long = {name: rid for name, rid in ids.items() if len(rid) > 32}
+        self.assertEqual(too_long, {})

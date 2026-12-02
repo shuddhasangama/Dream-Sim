@@ -77,3 +77,188 @@ button.link:hover:not(:disabled){background:none;color:#8A3B1E}
 /* owner icon rule: admin icons follow the text colour (currentColor) */
 .icon{display:inline-block;width:1.15em;height:1.15em;vertical-align:-.2em;flex:none}
 .icon .dot{fill:currentColor;stroke:none}
+
+/* admin-fixes (2 Dec): layout. The sidebar stays in view (sticky, full height, scrolls on its own
+   when the menu is taller than the screen); only the page content scrolls. The old .card min-height
+   was meant for the metric cards only: on filter cards it left a large blank area above the fields. */
+.workspace{grid-template-columns:240px minmax(0,1fr);align-items:start}
+aside{position:sticky;top:0;height:100vh;overflow-y:auto;overscroll-behavior:contain;padding:22px 14px 16px}
+aside .brand{margin-bottom:18px}
+.sidebar-footer{margin-top:auto;padding-top:16px}
+main{padding:24px 32px 28px;max-width:none}
+header{padding-bottom:16px}
+.toolbar{margin:14px 0}
+h2{margin:22px 0 10px}
+.card{min-height:0}
+.cards .card{min-height:136px}
+.filters.card{padding:14px 16px;margin:0 0 14px}
+.filter-row{align-items:flex-end}
+.filter-field input{width:220px;max-width:100%}
+.filter-row>button{align-self:flex-end}
+#navigation{display:flex;flex-direction:column;gap:0}
+.nav-group{margin:0 0 8px}
+.nav-group>summary{list-style:none;cursor:default;font-size:11px;letter-spacing:.12em;font-weight:700;text-transform:uppercase;color:#CBBFB7;padding:8px 12px 4px}
+.nav-group>summary::-webkit-details-marker{display:none}
+.nav-group>summary::marker{content:''}
+#navigation button{display:flex;align-items:center;gap:10px;width:100%;min-height:40px;padding:8px 12px;margin:1px 0;font-weight:600}
+#navigation button .icon{opacity:.9}
+#menu-toggle{display:none}
+.search-row input{flex:1 1 auto;min-width:0}
+.search-empty{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:12px}
+/* Payments: one tidy card per payment; actions in their own column; refund as an inline confirm. */
+.pay-card{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 18px;align-items:start}
+.pay-card h2{margin:0}
+.pay-card .pay-actions{grid-column:2;grid-row:1 / span 2;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px}
+.pay-card .pay-wide{grid-column:1 / -1}
+.pay-meta{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:13px;color:var(--muted);margin:0}
+.pay-actions button,.refund-confirm button{display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:8px 14px}
+.refund-confirm{display:flex;flex-wrap:wrap;align-items:center;gap:10px;border:1px solid var(--line);background:#FBF6F2;border-radius:12px;padding:12px 14px;margin-top:6px}
+.refund-confirm p{flex:1 1 100%;margin:0;font-weight:600}
+.refund-confirm input{flex:1 1 260px;width:auto;min-width:0;padding:9px 12px}
+.refund-note{font-size:13px;color:var(--muted)}
+.receipt-panel{border:1px dashed var(--line);border-radius:12px;padding:12px 14px;background:#fff}
+.receipt-panel dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 14px;margin:6px 0 0;font-size:13px}
+.receipt-panel dt{color:var(--muted)}.receipt-panel dd{margin:0}
+/* Waitlist */
+.invite-made{border-color:#A9CDB6;background:#EEF6F1}
+.invite-made code{font-size:18px;font-weight:700;letter-spacing:.06em}
+.chip{display:inline-block;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:700;background:#EDE6E1;color:var(--ink);margin-left:6px}
+.chip.test{background:#F4E3DF;color:var(--bad)}
+.wait-card{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
+.wait-card>p{flex:1 1 320px;margin:0}
+.wait-card label{flex:1 1 100%}
+.toggle-line{display:flex;align-items:center;gap:8px;font-weight:600;margin:6px 0}
+.toggle-line input{width:auto}
+button.metric{text-decoration:underline}
+p.metric{text-decoration:none}
+@media (max-width:1023px){
+  .workspace{display:block}
+  aside{position:sticky;top:0;z-index:30;height:auto;max-height:100vh;overflow:visible;display:flex;flex-direction:row;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 16px}
+  aside .brand{margin:0;font-size:20px}
+  aside .brand svg{width:34px;height:34px}
+  #menu-toggle{display:inline-flex;align-items:center;gap:8px;margin-left:auto;background:transparent;color:#fff;border-color:#FFFFFF55;min-height:44px}
+  #menu-toggle:hover{background:#FFFFFF1A}
+  #navigation{display:none;flex-basis:100%;max-height:calc(100vh - 72px);overflow-y:auto;padding:6px 0 10px}
+  aside.menu-open #navigation{display:flex}
+  .nav-group>summary{cursor:pointer;display:flex;justify-content:space-between}
+  .nav-group>summary::after{content:'+';font-size:14px;letter-spacing:0}
+  .nav-group[open]>summary::after{content:'−'}
+  .sidebar-footer,.sidebar-label{display:none}
+  main{padding:18px 16px 24px}
+  .pay-card{grid-template-columns:1fr}
+  .pay-card .pay-actions{grid-column:1;grid-row:auto;justify-content:flex-start}
+}
+@media (prefers-reduced-motion:no-preference){
+  #report>*{animation:admin-in .18s ease-out both}
+  @keyframes admin-in{from{opacity:0}to{opacity:1}}   /* fade only: a moving block can be measured a fraction of a pixel short */
+}
+/* admin-fixes: the footer stays at the bottom of the sidebar even when the menu scrolls inside it. */
+@media (min-width:1024px){
+  .sidebar-footer{position:sticky;bottom:-16px;margin:auto -14px -16px;padding:12px 14px 14px;background:var(--ink);border-top:1px solid #FFFFFF1F}
+  .sidebar-footer p{margin-top:8px}
+  #navigation button{min-height:38px;padding:7px 12px}
+  .nav-group{margin:0 0 6px}
+  .nav-group>summary{padding:6px 12px 3px}
+}
+
+/* admin-fixes Part B: header search, health strip, funnel, timeline, notes, triage, export. */
+.visually-hidden{position:absolute!important;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.header-search{position:relative;flex:1 1 220px;max-width:300px}
+.header-search input{padding:9px 12px;min-height:40px}
+.header-search ul{position:absolute;z-index:40;top:calc(100% + 4px);left:0;right:0;margin:0;padding:4px;list-style:none;background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 8px 24px #0000001f}
+.header-search li{padding:8px 10px;border-radius:8px;cursor:pointer;font-size:13px}
+.header-search li[aria-selected="true"],.header-search li:hover{background:var(--accent-soft)}
+.health-strip{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 16px}
+.health-chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:999px;padding:5px 12px;font-size:12px;background:#fff}
+.health-chip strong{font-weight:700}
+.health-chip.is-green{border-color:#A9CDB6;background:#EEF6F1;color:#1E5A39}
+.health-chip.is-amber{border-color:#E8C98F;background:#FFF6E5;color:#6E4A00}
+.health-chip.is-red{border-color:#E1A99D;background:#FBEDEA;color:var(--bad)}
+.funnel-card .filter-row{margin-bottom:12px}
+.funnel{display:flex;flex-direction:column;gap:6px;margin:0;padding:0;list-style:none}
+.funnel li{display:grid;grid-template-columns:120px minmax(0,1fr) 150px;align-items:center;gap:10px}
+.funnel .bar{height:28px;border-radius:8px;background:var(--accent-soft);position:relative;overflow:hidden}
+.funnel .bar span{position:absolute;inset:0 auto 0 0;background:var(--accent);border-radius:8px;transition:width .22s ease-out}
+.funnel button.step,.funnel .step{justify-content:flex-start;background:transparent;color:var(--ink);border:0;padding:0;min-height:28px;font-weight:700;text-align:left}
+.funnel button.step{text-decoration:underline;text-underline-offset:4px}
+.funnel .drop{font-size:12px;color:var(--muted)}
+.timeline{list-style:none;margin:0;padding:0;border-left:2px solid var(--line)}
+.timeline li{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;padding:8px 0 8px 14px;position:relative}
+.timeline li .icon{position:absolute;left:-11px;top:10px;background:var(--paper);border-radius:50%}
+.timeline .when{font-size:12px;color:var(--muted);grid-column:1 / -1}
+.timeline .who{font-size:12px;color:var(--muted)}
+.notes-panel textarea{width:100%;min-height:84px;font:inherit;border:1px solid #CDBFB6;border-radius:10px;padding:10px 12px}
+.note{border-top:1px solid var(--line);padding:10px 0}
+.note p{white-space:pre-wrap;margin:4px 0}
+.note .meta{font-size:12px;color:var(--muted)}
+.note .actions{display:flex;gap:8px;margin-top:6px}
+.triage-row{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+.triage-controls{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end}
+.triage-controls input{width:260px;max-width:100%}
+.export-line{display:flex;justify-content:flex-end;margin:0 0 8px}
+.skeleton{height:14px;border-radius:7px;background:linear-gradient(90deg,#EFE7E2,#F8F3EF,#EFE7E2);background-size:200% 100%;animation:shimmer 1.2s linear infinite;margin:8px 0}
+@keyframes shimmer{to{background-position:-200% 0}}
+@media (prefers-reduced-motion:reduce){.skeleton{animation:none}.funnel .bar span{transition:none}}
+@media (max-width:1023px){.header-search{max-width:none;flex-basis:100%}.funnel li{grid-template-columns:100px minmax(0,1fr)}.funnel .drop{grid-column:2}}
+
+.funnel-card h2,.notes-panel h2,.card>section>h2:first-child{margin-top:0}
+
+/* admin-fixes item 10 (owner chose design C "Golden thread", 2 Dec): the sign-in page. Two lines draw
+   themselves across the left half and meet in a glowing knot; the card slides in from the right. Fonts are
+   self-hosted (no outside request); no inline styles (the CSP stays strict). Reduced motion: no animation. */
+@font-face{font-family:'Newsreader';src:url('/static/fonts/newsreader-variable.ttf') format('truetype');font-weight:200 800;font-style:normal italic;font-display:swap}
+body:has(#login:not([hidden])){background:#25211F}
+.login-shell.thread{position:relative;max-width:none;min-height:100vh;margin:0;padding:48px clamp(24px,5vw,80px);display:grid;grid-template-columns:minmax(0,1fr) minmax(360px,440px);align-items:center;gap:40px;background:#25211F;color:#FCFBF9;overflow:hidden}
+.thread-art{position:absolute;inset:0 50% 0 0;pointer-events:none}
+.thread-lines{width:100%;height:100%;display:block}
+.thread-lines path{fill:none;stroke-linecap:round;stroke-dasharray:1400;stroke-dashoffset:1400;animation:thread-draw 7s ease-in-out infinite alternate}
+.thread-coral{stroke:#ed7658;stroke-width:3}
+.thread-clay{stroke:#F3DFD5;stroke-width:2;opacity:.7;animation-delay:.6s!important}
+.thread-knot{fill:#ed7658}
+.thread-glow{fill:#ed7658;opacity:.25;transform-origin:430px 760px;animation:thread-pulse 3.2s ease-in-out infinite}
+@keyframes thread-draw{0%{stroke-dashoffset:1400}60%,100%{stroke-dashoffset:0}}
+@keyframes thread-pulse{0%,100%{transform:scale(1);opacity:.22}50%{transform:scale(1.6);opacity:.08}}
+.thread-intro{position:relative;z-index:1;max-width:620px}
+.thread .login-brand{color:#FCFBF9;font-weight:700;margin-bottom:56px}
+.thread-title{font-family:'Newsreader',Georgia,serif;font-weight:500;font-size:72px;line-height:1.02;letter-spacing:-.02em;color:#FCFBF9;margin:0 0 18px}
+.thread-title em{color:#ed7658;font-style:italic}
+.thread-sub{color:#d9cfc8;font-size:18px;max-width:440px}
+.thread .login-card{position:relative;z-index:1;background:#FCFBF9;color:#25211F;border:0;border-radius:24px;padding:36px 34px;box-shadow:0 30px 80px #0000005c,0 6px 18px #00000033;animation:card-in .8s cubic-bezier(.2,.8,.2,1) both}
+@keyframes card-in{from{opacity:0;transform:translateX(48px)}to{opacity:1;transform:none}}
+.thread .login-card .eyebrow{color:#9E4F35}
+.login-heading{font-family:'Newsreader',Georgia,serif;font-weight:500;font-size:34px;margin:6px 0 4px}
+.thread .login-card label{display:block;margin:16px 0 0;font-weight:600;font-size:14px}
+.thread .login-card input{margin-top:7px;border:1px solid #D9CCC3;border-radius:12px;background:#fff;transition:box-shadow .15s ease,border-color .15s ease}
+.thread .login-card input:focus{outline:none;border-color:#ed7658;box-shadow:0 0 0 4px #ed76583d}
+.password-row{position:relative;display:block}
+.password-row input{padding-right:52px}
+.thread .login-card .eye{position:absolute;right:4px;top:11px;margin:0;min-height:40px;width:44px;padding:0;display:grid;place-items:center;background:transparent!important;color:#6B605B;border:0}
+.thread .login-card .eye:hover{color:#25211F}
+.eye .eye-closed{display:none}
+.eye[aria-pressed="true"] .eye-closed{display:inline}
+.code-input{letter-spacing:.45em;font-variant-numeric:tabular-nums}
+.code-input::placeholder{letter-spacing:normal}
+.thread #login-error{min-height:0;margin:14px 0 0;color:#9F2F1E;font-weight:600}
+.thread #login-error:empty{display:none}
+.login-notice{margin:12px 0 0;padding:10px 12px;border-radius:10px;background:#F3DFD5;color:#6E2E16;font-weight:600}
+.login-submit{position:relative;width:100%;margin-top:20px;background:#ed7658!important;border-color:#ed7658!important;color:#25211F!important;font-weight:700;display:inline-flex;align-items:center;justify-content:center;gap:10px}
+.login-submit:hover:not(:disabled){background:#e0603f!important;border-color:#e0603f!important}
+.login-submit:active:not(:disabled){transform:scale(.98)}
+.login-submit .spinner{display:none;width:18px;height:18px;border-radius:50%;border:2px solid #25211F55;border-top-color:#25211F;animation:spin .8s linear infinite}
+.login-submit[aria-busy="true"] .spinner{display:inline-block}
+@keyframes spin{to{transform:rotate(360deg)}}
+.thread .fine{color:#6B605B;margin-top:18px}
+@media (max-width:1023px){
+  .login-shell.thread{display:block;padding:0 0 32px}
+  .thread-art{position:relative;inset:auto;height:170px}
+  .thread-intro{padding:0 24px;margin-top:-40px}
+  .thread .login-brand{margin-bottom:20px}
+  .thread-title{font-size:44px}
+  .thread .login-card{margin:24px 16px 0;padding:26px 22px;animation-name:card-up}
+  @keyframes card-up{from{opacity:0;transform:translateY(24px)}to{opacity:1;transform:none}}
+}
+@media (max-width:480px){.thread-title{font-size:36px}.thread-sub{font-size:16px}}
+@media (prefers-reduced-motion:reduce){
+  .thread-lines path{animation:none;stroke-dashoffset:0}
+  .thread-glow,.thread .login-card,.login-submit .spinner{animation:none}
+}

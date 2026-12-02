@@ -34,7 +34,9 @@ class AdminDashboardTests(unittest.TestCase):
  def csrf(self):return self.client.get('/api/session').get_json()['csrf']
  def test_fee_waiver_state_is_private_and_shown_in_admin_shell(self):
   self.assertEqual(self.client.get('/api/session').status_code,401)
-  self.assertIn('id="fees-policy"',self.client.get('/').get_data(as_text=True))
+  # admin-fixes item 8 (owner, 2 Dec; deliberately changed): the billing mode is no longer a header chip. It is
+  # shown on the Payments page and in /api/session (payment_mode / payment_bypass), which stay checked below.
+  self.assertNotIn('id="fees-policy"',self.client.get('/').get_data(as_text=True))
   self.login()
   with patch.dict(os.environ,{'DHASHU_PAYMENT_BYPASS':'1'}):
    response=self.client.get('/api/session')

@@ -18,7 +18,7 @@ export function previewTransport() {
   const labels = {arrive:'Plan to arrive on time', venue:'Check the venue and time', friend:'Tell a friend where you will be', boundaries:'Know your boundaries before you go', phone:'Keep your phone away during the date', home:'Plan how you will get home'};
   const state = () => ({enabled: true, mode: g.ai ? 'ai' : 'guided', ai_available: g.ai, ai_consent: g.ai, history: g.history, memories: g.memories, remember: g.remember,
     topics: (topics[g.stage] || topics.matching).map(([id, label]) => ({id, label})),
-    shared_topics: g.shared ? [{id: 'sharing', label: 'Share at your pace'}] : [], discussions: g.discussions, feedback: g.feedback, pending_job: null,
+    shared_topics: g.shared ? [{id: 'sharing', label: 'Share at your pace'}] : [], discussions: g.discussions, feedback: g.feedback, pending_job: null, ...(g.subscription ? {subscription: g.subscription} : {}),
     checklist: g.stage === 'before_date' ? {available: true, items: Object.keys(labels).map((key) => ({key, label: labels[key], done: !!g.ticks[key]}))} : {available: false, items: []}});
   const ok = (data) => ({status: 200, data: {data, error: null}});
   const fail = (status, code, message) => ({status, data: {data: null, error: {code, message}}});
@@ -76,6 +76,20 @@ const guru = (page) => page.evaluate(() => window.__guru);
 for (const width of [320, 375, 414]) {
   test.describe(`${width}px`, () => {
     test.use({viewport: {width, height: 800}});
+
+    // guru-testers (owner, 2 Dec): a listed tester in TEST billing sees Guru with a small label, never the paywall.
+    test('tester access (test mode): Guru opens with the tester label and no subscribe paywall', async ({page}) => {
+      await openGuru(page, {subscription: {required: false, state: 'tester', locked: false, tester: true}});
+      await expect(page.locator('.guru-tester-pill')).toHaveText('Tester access (test mode)');
+      await expect(page.locator('.guru-renew')).toHaveCount(0);
+      await expect(page.getByRole('heading', {name: 'Subscribe to Guru'})).toHaveCount(0);
+      await fits(page);
+    });
+    test('not a tester (test mode): the subscribe offer still shows', async ({page}) => {
+      await openGuru(page, {subscription: {required: true, state: 'not_subscribed', locked: true, offer: {product: 'guru', amount: 19900, currency: 'INR', label: 'Guru'}}});
+      await expect(page.getByRole('heading', {name: 'Subscribe to Guru'})).toBeVisible();
+      await expect(page.locator('.guru-tester-pill')).toHaveCount(0);
+    });
 
     test('first-time intro: three cards, skippable, shown once', async ({browser}) => {
       const ctx = await browser.newContext({viewport: {width, height: 800}, storageState: {cookies: [], origins: [{origin: 'http://127.0.0.1:5173', localStorage: [{name: 'dhashu.welcomeSeen', value: '1'}]}]}});

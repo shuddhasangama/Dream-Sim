@@ -777,6 +777,12 @@
    "action": "wait",
    "useServerMessage": true
   },
+  "throttled": {
+   "title": "Too many tries",
+   "message": "Too many sign-in tries. Wait a few minutes, then try again.",
+   "action": "wait",
+   "useServerMessage": true
+  },
   "reach_locked": {
    "title": "REACH is paused",
    "message": "You are in a match, so REACH is paused for now.",

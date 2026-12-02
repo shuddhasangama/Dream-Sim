@@ -8,7 +8,8 @@ when the owner presses "Check now". Every check:
 Each check returns {provider, status: ok|problem|not_configured, items: [{label, ok, detail, fix}],
 latency_ms}. `fix` names the Railway setting (or account switch) to change.
 
-The admin route adds the owner-only gate, a 5 checks / 10 min limit and the audit row.
+The admin route adds the owner-only gate, the DHASHU_PROVIDER_CHECK_LIMIT checks / 10 min limit (default 20)
+and the audit row.
 """
 from __future__ import annotations
 

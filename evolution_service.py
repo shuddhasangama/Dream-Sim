@@ -144,6 +144,13 @@ def save_activities(conn,uid,activities,custom_activities=None,partner_any=None)
         activity_catalog.queue(conn,clean['custom_activities'])
         skills=activity_catalog.normalize(skills,activity_catalog.aliases(conn))
         row['skills_json']=json.dumps(skills,ensure_ascii=False)
+        # admin-fixes (feature A): the "Chemistry saved" sign-up milestone, recorded the first time enough
+        # activities are sorted. Members who saved before 2 Dec 2026 have no time: the funnel says unknown.
+        stats=db.load_json_field(row.get('stats_json'),{}) or {}
+        if len(clean['activities'])>=onboarding.MIN_SORTED and not stats.get('chemistry_saved_at'):
+            import time
+            stats['chemistry_saved_at']=int(time.time())
+            row['stats_json']=json.dumps(stats,ensure_ascii=False)
         db.insert_row(conn,'User',row)
 
 

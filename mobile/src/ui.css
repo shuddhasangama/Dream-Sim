@@ -205,6 +205,8 @@ main.container,main.container *{min-width:0}
 .guru-name{font-family:var(--font-heading);font-size:22px;font-weight:600;color:var(--brand-charcoal)}
 .guru-head .p-guru-role{color:var(--muted);font-size:13px}
 .guru-stage-pill{align-self:flex-start;margin-top:4px;padding:4px 10px;border-radius:999px;background:var(--brand-clay);color:var(--brand-charcoal);font-size:12px;font-weight:600}
+/* guru-testers: test-mode tester label, quieter than the stage pill */
+.guru-tester-pill{align-self:flex-start;margin-top:4px;margin-left:6px;padding:3px 9px;border-radius:999px;border:1px solid var(--brand-terracotta);color:var(--brand-terracotta);font-size:11px;font-weight:600}
 .guru-help-link{flex:none;font-size:13px;font-weight:600}
 .guru-next{background:var(--brand-charcoal);color:var(--brand-warm-white);border:0}
 .guru-next .eyebrow{color:var(--brand-clay);display:block}.guru-next h2{color:#FFF;margin:6px 0}.guru-next p{color:var(--brand-clay);margin:0 0 12px;line-height:1.5}

@@ -211,7 +211,7 @@ export function render(ctx) {
   return `${graceNote}<section class="p-guru-header guru-head">
       <div class="guru-avatar guru-orb ${thinking ? 'is-thinking' : ''}" aria-hidden="true">G</div>
       <div class="guru-head-text"><div class="guru-name">Guru</div><div class="p-guru-role">Your relationship guide</div>
-        <span class="guru-stage-pill">${safe(STAGE_LABELS[stage] || 'Dating')}</span></div>
+        <span class="guru-stage-pill">${safe(STAGE_LABELS[stage] || 'Dating')}</span>${sub?.tester ? '<span class="guru-tester-pill" role="note">Tester access (test mode)</span>' : ''}</div>
       <button type="button" class="text-button guru-help-link" data-quick="help">Need help?</button>
     </section>
     <section class="card guru-next" aria-labelledby="guru-next-title">

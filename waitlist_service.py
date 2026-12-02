@@ -7,7 +7,7 @@ import os
 import crypto_keys
 import re
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from pathlib import Path
 import auth_sessions
 import db
@@ -74,6 +74,30 @@ def submit(conn, body):
             (str(uuid.uuid4()),digest('email:'+email),market['id'],'waiting',0,
              cipher().encrypt(json.dumps(payload).encode()).decode(),stamp()))
     return {'saved':True,'message':'Your interest is recorded. If you have already joined, your existing registration is kept.'}
+
+def is_test_entry(data):
+    """admin-fixes: the deployment smoke test's registration (source deployment-smoke-test, or an
+    @example.invalid email address, which no real person can have)."""
+    return data.get('source')=='deployment-smoke-test' or str(data.get('email') or '').lower().endswith('@example.invalid')
+
+def marketing_counts(conn, days=30):
+    """admin-fixes: website (waitlist) registrations for Admin > Marketing: counts only, by city and
+    by day (last `days` days, UTC), test entries excluded and counted separately. No names or emails."""
+    import launch_cities
+    metadata={m['id']:m for m in markets()}
+    by_city={}; by_day={}; total=tests=0
+    cutoff=(datetime.now(timezone.utc)-timedelta(days=days)).date().isoformat()
+    for row in db.fetch_all(conn,'WaitlistEntry'):
+        if is_test_entry(json.loads(cipher().decrypt(row['protected_data'].encode()))):
+            tests+=1; continue
+        total+=1
+        city=launch_cities.display(metadata.get(row['market_id'],{}).get('city',row['market_id']))
+        by_city[city]=by_city.get(city,0)+1
+        day=str(row['created_at'])[:10]
+        if day>=cutoff: by_day[day]=by_day.get(day,0)+1
+    return {'registrations':total,'test_entries':tests,
+            'by_city':[{'city':k,'registrations':v} for k,v in sorted(by_city.items(),key=lambda kv:(-kv[1],kv[0]))],
+            'by_day':[{'day':k,'registrations':v} for k,v in sorted(by_day.items(),reverse=True)],'days':days}
 
 def statistics(conn):
     rows=db.fetch_all(conn,'WaitlistEntry'); counts={}; daily={}; surveys={}

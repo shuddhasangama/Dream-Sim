@@ -100,6 +100,27 @@ def blind_index(phone):
     return hmac.new(secret.encode('utf-8'), canonical.encode('ascii'), hashlib.sha256).hexdigest()
 
 
+def normal_name(name):
+    """admin-fixes: one spelling of a full name for matching: Unicode NFKC, case-folded, dots
+    removed, every run of spaces made one space."""
+    import unicodedata
+    if not isinstance(name, str):
+        return ''
+    value = unicodedata.normalize('NFKC', name).casefold().replace('.', ' ')
+    return ' '.join(value.split())[:200]
+
+
+def name_index(name):
+    """admin-fixes: HMAC blind index of a member's verified full name (Account.name_index), so the
+    admin search can find a member by full name without the name being stored readable or any row
+    being decrypted at search time. Same key as phone_index, separate domain ('name:'). None if no key."""
+    secret = os.environ.get('DHASHU_BLIND_INDEX_KEY', '')
+    value = normal_name(name)
+    if not value or len(secret) < 32:
+        return None
+    return hmac.new(secret.encode('utf-8'), ('name:' + value).encode('utf-8'), hashlib.sha256).hexdigest()
+
+
 def seal_row(table, row):
     columns = FIELDS.get(table)
     if not columns:

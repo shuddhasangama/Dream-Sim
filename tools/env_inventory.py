@@ -33,6 +33,8 @@ PURPOSE = {
     'RAZORPAY_KEY_SECRET': 'Razorpay key secret.',
     'RAZORPAY_WEBHOOK_SECRET': 'Verifies Razorpay webhooks (16+ characters).',
     'RAZORPAY_GURU_PLAN_ID': 'The Rs 199 monthly Guru plan (plan_…).',
+    'DHASHU_GURU_TESTERS': 'Test mode only: comma-separated member ids that use Guru without a subscription (ignored in live; startup refused with live billing).',
+    'DHASHU_PROVIDER_CHECK_LIMIT': 'Admin › Provider status checks per 10 minutes per admin (1-60, default 20).',
     'MSG91_AUTH_KEY': 'MSG91 OTP sending.',
     'MSG91_TEMPLATE_ID': 'The DLT-approved OTP template.',
     'SIGNZY_ENV': 'preproduction or production.',
