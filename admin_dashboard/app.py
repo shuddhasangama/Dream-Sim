@@ -802,7 +802,7 @@ def create_app():
         result.pop('_verify_ids', None)
         return jsonify({**result, 'diff': vr.diff(vr.current(get_db())['rules'], new)})
 
-    def rules_write(kind, new_rules_of, body, keys):
+    def rules_write(kind, new_rules_of, body, keys, declared=False):
         import admin_reason
         import verification_rules as vr
         from api_contract import ApiError
@@ -813,7 +813,12 @@ def create_app():
             return jsonify(error='Too many rule changes in a short time. Wait a few minutes.', code='rate_limited'), 429
         try:
             reason = admin_reason.clean(body.get('reason'), 'rules')
-            new = vr.validate(new_rules_of(body))
+            if declared:
+                # quick-fixes item 19: every setting explicit, and nothing changes that the owner did not touch.
+                new = vr.validate_complete(new_rules_of(body))
+                vr.check_declared(vr.current(get_db())['rules'], new, body.get('changes'))
+            else:
+                new = vr.validate(new_rules_of(body))
         except ApiError as exc:
             with auth_sessions.transaction(get_db()):
                 security.audit(get_db(), g.admin['admin_id'], 'verification_rules_refused', 'rules')
@@ -839,7 +844,7 @@ def create_app():
     @app.post('/api/verification/rules')
     def rules_save():
         body = request.get_json(silent=True)
-        return rules_write('verification_rules_saved', lambda b: b['rules'], body, {'rules', 'code'})
+        return rules_write('verification_rules_saved', lambda b: b['rules'], body, {'rules', 'code', 'changes'}, declared=True)
 
     @app.post('/api/verification/rules/restore')
     def rules_restore():

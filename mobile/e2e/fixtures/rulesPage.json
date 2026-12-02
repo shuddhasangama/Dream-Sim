@@ -1,0 +1,151 @@
+{
+ "page": {
+  "environment": "test",
+  "live": false,
+  "version": 0,
+  "rules": {
+   "court": {
+    "requirement": "required",
+    "review": "auto"
+   },
+   "fir": {
+    "requirement": "required",
+    "review": "auto"
+   },
+   "employment": {
+    "requirement": "required",
+    "review": "auto",
+    "scope": "salaried"
+   },
+   "documents": {
+    "requirement": "optional",
+    "review": "auto"
+   },
+   "final_approval": {
+    "enabled": false
+   }
+  },
+  "defaults": {
+   "court": {
+    "requirement": "required",
+    "review": "auto"
+   },
+   "fir": {
+    "requirement": "required",
+    "review": "auto"
+   },
+   "employment": {
+    "requirement": "required",
+    "review": "auto",
+    "scope": "salaried"
+   },
+   "documents": {
+    "requirement": "optional",
+    "review": "auto"
+   },
+   "final_approval": {
+    "enabled": false
+   }
+  },
+  "steps": [
+   {
+    "key": "court",
+    "label": "Court record",
+    "what": "Signzy court records search (exact name and address). A clean result has zero cases.",
+    "cost": 80,
+    "reviewable": true,
+    "requirements": [
+     "required",
+     "optional",
+     "off"
+    ],
+    "scopes": null
+   },
+   {
+    "key": "fir",
+    "label": "FIR",
+    "what": "Signzy FIR records search (exact name and address). A clean result has zero records.",
+    "cost": 50,
+    "reviewable": true,
+    "requirements": [
+     "required",
+     "optional",
+     "off"
+    ],
+    "scopes": null
+   },
+   {
+    "key": "employment",
+    "label": "Employment",
+    "what": "Signzy employment history by PAN. A clean result confirms a current employer.",
+    "cost": 4,
+    "reviewable": true,
+    "requirements": [
+     "required",
+     "optional",
+     "off"
+    ],
+    "scopes": [
+     "salaried",
+     "everyone"
+    ]
+   },
+   {
+    "key": "documents",
+    "label": "DigiLocker details match",
+    "what": "Name and date of birth on the DigiLocker documents match the Aadhaar identity.",
+    "cost": null,
+    "reviewable": true,
+    "requirements": [
+     "required",
+     "optional",
+     "off"
+    ],
+    "scopes": null
+   }
+  ],
+  "fixed": [
+   {
+    "key": "phone",
+    "label": "Phone sign-in (OTP)",
+    "reason": "Every member signs in with their own phone number."
+   },
+   {
+    "key": "payment",
+    "label": "Verification payment",
+    "reason": "Pricing is a separate decision; the payment always comes first."
+   },
+   {
+    "key": "identity",
+    "label": "DigiLocker Aadhaar identity, age 18+",
+    "reason": "Protects against fake profiles and minors."
+   },
+   {
+    "key": "face",
+    "label": "Live face check against Aadhaar",
+    "reason": "Proves the person is the Aadhaar holder."
+   }
+  ],
+  "changed_at": null,
+  "changed_by": null,
+  "history": [],
+  "generated_at": 1796213135
+ },
+ "preview": {
+  "verify_now": 0,
+  "new_checks": [],
+  "cost_estimate_inr": 0,
+  "members_released": 3,
+  "members_in_progress": 3,
+  "diff": [
+   {
+    "step": "FIR",
+    "key": "fir",
+    "field": "requirement",
+    "setting": "Requirement",
+    "from": "Required",
+    "to": "Optional"
+   }
+  ]
+ }
+}

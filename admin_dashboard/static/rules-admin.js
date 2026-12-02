@@ -4,8 +4,24 @@
 // CONFIRM in live mode for Court / FIR) and a History tab with Restore. The server enforces every rule again.
 (function () {
   const REQ = [['required', 'Required'], ['optional', 'Optional'], ['off', 'Off']];
-  const ICON = {court: 'verified', fir: 'verified', employment: 'payment', documents: 'private'};
+  // quick-fixes item 19: 'private' is not in the admin icon set, so the DigiLocker details card had no icon. 'receipt' (a
+  // document) is our own shared drawing.
+  const ICON = {court: 'verified', fir: 'verified', employment: 'payment', documents: 'receipt'};
   let page = null, draft = null, tab = 'rules';
+  // quick-fixes item 19: what the owner actually touched on this page. The save sends it, and the server refuses a
+  // save that would change anything else (e.g. a review mode flipped by a wrong default).
+  let touched = new Set();
+  const touch = (key, field) => touched.add(key + '.' + field);
+  const declared = () => [...touched].map((t) => { const [key, field] = t.split('.'); return {key, field}; })
+    .filter(({key, field}) => JSON.stringify(draft[key]?.[field]) !== JSON.stringify(page.rules[key]?.[field]));
+  // One switch row for every on / off setting: the label and a short hint on the left, the switch on the right.
+  function switchRow({label, hint, checked, aria, onChange, cls = ''}) {
+    const row = el('label', undefined, 'switch-row rules-switch ' + cls);
+    const text = el('span', undefined, 'rules-switch-text'); text.append(el('strong', label), el('small', hint, 'note'));
+    const input = el('input'); input.type = 'checkbox'; input.setAttribute('role', 'switch'); input.checked = checked;
+    input.setAttribute('aria-label', aria); input.addEventListener('change', () => onChange(input.checked));
+    row.append(text, input); return row;
+  }
   const clone = (v) => JSON.parse(JSON.stringify(v));
   const when = (epoch) => (epoch ? (window.date ? date(epoch) : new Date(epoch * 1000).toLocaleString('en-IN', {timeZone: 'Asia/Kolkata'})) : '—');
   const changed = () => JSON.stringify(draft) !== JSON.stringify(page.rules);
@@ -32,17 +48,17 @@
     const head = el('div', undefined, 'rules-head'); head.append(iel('h3', ICON[step.key] || 'verified', step.label));
     if (step.cost) head.append(el('span', `about ${window.F ? window.F.money(step.cost * 100) : '₹' + step.cost} per member`, 'chip'));
     card.append(head, el('p', step.what, 'note'));
-    card.append(segmented(step.label + ': requirement', rule.requirement, REQ, (v) => { draft[step.key].requirement = v; paint(); }));
+    card.append(segmented(step.label + ': requirement', rule.requirement, REQ, (v) => { draft[step.key].requirement = v; touch(step.key, 'requirement'); paint(); }));
     if (step.key === 'employment' && rule.requirement !== 'off') {
-      card.append(segmented('Employment: who', rule.scope, [['salaried', 'Salaried only'], ['everyone', 'Everyone']], (v) => { draft.employment.scope = v; paint(); }));
+      card.append(segmented('Employment: who', rule.scope, [['salaried', 'Salaried only'], ['everyone', 'Everyone']], (v) => { draft.employment.scope = v; touch('employment', 'scope'); paint(); }));
     }
     if (rule.requirement !== 'off') {
-      const label = el('label', undefined, 'switch-row rules-review');
-      const input = el('input'); input.type = 'checkbox'; input.setAttribute('role', 'switch'); input.checked = rule.review === 'manual';
-      input.setAttribute('aria-label', step.label + ': always review');
-      input.addEventListener('change', () => { draft[step.key].review = input.checked ? 'manual' : 'auto'; paint(); });
-      label.append(el('span', rule.review === 'manual' ? 'Always review (a person decides every result)' : 'Auto-pass clean results'), input);
-      card.append(label);
+      // quick-fixes item 19 (root cause): this switch is labelled "Auto-pass clean results" but was checked only when
+      // review === 'manual', so the default (auto) showed OFF. It now shows the server's value: ON = auto.
+      card.append(switchRow({label: 'Auto-pass clean results', cls: 'rules-review',
+        hint: rule.review === 'auto' ? 'A clean result passes by itself; anything found goes to a person.' : 'Off: a person reviews every result.',
+        checked: rule.review === 'auto', aria: step.label + ': auto-pass clean results',
+        onChange: (on) => { draft[step.key].review = on ? 'auto' : 'manual'; touch(step.key, 'review'); paint(); }}));
     } else card.append(el('p', 'Off: not started for new members, no charge, hidden from members, never blocks.', 'note rules-off'));
     return card;
   }
@@ -57,7 +73,7 @@
     const bar = el('div', undefined, 'rules-footer'); bar.setAttribute('role', 'region'); bar.setAttribute('aria-label', 'Unsaved changes');
     const review = el('button', 'Review changes'); review.type = 'button';
     const discard = el('button', 'Discard', 'quiet'); discard.type = 'button';
-    discard.addEventListener('click', () => { draft = clone(page.rules); paint(); });
+    discard.addEventListener('click', () => { draft = clone(page.rules); touched = new Set(); paint(); });
     review.addEventListener('click', () => reviewSheet({rules: draft}, review));
     bar.append(el('strong', 'You have unsaved changes'), review, discard);
     return bar;
@@ -76,6 +92,9 @@
     const diff = el('ul', undefined, 'rules-diff');
     for (const d of preview.diff) diff.append(el('li', `${d.step} · ${d.setting}: ${d.from} → ${d.to}`));
     if (!preview.diff.length) diff.append(el('li', 'Nothing changes.'));
+    const mine = restoreVersion !== undefined ? null : new Set(declared().map((d) => d.key + '.' + d.field));
+    const unexpected = mine ? preview.diff.filter((d) => !mine.has(d.key + '.' + d.field)) : [];
+    const count = el('p', `${preview.diff.length} change${preview.diff.length === 1 ? '' : 's'}`, 'note rules-change-count');
     const impact = el('ul', undefined, 'rules-impact');
     impact.append(el('li', `Members verified by this change now: ${preview.verify_now}`));
     for (const n of preview.new_checks) impact.append(el('li', `${n.members} member${n.members === 1 ? '' : 's'} will need a new ${n.step} check`));
@@ -86,18 +105,20 @@
     const codeLabel = el('label', 'Authenticator code (6 digits)', 'reason-label'); const code = el('input'); code.inputMode = 'numeric'; code.autocomplete = 'one-time-code';
     code.maxLength = 6; code.className = 'rules-code'; code.id = 'rules-code'; codeLabel.htmlFor = 'rules-code';
     let confirmInput = null;
-    const parts = [el('h3', 'What changes'), diff, el('h3', 'What it does now'), impact, field.wrap, codeLabel, code];
+    const parts = [el('h3', 'What changes'), count, diff, el('h3', 'What it does now'), impact, field.wrap, codeLabel, code];
+    if (unexpected.length) parts.unshift(el('p', 'This would also change settings you did not touch: ' + unexpected.map((d) => `${d.step} ${d.setting}`).join(', ') + '. Discard and try again.', 'reason-error'));
     if (weakening) {
       const l = el('label', 'Live mode: type CONFIRM to make Court or FIR optional or off', 'reason-label rules-live-warn'); confirmInput = el('input'); confirmInput.id = 'rules-confirm'; l.htmlFor = 'rules-confirm';
       parts.push(l, confirmInput);
     }
     const ok = el('button', 'Confirm'); ok.type = 'button'; const cancel = el('button', 'Cancel', 'quiet'); cancel.type = 'button';
     cancel.addEventListener('click', () => { sheet.remove(); opener?.focus(); });
+    if (unexpected.length) ok.disabled = true;
     ok.addEventListener('click', async () => {
       if (!field.check()) return;
       if (!/^\d{6}$/.test(code.value)) { field.fail('Enter the 6-digit code from your authenticator app.'); code.focus(); return; }
       const done = busyButton(ok, 'Saving…'); cancel.disabled = true;
-      const body = {...(restoreVersion !== undefined ? {version: restoreVersion} : {rules: change.rules}), code: code.value, reason: field.value(),
+      const body = {...(restoreVersion !== undefined ? {version: restoreVersion} : {rules: change.rules, changes: declared()}), code: code.value, reason: field.value(),
         ...(confirmInput ? {confirm: confirmInput.value.trim()} : {})};
       try {
         const r = await api(restoreVersion !== undefined ? '/api/verification/rules/restore' : '/api/verification/rules', {method: 'POST', body: JSON.stringify(body)});
@@ -138,9 +159,10 @@
     for (const s of page.steps) grid.append(stepCard(s));
     const final = el('section', undefined, 'card rules-card'); final.dataset.step = 'final_approval';
     final.append(iel('h3', 'check', 'Final human approval'), el('p', 'When on, every member waits for your Approve even when every check passed.', 'note'));
-    const fl = el('label', undefined, 'switch-row'); const fi = el('input'); fi.type = 'checkbox'; fi.setAttribute('role', 'switch'); fi.checked = !!draft.final_approval.enabled;
-    fi.setAttribute('aria-label', 'Final human approval'); fi.addEventListener('change', () => { draft.final_approval.enabled = fi.checked; paint(); });
-    fl.append(el('span', fi.checked ? 'On: members wait for your Approve' : 'Off'), fi); final.append(fl); grid.append(final);
+    final.append(switchRow({label: 'Final human approval', aria: 'Final human approval', checked: !!draft.final_approval.enabled,
+      hint: draft.final_approval.enabled ? 'On: members wait for your Approve.' : 'Off: members are verified when every required check passes.',
+      onChange: (on) => { draft.final_approval.enabled = on; touch('final_approval', 'enabled'); paint(); }}));
+    grid.append(final);
     root.append(grid, el('h2', 'Always required'));
     const fixed = el('div', undefined, 'rules-grid'); for (const f of page.fixed) fixed.append(fixedCard(f)); root.append(fixed);
     if (changed()) root.append(footer());
@@ -148,7 +170,7 @@
   }
 
   window.renderRulesPage = function (data) {
-    page = data; draft = clone(data.rules);
+    page = data; draft = clone(data.rules); touched = new Set();
     paint();
     $('updated').textContent = 'Updated ' + when(data.generated_at);
   };
