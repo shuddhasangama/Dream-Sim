@@ -25,13 +25,24 @@ def _status(row):
     return 'not_completed'
 
 
+def _phone(conn, uid, cache):
+    """Masked phone for the member link (98••••21), or None. Never the full number."""
+    if uid not in cache:
+        try:
+            import bgv_repair
+            cache[uid] = bgv_repair._masked_phone(conn, uid)
+        except Exception:   # noqa: BLE001 - no key or no account: no phone shown
+            cache[uid] = None
+    return cache[uid]
+
+
 def listing(conn, filters=None):
     filters = filters or {}
     for key, value in filters.items():
         if key not in FILTER or value not in FILTER[key]:
             raise ApiError('validation_error', 'Unknown filter.')
     rows = [r for r in db.fetch_all(conn, 'BillingPurchase') if r['status'] not in ('quoted', 'create_failed')]
-    out = []
+    out, phones = [], {}
     for r in sorted(rows, key=lambda r: (r['created_at'], r['id']), reverse=True):
         state = _status(r)
         if filters.get('status') and filters['status'] != state:
@@ -40,7 +51,7 @@ def listing(conn, filters=None):
             continue
         if filters.get('mode') and filters['mode'] != r['mode']:
             continue
-        out.append({'id': r['id'], 'member': r['user_id'], 'product': r['product'], 'amount': r['amount'], 'currency': r['currency'],
+        out.append({'id': r['id'], 'member': r['user_id'], 'phone': _phone(conn, r['user_id'], phones), 'product': r['product'], 'amount': r['amount'], 'currency': r['currency'],
                     'mode': r['mode'], 'test_payment': r['mode'] != 'live', 'status': state, 'created_at': r['created_at'],
                     'updated_at': r['updated_at'], 'paid_until': r['paid_until'] if r['product'] == 'guru' else None,
                     'subscription_status': r.get('subscription_status') if r['product'] == 'guru' else None,
@@ -49,10 +60,17 @@ def listing(conn, filters=None):
                     # admin-fixes: the member's receipt, as the admin sees it (no card or UPI details)
                     'receipt': state in ('paid', 'refunded', 'cancelled'), 'receipt_number': receipt_number(r),
                     'payment_reference': masked_reference(r.get('payment_id')),
-                    'paid_at': r['updated_at'] if state in ('paid', 'refunded', 'cancelled') else None,
+                    # Payments polish: "Started" = order created, "Paid" = Razorpay confirmed (never the refund time).
+                    'started_at': r['created_at'], 'paid_at': billing_service.paid_at(conn, r) if state in ('paid', 'refunded', 'cancelled') else None,
                     'refund_note': refund_note(r, state)})
         if len(out) >= 300:
             break
+    # Payments polish: totals chips, test and live apart (amounts in paise; distinct payments).
+    summary = {group: {'test': {'count': 0, 'amount': 0}, 'live': {'count': 0, 'amount': 0}} for group in ('paid', 'refunded', 'open')}
+    for item in out:
+        group = 'paid' if item['status'] in ('paid', 'cancelled') else 'refunded' if item['status'] in ('refunded', 'refund_pending') else 'open'
+        cell = summary[group]['live' if item['mode'] == 'live' else 'test']
+        cell['count'] += 1; cell['amount'] += item['amount']
     totals = {}
     for item in out:
         if item['status'] == 'paid':
@@ -61,7 +79,8 @@ def listing(conn, filters=None):
     # full-journey (section 5): when the last Razorpay webhook arrived (a BillingEvent row), or never.
     last = db.fetch_all(conn, 'BillingEvent')
     webhook_at = max((r['received_at'] for r in last if r.get('received_at')), default=None)
-    return {'payments': out, 'paid_totals': totals, 'mode': catalog.mode(), 'test_mode': catalog.mode() != 'live',
+    return {'payments': out, 'paid_totals': totals, 'summary': summary,
+            'rule': 'One card per payment. Started = order created; Paid = Razorpay confirmed. Totals add the payments listed, test and live apart.', 'mode': catalog.mode(), 'test_mode': catalog.mode() != 'live',
             'webhook_last_received_at': webhook_at, 'results': len(out),
             'webhook_hint': None if webhook_at else 'No Razorpay webhook has arrived yet. In Razorpay › Webhooks, point a webhook at /billing/webhooks/razorpay with RAZORPAY_WEBHOOK_SECRET, then make a test payment.',
             'abuse_24h': payment_guard.counters(conn)}

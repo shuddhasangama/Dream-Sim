@@ -132,6 +132,15 @@ def guru_access(conn, uid, at=None):
     at = at or now()
     if catalog.payment_bypass() or os.getenv('DHASHU_BILLING_MODE', 'disabled') not in catalog.CHECKOUT_MODES:
         return {'required': False, 'state': 'open', 'locked': False}
+    # guru-admin (owner, 2 Dec): rule order after verification (checked by the Guru routes, unchanged):
+    # free for everyone -> an active free-access gift -> env tester (test mode) -> subscription.
+    # The owner's switch and gifts apply in test AND live billing; neither is a purchase or a receipt.
+    import guru_admin
+    if guru_admin.access_mode(conn) == 'free_for_all':
+        return {'required': False, 'state': 'free_for_all', 'locked': False, 'free_for_all': True}
+    gift = guru_admin.active_grant(conn, uid, at)
+    if gift:
+        return {'required': False, 'state': 'free_access', 'locked': False, 'free_access': True, 'ends_at': gift['ends_at']}
     # guru-testers (owner, 2 Dec): listed members use Guru without a subscription, in TEST billing only.
     # Live billing ignores the list (and prod_guard refuses to start with both set). No purchase row.
     if catalog.mode() == 'test' and uid in guru_testers():
@@ -141,6 +150,11 @@ def guru_access(conn, uid, at=None):
     rows = [r for r in _rows(conn, uid, 'guru', uid, catalog.GURU_PROVIDERS) if r['payment_status'] == 'captured' and r['refund_status'] == 'none']
     base = {'required': True, 'offer': offer('guru')}
     if not rows:
+        # guru-admin: just switched back from Free to Paid: a chat in progress finishes (no surprise lock).
+        until = guru_admin.free_ending_until(conn, at)
+        if until and guru_admin.used_since(conn, uid, until - guru_admin.FREE_ENDING_SECONDS - 3600):
+            return {**base, 'state': 'free_ending', 'locked': False, 'free_ending_until': until,
+                    'notice': 'Guru is now ₹199/month. You can finish this conversation.'}
         return {**base, 'state': 'not_subscribed', 'locked': True}
     row = max(rows, key=lambda r: r['paid_until'] or 0)
     paid_until = row['paid_until'] or 0
@@ -156,6 +170,25 @@ def guru_access(conn, uid, at=None):
         return {**info, 'state': 'grace', 'locked': False, 'grace_until': grace_until,
                 'reminder': 'Your Guru renewal did not go through. Renew before the grace period ends to keep Guru.'}
     return {**info, 'state': 'locked', 'locked': True, 'grace_until': None if cancelled else grace_until}
+
+
+def subscription_state(conn, uid, at=None):
+    """guru-admin: the member's own Guru subscription state ('active' / 'cancelled_active' / 'grace' /
+    'locked'), or None when they never had one. Ignores gifts, the switch and the tester list."""
+    at = at or now()
+    rows = [r for r in _rows(conn, uid, 'guru', uid, catalog.GURU_PROVIDERS) if r['payment_status'] == 'captured' and r['refund_status'] == 'none']
+    if not rows:
+        return None
+    row = max(rows, key=lambda r: r['paid_until'] or 0)
+    paid_until = row['paid_until'] or 0
+    cancelled = row['status'] == 'cancelled' or bool(row['cancel_requested'])
+    if at < paid_until:
+        return 'cancelled_active' if cancelled else 'active'
+    return 'grace' if not cancelled and at < paid_until + catalog.GURU_GRACE_SECONDS else 'locked'
+
+
+def has_guru_subscription(conn, uid, at=None):
+    return subscription_state(conn, uid, at) in ('active', 'cancelled_active', 'grace')
 
 
 def require_guru(conn, uid):
@@ -428,6 +461,7 @@ def history(conn, uid):
         state = _public_status(r)
         out.append({'id': r['id'], 'product': r['product'], 'label': catalog.PRODUCTS.get(r['product'], {}).get('label', r['product']),
                     'amount': r['amount'], 'currency': r['currency'], 'date': r['updated_at'], 'status': state,
+                    'started_at': r['created_at'], 'paid_at': billing.paid_at(conn, r) if state in ('paid', 'refunded', 'cancelled') else None,
                     'status_label': STATUS_LABELS.get(state, 'Not completed'), 'test_payment': r['mode'] != 'live',
                     'receipt': state in ('paid', 'refunded', 'cancelled')})
     return {'payments': out, 'guru': guru_access(conn, uid), 'links': links()}
@@ -440,7 +474,8 @@ def receipt(conn, uid, pid):
         raise ApiError('receipt_unavailable', 'A receipt is ready once the payment is confirmed.', 409)
     return {'receipt_number': 'DS-' + row['id'][:10].upper(), 'product': row['product'],
             'label': catalog.PRODUCTS.get(row['product'], {}).get('label', row['product']),
-            'amount': row['amount'], 'currency': row['currency'], 'paid_at': row['updated_at'], 'status': state,
+            # Payments polish: paid_at = when Razorpay confirmed it; started_at = when the order was created.
+            'amount': row['amount'], 'currency': row['currency'], 'paid_at': billing.paid_at(conn, row), 'started_at': row['created_at'], 'status': state,
             'status_label': STATUS_LABELS.get(state), 'payment_reference': row['payment_id'],
             'paid_until': row['paid_until'] if row['product'] == 'guru' else None,
             'test_payment': row['mode'] != 'live', 'tax_invoice': False,

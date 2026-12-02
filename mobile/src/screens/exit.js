@@ -3,6 +3,7 @@
 // feat-exit: either partner can start, and the other cannot block it. The other partner has
 // 72 hours to add their input; after that the exit completes on its own and the 14-day
 // cool-off starts. Reasons are private: each member sees only their own.
+import {longDate, dateTime} from '../dates.js';  // bgv-results: one date format everywhere (en-IN, IST)
 import {confirmAction} from '../ui/confirmSheet.js';
 import {sentence} from '../errors.js';
 
@@ -17,8 +18,8 @@ export async function load(session, params = {}) {
   return {...(await session.get(`/api/v1/couples/${encodeURIComponent(params.coupleId)}/exits/${encodeURIComponent(params.exitId)}`)), params};
 }
 
-const day = (stamp) => { if (!stamp) return ''; const d = new Date(typeof stamp === 'number' ? stamp * 1000 : stamp); return Number.isNaN(d.getTime()) ? String(stamp) : d.toLocaleDateString(undefined, {day: 'numeric', month: 'long', year: 'numeric'}); };
-const moment = (stamp) => { const d = new Date(stamp); return Number.isNaN(d.getTime()) ? '' : d.toLocaleString(undefined, {weekday: 'long', day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit'}); };
+const day = (stamp) => { if (!stamp) return ''; return longDate(stamp) || String(stamp); };
+const moment = (stamp) => dateTime(stamp);
 const reasonList = (safe, chosen) => `<fieldset class="exit-reasons"><legend>Why are you ending it? <span class="hint">Private: your partner never sees this.</span></legend>
   ${REASONS.map(([k, label]) => `<label class="checkbox-row exit-reason"><input type="radio" name="reason" value="${safe(k)}" ${chosen === k ? 'checked' : ''}> ${safe(label)}</label>`).join('')}</fieldset>`;
 

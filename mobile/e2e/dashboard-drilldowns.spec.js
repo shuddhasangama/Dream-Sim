@@ -4,7 +4,7 @@ const base=new URL('../../admin_dashboard/',import.meta.url);
 test('metric list, account detail, refresh and back',async({page})=>{
  const requests=[];
  await page.route('**/admin-preview',r=>r.fulfill({contentType:'text/html',body:readFileSync(new URL('templates/dashboard.html',base),'utf8')}));
- await page.route('**/static/dashboard.*',r=>{const name=r.request().url().split('/').pop();return r.fulfill({contentType:name.endsWith('.js')?'text/javascript':'text/css',body:readFileSync(new URL('static/'+name,base),'utf8')});});
+ await page.route('**/static/*',r=>{const name=r.request().url().split('/').pop();return r.fulfill({contentType:name.endsWith('.js')?'text/javascript':name.endsWith('.svg')?'image/svg+xml':'text/css',body:readFileSync(new URL('static/'+name,base),'utf8')});});
  await page.route('**/api/**',r=>{
  const u=new URL(r.request().url());requests.push(u.pathname+u.search);let data={generated_at:1794042000};
  if(u.pathname==='/api/session')data={email:'synthetic@example.test',role:'owner',sections:['overview','users','checks'],csrf:'synthetic'};
@@ -17,10 +17,13 @@ test('metric list, account detail, refresh and back',async({page})=>{
  await page.goto('/admin-preview');await page.getByRole('button',{name:'View Phone verified'}).click();expect(requests.some(x=>x.includes('filter=phone_verified'))).toBe(true);
  await page.getByRole('button',{name:'synthetic-user'}).click();await expect(page.getByRole('heading',{name:'User support summary'})).toBeVisible();
  await page.getByRole('button',{name:'Refresh report'}).click();await expect(page.getByRole('heading',{name:'Account',exact:true})).toBeVisible();
- await page.getByRole('button',{name:'Back to list'}).click();await page.getByRole('button',{name:'Back to overview'}).click();
+ // admin Back (owner, 2 Dec; deliberately changed): one shared "Back to <previous view>" control replaces "Back to list".
+ await page.getByRole('button',{name:'Back to Phone verified'}).click();await page.getByRole('button',{name:'Back to overview'}).click();
  await page.screenshot({path:'../outputs/password-login/dashboard-links.png',fullPage:true});
  // admin-fixes item 4 (owner, 2 Dec; deliberately changed): below 1024 px the menu opens from the Menu button.
  await page.getByRole('button',{name:'Menu'}).click();
- await page.getByRole('button',{name:'Verification & errors',exact:true}).click();await page.getByRole('button',{name:'1',exact:true}).click();
+ await page.getByRole('button',{name:'Verification & errors',exact:true}).click();
+ // bgv-results Verification page (owner, 2 Dec; deliberately changed): the per-check-type table is under a collapsed "Technical detail".
+ await page.getByText('Technical detail (per check type)').click();await page.getByRole('button',{name:'1',exact:true}).click();
  expect(requests.some(x=>x.includes('/api/check-records?'))).toBe(true);await expect(page.getByRole('button',{name:'synthetic-user'})).toBeVisible();
 });

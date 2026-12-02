@@ -44,6 +44,9 @@
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- push 6d (2 Dec): Android 13+ shows the notification prompt only for a declared permission. It was
+         already merged in from @capacitor/local-notifications; declared here too so push never depends on that. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- guru-batch D: voice input in Guru (asked only when the member taps the mic). -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <queries>

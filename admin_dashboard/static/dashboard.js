@@ -1,13 +1,22 @@
 'use strict';
 const $ = id => document.getElementById(id);
+// bgv-results: the shared number/percent/money formatter and Back/history helpers (adminFormat.js, adminHistory.js).
+const F=window.AdminFormat,H=window.AdminHistory;
+const reduceMotion=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
+// Counts animate up to their value on load (300 ms); reduced motion shows the value at once. The final text is exact.
+function countUp(node,value,format=F.num){const target=F.toNumber(value);node.textContent=format(value);if(target===null||target<=0||reduceMotion()||!Number.isInteger(target))return node;const start=performance.now(),d=300;node.classList.add('counting');
+ const step=t=>{const k=Math.min(1,(t-start)/d);node.textContent=format(Math.round(target*(1-Math.pow(1-k,3))));if(k<1)requestAnimationFrame(step);else{node.textContent=format(value);node.classList.remove('counting');}};requestAnimationFrame(step);return node;}
+// One short line per page: what its numbers count.
+const RULES={overview:'Cards count distinct members; the sign-up funnel is cumulative (furthest step reached). Test accounts are left out unless included.',users:'One row per member account. Counts are distinct members.',sessions:'One row per sign-in session; a member can have several.',checks:'Counts are check records (one per request or session), not distinct members.',marketing:'Registrations count distinct enabled accounts by city; payments count distinct paying members per mode.',payments:'One card per payment; totals add captured payments in rupees (test and live apart).',waitlist:'One row per person (duplicate registrations grouped).',problems:'One card per report.',audit:'One row per admin action.',resets:'One row per stuck step.',signzy:'One row per provider pause.',guru:'Counts are distinct members.',markets:'One card per launch city.',activities:'One row per suggested activity.',providers:'One card per provider; checks run only when you press Check now.'};
+function ruleLine(){if(memberId||detailId||!RULES[section])return;const p=el('p',RULES[section],'rule-line muted');$('report').append(p);}
 const labels={overview:'Overview',users:'Users',sessions:'Sessions',checks:'Verification & errors',marketing:'Marketing',audit:'Access audit',activities:'Activity review',markets:'City readiness',waitlist:'Waitlist invites',problems:'Problem reports',guru:'Guru',signzy:'Signzy pauses',payments:'Payments',resets:'Verification resets',providers:'Provider status'};
-let payFilter={},sessFilter={},userSort='',memberId=null;
+let payFilter={},sessFilter={},userSort='',memberId=null,receiptId=null,reportId=null,marketingFilter={days:'all',city:''};
 let section='overview',page=1,query='',csrf='',busy=false,serial=0,cohort='',cohortLabel='',checkFilter=null,detailId=null,canViewUsers=false;
 // admin-fixes: the last invite made on this page (its code is shown once, kept only in memory), the test-entry
 // toggle, the sections this admin may open, the admin's own email (autofill guard) and the Back/Forward flag.
 let lastInvite=null,showTests=false,allowedSections=[],adminEmail='',popping=false,typedSearch=false;
 // admin-fixes item 9: the sidebar in groups, in the owner's order. Pages this admin may not open are left out.
-const GROUPS=[['Overview',['overview']],['Members',['users','sessions','problems','activities']],['Verification',['checks','resets','signzy']],['Money',['payments','guru']],['Growth',['marketing','waitlist','markets']],['System',['providers','audit']]];
+const GROUPS=[['Overview',['overview']],['Members',['users','sessions','problems','activities']],['Verification',['checks','signzy']],['Money',['payments','guru']],['Growth',['marketing','waitlist','markets']],['System',['providers','audit']]];
 const NAV_ICONS={overview:'home',users:'users',sessions:'lock',problems:'warning',activities:'star',checks:'verified',resets:'back',signzy:'pause',payments:'payment',guru:'guru',marketing:'stats',waitlist:'mail',markets:'reach',providers:'eye',audit:'audit'};
 // Owner icon rule (1 Dec): the admin's copy of DhaShu's own SVG icon set (mobile/src/icons.js, same
 // drawings): 24 px grid, 1.8 px round strokes, currentColor only, decorative (aria-hidden). No emoji.
@@ -34,8 +43,8 @@ const FLAG_KEYS=new Set(['auth_enabled','verified_phone','verified_email','locke
 const NULL_WORDS={locked_at:'Not locked',lock_reason:'—',revoked_at:'—',refund_reason:'—',blocked_by:'—'};
 const CODE_KEYS=new Set(['state','status','journey_state','bgv_status','payment_status','refund_status','mode','product','type','kind','step','category','action','previous_state','operation','environment','error_type','resume']);
 const CODE_WORDS={captured:'Paid',authorized:'Authorised, not captured',unpaid:'Not paid',none:'No refund',processed:'Refunded',requested:'Refund requested',declared:'Declared (not verified yet)',preproduction:'Sandbox (preproduction)',production:'Production',outcome_unknown:'Outcome unknown',needs_review:'Needs review',not_confirmed:'Not confirmed',awaiting_consent:'Awaiting consent',checkout_ready:'Checkout ready',not_completed:'Not completed',refund_pending:'Refund in progress',invitation_expired:'Invitation expired',test:'Test',live:'Live',sandbox:'Sandbox',live_pilot:'Live pilot',mobile:'App',web:'Web'};
-function plain(k,v){if(v===null||v===undefined||v==='')return NULL_WORDS[k]??(timeFields.has(k)?'—':'Not recorded');if(timeFields.has(k)||k==='locked_at')return k==='paused_until'&&v===0?'Manual resume required':date(v);if(typeof v==='boolean')return v?'Yes':'No';
- if(FLAG_KEYS.has(k)&&['0','1'].includes(String(v)))return String(v)==='1'?'Yes':'No';if(CODE_KEYS.has(k)&&typeof v==='string'&&/^[a-z][a-z0-9]*(_[a-z0-9]+)*$/.test(v))return CODE_WORDS[v]||human(v);return String(v);}
+function plain(k,v){if(typeof v==='string'&&/^(nan|null|undefined)$/i.test(v.trim()))v=null;if(typeof v==='number'&&!Number.isFinite(v))v=null;if(v===null||v===undefined||v==='')return NULL_WORDS[k]??(timeFields.has(k)?'—':'Not recorded');if(timeFields.has(k)||k==='locked_at')return k==='paused_until'&&v===0?'Manual resume required':date(v);if(typeof v==='boolean')return v?'Yes':'No';
+ if(FLAG_KEYS.has(k)&&['0','1'].includes(String(v)))return String(v)==='1'?'Yes':'No';if(typeof v==='number')return /amount|total|price|paise/.test(k)?F.money(v):/pct|percent/.test(k)?F.pct(v):F.num(v,1);if(CODE_KEYS.has(k)&&typeof v==='string'&&/^[a-z][a-z0-9]*(_[a-z0-9]+)*$/.test(v))return CODE_WORDS[v]||human(v);return String(v);}
 // admin-fixes item 2: a typed filter is a search, never a login field, so a browser's saved login is not put in it.
 function plainInput(name,type='search'){const i=el('input');i.type=type;i.name=name;for(const [k,v] of Object.entries({autocomplete:'off',autocapitalize:'off',autocorrect:'off',spellcheck:'false','data-1p-ignore':'true','data-lpignore':'true','data-form-type':'other'}))i.setAttribute(k,v);return i;}
 const timeFields=new Set(['sent_at','used_at','created_at','updated_at','occurred_at','signed_in_at','access_expires_at','expires_at','revoked_at','last_seen_at','account_last_active_at','paused_until']);
@@ -48,39 +57,8 @@ function table(title,rows){const root=$('report');if(title)root.append(el('h2',t
  if(section==='checks'&&k==='checks'){const b=el('button',text,'quiet');b.addEventListener('click',()=>{checkFilter={operation:row.operation,environment:row.environment,state:row.state};page=1;$('page-title').textContent=row.operation+' · '+row.state;load();});td.append(b);}else if(section==='marketing'&&canViewUsers&&['registrations','users'].includes(k)){const b=el('button',text,'quiet');b.addEventListener('click',()=>openCohort(k==='registrations'?'city:'+row.city:'payment:'+row.mode,k==='registrations'?row.city+' registrations':row.mode+' payments'));td.append(b);}else if(section==='overview'&&k==='accounts'&&v!==null){const filter=row.stage!==undefined?'stage:'+row.stage:{'Vision saved':'vision','Stats saved':'stats','Signup submitted':'submitted'}[row.milestone];if(filter){const b=el('button',text,'quiet');b.addEventListener('click',()=>openCohort(filter,row.stage||row.milestone));td.append(b);}else td.textContent=text;}else if(canViewUsers&&k==='user_id'){const b=el('button',text,'quiet');b.addEventListener('click',()=>detail(text));td.append(b);}else if(k==='status'||k==='state'||k==='bgv_status'){const cls=['verified','matched','Access valid'].includes(raw)?'good':['pending','queued','Refresh available'].includes(raw)?'warn':'';td.append(el('span',text,'status '+cls));}else td.textContent=text;r.append(td);}body.append(r);}t.append(body);wrap.append(t);root.append(wrap);
 }
 function fail(error,button){$('report-error').hidden=false;$('report-error').textContent=error.message;if(button)button.disabled=false;}
-// prd-waitlist: create an invite (link shown once), optionally text it, and follow its status.
-// admin-fixes item 5: the page re-reads after an invite is made (the new invite and the person's 'invited'
-// status show at once); the new code stays on top until you leave the page. A missing setting is named and
-// the buttons say why they are off; a localhost/http link is never shown on a deployed admin. The same
-// person registered twice shows once ("2 registrations"); the smoke-test entry is a "Test entry", last,
-// behind "Show test entries", and is not offered an invite unless shown.
-function renderWaitlist(data){const root=$('report');
- root.append(el('p',`Invite codes are single-use and expire after ${data.invite_days} days. The link is shown once; only a hash is kept.`+(data.can_send?' SMS sending is on (MSG91).':' SMS sending is off: copy the link and share it yourself.'),'muted'));
- const missing=data.missing_settings||[];for(const m of missing)root.append(iel('p','warning',m.message,'warn-line'));
- if(data.link_problem)root.append(iel('p','warning',data.link_problem,'warn-line'));
- if(lastInvite){const made=el('section',undefined,'card invite-made');made.setAttribute('role','status');made.append(iel('h2','success','Invite created'));
-  const code=el('p','Code ');code.append(el('code',lastInvite.code));made.append(code);
-  made.append(el('p',lastInvite.link?lastInvite.link:(lastInvite.link_problem||'No link could be made.'),lastInvite.link?'':'warn-line'));
-  made.append(el('p',`${lastInvite.contact||''} · ${lastInvite.status==='sent'?'Text sent':'Pending: share it now'} · expires ${date(lastInvite.expires_at)}. The code is not shown again after you leave this page.`,'muted'));
-  const copy=(label,value)=>{const b=el('button',label,'quiet');b.type='button';b.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(value);toast('Copied');}catch{fail(new Error('Copy did not work here. Select the text and copy it.'));}});made.append(b);};
-  copy('Copy code',lastInvite.code);if(lastInvite.link)copy('Copy link',lastInvite.link);root.append(made);}
- root.append(el('h2','People waiting'));
- const entries=data.entries||[],tests=entries.filter(e=>e.test_entry),shown=entries.filter(e=>!e.test_entry||showTests);
- if(tests.length){const line=el('label',undefined,'toggle-line');const box=el('input');box.type='checkbox';box.checked=showTests;box.addEventListener('change',()=>{showTests=box.checked;render(data);});line.append(box,el('span',`Show test entries (${tests.length})`));root.append(line);}
- if(!shown.length)root.append(el('p',entries.length?'Only test entries are waiting.':'No one is waiting.','empty'));
- const off=missing.length?missing[0].message:'';
- for(const entry of shown){const card=el('form',undefined,'card wait-card');const who=el('p',`${entry.contact} · ${entry.city} · ${plain('status',entry.status)}`);
-   if(entry.registrations>1)who.append(el('span',`${entry.registrations} registrations`,'chip'));if(entry.test_entry)who.append(el('span','Test entry','chip test'));card.append(who);
-   let phone=null;if(data.can_send){const label=el('label','Mobile number to text (optional, not stored)');phone=plainInput('invite_phone','tel');phone.maxLength=16;phone.placeholder='+91XXXXXXXXXX';label.append(phone);card.append(label);}
-   const button=el('button',data.can_send?'Create invite (and text it)':'Create invite link');button.type='submit';if(off){button.disabled=true;button.title=off;}
-   const out=el('p','');out.setAttribute('role','status');if(off)out.textContent=off;card.append(button,out);
-   card.addEventListener('submit',async e=>{e.preventDefault();if(off)return;button.disabled=true;const old=button.textContent;button.textContent='Creating…';button.setAttribute('aria-busy','true');
-    try{const body={entry_id:entry.entry_id};if(phone&&phone.value.trim())body.phone=phone.value.trim();const made=await api('/api/waitlist/invites',{method:'POST',body:JSON.stringify(body)});
-     lastInvite={...made,contact:entry.contact};await load();}
-    catch(error){button.textContent=old;button.removeAttribute('aria-busy');fail(error,button);}});root.append(card);}
- table('Invites',(data.invites||[]).map(i=>({contact:i.contact,city:i.city,status:i.status,created_at:i.created_at,expires_at:i.expires_at,sent_at:i.sent_at,used_at:i.used_at})));
- for(const invite of (data.invites||[]).filter(i=>i.status==='pending')){const b=el('button',`Mark ${invite.contact} as sent`,'quiet');b.addEventListener('click',async()=>{b.disabled=true;try{await api('/api/waitlist/invites/sent',{method:'POST',body:JSON.stringify({invite_id:invite.invite_id})});await load();}catch(error){fail(error,b);}});root.append(b);}
- $('updated').textContent='Updated '+date(data.generated_at);$('pagination').hidden=true;}
+// prd-waitlist + waitlist-polish: the Waitlist invites page lives in waitlist-admin.js (window.WaitlistAdmin).
+function renderWaitlist(data){WaitlistAdmin.render(data);}
 // guru-batch Part 5: "Test Guru AI" sends one fixed prompt with the server's own key and shows only the outcome.
 function renderGuru(data){const root=$('report');
  const line=el('p',`AI replies: ${data.ai_configured?'configured':'not configured'}${data.model?' · model '+data.model:''}`);line.id='guru-ai-line';root.append(line);if(data.billing_mode==='test')root.append(el('p',`Guru testers: ${data.guru_testers||0} (test mode)`,'muted'));
@@ -89,7 +67,7 @@ function renderGuru(data){const root=$('report');
   try{const r=await api('/api/guru/test-ai',{method:'POST',body:'{}'});line.textContent=`AI replies: ${r.configured?'configured':'not configured'}${r.model?' · model '+r.model:''}`;out.replaceChildren(el('h2',`Result: ${r.result}`),el('p',`Configured: ${r.configured?'yes':'no'} · Model: ${r.model||'not set'} · Latency: ${r.latency_ms===null?'—':r.latency_ms+' ms'}`));
    if(r.detail)out.append(el('p',r.detail));if(r.reply)out.append(el('blockquote',r.reply));}
   catch(error){out.replaceChildren(el('p',error.message));}finally{button.disabled=false;}});
- root.append(button,out);table('Reply ratings (counts only, no text)',data.rows||[]);
+ root.append(button,out);table('Reply ratings (counts only, no text)',data.rows||[]);if(window.renderGuruAdmin)window.renderGuruAdmin(root);   // guru-admin hook
  $('updated').textContent='Updated '+date(data.generated_at);$('pagination').hidden=true;}
 // speed-verify add-on 5: Signzy pauses — error code, when it paused, how it resumes and the last automatic re-check.
 function renderSignzy(data){const root=$('report');const rows=data.rows||[];
@@ -108,12 +86,18 @@ function renderSignzy(data){const root=$('report');const rows=data.rows||[];
 // admin-fixes items 3 + 6: one card per payment with its receipt (number, masked Razorpay id, paid time,
 // "View receipt" = the member's own receipt), actions in their own column, and the refund as an inline
 // confirm (amount + reason) shown only for a refundable payment; a paid one that cannot be refunded says why.
-function rupees(minor){return '₹'+(Number(minor||0)/100).toLocaleString('en-IN');}
+function rupees(minor){return F.money(minor);}
 function busyButton(button,text){const old=button.textContent;button.disabled=true;button.setAttribute('aria-busy','true');button.lastChild.textContent=' '+text;return()=>{button.disabled=false;button.removeAttribute('aria-busy');button.lastChild.textContent=old.startsWith(' ')?old:' '+old.trim();};}
 async function showReceipt(p,slot,button){if(slot.firstChild){slot.replaceChildren();button.setAttribute('aria-expanded','false');return;}const done=busyButton(button,'Opening…');
- try{const r=await api('/api/payments/receipt/'+encodeURIComponent(p.id));const box=el('section',undefined,'receipt-panel');box.setAttribute('aria-label','Receipt '+r.receipt_number);box.append(iel('h3','receipt',`Receipt ${r.receipt_number}`));
+ try{const r=await api('/api/payments/receipt/'+encodeURIComponent(p.id));const box=receiptBox(r);const page=el('button','Open as a page','link');page.type='button';page.addEventListener('click',()=>openReceipt(p.id));box.append(page);if($('admin-role').textContent==='owner'){const pr=iel('button','receipt','Print / Download PDF','quiet');pr.type='button';pr.addEventListener('click',()=>printReceipt(p.id,box));box.append(pr);}slot.replaceChildren(box);box.classList.add('is-opening');requestAnimationFrame(()=>box.classList.remove('is-opening'));button.setAttribute('aria-expanded','true');}catch(error){fail(error);}finally{done();}}
+// Admin Back: a receipt can also open as its own view (?s=payments&receipt=…); Back returns to the list.
+// The browser prints only this receipt (print stylesheet); the server records that the owner printed it.
+function printReceipt(id,box){api('/api/payments/receipt/'+encodeURIComponent(id)+'/printed',{method:'POST',body:'{}'}).catch(()=>{});document.body.classList.add('printing-receipt');box.classList.add('print-target');const done=()=>{document.body.classList.remove('printing-receipt');box.classList.remove('print-target');removeEventListener('afterprint',done);};addEventListener('afterprint',done);print();}
+function openReceipt(id){receiptId=id;applyChrome();load();}
+function openReport(id){reportId=id;applyChrome();load();}
+function receiptBox(r){const box=el('section',undefined,'receipt-panel');box.setAttribute('aria-label','Receipt '+r.receipt_number);box.append(iel('h3','receipt',`Receipt ${r.receipt_number}`));
   const dl=el('dl');for(const [k,v] of [['Product',r.label],['Amount',rupees(r.amount)],['Paid',date(r.paid_at)],['Status',r.status_label||plain('status',r.status)],['Payment reference',r.payment_reference||'—'],['Member',r.member],['Test payment',r.test_payment?'Yes (no real money moved)':'No'],['Note',r.note]]){dl.append(el('dt',k),el('dd',v));}
-  box.append(dl);slot.replaceChildren(box);button.setAttribute('aria-expanded','true');}catch(error){fail(error);}finally{done();}}
+  box.append(dl);return box;}
 function refundConfirm(p,slot,opener){slot.replaceChildren();const box=el('div',undefined,'refund-confirm');box.setAttribute('role','group');box.setAttribute('aria-label','Confirm refund');
  box.append(el('p',`Refund ${rupees(p.amount)} in full to member ${p.member}? The step it unlocked closes again.`));
  const reason=plainInput('refund_reason','text');reason.placeholder='Reason for the refund (5–300 characters)';reason.maxLength=300;reason.setAttribute('aria-label','Reason for the refund');reason.required=true;
@@ -122,29 +106,42 @@ function refundConfirm(p,slot,opener){slot.replaceChildren();const box=el('div',
  ok.addEventListener('click',async()=>{if(reason.value.trim().length<5){fail(new Error('Give a reason of at least 5 characters.'));reason.focus();return;}const done=busyButton(ok,'Refunding…');cancel.disabled=true;
   try{await api('/api/payments/refund',{method:'POST',body:JSON.stringify({purchase_id:p.id,reason:reason.value.trim()})});toast('Refunded');await load();}catch(error){done();cancel.disabled=false;fail(error);}});
  box.append(reason,ok,cancel);slot.append(box);opener.disabled=true;reason.focus();}
+// Payments polish (owner, 2 Dec): one compact action row (info strip + Export CSV), chevron filters that apply
+// on change (address kept in sync), totals chips (test and live apart), "Started · Paid" times, member link,
+// Refund in full as an outline danger button, the receipt opening with the shared chevron, owner Print / PDF.
 function renderPayments(data){const root=$('report');
- root.append(el('p',data.test_mode?`Billing mode: ${data.mode} · Test payments (no real money moves).`:`Billing mode: ${data.mode}.`));
- root.append(el('p',data.webhook_last_received_at?`Webhook last received: ${date(data.webhook_last_received_at)}`:`Webhook last received: never. ${data.webhook_hint||''}`,data.webhook_last_received_at?'muted':'warn-line'));
+ const top=el('div',undefined,'page-actions');const strip=el('div',undefined,'info-strip');
+ strip.append(el('span',data.test_mode?`Billing mode: ${human(data.mode)} · Test payments (no real money moves).`:`Billing mode: ${human(data.mode)}.`,'info-item'));
+ strip.append(el('span',data.webhook_last_received_at?`Webhook last received: ${date(data.webhook_last_received_at)}`:`Webhook last received: never. ${data.webhook_hint||''}`,data.webhook_last_received_at?'info-item':'info-item warn-line'));
+ top.append(strip);root.append(top);
  const form=el('form',undefined,'card filters filter-row');form.setAttribute('aria-label','Filter payments');
  for(const [key,options] of [['status',['','paid','refunded','pending','failed','cancelled','not_completed']],['product',['','verification','date_mechanics','relationship_entry','engagement_marriage','guru']],['mode',['','test','live','sandbox','live_pilot']]]){
-  const label=el('label',undefined,'filter-field');label.append(el('span',human(key)));const select=el('select');select.name=key;for(const o of options){const opt=el('option',o?human(o):'All');opt.value=o;opt.selected=(payFilter[key]||'')===o;select.append(opt);}label.append(select);form.append(label);}
- const apply=el('button','Apply filters');form.append(apply);if(Object.keys(payFilter).length){const clear=el('button','Clear','quiet');clear.type='button';clear.addEventListener('click',()=>{payFilter={};page=1;load();});form.append(clear);}form.addEventListener('submit',e=>{e.preventDefault();payFilter={};for(const s of form.querySelectorAll('select'))if(s.value)payFilter[s.name]=s.value;page=1;load();});root.append(form);
+  const label=el('label',undefined,'filter-field');label.append(el('span',human(key)));const select=el('select');select.name=key;for(const o of options){const opt=el('option',o?(key==='product'?human(o):plain(key,o)):'All');opt.value=o;opt.selected=(payFilter[key]||'')===o;select.append(opt);}label.append(select);form.append(label);
+  select.addEventListener('change',()=>{payFilter={};for(const s of form.querySelectorAll('select'))if(s.value)payFilter[s.name]=s.value;page=1;load();});}
+ if(Object.keys(payFilter).length){const clear=el('button','Clear filters','quiet');clear.type='button';clear.addEventListener('click',()=>{payFilter={};page=1;load();});form.append(clear);}
+ form.addEventListener('submit',e=>e.preventDefault());root.append(form);
+ const sum=data.summary;if(sum){const chips=el('div',undefined,'pay-totals');chips.setAttribute('aria-label','Totals');
+  for(const [key,label] of [['paid','Paid'],['refunded','Refunded'],['open','Pending / failed']])for(const mode of ['test','live']){const c=sum[key]?.[mode]||{count:0,amount:0};const chip=el('span',undefined,'pay-total'+(mode==='live'?' is-live':''));
+   chip.append(el('span',`${label} · ${mode==='live'?'Live':'Test'}`,'pay-total-label'),countUp(el('strong'),c.count),el('span',' · '+F.money(c.amount),'pay-total-amount'));chips.append(chip);}
+  root.append(chips);}
  const abuse=Object.entries(data.abuse_24h||{}).filter(([,v])=>v.events);
- root.append(el('p',abuse.length?'Last 24 hours: '+abuse.map(([k,v])=>`${human(k)} ${v.events} (${v.members} member${v.members===1?'':'s'})`).join(' · '):'Last 24 hours: no suspicious payment activity.'));
- const totals=Object.entries(data.paid_totals||{});if(totals.length)root.append(el('p','Paid: '+totals.map(([k,v])=>human(k)+' '+rupees(v)).join(' · ')));
- root.append(el('p',`${(data.payments||[]).length} result${(data.payments||[]).length===1?'':'s'}`,'result-count'));
+ root.append(el('p',abuse.length?'Last 24 hours: '+abuse.map(([k,v])=>`${human(k)} ${F.num(v.events)} (${F.num(v.members)} member${v.members===1?'':'s'})`).join(' · '):'Last 24 hours: no suspicious payment activity.','muted'));
+ root.append(el('p',`${F.num((data.payments||[]).length)} result${(data.payments||[]).length===1?'':'s'}`,'result-count'));
  if(!(data.payments||[]).length){root.append(el('p',Object.keys(payFilter).length?'No payments match these filters. Clear them to see every payment.':'No payments yet. Test payments appear here as soon as a member pays.','empty'));}
  for(const p of data.payments||[]){const card=el('section',undefined,'card pay-card');card.dataset.payment=p.id;
   card.append(el('h2',`${human(p.product)} · ${rupees(p.amount)}${p.test_payment?' · Test':''}`));
   const actions=el('div',undefined,'pay-actions');card.append(actions);
-  card.append(el('p',`Member ${p.member} · ${plain('status',p.status)} · ${date(p.created_at)}${p.paid_until?' · paid until '+date(p.paid_until):''}${p.subscription_status?' · subscription '+p.subscription_status:''}`));
-  if(p.receipt){const meta=el('p',undefined,'pay-meta pay-wide');meta.append(el('span',`Receipt ${p.receipt_number}`),el('span',`Payment ${p.payment_reference||'—'}`),el('span',`Paid ${date(p.paid_at)}`));card.append(meta);}
+  const who=el('p',undefined,'pay-who');const link=el('button',`Member ${p.member}`,'link member-link');link.type='button';link.setAttribute('aria-label','Open member '+p.member);link.addEventListener('click',()=>openMember(p.member));who.append(link);
+  who.append(document.createTextNode(`${p.phone?' · '+p.phone:''} · ${plain('status',p.status)}`));card.append(who);
+  const times=el('p',`Started ${date(p.started_at||p.created_at)}${p.paid_at?' · Paid '+date(p.paid_at):''}${p.paid_until?' · paid until '+date(p.paid_until):''}${p.subscription_status?' · subscription '+p.subscription_status:''}`,'pay-times muted');card.append(times);
+  if(p.receipt){const meta=el('p',undefined,'pay-meta pay-wide');meta.append(el('span',`Receipt ${p.receipt_number}`),el('span',`Payment ${p.payment_reference||'—'}`));card.append(meta);}
   if(p.refund_reason)card.append(el('p','Refund reason: '+p.refund_reason,'pay-wide'));
-  const slot=el('div',undefined,'pay-wide');
-  if(p.receipt){const view=iel('button','receipt','View receipt','quiet');view.type='button';view.setAttribute('aria-expanded','false');view.addEventListener('click',()=>showReceipt(p,slot,view));actions.append(view);}
-  if(p.can_refund){const b=iel('button','back','Refund in full','danger');b.type='button';b.addEventListener('click',()=>refundConfirm(p,slot,b));actions.append(b);}
+  const slot=el('div',undefined,'pay-wide receipt-slot');
+  if(p.receipt){const view=iel('button','receipt','View receipt','quiet receipt-toggle');view.type='button';view.setAttribute('aria-expanded','false');view.setAttribute('aria-controls','receipt-'+p.id);slot.id='receipt-'+p.id;view.append(el('span',undefined,'chev'));view.addEventListener('click',()=>showReceipt(p,slot,view));actions.append(view);}
+  if(p.can_refund){const b=iel('button','back','Refund in full','danger-outline');b.type='button';b.addEventListener('click',()=>refundConfirm(p,slot,b));actions.append(b);}
   else if(p.status==='paid'&&p.refund_note){const b=iel('button','back','Refund in full','quiet');b.type='button';b.disabled=true;b.title=p.refund_note;actions.append(b);card.append(el('p',p.refund_note,'refund-note pay-wide'));}
   card.append(slot);root.append(card);}
+ exportButton('payments',payFilter);const exp=root.querySelector(':scope > .export-line');if(exp)top.append(exp);
  $('updated').textContent='Updated '+date(data.generated_at);$('pagination').hidden=true;}
 // payments-verify B6: "Reset this step" for verification stuck as outcome unknown / stalled
 // (digilocker-stuck: and DigiLocker sessions that ended 'unavailable', with the reason).
@@ -182,11 +179,40 @@ function renderProviders(data){const root=$('report');
  if(!data.owner_member_set)root.append(el('p','To send a test push to your phone, set DHASHU_OWNER_MEMBER_ID to your own member id on dhashu-admin.','muted'));
  $('updated').textContent='Updated '+date(data.generated_at);$('pagination').hidden=true;}
 function toast(text){const t=el('div',text,'admin-toast');t.setAttribute('role','status');document.body.append(t);setTimeout(()=>t.classList.add('is-on'),10);setTimeout(()=>{t.classList.remove('is-on');setTimeout(()=>t.remove(),300);},2200);}
+// bgv-results (2 Dec): background checks for one member. Plain state and next step per check; owner
+// buttons (Re-check result, Satisfied / Not satisfied / Waive) open a confirm with a 10-300 character
+// reason. The server re-checks permissions, CSRF and the reason, audits it and runs reconcile.
+const BGV_ACTIONS={recheck:'Re-check result',satisfied:'Satisfied',not_satisfied:'Not satisfied',waived:'Waive'};
+const BGV_TONE={verified:'ok',reviewed_satisfied:'ok',waived:'ok',outcome_unknown:'warn',needs_review:'warn',not_confirmed:'warn',history_available:'warn',employment_mismatch:'warn',record_available:'warn',reviewed_not_satisfied:'bad',unavailable:'bad'};
+async function bgvPanel(uid,mount){const box=mount||el('section',undefined,'card bgv-panel');if(!mount)$('report').append(box);box.setAttribute('aria-busy','true');box.replaceChildren(el('h2','Background checks'),el('p','Loading…','note'));
+ let data;try{data=await api('/api/verification/member/'+encodeURIComponent(uid));}catch(error){box.removeAttribute('aria-busy');box.replaceChildren(el('h2','Background checks'),el('p',error.message,'error'));return box;}
+ box.removeAttribute('aria-busy');box.replaceChildren();const head=el('div',undefined,'bgv-head');head.append(el('h2','Background checks'),el('span',data.overall_label,'chip bgv-overall '+(data.overall==='verified'?'ok':'warn')));box.append(head);
+ const live=el('p','','bgv-live');live.setAttribute('role','status');live.setAttribute('aria-live','polite');box.append(live);
+ for(const c of data.checks){const row=el('div',undefined,'bgv-row');row.dataset.check=c.check;const title=el('div',undefined,'bgv-title');title.append(el('strong',c.label),el('span',c.plain,'chip bgv-state '+(BGV_TONE[c.state]||'')));if(!c.required&&c.check==='employment')title.append(el('span','not required (not salaried)','note'));
+  row.append(title,el('p','Next: '+c.next_step,'note bgv-next'));
+  if(data.can_act&&c.actions.length){const acts=el('div',undefined,'bgv-actions');for(const a of c.actions){const b=el('button',BGV_ACTIONS[a],a==='not_satisfied'?'danger':a==='waived'?'quiet':'');b.type='button';b.addEventListener('click',()=>bgvConfirm(uid,c,a,row,box));acts.append(b);}row.append(acts);}
+  box.append(row);}
+ box.append(el('p',data.environment_note+' Provider answers and documents are never shown here.','note'));return box;}
+function bgvConfirm(uid,c,action,row,box){row.querySelector('.bgv-confirm')?.remove();for(const b of row.querySelectorAll('.bgv-actions button'))b.disabled=true;
+ const form=el('div',undefined,'refund-confirm bgv-confirm');form.setAttribute('role','group');form.setAttribute('aria-label',`${BGV_ACTIONS[action]}: ${c.label}`);
+ const what=action==='recheck'?'Re-check this result. No paid search is repeated.':action==='waived'?'Waive this check for this member (an owner exception).':`Record "${BGV_ACTIONS[action]}" for ${c.label}.`;
+ const reason=el('textarea');reason.rows=2;reason.maxLength=300;reason.placeholder='Reason (10–300 characters, kept with the decision)';reason.setAttribute('aria-label','Reason');reason.className='bgv-reason';
+ const count=el('span','0 / 300','note');reason.addEventListener('input',()=>{count.textContent=`${reason.value.trim().length} / 300`;});
+ const ok=el('button','Confirm '+BGV_ACTIONS[action].toLowerCase());ok.type='button';const cancel=el('button','Cancel','quiet');cancel.type='button';
+ const close=()=>{form.remove();for(const b of row.querySelectorAll('.bgv-actions button'))b.disabled=false;};cancel.addEventListener('click',close);
+ ok.addEventListener('click',async()=>{const text=reason.value.trim();if(text.length<10||text.length>300){fail(new Error('Give a reason of 10 to 300 characters.'));reason.focus();return;}ok.disabled=true;cancel.disabled=true;ok.textContent='Saving…';
+  try{const r=action==='recheck'?await api('/api/verification/recheck',{method:'POST',body:JSON.stringify({user_id:uid,request_id:c.request_id,reason:text})}):await api('/api/verification/review',{method:'POST',body:JSON.stringify({user_id:uid,check:c.check,decision:action,reason:text})});
+   const said=action==='recheck'?(r.mode==='reevaluate'?'Saved answer re-read':'Result lookup queued'):'Decision saved';toast(said);await bgvPanel(uid,box);const msg=box.querySelector('.bgv-live');if(msg)msg.textContent=`${said}. Overall: ${r.overall_label}${r.note?' '+r.note:''}`;}
+  catch(error){ok.disabled=false;cancel.disabled=false;ok.textContent='Confirm '+BGV_ACTIONS[action].toLowerCase();fail(error);}});
+ form.append(el('p',what),reason,count,ok,cancel);row.append(form);reason.focus();}
+// bgv-results: Verification & errors › member: open one member's background checks without leaving the page.
+function bgvPicker(stuck){const ids=[...new Set(stuck.map(m=>m.user_id))].slice(0,30);if(!ids.length)return;const wrap=el('section',undefined,'card bgv-picker');wrap.append(el('h2','Background checks by member'),el('p','Open a member to see each check, its next step and (owner) the review buttons.','note'));
+ const list=el('div',undefined,'bgv-member-list');const slot=el('div');for(const id of ids){const b=el('button',id,'quiet');b.type='button';b.setAttribute('aria-label','Open background checks for '+id);b.addEventListener('click',()=>{for(const x of list.children)x.removeAttribute('aria-current');b.setAttribute('aria-current','true');const panel=el('section',undefined,'card bgv-panel');slot.replaceChildren(panel);bgvPanel(id,panel);});list.append(b);}wrap.append(list,slot);$('report').append(wrap);}
 function openMember(id){if(!canViewUsers)return;memberId=id;$('page-title').textContent='Member '+id;load();}
 // 12: member detail (owner / support), read-only, masked, audited on the server.
-function renderMember(data){const root=$('report');const back=iel('button','back','Back','quiet');back.addEventListener('click',()=>{memberId=null;$('page-title').textContent=labels[section];load();});root.append(back);
- const a=data.account;const card=el('section',undefined,'card');card.append(el('h2',`Member ${a.user_id}`),el('p',`${a.phone} · ${a.city} · ${a.signup_flow} · journey ${plain('journey_state',a.journey_state)} · verification ${plain('bgv_status',a.bgv_status)} · login ${a.auth_enabled?'enabled':'disabled'} · last active ${date(a.last_seen_at)}${a.guru?' · Guru: '+a.guru:''}`));root.append(card);
- memberExtras(a.user_id);table('Sessions',data.sessions||[]);table('Verification steps',data.verification||[]);table('Payments',(data.payments||[]).map(p=>({...p,amount:rupees(p.amount)})));table('Problem reports (no message text)',data.problems||[]);
+function renderMember(data){const root=$('report');
+ const a=data.account;const card=el('section',undefined,'card');card.append(el('h2',`Member ${a.user_id}`),el('p',`${a.phone} · ${a.city} · ${a.signup_flow} · journey ${plain('journey_state',a.journey_state)} · verification ${plain('bgv_status',a.bgv_status)} · login ${a.auth_enabled?'enabled':'disabled'} · last active ${date(a.last_seen_at)}${a.guru?' · Guru: '+a.guru:''}${a.push?' · Push: '+a.push:''}`));root.append(card);
+ memberExtras(a.user_id);if(canOpenSection('checks'))bgvPanel(a.user_id);if(window.guruMemberAccess)window.guruMemberAccess(a.user_id);table('Sessions',data.sessions||[]);table('Verification steps',data.verification||[]);table('Payments',(data.payments||[]).map(p=>({...p,amount:rupees(p.amount)})));table('Problem reports (no message text)',data.problems||[]);
  $('updated').textContent='Updated '+date(data.generated_at);$('pagination').hidden=true;}
 // 5: sessions: filters by member and status; owner revokes one session or all of a member's (reason required).
 function renderSessions(data){const root=$('report');const owner=$('admin-role').textContent==='owner';
@@ -203,29 +229,23 @@ function renderSessions(data){const root=$('report');const owner=$('admin-role')
   body.append(tr);}
  t.append(body);wrap.append(t);root.append(wrap);
  $('pagination').hidden=!(data.has_more||page>1);$('page-number').textContent='Page '+page;$('previous').disabled=page<=1;$('next').disabled=!data.has_more;$('updated').textContent='Updated '+date(data.generated_at);}
-function render(data){const root=$('report');root.replaceChildren();
+let resetsMovedOnce=false;
+function render(data){const root=$('report');root.replaceChildren();ruleLine();if(memberId&&data.account){renderMember(data);return;}   // a member opened from any page (Payments, Verification…)
+ // bgv-results "Verification page": members, not operations (verification-admin.js).
+ if(section==='marketing'&&data.cities&&window.renderMarketingPage){renderMarketingPage(data);$('updated').textContent='Updated '+date(data.generated_at);$('pagination').hidden=!data.has_more&&page<=1;$('page-number').textContent='Page '+page;$('previous').disabled=page<=1;$('next').disabled=!data.has_more;return;}
+ if(section==='checks'&&!checkFilter&&data.rows&&window.renderVerificationPage){renderVerificationPage(data,{resetsMoved:resetsMovedOnce});resetsMovedOnce=false;return;}
  if(section==='signzy'){renderSignzy(data);return;}
- if(section==='payments'){renderPayments(data);exportButton('payments',payFilter);return;}
+ if(section==='payments'&&receiptId&&data.receipt_number){$('report').append(receiptBox(data));$('updated').textContent='Updated '+date(data.generated_at||Date.now()/1000);$('pagination').hidden=true;return;}
+ if(section==='payments'){renderPayments(data);return;}
  if(section==='resets'){renderResets(data);return;}
- if(section==='waitlist'&&data.invites){renderWaitlist(data);exportButton('waitlist');return;}
+ if(section==='waitlist'&&data.invites){renderWaitlist(data);return;}
  if(section==='guru'){renderGuru(data);return;}
- if(section==='providers'){renderProviders(data);return;}
-  if(section==='problems'&&data.admins){renderProblems(data);return;}
+ if(section==='providers'){(window.ProvidersAdmin?ProvidersAdmin.render:renderProviders)(data);return;}if(section==='audit'&&window.AuditAdmin&&!memberId&&!detailId){AuditAdmin.render(data);return;}
+  if(section==='problems'&&data.admins){renderProblems(reportId?{...data,rows:data.rows.filter(r=>r.id===reportId)}:data);return;}
  if(memberId&&data.account){renderMember(data);return;}
  if(section==='sessions'&&data.statuses){renderSessions(data);return;}
  if(section==='activities'&&data.suggestions&&!data.suggestions.length){root.append(el('p','No activity suggestions to review. Members\' own activities appear here when someone adds one that is not on the list yet.','empty'));$('updated').textContent='Updated '+date(data.generated_at);$('pagination').hidden=page<=1;$('page-number').textContent='Page '+page;$('previous').disabled=page<=1;$('next').disabled=true;return;}   // adithya-merge: an empty later page keeps Previous
- if(data.markets){
-   root.append(el('p','Weekly matches and dates need all four of Verification, Payments, Restaurants and Support ready, and the city not paused. Pausing stops new allocations; existing dates continue.'));
-   for(const item of data.markets){const card=el('form',undefined,'card market-card');card.append(el('h2',item.name));
-     const need=['verification','payments','restaurants','support'].filter(k=>!item[k]).map(human);
-     card.append(iel('p',item.paused?'pause':need.length?'warning':'success',item.paused?'Paused: no new matches or dates':need.length?'Not ready: needs '+need.join(', '):'Ready for dates',item.paused||need.length?'market-summary is-bad':'market-summary is-good'));
-     for(const key of ['discovery','verification','payments','restaurants','support','paused']){const label=el('label',undefined,'switch-row');const input=el('input');input.type='checkbox';input.setAttribute('role','switch');input.name=key;input.checked=!!item[key];label.append(el('span',human(key)),input);card.append(label);}
-     const button=el('button','Save readiness');card.append(button);card.addEventListener('submit',async e=>{e.preventDefault();const values={};for(const input of card.querySelectorAll('input'))values[input.name]=input.checked;
-       if(values.paused!==!!item.paused&&!confirm(values.paused?`Pause ${item.name}? No new matches or dates start; existing dates continue.`:`Un-pause ${item.name}? New matches and dates can start again.`))return;button.disabled=true;
-       try{await api('/api/markets/readiness',{method:'POST',body:JSON.stringify({code:item.id,values})});toast('Saved');await load();}catch(error){$('report-error').hidden=false;$('report-error').textContent=error.message;button.disabled=false;}
-     });root.append(card);
-   }
- }
+ if(data.markets)renderMarkets(data);   // markets-admin: City readiness table (static/markets-admin.js)
  if(data.suggestions){
    root.append(el('p','Map suggestions to a curated activity. Existing canonical answers win conflicts; previous answers are archived.'));
    for(const item of data.suggestions){const card=el('div',undefined,'card');card.append(el('h2',item.name),el('p',item.state));
@@ -234,12 +254,12 @@ function render(data){const root=$('report');root.replaceChildren();
      card.append(choice,button);root.append(card);
    }
  }
- if(data.launch){const cards=el('div',undefined,'cards launch-cards');for(const c of data.launch){const card=el('button',undefined,'card launch-card');card.type='button';card.append(el('span',c.label,'launch-label'),el('strong',c.value===null?'—':String(c.value),'launch-value'));card.addEventListener('click',()=>select(c.section));cards.append(card);}root.append(el('h2','Launch'),cards);}
- if(data.metrics){const cards=el('div',undefined,'cards');for(const m of data.metrics){const c=el('div',undefined,'card');const clickable=m.filter&&canViewUsers&&Number(m.value)>0;const number=el(clickable?'button':'p',m.value===null?'Not recorded':Number(m.value).toLocaleString('en-IN'),'metric');if(number.tagName==='BUTTON'){number.type='button';number.setAttribute('aria-label','View '+m.label);number.addEventListener('click',()=>openCohort(m.filter,m.label));}c.append(el('p',m.label,'metric-label'),number,el('p',m.note,'note'));cards.append(c);}root.append(cards);}
+ if(data.launch){const cards=el('div',undefined,'cards launch-cards');for(const c of data.launch){const card=el('button',undefined,'card launch-card');card.type='button';card.append(el('span',c.label,'launch-label'),countUp(el('strong',undefined,'launch-value'),c.value));card.addEventListener('click',()=>select(c.section));cards.append(card);}root.append(el('h2','Launch'),cards);}
+ if(data.metrics){const cards=el('div',undefined,'cards');for(const m of data.metrics){const c=el('div',undefined,'card');const clickable=m.filter&&canViewUsers&&Number(m.value)>0;const number=m.value===null||m.value===undefined?el(clickable?'button':'p','Not recorded','metric'):countUp(el(clickable?'button':'p',undefined,'metric'),m.value);if(number.tagName==='BUTTON'){number.type='button';number.setAttribute('aria-label','View '+m.label);number.addEventListener('click',()=>openCohort(m.filter,m.label));}c.append(el('p',m.label,'metric-label'),number,el('p',m.note,'note'));cards.append(c);}root.append(cards);}
  if(section==='overview'&&!cohort&&!memberId&&!detailId){if(data.health)renderHealth(data.health);if(data.open_problems!==undefined&&data.open_problems!==null){const c=el('p',undefined,'result-count');const b=el('button',`Open problem reports: ${data.open_problems}`,'link');b.type='button';b.addEventListener('click',()=>{problemStatus='open';select('problems');});c.append(b);if(canOpenSection('problems'))$('report').append(c);}renderFunnelCard();}
   if(data.groups)table('Journey stages',data.groups);if(data.funnel)table('Recorded signup milestones',data.funnel);
- if(cohort||data.account||checkFilter){const back=iel('button','back',data.account?'Back to list':checkFilter?'Back to verification counts':'Back to overview','quiet');back.addEventListener('click',()=>{if(data.account){detailId=null;$('page-title').textContent=cohortLabel||labels[section];load();}else select(checkFilter?'checks':'overview');});root.prepend(back);}if(data.account){table('Account',data.account);if(Array.isArray(data.account)&&data.account[0]&&data.account[0].user_id){const full=el('button','Full member page (sessions, verification, payments, reports)','quiet');const id=data.account[0].user_id;full.addEventListener('click',()=>openMember(id));$('report').append(full);}}if(data.account&&data.can_lock)lockControls(root,data.account[0]);if(data.lock_history&&data.lock_history.length)table('Lock history',data.lock_history);if(data.checks)table('Recent verification records',data.checks);
-  if(data.rows){userTools();if(section==='users'&&!memberId&&!detailId)exportButton('users',{q:query,cohort,sort:userSort});if(section==='users'&&query&&!memberId&&!data.rows.length)searchEmpty();else table('',data.rows);}if(data.stuck_by_step)table('Where members are in verification',data.stuck_by_step);if(data.stuck)table('Members still verifying (blocked first)',data.stuck.map(m=>({user:m.user_id,step:m.step,state:m.state,blocked_by:m.blocker||'—',waiting_days:m.days??'—'})));if(data.pauses)table('Active provider pauses',data.pauses);if(data.errors)table('Recent application errors',data.errors);
+if(data.account){table('Account',data.account);if(Array.isArray(data.account)&&data.account[0]&&data.account[0].user_id){const full=el('button','Full member page (sessions, verification, payments, reports)','quiet');const id=data.account[0].user_id;full.addEventListener('click',()=>openMember(id));$('report').append(full);}}if(data.account&&data.can_lock)lockControls(root,data.account[0]);if(data.lock_history&&data.lock_history.length)table('Lock history',data.lock_history);if(data.checks)table('Recent verification records',data.checks);
+  if(data.rows){userTools();if(section==='users'&&!memberId&&!detailId)exportButton('users',{q:query,cohort,sort:userSort});if(section==='users'&&query&&!memberId&&!data.rows.length)searchEmpty();else table('',data.rows);}if(data.stuck_by_step)table('Where members are in verification',data.stuck_by_step);if(data.stuck)table('Members still verifying (blocked first)',data.stuck.map(m=>({user:m.user_id,step:m.step,state:m.state,blocked_by:m.blocker||'—',waiting_days:m.days??'—'})));if(data.stuck&&section==='checks'&&!checkFilter)bgvPicker(data.stuck);if(data.pauses)table('Active provider pauses',data.pauses);if(data.errors)table('Recent application errors',data.errors);
  if(data.cities)table('Registrations by city',data.cities);if(data.payments)table('Captured payments by mode',data.payments);if(data.waitlist)renderMarketingWaitlist(data.waitlist);
  if(data.unavailable)table('Integrations still needed',data.unavailable.map(x=>({metric:x,status:'Not connected'})));
  const notes=el('div',undefined,'notes');for(const note of data.notes||[])notes.append(el('p',note));root.append(notes);
@@ -259,7 +279,7 @@ function loading(box){box.replaceChildren(el('div',undefined,'skeleton'),el('div
 function retryLine(box,error,again){box.removeAttribute('aria-busy');const p=el('p',error.message+' ','warn-line');const b=el('button','Retry','quiet');b.type='button';b.addEventListener('click',again);p.append(b);box.replaceChildren(p);}
 // F. health strip: green / amber / red always with words; read-only.
 function renderHealth(chips){const strip=el('div',undefined,'health-strip');strip.setAttribute('role','list');strip.setAttribute('aria-label','Service health');
- for(const c of chips||[]){const chip=el('span',undefined,'health-chip is-'+c.tone);chip.setAttribute('role','listitem');chip.dataset.chip=c.key;chip.append(icon(c.tone==='green'?'success':c.tone==='red'?'no':'warning'),el('strong',c.label+':'),document.createTextNode(' '+c.text));strip.append(chip);}
+ for(const c of chips||[]){const chip=el('span',undefined,'health-chip is-'+c.tone);chip.setAttribute('role','listitem');chip.dataset.chip=c.key;if(c.level_label)chip.title=c.level_label;chip.append(icon(c.tone==='green'?'success':c.tone==='red'?'no':c.tone==='blue'&&ICON_PATHS.clock?'clock':'warning'),el('strong',c.label+':'),document.createTextNode(' '+c.text));strip.append(chip);}
  $('report').prepend(strip);}
 // A. sign-up funnel with city / range / test filters; a step opens the members stuck there.
 let funnelFilter={city:'',days:'all',tests:false};
@@ -273,13 +293,17 @@ async function loadFunnel(body){loading(body);
   const testL=el('label',undefined,'toggle-line');const tests=el('input');tests.type='checkbox';tests.checked=funnelFilter.tests;testL.append(tests,el('span','Include test accounts'));
   for(const c of [city,range,tests])c.addEventListener('change',()=>{funnelFilter={city:city.value,days:range.value,tests:tests.checked};loadFunnel(body);});
   form.append(cityL,rangeL,testL);body.append(form);
+  // bgv-results "Funnel fix": cumulative counts; drop-off as "1 left (20%)" ("—" when nobody left), conversion
+  // from Signed up, the biggest drop marked, bars grow and numbers count up (reduced motion: at once).
   const top=Math.max(1,...f.steps.map(s=>s.count));const list=el('ol',undefined,'funnel');
-  for(const s of f.steps){const li=el('li');const name=s.clickable&&canViewUsers&&s.count>=0?el('button',s.label,'step'):el('span',s.label,'step');
+  for(const s of f.steps){const li=el('li');li.dataset.step=s.key;const name=s.clickable&&canViewUsers&&s.count>=0?el('button',s.label,'step'):el('span',s.label,'step');
    if(name.tagName==='BUTTON'){name.type='button';name.setAttribute('aria-label',`${s.label}: open members stuck before this step`);name.addEventListener('click',()=>openCohort('stuck:'+s.key,'Stuck before '+s.label));}
-   const bar=el('div',undefined,'bar');bar.setAttribute('role','img');bar.setAttribute('aria-label',`${s.label}: ${s.count}`);const fill=el('span');fill.style.width='0%';bar.append(fill);requestAnimationFrame(()=>{fill.style.width=(100*s.count/top)+'%';});
-   const n=el('span',undefined,'drop');n.append(el('strong',String(s.count)));if(s.drop!==null)n.append(document.createTextNode(` · −${s.drop}${s.drop_pct!==null?' ('+s.drop_pct+'%)':''}`));
-   if(s.key==='chemistry'&&f.chemistry_unknown)n.append(document.createTextNode(` · ${f.chemistry_unknown} unknown`));li.append(name,bar,n);list.append(li);}
-  body.append(list);body.append(el('p',f.chemistry_note+(f.include_tests?'':` ${f.test_accounts_left_out} test account${f.test_accounts_left_out===1?'':'s'} left out.`),'muted'));}
+   const bar=el('div',undefined,'bar');bar.setAttribute('role','img');bar.setAttribute('aria-label',`${s.label}: ${F.num(s.count)} (${F.pct(s.conversion_pct)} of sign-ups)`);const fill=el('span');fill.style.width=reduceMotion()?(100*s.count/top)+'%':'0%';bar.append(fill);if(!reduceMotion())requestAnimationFrame(()=>requestAnimationFrame(()=>{fill.style.width=(100*s.count/top)+'%';}));
+   const n=el('span',undefined,'drop');n.append(countUp(el('strong'),s.count));const dropped=F.dropText(s);if(dropped)n.append(document.createTextNode(' · '+dropped));
+   if(s.key==='chemistry'&&f.chemistry_unknown)n.append(document.createTextNode(` · ${F.num(f.chemistry_unknown)} unknown`));
+   const conv=F.conversionText(s);if(conv&&s.key!=='signed_up')n.append(el('span',conv,'conversion'));if(s.biggest_drop){li.classList.add('is-biggest');n.append(el('span','Biggest drop','chip warn biggest-drop'));}
+   li.append(name,bar,n);list.append(li);}
+  body.append(list);if(f.rule)body.append(el('p',f.rule,'rule-line muted'));body.append(el('p',f.chemistry_note+(f.include_tests?'':` ${f.test_accounts_left_out} test account${f.test_accounts_left_out===1?'':'s'} left out.`),'muted'));}
  catch(error){retryLine(body,error,()=>loadFunnel(body));}}
 // B + C. member timeline (paged) and internal notes on the member page.
 function memberExtras(id){const root=$('report');
@@ -314,7 +338,7 @@ function renderProblems(data){const root=$('report');
  const form=el('form',undefined,'card filters filter-row');form.setAttribute('aria-label','Filter problem reports');const l=el('label',undefined,'filter-field');l.append(el('span','Status'));const sel=el('select');sel.name='problem_status';
  for(const [v,t] of [['','All'],['open','Open'],['in_progress','In progress'],['resolved','Resolved']]){const o=el('option',t);o.value=v;o.selected=v===problemStatus;sel.append(o);}l.append(sel);form.append(l);sel.addEventListener('change',()=>{problemStatus=sel.value;load();});root.append(form);
  root.append(el('p',`${data.rows.length} report${data.rows.length===1?'':'s'}`,'result-count'));if(!data.rows.length)root.append(el('p','No problem reports match.','empty'));
- for(const r of data.rows){const card=el('section',undefined,'card triage-row');card.dataset.report=r.id;card.append(el('h2',`${human(r.category)} · ${plain('status',r.triage)}`),el('p',`${r.member} · ${date(r.created_at)}${r.app_version?' · app '+r.app_version:''}${r.triaged_by?' · updated by '+r.triaged_by:''}`,'muted'));
+ for(const r of data.rows){const card=el('section',undefined,'card triage-row');card.dataset.report=r.id;if(!reportId){const open=el('button','Open report','link open-report');open.type='button';open.addEventListener('click',()=>openReport(r.id));card.append(open);}card.append(el('h2',`${human(r.category)} · ${plain('status',r.triage)}`),el('p',`${r.member} · ${date(r.created_at)}${r.app_version?' · app '+r.app_version:''}${r.triaged_by?' · updated by '+r.triaged_by:''}`,'muted'));
   if(r.message)card.append(el('p',r.message));
   const controls=el('div',undefined,'triage-controls');const st=el('label',undefined,'filter-field');st.append(el('span','Status'));const s=el('select');s.name='triage';for(const [v,t] of [['open','Open'],['in_progress','In progress'],['resolved','Resolved']]){const o=el('option',t);o.value=v;o.selected=v===r.triage;s.append(o);}st.append(s);
   const as=el('label',undefined,'filter-field');as.append(el('span','Assignee'));const a=el('select');a.name='assignee';for(const e of ['',...(data.admins||[])]){const o=el('option',e||'Nobody');o.value=e;o.selected=e===(r.assignee||'');a.append(o);}as.append(a);
@@ -342,30 +366,47 @@ async function api(path,opts={}){const response=await fetch(path,{credentials:'s
 // admin-fixes item 10: a session that ends while the workspace is open says so on the sign-in page.
 function showLogin(expired=false){const wasOpen=!$('workspace').hidden;$('workspace').hidden=true;$('login').hidden=false;$('report').replaceChildren();csrf='';const n=$('login-notice');n.hidden=!(expired&&wasOpen);n.textContent=expired&&wasOpen?'Your session ended. Sign in again to continue.':'';}
 async function load(){writeURL();const requestId=++serial;busy=true;$('refresh').disabled=true;$('report-error').hidden=true;$('report').setAttribute('aria-busy','true');
- try{const data=memberId?await api('/api/members/'+encodeURIComponent(memberId)):detailId?await api('/api/user-summary',{method:'POST',body:JSON.stringify({user_id:detailId})}):checkFilter?await api('/api/check-records?'+new URLSearchParams({...checkFilter,page})):section==='users'&&query?await api('/api/search/users',{method:'POST',body:JSON.stringify({q:query,page,sort:userSort,filter:cohort})}):await api('/api/reports/'+section+'?page='+page+(cohort?'&filter='+encodeURIComponent(cohort):'')+(section==='payments'?'&'+new URLSearchParams(payFilter):'')+(section==='sessions'?'&'+new URLSearchParams(sessFilter):'')+(section==='users'&&userSort?'&sort='+userSort:'')+(section==='problems'&&problemStatus?'&status='+problemStatus:''));if(requestId===serial)render(data);}
+ try{const data=receiptId&&section==='payments'?await api('/api/payments/receipt/'+encodeURIComponent(receiptId)):memberId?await api('/api/members/'+encodeURIComponent(memberId)):detailId?await api('/api/user-summary',{method:'POST',body:JSON.stringify({user_id:detailId})}):checkFilter?await api('/api/check-records?'+new URLSearchParams({...checkFilter,page})):section==='users'&&query?await api('/api/search/users',{method:'POST',body:JSON.stringify({q:query,page,sort:userSort,filter:cohort})}):await api('/api/reports/'+section+'?page='+page+(cohort?'&filter='+encodeURIComponent(cohort):'')+(section==='payments'?'&'+new URLSearchParams(payFilter):'')+(section==='sessions'?'&'+new URLSearchParams(sessFilter):'')+(section==='users'&&userSort?'&sort='+userSort:'')+(section==='problems'&&problemStatus?'&status='+problemStatus:'')+(section==='checks'&&window.verificationErrorsAll?'&errors=all':'')+(section==='marketing'?'&'+new URLSearchParams({days:marketingFilter.days,...(marketingFilter.city?{city:marketingFilter.city}:{})}):''));if(requestId===serial)render(data);}
  catch(error){if(requestId===serial){$('report-error').textContent=error.message;$('report-error').hidden=false;$('report').replaceChildren();$('pagination').hidden=true;}}
- finally{if(requestId===serial){busy=false;$('refresh').disabled=false;$('report').setAttribute('aria-busy','false');}}
+ finally{if(requestId===serial){busy=false;$('refresh').disabled=false;$('report').setAttribute('aria-busy','false');renderBack();if(page<=1&&$('next').disabled)$('pagination').hidden=true;if(keepScroll!==null){const y=keepScroll;keepScroll=null;requestAnimationFrame(()=>scrollTo(0,y));}if(restoreScroll!==null){const y=restoreScroll;restoreScroll=null;requestAnimationFrame(()=>{scrollTo(0,y);const h=$('page-title');h.tabIndex=-1;h.focus({preventScroll:true});});}}}
 }
 // admin-fixes item 7: every view has its own address (?s=users&q=…&p=2 …): refresh keeps it, Back/Forward
 // work and a copied link opens it after sign-in. Only this page's own query string is read: never a URL to
 // leave to. Every value is length-limited here and checked again by the server.
 function stateParams(){const o={};if(section!=='overview')o.s=section;if(query)o.q=query;if(page>1)o.p=String(page);if(userSort&&section==='users')o.sort=userSort;if(cohort){o.cohort=cohort;if(cohortLabel)o.cl=cohortLabel;}
- if(memberId)o.member=memberId;if(detailId)o.detail=detailId;if(checkFilter){o.op=checkFilter.operation;o.env=checkFilter.environment;o.st=checkFilter.state;}
- if(section==='payments')for(const k of ['status','product','mode'])if(payFilter[k])o['p'+k]=payFilter[k];if(section==='sessions'){if(sessFilter.member)o.smember=sessFilter.member;if(sessFilter.status)o.sstatus=sessFilter.status;}if(section==='problems'&&problemStatus)o.pr=problemStatus;
+ if(memberId)o.member=memberId;if(detailId)o.detail=detailId;if(receiptId&&section==='payments')o.receipt=receiptId;if(reportId&&section==='problems')o.report=reportId;if(checkFilter){o.op=checkFilter.operation;o.env=checkFilter.environment;o.st=checkFilter.state;}
+ if(section==='payments')for(const k of ['status','product','mode'])if(payFilter[k])o['p'+k]=payFilter[k];if(section==='sessions'){if(sessFilter.member)o.smember=sessFilter.member;if(sessFilter.status)o.sstatus=sessFilter.status;}if(section==='problems'&&problemStatus)o.pr=problemStatus;if(section==='waitlist'&&window.WaitlistAdmin)WaitlistAdmin.params(o);if(section==='audit'&&window.AuditAdmin)AuditAdmin.params(o);if(section==='checks'&&window.verificationErrorsAll)o.errs='all';if(section==='marketing'){if(marketingFilter.days!=='all')o.mdays=marketingFilter.days;if(marketingFilter.city)o.mcity=marketingFilter.city;}
  return new URLSearchParams(o).toString();}
-function writeURL(){const qs=stateParams();const want=location.pathname+(qs?'?'+qs:'');if(want===location.pathname+location.search)return;history[popping?'replaceState':'pushState']({admin:1},'',want);}
-function readURL(){const u=new URLSearchParams(location.search);const cut=(k,n=128)=>(u.get(k)||'').slice(0,n);const s=u.get('s')||'overview';
+function writeURL(){const qs=stateParams();const want=location.pathname+(qs?'?'+qs:'');if(want===location.pathname+location.search)return;
+ if(popping){history.replaceState({...(history.state||{}),admin:1},'',want);return;}
+ // Admin Back: the view being left keeps its scroll; the new entry remembers where it came from.
+ const fromQs=location.search.replace(/^\?/,''),fromLabel=H.labelOf(new URLSearchParams(fromQs),labels);history.replaceState(H.withScroll(history.state,scrollY),'');history.pushState(H.entry(fromQs,fromLabel),'',want);}
+function readURL(){const u=new URLSearchParams(location.search);if(window.AuditAdmin)AuditAdmin.fromURL();const cut=(k,n=128)=>(u.get(k)||'').slice(0,n);let s=u.get('s')||'overview';
+ // Resets merged (owner, 2 Dec): an old ?s=resets address opens Verification & errors with a one-time note.
+ if(s==='resets'){s='checks';resetsMovedOnce=true;history.replaceState(history.state,'',location.pathname+'?s=checks');}
+ window.verificationErrorsAll=u.get('errs')==='all';marketingFilter={days:['7','30','90'].includes(u.get('mdays'))?u.get('mdays'):'all',city:(u.get('mcity')||'').slice(0,80)};
  section=allowedSections.includes(s)?s:(allowedSections.includes('overview')?'overview':allowedSections[0]);
  query=section==='users'?cut('q'):'';page=Math.max(1,Math.min(10000,parseInt(u.get('p'),10)||1));const sort=u.get('sort')||'';userSort=['active','oldest','account','created'].includes(sort)?sort:'';
- cohort=section==='users'?cut('cohort',100):'';cohortLabel=cohort?cut('cl',100):'';memberId=cut('member')||null;detailId=cut('detail')||null;
+ cohort=section==='users'?cut('cohort',100):'';cohortLabel=cohort?cut('cl',100):'';memberId=cut('member')||null;detailId=cut('detail')||null;receiptId=section==='payments'?cut('receipt',64)||null:null;reportId=section==='problems'?cut('report',64)||null:null;
  checkFilter=section==='checks'&&u.get('op')?{operation:cut('op',100),environment:cut('env',100),state:cut('st',100)}:null;
- payFilter={};for(const k of ['status','product','mode'])if(u.get('p'+k))payFilter[k]=cut('p'+k,40);sessFilter={};if(u.get('smember'))sessFilter.member=cut('smember');if(u.get('sstatus'))sessFilter.status=cut('sstatus',40);problemStatus=['open','in_progress','resolved'].includes(u.get('pr'))?u.get('pr'):'';}
-function applyChrome(){$('page-title').textContent=memberId?'Member '+memberId:detailId?'User support summary':checkFilter?checkFilter.operation+' · '+checkFilter.state:cohortLabel||labels[section];
+ payFilter={};for(const k of ['status','product','mode'])if(u.get('p'+k))payFilter[k]=cut('p'+k,40);sessFilter={};if(u.get('smember'))sessFilter.member=cut('smember');if(u.get('sstatus'))sessFilter.status=cut('sstatus',40);problemStatus=['open','in_progress','resolved'].includes(u.get('pr'))?u.get('pr'):'';if(window.WaitlistAdmin)WaitlistAdmin.read(u);}
+function currentParams(){return new URLSearchParams(stateParams());}
+// Admin Back (owner, 2 Dec): one control above the title on every view that is not a sidebar page.
+function renderBack(){const slot=$('back-slot');if(!slot)return;const params=currentParams(),plan=H.plan(history.state,params,labels);slot.replaceChildren();slot.hidden=!plan;document.body.classList.toggle('has-back',!!plan);if(!plan)return;
+ const b=el('button',undefined,'back-control');b.type='button';b.id='back-control';b.append(icon('back'),el('span','Back to '+plan.label));b.setAttribute('aria-label','Back to '+plan.label);b.addEventListener('click',goBack);slot.append(b);
+ const trail=H.crumbs(params,labels);if(trail.length>1){const c=el('p',undefined,'crumbs');c.setAttribute('aria-label','You are here');trail.forEach((t,i)=>{if(i)c.append(el('span','›','sep'));c.append(el('span',t,i===trail.length-1?'here':''));});slot.append(c);}}
+// An open confirm or sheet closes first (Back and Escape); it never navigates in the same press.
+function closeOpenConfirm(){const open=document.querySelector('#report .refund-confirm, #report .bgv-confirm, #report [data-confirm-open]');if(!open)return false;const cancel=[...open.querySelectorAll('button')].find(b=>/^cancel$/i.test(b.textContent.trim()));if(cancel)cancel.click();else open.remove();return true;}
+let restoreScroll=null;
+function goBack(){if(closeOpenConfirm())return;const plan=H.plan(history.state,currentParams(),labels);if(!plan)return;if(plan.mode==='history'){history.back();return;}
+ const to=new URLSearchParams(plan.params);history.pushState(H.entry(undefined),'',location.pathname+'?'+to);readURL();applyChrome();restoreScroll=0;popping=true;load();popping=false;}
+function applyChrome(){$('page-title').textContent=receiptId&&section==='payments'?'Receipt':reportId&&section==='problems'?'Problem report':memberId?'Member '+memberId:detailId?'User support summary':checkFilter?checkFilter.operation+' · '+checkFilter.state:cohortLabel||labels[section];
  $('search-area').hidden=section!=='users'||!!memberId||!!detailId;$('user-search').value=query;typedSearch=false;
- for(const b of document.querySelectorAll('#navigation button[data-section]')){const on=b.dataset.section===section;b.classList.toggle('active',on);if(on)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');}}
+ for(const b of document.querySelectorAll('#navigation button[data-section]')){const on=b.dataset.section===section;b.classList.toggle('active',on);if(on)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');}renderBack();}
 const compactQuery=matchMedia('(max-width:1023px)');
 function setMenu(open){document.querySelector('aside').classList.toggle('menu-open',open);$('menu-toggle').setAttribute('aria-expanded',String(open));}
-function syncNavMode(){for(const s of document.querySelectorAll('.nav-group>summary')){if(compactQuery.matches)s.removeAttribute('tabindex');else s.tabIndex=-1;}if(!compactQuery.matches){for(const d of document.querySelectorAll('.nav-group'))d.open=true;setMenu(false);}}
+function placeBack(){const slot=$('back-slot');if(!slot)return;const want=compactQuery.matches?$('menu-toggle'):$('page-title');if(compactQuery.matches){if(slot.previousElementSibling!==want)want.after(slot);}else if(slot.nextElementSibling!==want)want.before(slot);}
+function syncNavMode(){placeBack();for(const s of document.querySelectorAll('.nav-group>summary')){if(compactQuery.matches)s.removeAttribute('tabindex');else s.tabIndex=-1;}if(!compactQuery.matches){for(const d of document.querySelectorAll('.nav-group'))d.open=true;setMenu(false);}}
 function buildNav(){const nav=$('navigation');nav.replaceChildren();
  for(const [title,names] of GROUPS){const items=names.filter(n=>allowedSections.includes(n));if(!items.length)continue;const group=el('details',undefined,'nav-group');group.open=true;const sum=el('summary',title);
   sum.addEventListener('click',e=>{if(!compactQuery.matches)e.preventDefault();});group.append(sum);
@@ -375,14 +416,14 @@ function buildNav(){const nav=$('navigation');nav.replaceChildren();
 async function openWorkspace(){const identity=await api('/api/session');csrf=identity.csrf;canViewUsers=identity.sections.includes('users');adminEmail=String(identity.email||'').toLowerCase();if(identity.demo)document.querySelector('header .eyebrow').textContent='LOCAL PREVIEW · SAMPLE DATA';$('admin-email').textContent=identity.email;$('admin-role').textContent=identity.role;
  allowedSections=Object.keys(labels).filter(n=>identity.sections.includes(n));buildNav();readURL();$('login').hidden=true;$('workspace').hidden=false;applyChrome();popping=true;load();popping=false;}
 function openCohort(filter,label){select('users',filter,label);}
-function select(name,filter='',label=''){if(name!==section)lastInvite=null;cohort=filter;cohortLabel=label;checkFilter=null;detailId=null;memberId=null;section=name;page=1;query='';if(name!=='payments')payFilter={};if(name!=='sessions')sessFilter={};applyChrome();load();}
+function select(name,filter='',label=''){if(name!==section)lastInvite=null;cohort=filter;cohortLabel=label;checkFilter=null;detailId=null;memberId=null;receiptId=null;reportId=null;section=name;page=1;query='';if(name!=='payments')payFilter={};if(name!=='sessions')sessFilter={};applyChrome();load();}
 // admin-fixes item 10: one generic message above the button, the real wait when locked, one spinner while busy.
 $('login-form').addEventListener('submit',async e=>{e.preventDefault();const b=e.target.querySelector('.login-submit');if(b.disabled)return;b.disabled=true;b.setAttribute('aria-busy','true');$('login-error').textContent='';$('login-notice').hidden=true;
  try{await api('/api/login',{method:'POST',body:JSON.stringify({email:$('email').value,password:$('password').value,code:$('code').value})});$('password').value='';$('code').value='';await openWorkspace();}
  catch(error){$('login-error').textContent=error.message;$('code').value='';}finally{b.disabled=false;b.removeAttribute('aria-busy');}});
 $('password-toggle').addEventListener('click',()=>{const t=$('password-toggle'),show=t.getAttribute('aria-pressed')!=='true';$('password').type=show?'text':'password';t.setAttribute('aria-pressed',String(show));t.setAttribute('aria-label',show?'Hide password':'Show password');$('password').focus();});
 $('logout').addEventListener('click',async()=>{try{await api('/api/logout',{method:'POST',body:'{}'});serial++;showLogin();}catch(error){$('report-error').hidden=false;$('report-error').textContent=error.message;}});
-$('refresh').addEventListener('click',()=>{if(!busy)load();});function runSearch(){const v=$('user-search').value.trim().slice(0,128);if(v===query)return;query=v;detailId=null;memberId=null;page=1;$('page-title').textContent=cohortLabel||'Users';load();}
+let keepScroll=null;$('refresh').addEventListener('click',()=>{if(!busy){keepScroll=scrollY;load();}});function runSearch(){const v=$('user-search').value.trim().slice(0,128);if(v===query)return;query=v;detailId=null;memberId=null;page=1;$('page-title').textContent=cohortLabel||'Users';load();}
 $('search-form').addEventListener('submit',e=>{e.preventDefault();clearTimeout(searchTimer);runSearch();});
 let searchTimer=null;for(const kind of ['keydown','paste','drop'])$('user-search').addEventListener(kind,()=>{typedSearch=true;});
 $('user-search').addEventListener('input',()=>{const box=$('user-search');if(!typedSearch&&adminEmail&&box.value.trim().toLowerCase()===adminEmail){box.value='';return;}clearTimeout(searchTimer);const v=box.value.trim();if(v.length===1)return;searchTimer=setTimeout(runSearch,350);});
@@ -395,5 +436,6 @@ $('member-jump').addEventListener('keydown',e=>{if(e.key==='Escape'){$('member-j
 $('member-jump').addEventListener('blur',()=>setTimeout(()=>jumpList([]),150));
 $('header-search').addEventListener('submit',async e=>{e.preventDefault();clearTimeout(jumpTimer);if(!jumpRows.length)await jumpSearch();if(jumpRows.length)jumpTo(jumpRows[0].user_id);});
 document.addEventListener('keydown',e=>{if(e.key!=='/'||e.ctrlKey||e.metaKey||e.altKey)return;const t=e.target;if(t&&(t.tagName==='INPUT'||t.tagName==='TEXTAREA'||t.tagName==='SELECT'||t.isContentEditable))return;if($('workspace').hidden)return;e.preventDefault();$('member-jump').focus();});
-window.addEventListener('popstate',()=>{if($('workspace').hidden||!allowedSections.length)return;readURL();applyChrome();popping=true;load();popping=false;});$('clear-search').addEventListener('click',()=>select('users'));$('previous').addEventListener('click',()=>{if(page>1&&!busy){page--;load();}});$('next').addEventListener('click',()=>{if(!busy){page++;load();}});
+window.addEventListener('popstate',()=>{if($('workspace').hidden||!allowedSections.length)return;closeOpenConfirm();readURL();applyChrome();restoreScroll=H.scrollOf(history.state);popping=true;load();popping=false;});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&closeOpenConfirm()){e.preventDefault();return;}if(e.altKey&&e.key==='ArrowLeft'&&!/^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName||'')&&H.plan(history.state,currentParams(),labels)){e.preventDefault();goBack();}});$('clear-search').addEventListener('click',()=>select('users'));$('previous').addEventListener('click',()=>{if(page>1&&!busy){page--;load();}});$('next').addEventListener('click',()=>{if(!busy){page++;load();}});
 openWorkspace().catch(()=>showLogin());

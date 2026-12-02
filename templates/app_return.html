@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en"><head><link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}" type="image/svg+xml"><link rel="icon" href="{{ url_for('static', filename='favicon-32.png') }}" sizes="32x32" type="image/png"><link rel="apple-touch-icon" href="{{ url_for('static', filename='apple-touch-icon.png') }}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer">
+<title>DhaShu · Back to the app</title>
+<link rel="stylesheet" href="/static/pay.css">
+</head>
+<body class="pay-page app-return-page">
+<main class="pay-shell">
+  <p class="pay-brand"><svg class="app-return-glyph" viewBox="22 22 56 56" aria-hidden="true"><path d="M34 28h14a22 22 0 0 1 0 44H34z" fill="none" stroke="currentColor" stroke-width="8"/><circle cx="46" cy="50" r="5" fill="#E8735A"/></svg> DhaShu</p>
+  {# bgv-results 6c: Chrome Custom Tabs block a custom-scheme jump that no one tapped, so the page
+     tries once by itself AND shows a large button. Android gets an intent:// link (opens the
+     installed app, or comes back here with ?app=missing); iOS and others get dhashu://. Nothing
+     in the address or the request is read or stored, and no personal data is on this page. #}
+  <section class="pay-card app-return" id="return" data-link="{{ app_link }}" data-intent="{{ intent_link }}" data-missing="{{ 'true' if missing else 'false' }}">
+    {% if missing %}
+    <h1>You can close this page</h1>
+    <p class="pay-status" role="status">The DhaShu app is not on this device. Open DhaShu on the phone where you started; your Verification screen updates on its own.</p>
+    {% else %}
+    <h1>{{ title }}</h1>
+    <p class="pay-status" role="status">{{ status }}</p>
+    <a class="pay-button app-return-button" id="return-open" href="{{ intent_link }}" data-scheme="{{ app_link }}">Return to DhaShu</a>
+    <p class="pay-hint">Tap the button if the app did not open by itself. If DhaShu is not installed on this device, you can close this page.</p>
+    {% endif %}
+  </section>
+</main>
+<script src="/static/return-to-app.js" nonce="{{ csp_nonce() }}"></script>
+</body></html>

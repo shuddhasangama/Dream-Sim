@@ -162,6 +162,7 @@ def create(conn, entry_id: str, actor: str, *, now=None) -> dict:
         for row in old:
             auth_sessions.sql(conn, '''UPDATE "WaitlistInvite" SET status = 'revoked' WHERE id = ?''', (row['id'],))
             _audit(conn, row['id'], 'invite:revoked', actor)
+        replaced = len(old)
         code = new_code()
         invite_id = str(uuid.uuid4())
         expires = now + invite_days() * DAY
@@ -172,9 +173,12 @@ def create(conn, entry_id: str, actor: str, *, now=None) -> dict:
         if entry['status'] != 'invited':
             auth_sessions.sql(conn, '''UPDATE "WaitlistEntry" SET status = 'invited' WHERE id = ?''', (entry_id,))
         _audit(conn, invite_id, 'invite:create', actor)
-    problem = link_problem()
+        problem = link_problem()
+        if not problem and good_origin():
+            _audit(conn, invite_id, LINK_OK, actor)       # waitlist-polish: the link had a real address
     return {'invite_id': invite_id, 'entry_id': entry_id, 'code': pretty(code), 'link': None if problem else link(code),
-            'link_problem': problem, 'expires_at': expires, 'status': 'pending', 'can_send': sending_enabled()}
+            'link_problem': problem, 'expires_at': expires, 'status': 'pending', 'can_send': sending_enabled(),
+            'replaced': replaced}
 
 
 class SettingMissing(RuntimeError):
@@ -235,13 +239,78 @@ def mark_sent(conn, invite_id: str, actor: str) -> None:
         _audit(conn, invite_id, 'invite:sent_manual', actor)
 
 
+def cancel(conn, invite_id: str, actor: str) -> None:
+    """waitlist-polish: the owner cancels a live invite (the code stops working). The person goes back
+    to waiting when they have no other live invite. Nothing is deleted."""
+    with auth_sessions.transaction(conn):
+        row = db.fetch_one(conn, 'WaitlistInvite', id=invite_id)
+        if not row:
+            raise LookupError('Invite not found.')
+        if status_of(row) not in ('pending', 'sent'):
+            raise ValueError('Only an invite that is not used or expired can be cancelled.')
+        auth_sessions.sql(conn, '''UPDATE "WaitlistInvite" SET status = 'revoked' WHERE id = ? AND status IN ('pending','sent')''', (invite_id,))
+        _audit(conn, invite_id, 'invite:cancelled', actor)
+        live = auth_sessions.sql(conn, '''SELECT 1 FROM "WaitlistInvite" WHERE entry_id = ? AND status IN ('pending','sent') AND expires_at > ?''',
+                                 (row['entry_id'], int(time.time()))).fetchone()
+        if not live:
+            auth_sessions.sql(conn, '''UPDATE "WaitlistEntry" SET status = 'waiting' WHERE id = ? AND status = 'invited' AND user_id IS NULL''',
+                              (row['entry_id'],))
+
+
+# waitlist-polish item 8: invites made before AUTH_PUBLIC_ORIGIN was set got an https://localhost link.
+# The code is still valid but the link is wrong. Never the code or the link is stored: a new invite
+# made with a real public address gets an audit marker (LINK_OK); the first time the deployed admin
+# sees a real address, ORIGIN_OK records when. A live invite made before that, without the marker, is
+# flagged. Locally (not deployed) nothing is flagged.
+LINK_OK = 'invite:link_ok'
+ORIGIN_OK = 'settings:origin_ok'
+WRONG_ADDRESS = 'Link was created with a wrong address; create a new link.'
+
+
+def good_origin(env=None) -> bool:
+    env = os.environ if env is None else env
+    return deployed(env) and link_problem(env) is None
+
+
+def origin_ok_since(conn, *, record=False, env=None):
+    """Epoch seconds when the deployed admin first had a real public address (recorded on first sight)."""
+    row = auth_sessions.sql(conn, 'SELECT MIN(created_at) AS at FROM "WaitlistAudit" WHERE action = ?', (ORIGIN_OK,)).fetchone()
+    at = row['at'] if row else None
+    if at is None and record and good_origin(env):
+        with auth_sessions.transaction(conn):
+            _audit(conn, 'settings', ORIGIN_OK, 'system')
+        return int(time.time())
+    if at is None:
+        return None
+    from datetime import datetime
+    return int(datetime.fromisoformat(str(at).replace('Z', '+00:00')).timestamp())
+
+
+def _wrong_address(row, status, ok_ids, since, env=None) -> bool:
+    if status not in ('pending', 'sent') or not deployed(env) or row['id'] in ok_ids:
+        return False
+    return since is None or int(row['created_at']) < since
+
+
+def _link_ok_ids(conn) -> set:
+    return {r['target_id'] for r in auth_sessions.sql(conn, 'SELECT target_id FROM "WaitlistAudit" WHERE action = ?', (LINK_OK,)).fetchall()}
+
+
 def listing(conn, *, now=None) -> list[dict]:
+    """Invites, newest first. waitlist-polish: each says whether it belongs to the test entry and whether
+    its link was made with a wrong address. Statuses stay codes here; the page shows plain words."""
     rows = auth_sessions.sql(conn, '''SELECT i.*, e.protected_data, e.status AS entry_status FROM "WaitlistInvite" i
         JOIN "WaitlistEntry" e ON e.id = i.entry_id ORDER BY i.created_at DESC LIMIT 500''').fetchall()
     cities = {m['id']: launch_cities.display(m.get('city', m['id'])) for m in service.markets()}
-    return [{'invite_id': r['id'], 'entry_id': r['entry_id'], 'city': cities.get(r['market_id'], r['market_id']),
-             'contact': masked_contact(r), 'status': status_of(r, now), 'created_at': r['created_at'],
-             'expires_at': r['expires_at'], 'sent_at': r['sent_at'], 'used_at': r['used_at']} for r in rows]
+    ok_ids, since = _link_ok_ids(conn), origin_ok_since(conn)
+    out = []
+    for r in rows:
+        status = status_of(r, now)
+        out.append({'invite_id': r['id'], 'entry_id': r['entry_id'], 'city': cities.get(r['market_id'], r['market_id']),
+                    'contact': masked_contact(r), 'status': status, 'created_at': r['created_at'],
+                    'expires_at': r['expires_at'], 'sent_at': r['sent_at'], 'used_at': r['used_at'],
+                    'test_entry': is_test_entry(_private(r)), 'wrong_address': _wrong_address(r, status, ok_ids, since)})
+    return out
 
 
 def _private(entry) -> dict:
@@ -255,6 +324,17 @@ is_test_entry = service.is_test_entry   # one rule for the invites page and Admi
 
 
 STATUS_ORDER = {'invited': 0, 'invitation_expired': 1, 'waiting': 2}
+# waitlist-polish: how far a person got, most advanced first (the card shows this one).
+ADVANCE = {'joined': 0, 'invited': 1, 'invitation_expired': 2, 'waiting': 3}
+
+
+def person_key(data, row_id):
+    """Same name + email, case and spacing ignored (also zero-width / non-breaking spaces)."""
+    import unicodedata
+    clean = lambda v: unicodedata.normalize('NFKC', str(v or '')).replace('\u200b', '').replace('\ufeff', '')
+    email = ''.join(clean(data.get('email')).split()).casefold()
+    name = ' '.join(clean(data.get('name')).casefold().split())
+    return ('person', name, email) if email else ('row', row_id)
 
 
 def waiting_entries(conn) -> list[dict]:
@@ -262,15 +342,20 @@ def waiting_entries(conn) -> list[dict]:
     once with the number of registrations (no row is deleted; the invite goes to the oldest
     registration, or the one already invited). The deployment smoke-test entry is marked
     test_entry and listed last."""
-    rows = auth_sessions.sql(conn, '''SELECT id, market_id, status, protected_data, created_at FROM "WaitlistEntry"
-        WHERE user_id IS NULL AND status IN ('waiting','invited','invitation_expired') ORDER BY created_at, id LIMIT 500''').fetchall()
+    # waitlist-polish (owner, 2 Dec 12:14): one card per PERSON whatever each registration's status was
+    # ("Waiting" + "Invited" for the same person showed as two cards). People who joined are listed too
+    # ("Joined the app on ..."), without invite buttons. Withdrawn registrations stay out.
+    rows = auth_sessions.sql(conn, '''SELECT id, market_id, status, protected_data, created_at, user_id FROM "WaitlistEntry"
+        WHERE status IN ('waiting','invited','invitation_expired','accepted') ORDER BY created_at, id LIMIT 500''').fetchall()
     cities = {m['id']: launch_cities.display(m.get('city', m['id'])) for m in service.markets()}
+    invites = {}
+    for r in auth_sessions.sql(conn, 'SELECT * FROM "WaitlistInvite" ORDER BY created_at DESC').fetchall():
+        invites.setdefault(r['entry_id'], []).append(r)
+    ok_ids, since = _link_ok_ids(conn), origin_ok_since(conn)
     groups, order = {}, []
     for r in rows:
         data = _private(r)
-        email = str(data.get('email') or '').strip().lower()
-        name = ' '.join(str(data.get('name') or '').casefold().split())
-        key = ('person', name, email) if email else ('row', r['id'])
+        key = person_key(data, r['id'])
         if key not in groups:
             groups[key] = []
             order.append(key)
@@ -278,11 +363,34 @@ def waiting_entries(conn) -> list[dict]:
     out = []
     for key in order:
         members = groups[key]
-        lead = min(members, key=lambda m: (STATUS_ORDER.get(m[0]['status'], 3), m[0]['created_at'], m[0]['id']))[0]
+        ids = [m[0]['id'] for m in members]
+        mine = sorted((i for e in ids for i in invites.get(e, [])), key=lambda i: i['created_at'], reverse=True)
+        used = next((i for i in mine if i['status'] == 'used'), None)
+        joined = used or next((m[0] for m in members if m[0]['status'] == 'accepted' or m[0]['user_id']), None)
+        live = next((i for i in mine if status_of(i) in ('pending', 'sent')), None)
+        expired = next((i for i in mine if status_of(i) == 'expired'), None)
+        if joined:
+            status = 'joined'
+        elif live:
+            status = 'invited'
+        elif expired or any(m[0]['status'] == 'invitation_expired' for m in members):
+            status = 'invitation_expired'
+        else:
+            status = 'waiting'
+        open_rows = [m for m in members if not (m[0]['status'] == 'accepted' or m[0]['user_id'])] or members
+        lead = (next((m[0] for m in members if live and m[0]['id'] == live['entry_id']), None)
+                or min(open_rows, key=lambda m: (STATUS_ORDER.get(m[0]['status'], 3), m[0]['created_at'], m[0]['id']))[0])
         test = any(is_test_entry(d) for _, d in members)
-        out.append({'entry_id': lead['id'], 'city': cities.get(lead['market_id'], lead['market_id']), 'status': lead['status'],
-                    'contact': masked_contact(lead), 'created_at': lead['created_at'], 'registrations': len(members),
-                    'entry_ids': [m[0]['id'] for m in members], 'test_entry': test})
+        item = {'entry_id': lead['id'], 'city': cities.get(lead['market_id'], lead['market_id']), 'status': status,
+                'contact': masked_contact(lead), 'created_at': lead['created_at'], 'registrations': len(members),
+                'entry_ids': ids, 'test_entry': test, 'invite': None, 'joined_at': None}
+        if status == 'joined':
+            item['joined_at'] = used['used_at'] if used and used['used_at'] else None
+        if live:
+            state = status_of(live)
+            item['invite'] = {'invite_id': live['id'], 'status': state, 'created_at': live['created_at'], 'expires_at': live['expires_at'],
+                              'sent_at': live['sent_at'], 'wrong_address': _wrong_address(live, state, ok_ids, since)}
+        out.append(item)
     return [e for e in out if not e['test_entry']] + [e for e in out if e['test_entry']]
 
 

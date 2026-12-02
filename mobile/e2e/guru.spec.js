@@ -85,6 +85,26 @@ for (const width of [320, 375, 414]) {
       await expect(page.getByRole('heading', {name: 'Subscribe to Guru'})).toHaveCount(0);
       await fits(page);
     });
+    // guru-admin (owner, 2 Dec): free access given in admin, and Guru free for everyone (test and live).
+    test('free access (admin gift): Guru opens with "Free access until …" and no subscribe paywall', async ({page}) => {
+      await openGuru(page, {subscription: {required: false, state: 'free_access', locked: false, free_access: true, ends_at: Date.parse('2027-01-02T06:00:00Z') / 1000}});
+      await expect(page.locator('.guru-free-pill')).toHaveText('Free access until 2 Jan 2027');
+      await expect(page.locator('.guru-renew')).toHaveCount(0);
+      await expect(page.getByRole('heading', {name: 'Subscribe to Guru'})).toHaveCount(0);
+      await fits(page);
+    });
+    test('free for everyone: Guru opens with a small label and no price anywhere', async ({page}) => {
+      await openGuru(page, {subscription: {required: false, state: 'free_for_all', locked: false, free_for_all: true}});
+      await expect(page.locator('.guru-free-pill')).toHaveText('Free for everyone');
+      await expect(page.locator('#app')).not.toContainText('₹199');
+      await expect(page.getByRole('heading', {name: 'Subscribe to Guru'})).toHaveCount(0);
+      await fits(page);
+    });
+    test('a gift that has ended: the normal subscribe offer is back', async ({page}) => {
+      await openGuru(page, {subscription: {required: true, state: 'not_subscribed', locked: true, offer: {product: 'guru', amount: 19900, currency: 'INR', label: 'Guru'}}});
+      await expect(page.getByRole('heading', {name: 'Subscribe to Guru'})).toBeVisible();
+      await expect(page.locator('.guru-free-pill')).toHaveCount(0);
+    });
     test('not a tester (test mode): the subscribe offer still shows', async ({page}) => {
       await openGuru(page, {subscription: {required: true, state: 'not_subscribed', locked: true, offer: {product: 'guru', amount: 19900, currency: 'INR', label: 'Guru'}}});
       await expect(page.getByRole('heading', {name: 'Subscribe to Guru'})).toBeVisible();

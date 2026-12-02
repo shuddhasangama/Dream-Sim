@@ -1,3 +1,4 @@
+import {dayMonth, date as istDate} from '../dates.js';  // bgv-results: one date format everywhere (en-IN, IST)
 import { renderChat, renderMemories, renderTogether, bindNavigator, resendQueued, sendMessage } from './guruNavigator.js';
 import { renderSlides, bindSlides } from '../ui/welcome.js';
 import { confirmAction } from '../ui/confirmSheet.js';
@@ -207,11 +208,16 @@ export function render(ctx) {
       <p class="hint">Your private chat and notes are kept safely. You can still delete them in Settings.</p></section>
       ${payCard.render(offer, safe, {id: 'guru-pay', title: 'Guru'})}`;
   }
-  const graceNote = sub?.state === 'grace' ? `<p class="notice guru-grace" role="status">Your Guru renewal did not go through. Guru stays open until ${safe(new Date(sub.grace_until * 1000).toLocaleDateString('en-IN', {day: 'numeric', month: 'short'}))}. <button type="button" class="text-button" id="guru-renew-now">Renew now</button></p>` : '';
+  // guru-admin (owner, 2 Dec): free access given in admin, Guru free for everyone, or just back to paid.
+  const accessPill = sub?.free_for_all ? '<span class="guru-tester-pill guru-free-pill" role="note">Free for everyone</span>'
+    : sub?.free_access ? `<span class="guru-tester-pill guru-free-pill" role="note">${sub.ends_at ? `Free access until ${safe(istDate(sub.ends_at))}` : 'Free access'}</span>`
+    : sub?.tester ? '<span class="guru-tester-pill" role="note">Tester access (test mode)</span>' : '';
+  const endingNote = sub?.state === 'free_ending' ? `<p class="notice guru-grace" role="status">${safe(sub.notice || 'Guru is now a paid feature. You can finish this conversation.')}</p>` : '';
+  const graceNote = endingNote + (sub?.state === 'grace' ? `<p class="notice guru-grace" role="status">Your Guru renewal did not go through. Guru stays open until ${safe(dayMonth(sub.grace_until))}. <button type="button" class="text-button" id="guru-renew-now">Renew now</button></p>` : '');
   return `${graceNote}<section class="p-guru-header guru-head">
       <div class="guru-avatar guru-orb ${thinking ? 'is-thinking' : ''}" aria-hidden="true">G</div>
       <div class="guru-head-text"><div class="guru-name">Guru</div><div class="p-guru-role">Your relationship guide</div>
-        <span class="guru-stage-pill">${safe(STAGE_LABELS[stage] || 'Dating')}</span>${sub?.tester ? '<span class="guru-tester-pill" role="note">Tester access (test mode)</span>' : ''}</div>
+        <span class="guru-stage-pill">${safe(STAGE_LABELS[stage] || 'Dating')}</span>${accessPill}</div>
       <button type="button" class="text-button guru-help-link" data-quick="help">Need help?</button>
     </section>
     <section class="card guru-next" aria-labelledby="guru-next-title">

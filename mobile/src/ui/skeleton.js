@@ -13,6 +13,8 @@ const SHAPES = {
   guru: () => `<div class="sk-guru-head"><span class="sk sk-orb"></span><div class="sk-guru-lines">${bar('sk-short')}${bar('sk-pill')}</div></div><div class="sk sk-next-card"></div><div class="sk-chips">${bar('sk-chip')}${bar('sk-chip')}${bar('sk-chip')}</div><div class="sk-card sk-chat"><span class="sk sk-bubble"></span><span class="sk sk-bubble is-me"></span><span class="sk sk-bubble"></span><div class="sk sk-input"></div></div>`,
   verify: () => `${bar('sk-title')}${card(bar() + bar('sk-short'))}${card(bar() + bar('sk-short'))}${card(bar() + bar('sk-short'))}`,
   settings: () => `${bar('sk-title')}${card(bar() + bar())}${card(bar() + bar())}${card(bar())}`,
+  // chemistry-ui: header (title, line, progress ring), then activity cards (icon + name).
+  chemistry: () => `<div class="chem-sk-head"><div class="chem-sk-lines">${bar('sk-title')}${bar()}</div><span class="sk chem-sk-ring"></span></div>${'<div class="sk-card chem-sk-card"><span class="sk chem-sk-icon"></span><span class="sk sk-bar"></span></div>'.repeat(5)}`,
   default: () => `${bar('sk-title')}${card(bar() + bar() + bar('sk-short'))}${card(bar() + bar('sk-short'))}`,
 };
 

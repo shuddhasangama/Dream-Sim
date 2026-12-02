@@ -56,12 +56,73 @@ def market(conn, city):
         all(result[k] for k in ('verification', 'payments', 'restaurants', 'support')))}
 
 
-def configure_market(conn, code, values):
-    fields = {'discovery', 'verification', 'payments', 'restaurants', 'support', 'paused'}
+READINESS_FIELDS = ('discovery', 'verification', 'payments', 'restaurants', 'support', 'paused')
+NEEDED = ('discovery', 'verification', 'payments', 'restaurants', 'support')
+HISTORY_PREFIX = 'market_readiness:'
+
+
+def flags(row):
+    return {k: bool(row.get(k)) for k in READINESS_FIELDS}
+
+
+def status(row):
+    """City readiness (owner, 2 Dec): 'live' (weekly matches and dates run), 'paused' (emergency stop:
+    no new matches or dates, existing dates continue) or 'not_ready' with the switches still needed.
+    The same rule as market()['ready']: discovery + the four readiness switches on, not paused."""
+    f = flags(row)
+    if f['paused']:
+        return 'paused', []
+    needs = [k for k in NEEDED if not f[k]]
+    return ('not_ready', needs) if needs else ('live', [])
+
+
+def impactful(before, after):
+    """A change that starts or stops weekly matches and dates: turning a city Live, pausing it, or
+    un-pausing it. These need a confirm and a reason; any other switch saves at once (with undo)."""
+    was, now = status(before)[0], status(after)[0]
+    return bool(flags(before)['paused'] != flags(after)['paused'] or (now == 'live' and was != 'live'))
+
+
+def configure_market(conn, code, values, actor=None, reason=None):
+    fields = set(READINESS_FIELDS)
     if code not in {c['code'] for c in launch_cities.CITIES} or type(values) is not dict or set(values)!=fields or any(type(v) is not bool for v in values.values()):
         raise ApiError('validation_error', 'Choose a known city and all readiness switches.')
     with week_service.transition(conn, serialize='discovery-market:'+str(code)):   # admin only
-        db.insert_row(conn, 'DiscoveryMarket', dict(id=code, **{k:int(v) for k,v in values.items()}, updated_at=int(time.time())))
+        city = next(c for c in launch_cities.CITIES if c['code'] == code)
+        before = flags(market(conn, city['name']))
+        now = int(time.time())
+        db.insert_row(conn, 'DiscoveryMarket', dict(id=code, **{k:int(v) for k,v in values.items()}, updated_at=now))
+        if actor is not None and before != flags(values):
+            # City readiness history: who, when, city, before -> after, reason. Switch values and the
+            # owner's own reason only; no member data. (AppSettingHistory, added in 0019.)
+            import json
+            db.insert_row(conn, 'AppSettingHistory', dict(id='%020d%s' % (time.time_ns(), uuid.uuid4().hex[:8]), key=HISTORY_PREFIX + code,   # time-ordered id: ties in the same second keep their order
+                value=json.dumps(flags(values), sort_keys=True), previous=json.dumps(before, sort_keys=True),
+                reason=(reason or '').strip(), changed_by=str(actor), changed_at=now))
+    return before
+
+
+def readiness_history(conn, limit=20):
+    """The last `limit` readiness changes, newest first: city, what changed, reason, who id, when."""
+    import json
+    names = {c['code']: c['name'] for c in launch_cities.CITIES}
+    out = []
+    for r in db.fetch_all(conn, 'AppSettingHistory'):
+        if not str(r['key']).startswith(HISTORY_PREFIX):
+            continue
+        code = r['key'][len(HISTORY_PREFIX):]
+        try:
+            after, before = json.loads(r['value']), json.loads(r['previous'] or '{}')
+        except ValueError:
+            continue
+        changes = [{'switch': k, 'before': bool(before.get(k)), 'after': bool(after.get(k))} for k in READINESS_FIELDS if bool(before.get(k)) != bool(after.get(k))]
+        out.append({'code': code, 'city': names.get(code, code), 'changes': changes,
+                    'status_before': status(before)[0], 'status_after': status(after)[0],
+                    'reason': r['reason'] or None, 'changed_by': r['changed_by'], 'changed_at': int(r['changed_at']), '_id': str(r['id'])})
+    out.sort(key=lambda x: (x['changed_at'], x['_id']), reverse=True)
+    for x in out:
+        x.pop('_id')
+    return out[:limit]
 
 
 def member(conn, uid):

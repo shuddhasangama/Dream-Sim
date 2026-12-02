@@ -6,7 +6,7 @@ import {confirmAction} from './confirmSheet.js';
 export const EXPLAIN = {
   camera: {title: 'Allow camera?', body: 'DhaShu uses your camera only when you take a selfie or a verification photo. Nothing is saved to your gallery.', confirm: 'Continue', cancel: 'Not now'},
   microphone: {title: 'Speak your message?', body: 'Your phone’s speech service turns what you say into text in the message box. You can edit it before sending. DhaShu never receives the audio.', confirm: 'Continue', cancel: 'Not now'},
-  push: {title: 'Turn on notifications?', body: 'DhaShu tells you when you have a new match, when your match has paid their share, when your date is confirmed and when verification is done. The lock screen never shows names, places or private details. You can change each one in Settings.', confirm: 'Turn on', cancel: 'Not now'},
+  push: {title: 'Turn on notifications?', body: 'Allow notifications so we can tell you when your verification is done and when you have a match, and when your date is confirmed. The lock screen never shows names, places or private details. You can change each one in Settings.', confirm: 'Turn on', cancel: 'Not now'},
   notifications: {title: 'Allow reminders?', body: 'DhaShu can remind you the day before and one hour before a date, and before Guru renews. Reminders never show names or places on your lock screen.', confirm: 'Continue', cancel: 'Not now'},
   biometrics: {title: 'Use fingerprint or face?', body: 'App lock asks for your fingerprint, face or device PIN when you open DhaShu. Your biometrics never leave this phone.', confirm: 'Continue', cancel: 'Not now'},
 };

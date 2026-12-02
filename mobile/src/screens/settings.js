@@ -1,3 +1,4 @@
+import {dayMonth} from '../dates.js';  // bgv-results: one date format everywhere (en-IN, IST)
 import {sentence} from '../errors.js';
 import {avatarMarkup, uploadPrompt} from '../ui/avatar.js';
 // e2e-flow 8: Settings, grouped. Account (phone, change password, sign out, sign out of
@@ -55,7 +56,7 @@ export const NOTICE_TEXT = {new_device_sign_in: 'A new phone signed in to your a
 export function securityNotices(list, safe) {
   const items = (list || []).filter((n) => NOTICE_TEXT[n.kind]).slice(0, 5);
   if (!items.length) return '';
-  return `<div class="security-notices" role="status"><strong>Recent security notices</strong><ul class="settings-list">${items.map((n) => `<li>${safe(NOTICE_TEXT[n.kind])} · ${safe(new Date(n.at * 1000).toLocaleDateString(undefined, {day: 'numeric', month: 'short'}))}</li>`).join('')}</ul>
+  return `<div class="security-notices" role="status"><strong>Recent security notices</strong><ul class="settings-list">${items.map((n) => `<li>${safe(NOTICE_TEXT[n.kind])} · ${safe(dayMonth(n.at))}</li>`).join('')}</ul>
     <p class="hint">Not you? Sign out of all devices and change your password.</p></div>`;
 }
 

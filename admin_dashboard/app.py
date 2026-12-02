@@ -37,14 +37,22 @@ def missing_setting(exc):
     return 'A required setting is missing on dhashu-admin, so this action cannot run yet.'
 
 
-def marketing_waitlist(conn):
+def marketing_filters():
+    """Marketing polish: ?days=7|30|90|all (default all) and ?city= (at most 80 characters). (False, '') if invalid."""
+    raw=request.args.get('days','all'); city=request.args.get('city','').strip()
+    if raw not in ('7','30','90','all') or len(city)>80:
+        return False,''
+    return (None if raw=='all' else int(raw)),city
+
+
+def marketing_waitlist(conn, days=None, city=''):
     """admin-fixes: website (waitlist) registrations for Marketing, counts only. Read through the
     admin's own database connection (the read-only report role cannot open the encrypted waitlist)."""
     if not os.environ.get('WAITLIST_ENCRYPTION_KEY'):
         return {'unavailable': 'Set WAITLIST_ENCRYPTION_KEY on dhashu-admin to count website registrations.'}
     import waitlist_service
     try:
-        return waitlist_service.marketing_counts(conn)
+        return waitlist_service.marketing_counts(conn, days, city)
     except Exception:   # noqa: BLE001 - a key that cannot open the rows: say so, never the error text
         return {'unavailable': 'Website registrations cannot be read with the current WAITLIST_ENCRYPTION_KEY.'}
 
@@ -163,25 +171,65 @@ def create_app():
         for name in (cookie,csrf_cookie):response.delete_cookie(name,path='/',secure=not local,httponly=name==cookie,samesite='Strict')
         return response
 
+    # ---- markets-admin: City readiness (owner, 2 Dec 12:15) ----------------------------------------
+    # One compact table: a row per city with members (app accounts), the six switches and the status.
+    # Business rule unchanged (discovery.status / market()['ready']). Turning a city Live, pausing or
+    # un-pausing needs a reason (10-300 characters); every change is audited and kept in the history
+    # (who, when, city, before -> after, reason). Owner only; CSRF is checked in before_request.
+    def market_view(conn, city, members):
+        import discovery
+        item = dict(name=city['name'], **discovery.market(conn, city['name']))
+        state, needs = discovery.status(item)
+        return {**item, 'status': state, 'needs': needs, 'members': members.get(city['name'], 0)}
+
+    def market_members(conn):
+        city = reports.js(conn, 'city')
+        return {r['city']: int(r['members']) for r in reports.rows(conn, 'SELECT ' + city + ' AS city, COUNT(*) AS members FROM "Account" a JOIN "User" u ON u.id=a.user_id '
+                'WHERE a.auth_enabled=1 GROUP BY ' + city) if r['city']}
+
     @app.get('/api/reports/markets')
     def discovery_markets():
         if g.admin['role']!='owner':return jsonify(error='Owner access required.'),403
         with auth_sessions.transaction(get_db()):security.audit(get_db(),g.admin['admin_id'],'report_view','markets')
         import discovery,launch_cities
-        return jsonify(markets=[dict(name=c['name'],**discovery.market(get_db(),c['name'])) for c in launch_cities.CITIES],generated_at=int(time.time()))
+        members = market_members(get_db())
+        markets = [market_view(get_db(), c, members) for c in launch_cities.CITIES]
+        order = {'live': 0, 'not_ready': 1, 'paused': 2}
+        markets.sort(key=lambda m: (order[m['status']], -m['members'], m['name']))
+        history = discovery.readiness_history(get_db())
+        emails = {r['id']: r['email'] for r in reports.rows(get_db(), 'SELECT id, email FROM "AdminIdentity"')}
+        for h in history:
+            h['by'] = emails.get(h.pop('changed_by'), 'An administrator')
+        summary = {k: sum(1 for m in markets if m['status'] == k) for k in ('live', 'not_ready', 'paused')}
+        return jsonify(markets=markets, summary=summary, history=history,
+                       restaurant_simulation=os.environ.get('DHASHU_RESTAURANT_MODE', 'disabled') == 'simulation',
+                       rule='One row per city. Members are app accounts with sign-in on, counted once each, by the city they chose.',
+                       generated_at=int(time.time()))
 
     @app.post('/api/markets/readiness')
     def discovery_market_update():
         if g.admin['role']!='owner':return jsonify(error='Owner access required.'),403
         from api_contract import ApiError
-        import discovery
+        import discovery,launch_cities
         body=request.get_json(silent=True)
-        if type(body) is not dict or set(body)!={'code','values'}:return jsonify(error='Provide city and readiness.'),400
+        if type(body) is not dict or set(body) not in ({'code','values'},{'code','values','reason'}):return jsonify(error='Provide city and readiness.'),400
+        city = next((c for c in launch_cities.CITIES if c['code'] == body['code']), None)
+        values = body['values']
+        if city is None or type(values) is not dict or set(values) != set(discovery.READINESS_FIELDS) or any(type(v) is not bool for v in values.values()):
+            return jsonify(error='Choose a known city and all readiness switches.'), 400
+        reason = body.get('reason')
+        before = discovery.flags(discovery.market(get_db(), city['name']))
+        if discovery.impactful(before, values):
+            if not isinstance(reason, str) or not 10 <= len(reason.strip()) <= 300:
+                return jsonify(error='Give a reason of 10 to 300 characters for this change.', code='reason_required'), 400
+        elif reason is not None and (not isinstance(reason, str) or len(reason.strip()) > 300):
+            return jsonify(error='Keep the reason under 300 characters.'), 400
         try:
-            discovery.configure_market(get_db(),body['code'],body['values'])
-            with auth_sessions.transaction(get_db()):security.audit(get_db(),g.admin['admin_id'],'market_readiness',str(body['code']))
+            discovery.configure_market(get_db(), city['code'], values, actor=g.admin['admin_id'], reason=reason)
+            with auth_sessions.transaction(get_db()):security.audit(get_db(),g.admin['admin_id'],'market_readiness',str(city['code']))
         except ApiError as exc:return jsonify(error=exc.message),exc.status
-        return jsonify(ok=True)
+        return jsonify(ok=True, market=market_view(get_db(), city, market_members(get_db())), before=before)
+    # ---- end markets-admin ----------------------------------------------------------------------------
 
     @app.get('/api/reports/activities')
     def activity_report():
@@ -233,9 +281,13 @@ def create_app():
                 if g.admin['role']!='owner':
                     for row in value['rows']:row.pop('_session_id',None)      # the full id is for the owner's Revoke only
             elif section=='marketing':
-                value=reports.marketing(conn,page)   # perf-limit (Adithya): the city list is paged
-                if page==1:value['waitlist']=marketing_waitlist(get_db())   # admin-fixes: website registrations
-            else:value={'overview':reports.overview,'checks':reports.checks,'audit':reports.audit_log}[section](conn)
+                # Marketing polish: date range (7/30/90 days or all) and city, kept in the page address.
+                days,city=marketing_filters()
+                if days is False:return jsonify(error='Invalid filter.'),400
+                value=reports.marketing(conn,page,days,city)   # perf-limit (Adithya): the city list is paged
+                if page==1:value['waitlist']=marketing_waitlist(get_db(),days,city)   # admin-fixes: website registrations
+            elif section=='checks':value=reports.checks(conn,request.args.get('errors')=='all')   # bgv-results: errors of the last 7 days unless 'all'
+            else:value={'overview':reports.overview,'audit':reports.audit_log}[section](conn)
             # admin fix 13: counts only, through the admin's own connection (the limited reporting user
             # cannot read every table these cards count); an unreadable count shows as "—".
             if section=='overview' and g.admin['role']=='owner':value['launch']=reports.launch(get_db())
@@ -298,6 +350,13 @@ def create_app():
             value = reports.member_detail(conn, user_id)
         if value is None:
             return jsonify(error='Member not found.'), 404
+        # push 6d: "Push: on (Android) / off (reason)". PushDevice is read on the admin's own connection
+        # (the read-only report role has no access to it); platforms and a reason only, never a token.
+        try:
+            import push_service
+            value['account']['push'] = push_service.admin_line(get_db(), user_id)
+        except Exception:   # noqa: BLE001 - the member page still opens
+            value['account']['push'] = 'unknown (could not be read)'
         with auth_sessions.transaction(get_db()):
             security.audit(get_db(), g.admin['admin_id'], 'member_detail_view', 'users')
         return jsonify({**value, 'generated_at': int(time.time())})
@@ -381,6 +440,128 @@ def create_app():
                        model=os.environ.get('DHASHU_GURU_MODEL') or None, guru_testers=testers, billing_mode=catalog_.mode(),
                        generated_at=int(time.time()))
 
+    # ── guru-admin (owner, 2 Dec 12:11) ─────────────────────────────────────────────────────
+    # Admin › Guru: subscriptions status (from the last cached Provider status check: no paid call on
+    # load), counts-only usage, subscribers, members with Guru access, free-access gifts and the
+    # Paid / Free switch. Owner only for every read and write; every write audited (refusals too).
+    GURU_UID = r'[A-Za-z0-9_\-]{1,128}'
+
+    def guru_owner():
+        return None if g.admin['role'] == 'owner' else (jsonify(error='Owner access required.'), 403)
+
+    def guru_write(kind, run):
+        from api_contract import ApiError
+        try:
+            result = run()
+        except ApiError as exc:
+            with auth_sessions.transaction(get_db()):
+                security.audit(get_db(), g.admin['admin_id'], kind + '_refused', 'guru')
+            return api_error(exc)
+        with auth_sessions.transaction(get_db()):
+            security.audit(get_db(), g.admin['admin_id'], kind, 'guru')
+        return jsonify(result)
+
+    @app.get('/api/guru/admin')
+    def guru_admin_page():
+        if guru_owner(): return guru_owner()
+        import re
+        import guru_admin
+        query = request.args.get('q', '')
+        try:
+            page = max(1, min(200, int(request.args.get('page', '1'))))
+        except ValueError:
+            return jsonify(error='Invalid page.'), 400
+        if len(query) > 64 or (query and not re.fullmatch(r'[A-Za-z0-9_\- ]+', query)):
+            return jsonify(error='Search by member id (letters, digits, _ and -).'), 400
+        guru_admin.sweep_ended(get_db())                     # a gift that ended gets its one note
+        with auth_sessions.transaction(get_db()):
+            security.audit(get_db(), g.admin['admin_id'], 'report_view', 'guru_admin')
+        return jsonify(status=guru_admin.status_strip(get_db()), mode=guru_admin.access_mode(get_db()),
+                       mode_history=guru_admin.mode_history(get_db()), active_subscribers=guru_admin.active_subscribers(get_db()),
+                       usage=guru_admin.usage(get_db()), subscribers=guru_admin.subscribers(get_db()),
+                       members=guru_admin.members(get_db(), query.strip(), page), max_days=guru_admin.MAX_DAYS,
+                       default_days=guru_admin.DEFAULT_DAYS, price_label='₹199/month', generated_at=int(time.time()))
+
+    @app.get('/api/guru/members/<uid>/access')
+    def guru_member_access(uid):
+        if guru_owner(): return guru_owner()
+        import re
+        import guru_admin
+        if not re.fullmatch(GURU_UID, uid):
+            return jsonify(error='Invalid account reference.'), 400
+        gift = guru_admin.active_grant(get_db(), uid)
+        return jsonify(user_id=uid, free_access=bool(gift), ends_at=gift['ends_at'] if gift else None,
+                       since=gift['starts_at'] if gift else None, generated_at=int(time.time()))
+
+    @app.post('/api/guru/status/check')
+    def guru_status_check():
+        refused = provider_gate('check')                    # counts toward the provider check limit
+        if refused: return refused
+        import guru_admin, provider_status
+        result = provider_status.run('razorpay', get_db())
+        guru_admin.cache_razorpay(get_db(), result, g.admin['admin_id'])
+        with auth_sessions.transaction(get_db()):
+            security.audit(get_db(), g.admin['admin_id'], 'provider_check_razorpay_' + result['status'], 'guru')
+        return jsonify(status=guru_admin.status_strip(get_db()), checked_at=int(time.time()))
+
+    @app.post('/api/guru/mode')
+    def guru_mode():
+        if guru_owner(): return guru_owner()
+        import guru_admin
+        body = request.get_json(silent=True)
+        if type(body) is not dict or set(body) != {'mode', 'reason'} or body['mode'] not in guru_admin.MODES or not isinstance(body['reason'], str):
+            return jsonify(error='Choose Paid or Free for everyone and give a reason of 10 to 300 characters.'), 400
+        return guru_write('guru_mode_' + body['mode'], lambda: guru_admin.set_mode(get_db(), body['mode'], body['reason'], g.admin['admin_id']))
+
+    @app.post('/api/guru/grants')
+    def guru_grant():
+        if guru_owner(): return guru_owner()
+        import re
+        import guru_admin
+        body = request.get_json(silent=True)
+        if (type(body) is not dict or not {'user_id', 'reason'} <= set(body) or set(body) - {'user_id', 'reason', 'days', 'until_removed'}
+                or not isinstance(body['user_id'], str) or not re.fullmatch(GURU_UID, body['user_id']) or not isinstance(body['reason'], str)
+                or type(body.get('until_removed', False)) is not bool or ('days' in body and type(body['days']) is not int)):
+            return jsonify(error='Choose the member, the end date and give a reason of 10 to 300 characters.'), 400
+        return guru_write('guru_free_access_given', lambda: guru_admin.grant(
+            get_db(), body['user_id'], g.admin['admin_id'], body['reason'], body.get('days', guru_admin.DEFAULT_DAYS),
+            body.get('until_removed', False), is_owner=g.admin['role'] == 'owner'))
+
+    @app.post('/api/guru/grants/revoke')
+    def guru_revoke():
+        if guru_owner(): return guru_owner()
+        import re
+        import guru_admin
+        body = request.get_json(silent=True)
+        if type(body) is not dict or set(body) != {'user_id', 'reason'} or not isinstance(body['user_id'], str) or not re.fullmatch(GURU_UID, body['user_id']) or not isinstance(body['reason'], str):
+            return jsonify(error='Choose the member and give a reason of 10 to 300 characters.'), 400
+        return guru_write('guru_free_access_removed', lambda: guru_admin.revoke(get_db(), body['user_id'], g.admin['admin_id'], body['reason']))
+
+    @app.get('/api/guru/members/export')
+    def guru_members_export():
+        if guru_owner(): return guru_owner()
+        if not auth_sessions.throttle(get_db(), ['admin-export:' + auth_sessions.digest(g.admin['admin_id'])], 5, 600):
+            return jsonify(error='Five exports per 10 minutes. Try again shortly.', code='rate_limited'), 429
+        import guru_admin
+        from admin_dashboard import features
+        rows = []
+        for page in range(1, 41):                           # at most 2,000 rows
+            value = guru_admin.members(get_db(), '', page)
+            rows.extend(value['rows'])
+            if not value['has_more']: break
+        for r in rows:
+            r['access'] = r['access_label']
+            r['phone'] = r['phone'] or ''
+        headers = ['user_id', 'phone', 'access', 'status', 'ends_at', 'last_used_at', 'messages']
+        body = features.to_csv(headers, rows)
+        with auth_sessions.transaction(get_db()):
+            security.audit(get_db(), g.admin['admin_id'], f'export_guru_members rows={len(rows)}', 'exports')
+        response = app.response_class(body.encode('utf-8'), mimetype='text/csv')
+        response.headers['Content-Disposition'] = f'attachment; filename="{features.export_name("guru-members")}"'
+        response.headers['Cache-Control'] = 'no-store'
+        return response
+    # ── end guru-admin ──────────────────────────────────────────────────────────────────────
+
     # speed-verify add-on 5: Signzy provider pauses (code, timing, automatic re-check state).
     # Owner only, audited. No tokens or provider bodies: ids are credential hashes, not returned.
     @app.get('/api/reports/signzy')
@@ -416,6 +597,20 @@ def create_app():
         return jsonify({**result, 'generated_at': int(time.time())})
 
     # admin-fixes: the member's receipt for one payment. Owner only, audited, masked payment id.
+    @app.post('/api/payments/receipt/<purchase_id>/printed')
+    def payment_receipt_printed(purchase_id):
+        # Payments polish: the owner printed / saved a receipt as PDF (the browser does it). Audited, nothing else.
+        if owner_only(): return owner_only()
+        import admin_payments
+        from api_contract import ApiError
+        try:
+            admin_payments.receipt(get_db(), purchase_id)
+        except ApiError as exc:
+            return api_error(exc)
+        with auth_sessions.transaction(get_db()):
+            security.audit(get_db(), g.admin['admin_id'], 'payment_receipt_print', 'payments')
+        return jsonify(ok=True)
+
     @app.get('/api/payments/receipt/<purchase_id>')
     def payments_receipt(purchase_id):
         if owner_only(): return owner_only()
@@ -475,6 +670,87 @@ def create_app():
             security.audit(get_db(), g.admin['admin_id'], 'verification_reset_' + body['step'], 'resets')
         return jsonify(result)
 
+    # bgv-results (2 Dec): background checks for one member, with the owner's Re-check result and
+    # Satisfied / Not satisfied / Waive. Plain states and next steps only; never provider bodies or
+    # documents. Viewing follows the Verification & errors permission; every action is owner only,
+    # CSRF-checked (before_request), needs a 10-300 character reason and is audited (also refusals).
+    UID_RE = r'[A-Za-z0-9_\-]{1,128}'
+    BGV_ACTION_LIMIT = (30, 600)   # owner review actions per admin per 10 minutes
+
+    def bgv_member(uid):
+        import bgv_repair
+        value = bgv_repair.member_checks(get_db(), uid)
+        return {**value, 'can_act': g.admin['role'] == 'owner'}
+
+    @app.get('/api/verification/member/<uid>')
+    def verification_member(uid):
+        import re
+        from api_contract import ApiError
+        if 'checks' not in PERMISSIONS.get(g.admin['role'], set()):
+            return jsonify(error='This section is not available for your role.'), 403
+        if not re.fullmatch(UID_RE, uid):
+            return jsonify(error='Invalid account reference.'), 400
+        try:
+            value = bgv_member(uid)
+        except ApiError as exc:
+            return api_error(exc)
+        except KeyError as exc:
+            return jsonify(error=missing_setting(exc), code='setting_missing'), 503
+        with auth_sessions.transaction(get_db()):
+            security.audit(get_db(), g.admin['admin_id'], 'bgv_member_view', 'checks')
+        return jsonify({**value, 'generated_at': int(time.time())})
+
+    # bgv-results "Verification page": who needs the team, in plain words, with the owner's buttons
+    # (and a Reset only where verification_reset allows it). Members, not provider operations.
+    @app.get('/api/verification/board')
+    def verification_board():
+        import bgv_repair
+        if 'checks' not in PERMISSIONS.get(g.admin['role'], set()):
+            return jsonify(error='This section is not available for your role.'), 403
+        try:
+            value = bgv_repair.board(get_db(), can_act=g.admin['role'] == 'owner')
+        except KeyError as exc:
+            return jsonify(error=missing_setting(exc), code='setting_missing'), 503
+        with auth_sessions.transaction(get_db()):
+            security.audit(get_db(), g.admin['admin_id'], 'bgv_board_view', 'checks')
+        return jsonify({**value, 'generated_at': int(time.time())})
+
+    def bgv_action(kind, run, body, keys):
+        import re
+        from api_contract import ApiError
+        if owner_only():
+            return owner_only()
+        if type(body) is not dict or set(body) != keys or not all(isinstance(body[k], str) for k in keys) or not re.fullmatch(UID_RE, body['user_id']):
+            return jsonify(error='Choose the member and check, and give a reason of 10 to 300 characters.'), 400
+        if not auth_sessions.throttle(get_db(), ['admin-bgv-action:' + auth_sessions.digest(g.admin['admin_id'])], *BGV_ACTION_LIMIT):
+            return jsonify(error='Too many review actions in a short time. Wait a few minutes and try again.', code='rate_limited'), 429
+        try:
+            result = run()
+        except ApiError as exc:
+            with auth_sessions.transaction(get_db()):
+                security.audit(get_db(), g.admin['admin_id'], kind + '_refused', 'checks')
+            return api_error(exc)
+        except KeyError as exc:
+            return jsonify(error=missing_setting(exc), code='setting_missing'), 503
+        with auth_sessions.transaction(get_db()):
+            security.audit(get_db(), g.admin['admin_id'], kind, 'checks')
+        return jsonify(result)
+
+    @app.post('/api/verification/recheck')
+    def verification_recheck():
+        import bgv_repair
+        body = request.get_json(silent=True)
+        return bgv_action('bgv_result_recheck', lambda: bgv_repair.recheck_result(get_db(), body['user_id'], body['request_id'], body['reason']),
+                          body, {'user_id', 'request_id', 'reason'})
+
+    @app.post('/api/verification/review')
+    def verification_review():
+        import bgv_repair
+        body = request.get_json(silent=True)
+        return bgv_action('bgv_review_' + (body.get('decision', '') if isinstance(body, dict) and body.get('decision') in bgv_repair.DECISIONS else 'invalid'),
+                          lambda: bgv_repair.review_check(get_db(), body['user_id'], body['check'], body['decision'], body['reason'], g.admin['admin_id']),
+                          body, {'user_id', 'check', 'decision', 'reason'})
+
     @app.post('/api/guru/test-ai')
     def guru_test_ai():
         if g.admin['role'] != 'owner':
@@ -532,6 +808,9 @@ def create_app():
         refused = provider_gate('check')
         if refused: return refused
         result = provider_status.run(body['provider'], get_db(), os.getenv('DHASHU_OWNER_FIRST_NAME', ''))
+        if body['provider'] == 'razorpay':   # guru-admin: the Guru page shows this last result
+            import guru_admin
+            guru_admin.cache_razorpay(get_db(), result, g.admin['admin_id'])
         with auth_sessions.transaction(get_db()):
             security.audit(get_db(), g.admin['admin_id'], f"provider_check_{body['provider']}_{result['status']}", 'providers')
         return jsonify({**result, 'checked_at': int(time.time())})
@@ -636,6 +915,8 @@ def create_app():
         with auth_sessions.transaction(get_db()):
             security.audit(get_db(), g.admin['admin_id'], 'report_view', 'waitlist')
         # admin-fixes: missing settings and a wrong public origin are reported up front, in plain words.
+        # waitlist-polish: remember when the deployed admin first had a real public address (item 8).
+        waitlist_invites.origin_ok_since(get_db(), record=True)
         return jsonify(entries=waitlist_invites.waiting_entries(get_db()), invites=waitlist_invites.listing(get_db()),
                        can_send=waitlist_invites.sending_enabled(), invite_days=waitlist_invites.invite_days(),
                        missing_settings=waitlist_invites.missing_settings(), link_problem=waitlist_invites.link_problem(),
@@ -666,6 +947,8 @@ def create_app():
             return jsonify(error=exc.message), exc.status
         with auth_sessions.transaction(get_db()):
             security.audit(get_db(), g.admin['admin_id'], 'waitlist_invite_' + result['status'], 'waitlist')
+            if result.get('replaced'):      # waitlist-polish: "New link (cancels the old one)"
+                security.audit(get_db(), g.admin['admin_id'], 'waitlist_invite_replaced', 'waitlist')
         return jsonify(result)
 
     @app.post('/api/waitlist/invites/sent')
@@ -686,6 +969,27 @@ def create_app():
             return jsonify(error=str(exc)), 400
         with auth_sessions.transaction(get_db()):
             security.audit(get_db(), g.admin['admin_id'], 'waitlist_invite_marked_sent', 'waitlist')
+        return jsonify(ok=True)
+
+    # waitlist-polish: "Cancel invite" on a card or an invite row. Owner only, audited; the code stops working.
+    @app.post('/api/waitlist/invites/cancel')
+    def waitlist_invite_cancel():
+        if g.admin['role'] != 'owner':
+            return jsonify(error='Owner access required.'), 403
+        import waitlist_invites
+        body = request.get_json(silent=True)
+        if type(body) is not dict or set(body) != {'invite_id'} or not isinstance(body['invite_id'], str) or not 1 <= len(body['invite_id']) <= 64:
+            return jsonify(error='Choose an invite.'), 400
+        try:
+            waitlist_invites.cancel(get_db(), body['invite_id'], g.admin['admin_id'])
+        except KeyError as exc:
+            return jsonify(error=missing_setting(exc)), 503
+        except LookupError as exc:
+            return jsonify(error=str(exc)), 404
+        except ValueError as exc:
+            return jsonify(error=str(exc)), 400
+        with auth_sessions.transaction(get_db()):
+            security.audit(get_db(), g.admin['admin_id'], 'waitlist_invite_cancelled', 'waitlist')
         return jsonify(ok=True)
 
     # ── admin-fixes Part B ────────────────────────────────────────────────────────────────────
@@ -801,8 +1105,8 @@ def create_app():
     @app.get('/api/export/<kind>')
     def export_list(kind):
         if owner_only(): return owner_only()
-        if kind not in ('users', 'payments', 'waitlist'):
-            return jsonify(error='Choose Users, Payments or Waitlist.'), 400
+        if kind not in ('users', 'payments', 'waitlist', 'marketing'):
+            return jsonify(error='Choose Users, Payments, Waitlist or Marketing.'), 400
         if not auth_sessions.throttle(get_db(), ['admin-export:' + auth_sessions.digest(g.admin['admin_id'])], 5, 600):
             return jsonify(error='Five exports per 10 minutes. Try again shortly.', code='rate_limited'), 429
         from admin_dashboard import features
@@ -836,10 +1140,29 @@ def create_app():
                 rows = admin_payments.listing(get_db(), chosen)['payments']
             except ApiError as exc:
                 return api_error(exc)
-            headers = ['receipt_number', 'member', 'product', 'amount_rupees', 'currency', 'mode', 'status', 'payment_reference', 'created_at', 'paid_at', 'refund_reason']
+            headers = ['receipt_number', 'member', 'product', 'amount_rupees', 'currency', 'mode', 'status', 'payment_reference', 'started_at', 'paid_at', 'refund_reason']
             for r in rows:
                 r['amount_rupees'] = f"{int(r['amount'] or 0) / 100:.2f}"
             filters = [f'{k}:{v}' for k, v in chosen.items()]
+        elif kind == 'marketing':
+            # Marketing polish: the page's summary as CSV (counts only; no member, name or contact).
+            days, city = marketing_filters()
+            if days is False:
+                return jsonify(error='Invalid filter.'), 400
+            with reports.connection() as conn:
+                m = reports.marketing(conn, 1, days, city)
+                for p in range(2, 41):
+                    if not m['has_more']: break
+                    more = reports.marketing(conn, p, days, city); m['cities'] += more['cities']; m['has_more'] = more['has_more']
+            w = marketing_waitlist(get_db(), days, city)
+            rows = [{'section': 'Summary', 'label': k.replace('_', ' '), 'count': v} for k, v in m['summary'].items()]
+            rows += [{'section': 'App sign-ups by city', 'label': c['city'], 'count': c['registrations']} for c in m['cities']]
+            rows += [{'section': 'App sign-ups by day (IST)', 'label': d['day'], 'count': d['registrations']} for d in m['by_day']]
+            if 'unavailable' not in w:
+                rows += [{'section': 'Waitlist', 'label': k, 'count': w[k]} for k in ('registrations', 'people', 'duplicates', 'test_entries')]
+                rows += [{'section': 'Waitlist by city', 'label': c['city'], 'count': c['registrations']} for c in w['by_city']]
+            headers = ['section', 'label', 'count']
+            filters = [f'days:{days or "all"}'] + ([f'city:{city}'] if city else [])
         else:
             import waitlist_invites
             rows = [{'contact': e['contact'], 'city': e['city'], 'status': e['status'], 'registrations': e['registrations'],
@@ -860,6 +1183,85 @@ def create_app():
     @app.post('/api/members/unlock')
     def member_unlock_route():
         return member_lock_change('unlock')
+
+    # ── provider-levels + Access audit (owner, 2 Dec 12:17) ─────────────────────────────────────
+    # The audit in plain words: filters in the address, "Changes only" by default, repeated page views
+    # grouped, one row's detail (target masked, reason preview), CSV export. Reading the list is not
+    # itself recorded again (opening the page already is); the export is, like every export.
+    def audit_filters():
+        from datetime import datetime, timedelta, timezone
+        from admin_dashboard import audit_view
+        args = request.args
+        kind = args.get('type', 'changes')
+        person = args.get('person', '').strip()[:120]
+        member = args.get('member', '').strip()[:128]
+        if kind not in audit_view.TYPES or (member and not re.fullmatch(r'[A-Za-z0-9_\-]{1,128}', member)):
+            raise ValueError('Invalid filter.')
+        def day(name, end=False):
+            value = args.get(name, '')
+            if not value:
+                return None
+            moment = datetime.strptime(value, '%Y-%m-%d').replace(tzinfo=timezone(timedelta(hours=5, minutes=30)))   # IST days
+            return int(moment.timestamp()) + (86400 if end else 0)
+        return {'kind': kind, 'include_views': args.get('views') == '1', 'person': person, 'member': member,
+                'since': day('from'), 'until': day('to', True)}
+
+    @app.get('/api/audit')
+    def audit_list():
+        from admin_dashboard import audit_view
+        if 'audit' not in PERMISSIONS.get(g.admin['role'], set()):
+            return jsonify(error='This section is not available for your role.'), 403
+        try:
+            filters = audit_filters()
+            page = page_number(request.args.get('page', '1'))
+        except ValueError:
+            return jsonify(error='Invalid filter.'), 400
+        value = audit_view.rows(get_db(), page=page, **filters)
+        people = [r[0] for r in get_db().execute('SELECT email FROM "AdminIdentity" ORDER BY email').fetchall()]
+        return jsonify({**value, 'people': people, 'can_export': g.admin['role'] == 'owner', 'generated_at': int(time.time())})
+
+    @app.get('/api/audit/<audit_id>')
+    def audit_detail(audit_id):
+        from admin_dashboard import audit_view
+        if 'audit' not in PERMISSIONS.get(g.admin['role'], set()):
+            return jsonify(error='This section is not available for your role.'), 403
+        if not re.fullmatch(r'[a-f0-9]{32}', audit_id):
+            return jsonify(error='Not found.'), 404
+        value = audit_view.detail(get_db(), audit_id)
+        if value is None:
+            return jsonify(error='Not found.'), 404
+        return jsonify(value)
+
+    @app.get('/api/audit-export')
+    def audit_export():
+        from admin_dashboard import audit_view, features
+        if owner_only(): return owner_only()
+        try:
+            filters = audit_filters()
+        except ValueError:
+            return jsonify(error='Invalid filter.'), 400
+        if not auth_sessions.throttle(get_db(), ['admin-export:' + auth_sessions.digest(g.admin['admin_id'])], 5, 600):
+            return jsonify(error='Five exports per 10 minutes. Try again shortly.', code='rate_limited'), 429
+        data = audit_view.export_rows(get_db(), **filters)
+        rows = [dict(zip(audit_view.EXPORT_HEADERS, r)) for r in data]
+        body = features.to_csv(audit_view.EXPORT_HEADERS, rows)
+        chosen = [f"type:{filters['kind']}"] + (['views:yes'] if filters['include_views'] else []) + (['person:yes'] if filters['person'] else []) + \
+                 (['member:yes'] if filters['member'] else []) + (['dates:yes'] if filters['since'] or filters['until'] else [])
+        with auth_sessions.transaction(get_db()):
+            security.audit(get_db(), g.admin['admin_id'], f"export_audit rows={len(rows)} filters={','.join(chosen)}"[:240], 'exports')
+        response = app.response_class(body.encode('utf-8'), mimetype='text/csv')
+        response.headers['Content-Disposition'] = f'attachment; filename="{features.export_name("audit")}"'
+        response.headers['Cache-Control'] = 'no-store'
+        return response
+
+    @app.get('/api/providers/levels')
+    def provider_levels():
+        """provider-levels: the four levels and the last Check now result per provider (from the
+        audit; no provider is called). Shared by Provider status, the Guru strip and Overview."""
+        import provider_status
+        if owner_only(): return owner_only()
+        return jsonify(levels=provider_status.LEVELS, last=provider_status.last_known(get_db()), names=provider_status.NAMES,
+                       generated_at=int(time.time()))
 
     @app.errorhandler(Exception)
     def error(_exception):

@@ -1,7 +1,12 @@
 // Push notifications (Firebase Cloud Messaging), Android first; iPhone code paths ready (APNs
 // key still to be uploaded to Firebase by the client, docs/PUSH.md).
-// - Ask once, after sign-up (never on first open), with our shared explainer; a "Not now" is
-//   remembered so it is not asked again on every launch (Settings can turn it on later).
+// - Ask once, after sign-in (also while sign-up / verification is still open: push 6d, 2 Dec — before,
+//   only a finished member's Home ever asked, so a member in verification never registered), with our
+//   shared explainer; a "Not now" or "Block" is remembered and never asked again (Settings only).
+// - Every app start with permission granted registers again, so the server always has the current
+//   token (sent once per start, and again whenever Firebase rotates it).
+// - A refusal (not now / blocked / registration error) is reported to the server WITHOUT any token,
+//   so the admin member page can say "Push: off (reason)".
 // - Register: the FCM token goes to POST /api/v1/push/devices (bearer, the member's own); a new
 //   token (Firebase rotates them) is sent again. Removed at sign-out and account deletion.
 // - Tap: the notification's data.link (a dhashu:// deep link) opens the right screen.
@@ -11,7 +16,7 @@ import {EXPLAIN, DENIED} from './ui/permissions.js';
 
 const ASKED = 'dhashu.push.asked';
 const TOKEN = 'dhashu.push.token';
-let current = {token: null, listeners: [], state: 'unknown'};
+let current = {token: null, sent: null, listeners: [], state: 'unknown'};
 
 export function pushConfigured(env = {}) {
   return String(env.VITE_PUSH_ENABLED ?? '1') !== '0';      // on by default now that Firebase is set up
@@ -30,7 +35,20 @@ export async function permission(plugin) {
 
 // Called once sign-up is finished (and at each later launch for a signed-in member).
 // ask: the shared confirm sheet. Returns {enabled, reason}; never throws.
-export async function setup({env = {}, load = null, session, ask, toast = () => {}, openLink = () => {}, storage, interactive = true} = {}) {
+// reported: a Set kept by the caller for the app run, so one refusal is reported once.
+export async function setup(options = {}) {
+  const seen = options.reported || new Set();
+  const report = (reason) => {
+    if (seen.has(reason)) return;
+    seen.add(reason);
+    options.session?.post?.('/api/v1/push/devices/declined', {reason})?.catch?.(() => {});
+  };
+  const result = await run({...options, report});
+  if (['not_now', 'denied', 'error'].includes(result.reason)) report(result.reason);
+  return result;
+}
+
+async function run({env = {}, load = null, session, ask, toast = () => {}, openLink = () => {}, storage, interactive = true, report = () => {}} = {}) {
   if (!pushConfigured(env)) return {enabled: false, reason: 'not_configured'};
   if (!load) return {enabled: false, reason: 'plugin_missing'};
   let PushNotifications;
@@ -39,17 +57,21 @@ export async function setup({env = {}, load = null, session, ask, toast = () => 
   let state = await permission(PushNotifications);
   current.state = state;
   if (state === 'prompt') {
-    if (!interactive || box.getItem(ASKED)) return {enabled: false, reason: 'not_asked'};
+    if (!interactive) return {enabled: false, reason: 'not_asked'};
+    if (box.getItem(ASKED)) return {enabled: false, reason: box.getItem(ASKED) === 'denied' ? 'denied' : 'not_asked'};
     box.setItem(ASKED, '1');                                   // asked once: a "Not now" is respected
     if (!(await ask?.(EXPLAIN.push))) return {enabled: false, reason: 'not_now'};
     try { state = (await PushNotifications.requestPermissions()).receive === 'granted' ? 'granted' : 'denied'; } catch { state = 'denied'; }
+    if (state === 'denied') box.setItem(ASKED, 'denied');      // blocked: never nag again (Settings only)
     current.state = state;
   }
   if (state !== 'granted') return {enabled: false, reason: state === 'denied' ? 'denied' : state};
   await removeListeners();
   try {
     current.listeners.push(await PushNotifications.addListener('registration', ({value}) => { sendToken(session, value, box).catch(() => {}); }));
-    current.listeners.push(await PushNotifications.addListener('registrationError', () => {}));
+    // Listeners are attached BEFORE register(), so the first token is never missed.
+    let failed = false;
+    current.listeners.push(await PushNotifications.addListener('registrationError', () => { failed = true; report('error'); }));
     current.listeners.push(await PushNotifications.addListener('pushNotificationReceived', (n) => toast(n?.body || n?.title || 'You have an update on DhaShu.')));
     current.listeners.push(await PushNotifications.addListener('pushNotificationActionPerformed', (action) => {
       const link = linkFrom(action?.notification);
@@ -57,7 +79,7 @@ export async function setup({env = {}, load = null, session, ask, toast = () => 
     }));
     await PushNotifications.createChannel?.({id: 'dhashu_updates', name: 'DhaShu updates', importance: 4, visibility: 0}).catch?.(() => {});
     await PushNotifications.register();
-    return {enabled: true, reason: 'ok'};
+    return failed ? {enabled: false, reason: 'error'} : {enabled: true, reason: 'ok'};
   } catch {
     return {enabled: false, reason: 'error'};
   }
@@ -69,14 +91,19 @@ export function linkFrom(notification) {
   return typeof link === 'string' && /^dhashu:\/\/[a-z]/.test(link) ? link : null;
 }
 
-// Sends the token only when it is new or changed (Firebase rotates tokens).
+// Sends the token once per app start and again whenever it changes (Firebase rotates tokens).
+// push 6d: "already sent" is remembered in memory only, so every app start refreshes the server's
+// copy; the stored token is kept just for sign-out. A server that answers registered:false (push not
+// set up there yet) is not counted as sent, so the next start tries again.
 export async function sendToken(session, token, storage, platform = currentPlatform()) {
   if (!session || typeof token !== 'string' || token.length < 20) return false;
   const box = store(storage);
   current.token = token;
-  if (box.getItem(TOKEN) === token) return false;
-  await session.post('/api/v1/push/devices', {token, platform});
+  if (current.sent === token) return false;
+  const answer = await session.post('/api/v1/push/devices', {token, platform});
   box.setItem(TOKEN, token);
+  if (answer && answer.registered === false) return false;
+  current.sent = token;
   return true;
 }
 
@@ -86,7 +113,7 @@ export async function forget(session, storage) {
   const box = store(storage);
   const token = current.token || box.getItem(TOKEN);
   box.removeItem(TOKEN);
-  current.token = null;
+  current.token = null; current.sent = null;
   await removeListeners();
   if (!session || !token) return false;
   try { await session.post('/api/v1/push/devices/remove', {token}); return true; } catch { return false; }
@@ -109,4 +136,4 @@ export function settingsState({serverEnabled, osState}) {
   return {text: 'Push notifications are off for this phone.', action: 'enable'};
 }
 
-export const _test = {reset() { current = {token: null, listeners: [], state: 'unknown'}; }, ASKED, TOKEN, DENIED};
+export const _test = {reset() { current = {token: null, sent: null, listeners: [], state: 'unknown'}; }, ASKED, TOKEN, DENIED};

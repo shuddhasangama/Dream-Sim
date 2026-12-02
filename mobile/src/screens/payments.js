@@ -1,6 +1,7 @@
 // payments-verify A4: Settings › Payments. History (product, amount, date, status, Test
 // label), one receipt at a time with Share (no GST invoice), and the Guru subscription:
 // active / renews on / grace until / cancelled, with Cancel (confirm sheet) and Renew.
+import {date as istDate, dateTime, time as istTime} from '../dates.js';  // bgv-results: one date format everywhere (en-IN, IST)
 import {money, receiptText} from '../payments.js';
 import {policyLinks} from '../ui/payCard.js';
 import {confirmAction} from '../ui/confirmSheet.js';
@@ -11,10 +12,22 @@ export async function load(session, params = {}) {
   return {...history, receipt};
 }
 
-const day = (epoch) => epoch ? new Date(epoch * 1000).toLocaleDateString('en-IN', {day: 'numeric', month: 'short', year: 'numeric'}) : '—';
+const day = (epoch) => epoch ? (istDate(epoch) || '—') : '—';
+// payments polish (owner, 2 Dec): checkout start and Razorpay's confirmation are two different times;
+// never both called "Paid". "Started 2 Dec 2026, 12:58 am · Paid 1:02 am" (date once when it is the same day).
+export const when = (p) => {
+  if (p?.started_at && p?.paid_at) return `Started ${dateTime(p.started_at)} · Paid ${istDate(p.started_at) === istDate(p.paid_at) ? istTime(p.paid_at) : dateTime(p.paid_at)}`;
+  if (p?.paid_at) return `Paid ${dateTime(p.paid_at)}`;
+  if (p?.started_at) return `Started ${dateTime(p.started_at)}`;
+  return day(p?.date);
+};
 
 export function guruLine(g) {
+  // guru-admin (owner, 2 Dec): an owner gift or Guru free for everyone. No Renew / Cancel: nothing is paid.
+  if (g?.free_for_all) return {tone: 'done', text: 'Free for everyone right now'};
+  if (g?.free_access) return {tone: 'done', text: g.ends_at ? `Free access until ${day(g.ends_at)}` : 'Free access'};
   if (g?.tester) return {tone: 'done', text: 'Tester access (test mode)'};   // guru-testers: no subscription, no receipt
+  if (g?.state === 'free_ending') return {tone: 'wait', text: 'Guru is now ₹199/month · subscribe to keep chatting', renew: true};
   if (!g || !g.required) return null;
   switch (g.state) {
     case 'active': return {tone: 'done', text: `Active · renews on ${day(g.next_renewal)}`, cancel: true};
@@ -40,7 +53,7 @@ export function render({data, safe, busy = false}) {
       <button type="button" class="secondary" id="receipt-share">Share receipt</button></section>` : '';
   const items = (data.payments || []).map((p) => `<li class="pay-history-item">
       <button type="button" class="settings-row" data-receipt="${safe(p.id)}" ${p.receipt ? '' : 'disabled'}>
-        <span><strong>${safe(p.label)}</strong><small>${safe(day(p.date))} · ${safe(p.status_label)}${p.test_payment ? ' · Test' : ''}</small></span>
+        <span><strong>${safe(p.label)}</strong><small>${safe(when(p))} · ${safe(p.status_label)}${p.test_payment ? ' · Test' : ''}</small></span>
         <span class="pay-history-amount">${safe(money(p.amount, p.currency))}</span></button></li>`).join('');
   return `<section class="intro"><span class="eyebrow">SETTINGS</span><h1 id="payments-title" tabindex="-1">Payments</h1></section>
     ${receipt}

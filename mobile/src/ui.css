@@ -502,3 +502,122 @@ input[aria-invalid="true"],select[aria-invalid="true"],textarea[aria-invalid="tr
 /* Dec (one icon set): the shared icons inside the Guru buttons and the plan check */
 .guru-icon-btn .icon{width:20px;height:20px}
 .plan-check .icon{color:var(--brand-terracotta);--icon-cut:var(--brand-warm-white)}
+
+/* chemistry-ui (owner, 2 Dec) ---------------------------------------------------------------------
+   1. App-wide: the browser's disclosure triangle is gone from every <summary>. In its place our own
+      chevron (the icons.js 'expand' drawing, as a mask so it takes the text colour), turned 180° when
+      open. Summaries that draw their own +/- (Week, Home folds) or carry .summary-chevron keep theirs;
+      add class "has-chevron" to a <details> that puts summaryChevron() in its summary itself. */
+summary{list-style:none}
+summary::-webkit-details-marker{display:none}
+summary::marker{content:''}
+:root{--chevron-mask:url("data:image/svg+xml,%3Csvg xmlns='http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9.5l6 6 6-6'/%3E%3C/svg%3E")}
+details:not(.more-filters):not(.tw-explain):not(.dash-fold):not(.tw-video):not(.activity-row):not(.has-chevron)>summary{position:relative;padding-right:34px;cursor:pointer}
+details:not(.more-filters):not(.tw-explain):not(.dash-fold):not(.tw-video):not(.activity-row):not(.has-chevron)>summary::after{content:'';position:absolute;right:6px;top:50%;width:18px;height:18px;margin-top:-9px;background:currentColor;opacity:.8;-webkit-mask:var(--chevron-mask) center/contain no-repeat;mask:var(--chevron-mask) center/contain no-repeat;transition:transform .2s ease}
+details[open]:not(.more-filters):not(.tw-explain):not(.dash-fold):not(.tw-video):not(.activity-row):not(.has-chevron)>summary::after{transform:rotate(180deg)}
+.summary-chevron{display:inline-grid;place-items:center;flex:none;width:30px;height:30px;border-radius:50%;color:var(--brand-terracotta,#9E4F35);transition:transform .2s ease}
+.summary-chevron .icon{width:18px;height:18px;stroke-width:2.2}
+details[open]>summary .summary-chevron{transform:rotate(180deg)}
+/* The old text glyphs (brand-review: activity rows ⌄/⌃) give way to the chevron. */
+details.activity-row>summary::after,details.activity-row[open]>summary::after{content:none}
+/* 2. The shared collapsible section (header + 44 px round chevron button + animated body). */
+.collapsible-head{display:flex;align-items:center;gap:10px;padding:6px 0}
+.collapsible-title{flex:1 1 auto;margin:0;font-family:'Newsreader',serif;font-weight:500;font-size:1.25rem;line-height:1.2;color:var(--brand-charcoal,#25211F)}
+.collapsible-chip{flex:none;display:inline-flex;align-items:center;min-height:26px;padding:2px 10px;border-radius:999px;background:var(--brand-clay,#F3DFD5);color:var(--brand-charcoal,#25211F);font-size:.8rem;font-weight:700;font-variant-numeric:tabular-nums}
+button.chevron-btn{flex:none;display:inline-grid;place-items:center;width:44px;min-width:44px;height:44px;min-height:44px;padding:0;margin:0;border-radius:50%;background:var(--brand-warm-white,#FCFBF9);border:1px solid #E3D9D2;color:var(--brand-terracotta,#9E4F35);box-shadow:none}
+button.chevron-btn .icon{width:20px;height:20px;stroke-width:2.2;transition:transform .2s ease}
+button.chevron-btn[aria-expanded="true"] .icon{transform:rotate(180deg)}
+button.chevron-btn:focus-visible{outline:3px solid var(--brand-coral,#ed7658);outline-offset:2px}
+.collapsible-body{display:grid;grid-template-rows:1fr;opacity:1;transition:grid-template-rows .2s ease,opacity .2s ease,visibility 0s linear 0s}
+.collapsible[data-open="false"]>.collapsible-body{grid-template-rows:0fr;opacity:0;visibility:hidden;transition:grid-template-rows .2s ease,opacity .2s ease,visibility 0s linear .2s}
+.collapsible-inner{min-height:0;overflow:hidden;padding:2px}
+/* 3. Chemistry. */
+.chem-head{display:flex;align-items:center;justify-content:space-between;gap:14px;margin:8px 0 12px;padding:4px 2px;background:transparent;color:var(--brand-charcoal,#25211F)}
+.chem-head-copy{min-width:0}
+.chem-title{margin:0 0 6px;font-family:'Newsreader',serif;font-weight:500;font-size:2rem;line-height:1.1;letter-spacing:-.01em;color:var(--brand-charcoal,#25211F)}
+.chem-head .lede{margin:0;font-size:.95rem;line-height:1.45;color:#5A514C}
+.chem-progress{flex:none;display:grid;justify-items:center;gap:4px;text-align:center}
+.chem-ring{position:relative;width:56px;height:56px}
+.chem-ring-svg{width:56px;height:56px;transform:rotate(-90deg)}
+.chem-ring-svg circle{fill:none;stroke-width:5}
+.chem-ring-track{stroke:var(--brand-clay,#F3DFD5)}
+.chem-ring-fill{stroke:var(--brand-terracotta,#9E4F35);stroke-linecap:round;transition:stroke-dasharray .3s ease}
+.chem-ring-num{position:absolute;inset:0;display:grid;place-items:center;font-weight:700;font-size:1.05rem;font-variant-numeric:tabular-nums;color:var(--brand-charcoal,#25211F)}
+.chem-ring.is-done .chem-ring-num{color:var(--brand-terracotta,#9E4F35)}
+.chem-ring-text{max-width:96px;font-size:.75rem;font-weight:700;line-height:1.2;color:#5A514C}
+.chem-card{padding-bottom:0}
+.chem-groups{display:grid;gap:8px;margin:6px 0 10px}
+.chem-group{border-top:1px solid #EFE6E0;padding-top:6px}
+.chem-groups .activity-table{display:grid;grid-template-columns:1fr;gap:10px;margin:4px 0 8px}
+.chem-groups .activity-table details.activity-row,.chem-groups .activity-table details.activity-row[open]{grid-column:auto;grid-row:auto;margin:0;padding:0;border:1px solid #E3D9D2;border-radius:16px;background:var(--brand-warm-white,#FCFBF9);box-shadow:0 1px 2px rgba(37,33,31,.05)}
+.chem-groups .activity-table details.activity-row.is-chosen{background:var(--brand-clay,#F3DFD5);border:2px solid var(--brand-terracotta,#9E4F35)}
+.chem-groups .activity-table details.activity-row[open]{padding-bottom:12px}
+.chem-groups .activity-row>summary{display:flex;flex-direction:row;align-items:center!important;justify-content:flex-start;flex-wrap:wrap;gap:4px 10px!important;min-height:60px;padding:10px 12px;transition:transform .1s ease}
+.chem-groups .activity-row>summary:active{transform:scale(.98)}
+.chem-groups .activity-icon{order:1;flex:none;display:grid;place-items:center;width:40px;height:40px;border-radius:12px;background:var(--brand-clay,#F3DFD5);color:var(--brand-terracotta,#9E4F35)}
+.chem-groups .activity-row.is-chosen .activity-icon{background:var(--brand-terracotta,#9E4F35);color:var(--brand-warm-white,#FCFBF9);--icon-cut:var(--brand-terracotta,#9E4F35)}
+.chem-groups .activity-mark{order:2}
+.chem-groups .activity-name{order:3;flex:1 1 0;min-width:0;font-size:1rem;font-weight:600;color:var(--brand-charcoal,#25211F);overflow-wrap:break-word}
+.chem-groups .summary-chevron{order:4}
+.chem-groups .activity-row>summary small{order:5;flex:1 0 100%;padding-left:50px;font-size:.85rem;color:#5A514C}
+.chem-groups .activity-row:not([open]):not(.is-chosen)>summary small[data-activity-answer]{display:none}
+.chem-groups .activity-row[open]>*:not(summary){margin-left:14px;margin-right:14px}
+.chem-groups .activity-buckets{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:4px;margin-bottom:10px}
+.chem-groups .bucket-pick{position:relative;display:block;margin:0;min-width:0}
+.chem-groups .bucket-pick input{position:absolute;opacity:0;width:1px;height:1px}
+.chem-groups .bucket-glyph{display:flex;align-items:center;justify-content:center;gap:6px;width:auto;min-height:48px;height:auto;padding:8px 10px;border-radius:12px;border:1.5px solid #CDBDB3;background:var(--brand-warm-white,#FCFBF9);color:var(--brand-charcoal,#25211F);font-size:.9rem;font-weight:500;line-height:1.25;text-align:center;white-space:normal;transition:background .15s ease,border-color .15s ease,transform .1s ease}
+.chem-groups .bucket-pick:active .bucket-glyph{transform:scale(.98)}
+.chem-groups .bucket-glyph .answer-check{display:none}
+.chem-groups .bucket-pick input:checked+.bucket-glyph{font-weight:700}
+.chem-groups .bucket-pick input:checked+.bucket-glyph .answer-check{display:inline-flex}
+.chem-groups .bucket-pick input:checked+.bucket-glyph .answer-check .icon{width:16px;height:16px;stroke-width:2.6}
+.chem-groups .bucket-pick input:checked+.b-good{background:var(--brand-terracotta,#9E4F35);border-color:var(--brand-terracotta,#9E4F35);color:#fff}
+.chem-groups .bucket-pick input:checked+.b-improve{background:var(--brand-clay,#F3DFD5);border:2px solid var(--brand-terracotta,#9E4F35);color:var(--brand-charcoal,#25211F)}
+.chem-groups .bucket-pick input:checked+.b-maybe{background:#F8ECE6;border:2px solid #B9735A;color:var(--brand-charcoal,#25211F)}
+.chem-groups .bucket-pick input:checked+.b-no{background:var(--brand-warm-white,#FCFBF9);border:2px solid var(--brand-charcoal,#25211F);color:var(--brand-charcoal,#25211F)}
+.chem-groups .bucket-pick input:focus-visible+.bucket-glyph{outline:3px solid var(--brand-coral,#ed7658);outline-offset:2px}
+.chem-groups .chemistry-partner-any{min-height:44px;width:auto;box-sizing:border-box}
+.chem-groups .chem-add-card{border:1.5px dashed #C9A898;border-radius:16px;padding:14px;margin:12px 0 4px;background:var(--brand-warm-white,#FCFBF9)}
+.chem-add-card label{display:flex;align-items:center;gap:8px;font-weight:600;margin-bottom:8px}
+.chem-add-icon{flex:none;display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:var(--brand-clay,#F3DFD5);color:var(--brand-terracotta,#9E4F35)}
+.chem-add-card #add-activity{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px}
+.chem-add-card #add-activity .icon{width:18px;height:18px}
+.chem-savebar{position:sticky;bottom:calc(92px + env(safe-area-inset-bottom));z-index:6;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:14px -18px 0;padding:12px 18px;background:rgba(252,251,249,.97);border-top:1px solid #EFE6E0;border-radius:0 0 14px 14px}
+.chem-savebar.is-onboarding{bottom:calc(8px + env(safe-area-inset-bottom))}
+.chem-savebar-count{flex:none;font-weight:700;font-size:.9rem;font-variant-numeric:tabular-nums;color:var(--brand-charcoal,#25211F)}
+.chem-savebar #save-chemistry{flex:1 1 150px;margin:0;min-height:48px}
+.chem-saved{flex:1 0 100%;display:flex;align-items:center;gap:6px;margin:0;color:#1F5C33;font-weight:700}
+.chem-saved-check{display:inline-grid;color:#1F5C33;--icon-cut:var(--brand-warm-white,#FCFBF9)}
+.chem-saved-check .cut{stroke-dasharray:20;stroke-dashoffset:0}
+/* Skeleton: the same blocks as the screen (header with ring, activity cards). */
+.chem-sk-head{display:flex;align-items:center;justify-content:space-between;gap:14px;margin:8px 0 16px}
+.chem-sk-lines{flex:1;display:grid;gap:8px}
+.chem-sk-ring{flex:none;width:56px;height:56px;border-radius:50%}
+.chem-sk-card{display:flex;align-items:center;gap:10px;min-height:60px;margin:0 0 10px;padding:10px 12px;border-radius:16px}
+.chem-sk-card .sk-bar{flex:1;margin:0}
+.chem-sk-icon{flex:none;width:40px;height:40px;border-radius:12px}
+@keyframes chem-in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@keyframes chem-draw{from{stroke-dashoffset:20}to{stroke-dashoffset:0}}
+@keyframes chem-pop{0%{transform:scale(.96);opacity:0}100%{transform:none;opacity:1}}
+@keyframes chem-open{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:no-preference){
+  .chem-enter .chem-groups .activity-row{animation:chem-in .3s ease both}
+  .chem-enter .activity-table .activity-row:nth-child(2){animation-delay:40ms}
+  .chem-enter .activity-table .activity-row:nth-child(3){animation-delay:80ms}
+  .chem-enter .activity-table .activity-row:nth-child(4){animation-delay:120ms}
+  .chem-enter .activity-table .activity-row:nth-child(5){animation-delay:160ms}
+  .chem-enter .activity-table .activity-row:nth-child(6){animation-delay:200ms}
+  .chem-enter .activity-table .activity-row:nth-child(7){animation-delay:240ms}
+  .chem-enter .activity-table .activity-row:nth-child(n+8){animation-delay:280ms}
+  .chem-groups .activity-row.is-new{animation:chem-in .3s ease both}
+  .chem-groups .activity-row[open]>:not(summary){animation:chem-open .2s ease both}
+  .chem-saved{animation:chem-pop .3s ease both}
+  .chem-saved-check .cut{animation:chem-draw .3s .1s ease both}
+}
+@media (prefers-reduced-motion:reduce){
+  .summary-chevron,button.chevron-btn .icon,.collapsible-body,.collapsible[data-open="false"]>.collapsible-body,.chem-ring-fill,.chem-groups .bucket-glyph,.chem-groups .activity-row>summary{transition:none!important}
+  details>summary::after{transition:none!important}
+  .chem-groups .activity-row>summary:active,.chem-groups .bucket-pick:active .bucket-glyph{transform:none}
+}
+@media (max-width:360px){.chem-title{font-size:1.7rem}.chem-head{gap:10px}.chem-groups .activity-row>summary small{padding-left:0}.chem-groups .activity-row>summary{gap:4px 7px!important;padding:10px 8px}.chem-groups .activity-icon{width:34px;height:34px;border-radius:10px}.chem-groups .summary-chevron{width:24px;height:24px}.chem-groups .activity-name{hyphens:auto}}
+/* /chemistry-ui */

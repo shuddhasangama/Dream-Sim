@@ -1,3 +1,4 @@
+import {dayMonth} from '../dates.js';  // bgv-results: one date format everywhere (en-IN, IST)
 import { heightLabel } from '../heightUnits.js';
 import * as leaveGuard from '../leaveGuard.js';
 import { avatarMarkup, uploadPrompt } from '../ui/avatar.js';
@@ -165,7 +166,7 @@ export function exitCard(journey, safe) {
   const e = journey?.exit;
   if (!e) return '';
   const cool = e.status === 'cooloff';
-  const ends = e.cooloff_ends ? new Date(e.cooloff_ends).toLocaleDateString(undefined, {day: 'numeric', month: 'long'}) : '';
+  const ends = e.cooloff_ends ? dayMonth(e.cooloff_ends) : '';
   const title = cool ? 'Your cool-off' : e.started_by_me ? 'Ending your relationship' : 'Your partner has ended the relationship';
   const body = cool ? (ends ? `Take this time for yourself. You can return to matching after ${ends}.` : 'Take this time for yourself.')
     : e.started_by_me ? 'Your partner has been told. Their 3 days to respond are running.' : 'We are sorry. You have 3 days to share your thoughts privately, if you want to.';

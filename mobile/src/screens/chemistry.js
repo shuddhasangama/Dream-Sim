@@ -24,6 +24,12 @@
 
 import * as leaveGuard from '../leaveGuard.js';
 import {icon} from '../icons.js';
+import {summaryChevron, section, bindCollapsibles} from '../ui/collapsible.js';
+import {createHaptics} from '../ui/haptics.js';
+import {skeleton} from '../ui/skeleton.js';
+
+// chemistry-ui: a light tap when a save is confirmed (no-op on the web preview).
+const haptics = createHaptics({native: !!globalThis.Capacitor?.isNativePlatform?.()});
 
 // vis-chem: one comparable value for "what the server last confirmed" vs "the form".
 export function snapshot(d) {
@@ -31,39 +37,98 @@ export function snapshot(d) {
   return JSON.stringify([acts, [...(d?.partner_any || [])].sort(), [...(d?.custom_activities || [])].sort()]);
 }
 
+// chemistry-ui (owner, 2 Dec): a premium, calm Chemistry screen in the DhaShu theme. Same data and
+// rules as before (the server's own activity list and answers, minimum 4, up to four of the member's
+// own, partner flag, one Save, read-back before "Saved"); only the presentation changed:
+// a Newsreader header with a live counter + progress ring, activities as cards in collapsible groups
+// (our own chevron, never the browser triangle), each answer a real radio group, a dashed "Add your
+// own" card, and a sticky Save bar. Groups are presentation only: every activity is always listed.
+export const GROUPS = [
+  ['active', 'Active and sport', ['Running', 'Swimming', 'Badminton', 'Tennis', 'Football', 'Cricket', 'Basketball', 'Fitness training', 'Cycling', 'Yoga']],
+  ['outdoors', 'Outdoors and travel', ['Hiking', 'Walking', 'Scuba diving', 'Gardening', 'Travel']],
+  ['creative', 'Creative', ['Cooking', 'Photography', 'Pottery', 'Painting']],
+  ['culture', 'Culture and fun', ['Salsa', 'Live gigs', 'Stand-up', 'Music', 'Movies', 'Reading', 'Board games', 'Gaming', 'Volunteering']],
+];
+export const OWN_GROUP = ['own', 'Your own and more'];
+const ICON_FOR = {Cooking: 'cook', Hiking: 'hike', Walking: 'run', Salsa: 'music', Tennis: 'racket', Badminton: 'racket', Yoga: 'yoga',
+  Photography: 'camera', 'Board games': 'dice', Gaming: 'dice', 'Live gigs': 'music', Music: 'music', Cycling: 'bike', Pottery: 'palette',
+  Painting: 'palette', 'Stand-up': 'mic', 'Scuba diving': 'wave', Swimming: 'wave', Running: 'run', 'Fitness training': 'run',
+  Football: 'ball', Cricket: 'ball', Basketball: 'ball', Reading: 'book', Movies: 'film', Gardening: 'leaf', Travel: 'travel', Volunteering: 'heart'};
+export const activityIcon = (name) => ICON_FOR[name] || 'sparkle';
+
+// Every activity in exactly one group, in the server's order; unknown and own ones go last.
+export function grouped(names, custom = []) {
+  const placed = new Set();
+  const out = GROUPS.map(([key, title, members]) => {
+    const items = names.filter((n) => members.includes(n) && !custom.includes(n));
+    items.forEach((n) => placed.add(n));
+    return {key, title, items};
+  });
+  out.push({key: OWN_GROUP[0], title: OWN_GROUP[1], items: names.filter((n) => !placed.has(n))});
+  return out.filter((g) => g.items.length || g.key === OWN_GROUP[0]);
+}
+
+export const ringText = (count, minimum) => (count >= minimum ? `${count} chosen` : `${count} of ${minimum} chosen`);
+export const ringPercent = (count, minimum) => Math.max(0, Math.min(100, Math.round((count * 100) / Math.max(1, minimum))));
+export function ring(count, minimum) {
+  const pct = ringPercent(count, minimum), done = count >= minimum;
+  return `<div class="chem-ring${done ? ' is-done' : ''}" data-chem-ring aria-hidden="true"><svg class="chem-ring-svg" width="56" height="56" viewBox="0 0 44 44"><circle class="chem-ring-track" cx="22" cy="22" r="18" pathLength="100"/><circle class="chem-ring-fill" cx="22" cy="22" r="18" pathLength="100" stroke-dasharray="${pct} 100" data-chem-ring-fill/></svg><span class="chem-ring-num" data-chem-ring-num>${count}</span></div>`;
+}
+
+export const skeletonChemistry = () => skeleton('chemistry');   // the shared, layout-matched shape
+
 export function render(ctx) {
   const { data, safe } = ctx;
-  if (!data) return '<section class="intro"><h1>Chemistry</h1></section><section class="card"><p>Loading…</p></section>';
+  if (!data) return skeletonChemistry();
   const { activities = {}, activity_options = [], buckets = [], custom_activities = [], partner_any = [] } = data;
   const allActivities=[...new Set([...activity_options,...custom_activities])];
   // One Save for the whole screen, enabled only when the form differs from what the
   // server last confirmed (kept as _baseline across failed saves, so edits stay savable).
   const changed=snapshot(data)!==(data._baseline??snapshot(data));
-
-  return `<section class="intro chemistry-heading"><span class="eyebrow">Chemistry</span><h1>What you'd actually do together</h1>
-    <p class="lede">Choose your own answer. Separately, tell us when your partner’s answer doesn’t matter to you.</p></section>
-
-    <form id="activities-form">
-      <section class="card">
-        ${chosenSummary(activities, buckets, minimumFor(data), safe)}
-        <div class="bucket-legend">${buckets.map((b) => `<span class="bucket-legend-item">${safe(b[2])}</span>`).join('')}</div>
-        <div class="activity-table">${allActivities.map((a) => `<details class="activity-row${activities[a] ? ' is-chosen' : ''}" name="chemistry-activity"><summary>
-          ${mark(!!activities[a])}<span class="activity-name">${safe(a)}</span><small data-activity-answer> · ${safe(buckets.find(b=>b[0]===activities[a])?.[2]||'Choose your answer')}</small><small data-partner-flag ${partner_any.includes(a)?'':'hidden'}> · Partner can be indifferent</small></summary>${custom_activities.includes(a)?`<button type="button" class="text-button" data-remove-activity="${safe(a)}" aria-label="Remove ${safe(a)}">Remove</button>`:''}
-          <span class="activity-buckets">${buckets.map((b) => `<label class="bucket-pick" title="${safe(b[2])}"><input type="radio" aria-label="${safe(a)}: ${safe(b[2])}" name="act__${safe(a)}" value="${safe(b[0])}" ${activities[a] === b[0] ? 'checked' : ''}><span class="bucket-glyph b-${safe(b[0])}">${safe(b[2])}<span class="answer-check"><i class="icon-slot" data-icon="check" aria-hidden="true"></i></span></span></label>`).join('')}</span>
+  const minimum=minimumFor(data), count=Object.keys(activities).length;
+  const closed=data._chemGroupsClosed||[];
+  const row=(a)=>`<details class="activity-row${activities[a] ? ' is-chosen' : ''}${data._added===a ? ' is-new' : ''}" name="chemistry-activity"><summary>
+          <span class="activity-icon" aria-hidden="true">${icon(activityIcon(a), {size: 22})}</span>${mark(!!activities[a])}<span class="activity-name">${safe(a)}</span><small data-activity-answer> · ${safe(buckets.find(b=>b[0]===activities[a])?.[2]||'Choose your answer')}</small><small data-partner-flag ${partner_any.includes(a)?'':'hidden'}> · Partner can be indifferent</small>${summaryChevron()}</summary>${custom_activities.includes(a)?`<button type="button" class="text-button" data-remove-activity="${safe(a)}" aria-label="Remove ${safe(a)}">Remove</button>`:''}
+          <span class="activity-buckets" role="radiogroup" aria-label="${safe(a)}: your answer">${buckets.map((b) => `<label class="bucket-pick${activities[a] === b[0] ? ' is-selected' : ''}"><input type="radio" aria-label="${safe(a)}: ${safe(b[2])}" name="act__${safe(a)}" value="${safe(b[0])}" ${activities[a] === b[0] ? 'checked' : ''}><span class="bucket-glyph b-${safe(b[0])}"><span class="bucket-text">${safe(b[2])}</span><span class="answer-check"><i class="icon-slot" data-icon="check" aria-hidden="true"></i></span></span></label>`).join('')}</span>
           <label class="chemistry-partner-any"><input type="checkbox" name="partner_any" value="${safe(a)}" ${partner_any.includes(a)?'checked':''}> Partner preference doesn’t matter</label>
           <button type="button" class="text-button chem-clear" data-clear-activity="${safe(a)}" ${activities[a] ? '' : 'hidden'}>Clear this answer</button>
-        </details>`).join('')}</div>
-        <div class="chemistry-add"><label for="custom-activity">Add your own activity · ${custom_activities.length}/4</label><div><input id="custom-activity" maxlength="60" placeholder="For example, marathon running" ${custom_activities.length>=4?'disabled':''}><button type="button" id="add-activity" ${custom_activities.length>=4?'disabled':''}>Add activity</button></div><p class="hint">Up to four suggestions. Choose your answer after adding. Suggestions are reviewed before joining the public list.</p></div>
-        <p class="hint" id="activity-count" role="status">${safe(countText(Object.keys(activities).length, minimumFor(data)))}</p>
-        <button class="primary" type="submit" id="save-chemistry" ${changed?'':'disabled'}>Save chemistry</button>
-        ${data._saved ? '<p class="save-note">Saved.</p>' : ''}
-        ${data._error ? `<p class="warn">${safe(data._error)}</p>` : ''}
+        </details>`;
+  const groups=grouped(allActivities,custom_activities).map((g)=>{
+    const picked=g.items.filter((a)=>activities[a]).length;
+    const open=!closed.includes('chem-group-'+g.key)||g.items.includes(data._added);
+    const own=g.key===OWN_GROUP[0];
+    const body=`<div class="activity-table">${g.items.map(row).join('')}</div>${own?addCard(custom_activities,safe):''}`;
+    return section({id:'chem-group-'+g.key,title:safe(g.title),body,open,chip:`${picked} chosen`,className:'chem-group'});
+  }).join('');
+
+  return `<div class="chem-screen${data._entered ? '' : ' chem-enter'}">
+    <section class="intro chem-head"><div class="chem-head-copy"><h1 class="chem-title">Chemistry</h1>
+      <p class="lede">Sort at least ${safe(minimum)} activities: choose how each one fits you. Separately, tell us when your partner’s answer doesn’t matter to you.</p></div>
+      <div class="chem-progress">${ring(count, minimum)}<span class="chem-ring-text" data-chem-ring-text aria-hidden="true">${safe(ringText(count, minimum))}</span></div></section>
+
+    <form id="activities-form" class="chem-form">
+      <section class="card chem-card">
+        ${chosenSummary(activities, buckets, minimum, safe)}
+        <div class="chem-groups">${groups}</div>
+        <p class="hint" id="activity-count" role="status">${safe(countText(count, minimum))}</p>
+        <div class="chem-savebar${ctx.onboarding ? ' is-onboarding' : ''}">
+          <span class="chem-savebar-count" data-chem-bar-count aria-hidden="true">${safe(ringText(count, minimum))}</span>
+          <button class="primary" type="submit" id="save-chemistry" ${changed?'':'disabled'}>Save chemistry</button>
+          ${data._saved ? `<p class="save-note chem-saved" role="status"><span class="chem-saved-check" aria-hidden="true">${icon('success', {size: 20})}</span>Saved.</p>` : ''}
+        </div>
+        ${data._error ? `<p class="warn" role="alert">${safe(data._error)}</p>` : ''}
       </section>
     </form>
 
     ${ctx.onboarding?'':`<section class="card"><div class="section-label">What moved out of here</div>
       <div class="hint">Intimacy expectations, openness to discussing sexual health and contraception, and your physical boundary preference used to sit on this page. They are not chemistry, and they should not be asked at sign-up. Boundaries open once a date is set; expectations open after your first date.</div>
-    </section>`}`;
+    </section>`}</div>`;
+}
+
+// The dashed "Add your own" card (up to four of the member's own activities).
+function addCard(custom, safe) {
+  const full = custom.length >= 4;
+  return `<div class="chemistry-add chem-add-card"><label for="custom-activity"><span class="chem-add-icon" aria-hidden="true">${icon('plus', {size: 20})}</span>Add your own activity · ${custom.length}/4</label><div><input id="custom-activity" maxlength="60" placeholder="For example, marathon running" ${full?'disabled':''}><button type="button" id="add-activity" ${full?'disabled':''}><i class="icon-slot" data-icon="plus" aria-hidden="true"></i> Add activity</button></div><p class="hint">Up to four suggestions. Choose your answer after adding. Suggestions are reviewed before joining the public list.</p></div>`;
 }
 
 // signup-pay (owner, real phone, 1 Dec): a chosen activity must look chosen. Filled brand row, a
@@ -106,6 +171,15 @@ export function bind(root, ctx) {
   if (!root.querySelector('#activities-form')) return;
   if (data._baseline === undefined) data._baseline = snapshot(data);   // the server-confirmed state
   const baseline = data._baseline;
+  // chemistry-ui: the card stagger plays on first arrival only, never on a re-render.
+  const screen = root.querySelector('.chem-screen');
+  if (!data._entered) { data._entered = true; setTimeout(() => screen?.classList.remove('chem-enter'), 700); }
+  bindCollapsibles(root, {onToggle: (id, open) => {
+    const closed = new Set(data._chemGroupsClosed || []);
+    if (open) closed.delete(id); else closed.add(id);
+    data._chemGroupsClosed = [...closed];
+  }});
+  if (data._added) { const fresh = root.querySelector('.activity-row.is-new'); fresh?.scrollIntoView?.({block: 'nearest', behavior: 'smooth'}); delete data._added; }
   function read(){
     const form=new FormData(root.querySelector('#activities-form')),activities={};
     for(const [key,value] of form.entries())if(key.startsWith('act__'))activities[key.slice(5)]=value;
@@ -134,7 +208,22 @@ export function bind(root, ctx) {
     });
     const summary=root.querySelector('#chem-summary');
     if(summary)summary.outerHTML=chosenSummary(acts,data.buckets||[],minimumFor(data),ctx.safe||String);
+    progress(Object.keys(acts).length);
+    root.querySelectorAll('.chem-group').forEach(group=>{const chip=group.querySelector('[data-collapsible-chip]');if(!chip)return;
+      const n=[...group.querySelectorAll('.activity-row')].filter(r=>r.classList.contains('is-chosen')).length;chip.textContent=`${n} chosen`;});
   };
+  // chemistry-ui: the ring fills and its number counts up to the new total (instant with reduced motion).
+  let shown=Object.keys(data.activities||{}).length,timer=null;
+  function progress(count){
+    const min=minimumFor(data),fill=root.querySelector('[data-chem-ring-fill]'),num=root.querySelector('[data-chem-ring-num]');
+    fill?.setAttribute('stroke-dasharray',`${ringPercent(count,min)} 100`);
+    root.querySelector('[data-chem-ring]')?.classList.toggle('is-done',count>=min);
+    for(const el of root.querySelectorAll('[data-chem-ring-text],[data-chem-bar-count]'))el.textContent=ringText(count,min);
+    if(!num)return;clearInterval(timer);
+    const still=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if(still||shown===count){shown=count;num.textContent=String(count);return;}
+    timer=setInterval(()=>{shown+=shown<count?1:-1;num.textContent=String(shown);if(shown===count)clearInterval(timer);},60);
+  }
   root.querySelectorAll('.activity-row').forEach(row=>row.addEventListener('change',event=>{
     if(event.target.type==='radio')row.querySelector('[data-activity-answer]').textContent=' · '+(data.buckets.find(b=>b[0]===event.target.value)?.[2]||'');
     showChosen();
@@ -153,7 +242,7 @@ export function bind(root, ctx) {
     const approved=data.activity_aliases?.[canonical(name)];
     if(approved){patch({...data,...next,_saved:false,_error:`Use the listed activity: ${approved}.`});return;}
     if(next.custom_activities.length>=4||[...(data.activity_options||[]),...next.custom_activities].some(x=>canonical(x)===canonical(name))){patch({...data,...next,_saved:false,_error:'Add up to four distinct activities not already listed.'});return;}
-    patch({...data,...next,custom_activities:[...next.custom_activities,name],_saved:false,_error:null});
+    patch({...data,...next,custom_activities:[...next.custom_activities,name],_added:name,_saved:false,_error:null});
   }));
   root.querySelectorAll('[data-remove-activity]').forEach(button=>button.addEventListener('click',()=>run(async()=>{
     const next=read(),name=button.dataset.removeActivity;delete next.activities[name];next.partner_any=next.partner_any.filter(x=>x!==name);next.custom_activities=next.custom_activities.filter(x=>x!==name);patch({...data,...next,_saved:false,_error:null});
@@ -206,7 +295,8 @@ export function bind(root, ctx) {
         return;
       }
 
-      patch({ ...confirmed, _saved: true, _error: null });
+      patch({ ...confirmed, _entered: true, _chemGroupsClosed: data._chemGroupsClosed, _saved: true, _error: null });
+      haptics.tap();                                            // chemistry-ui: the Saved moment
     });
   });
 }

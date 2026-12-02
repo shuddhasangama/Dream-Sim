@@ -30,6 +30,8 @@ export function parse(url) {
     return {kind: 'pay-return', purchase: /^[a-f0-9]{32}$/.test(purchase) ? purchase : null};
   }
   if (['verify', 'verification'].includes(first.toLowerCase()) && second === 'digilocker') return {kind: 'digilocker-return'};
+  // bgv-results 6c: dhashu://verify/face, back from the Signzy live face check (its redirectUrl page).
+  if (['verify', 'verification'].includes(first.toLowerCase()) && second === 'face') return {kind: 'face-return'};
   const key = ROUTES[first.toLowerCase()];
   return key ? {kind: 'screen', key} : null;
 }
@@ -41,7 +43,7 @@ export function parse(url) {
 //   signed in  + invite  -> nothing to redeem: tell the member ('already-member')
 export function decide(route, signedIn) {
   if (!route) return 'ignore';
-  if (route.kind === 'pay-return' || route.kind === 'digilocker-return') return signedIn ? 'return' : 'defer';
+  if (['pay-return', 'digilocker-return', 'face-return'].includes(route.kind)) return signedIn ? 'return' : 'defer';
   if (route.kind === 'invite') return signedIn ? 'already-member' : 'signup';
   return signedIn ? 'open' : 'defer';
 }

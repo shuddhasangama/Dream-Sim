@@ -1,6 +1,12 @@
 // Consent confirmation is a retrieval trigger, never a client-side verification.
+import * as dates from './dates.js';  // bgv-results: one date format everywhere (en-IN, IST)
 import { Browser } from '@capacitor/browser';
 export const RESTORED = 'The service is available again. You can start a new DigiLocker link.';
+export const CANCELLED = 'You cancelled DigiLocker. Try again when ready.';
+let returnListener = null;
+// bgv-results 6c: the return link (dhashu://verify/digilocker) and the in-app browser closing are the
+// same event for the member. Whichever comes first handles it; the other is dropped.
+export async function markReturned() { const l = returnListener; returnListener = null; try { await l?.remove(); } catch { /* already gone */ } }
 export async function load(session) {
   return session.get('/api/v1/verification/digilocker');
 }
@@ -20,7 +26,7 @@ export function render(data, safe, compact=false) {
   const restored = !!(s && s.service_restored && s.can_restart);
   const said = restored ? RESTORED : s && s.state !== 'complete' && s.message ? s.message : '';
   const label = s ? (said || labels[s.state] || '') : '';
-  const retryAt = s?.cooling_down && s.state !== 'complete' && s.cooldown_until ? new Date(s.cooldown_until).toLocaleString() : '';
+  const retryAt = s?.cooling_down && s.state !== 'complete' && s.cooldown_until ? dates.dateTime(s.cooldown_until) : '';
   return `<section class="card"><h2>Connect DigiLocker</h2>
     ${data.provider_issue?.user_message ? `<p class="notice" role="status">${safe(data.provider_issue.user_message)}</p>` : ''}
     ${label && s.state !== 'complete' ? `<p class="verify-state is-${restored?'restored':safe(s.state)}" role="status">${safe(label)}</p>` : ''}
@@ -38,12 +44,17 @@ export function render(data, safe, compact=false) {
     ${s?.recovery_required ? `<p class="hint">Our team has been told about this. Write to us if you would like help: <a href="mailto:hello@dhashu.com">hello@dhashu.com</a>.</p>` : ''}
     ${compact?'':'<button type="button" id="digilocker-refresh" class="secondary">Refresh DigiLocker status</button>'}</section>`;
 }
-export function bind(root, {session, run, data, patch}) {
+export function bind(root, {session, run, data, patch, onReturn}) {
   // Keep an idempotency key across a failed network response while this form remains mounted.
   const form=root.querySelector('#digilocker-start');
   root.querySelector('#digilocker-open')?.addEventListener('click',()=>run(async()=>{
     const url=new URL(data.session.consent_url);
     if (url.protocol!=='https:' || !['api.digitallocker.gov.in','digilocker.meripehchaan.gov.in','digilocker.signzy.tech'].includes(url.hostname)) throw new Error('Invalid DigiLocker link. Refresh and contact support.');
+    await markReturned();
+    returnListener = await Browser.addListener('browserFinished', () => {
+      markReturned();
+      run(async () => { await onReturn?.(); });
+    });
     await Browser.open({url:url.href});
   }));
   let id=crypto.randomUUID();

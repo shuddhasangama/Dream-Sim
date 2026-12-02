@@ -272,7 +272,22 @@ def sessions(c, page=1, member='', status=''):
             "Access valid means credentials can authenticate. It does not mean the person is online. The owner can revoke one session or all of a member's sessions; each revoke is audited with its reason.",
             "Signing in again on the same phone replaces that phone's older sessions, and a member keeps at most 5 live app sessions."]}
 
-def checks(c):
+# bgv-results "Verification page": plain names for the per-check-type table and for error endpoints.
+OPERATION_LABELS={'individual_search':'Court record search','individual_result':'Court record result','fir_search':'FIR search','fir_result':'FIR result',
+    'current_employer':'Employment','digilocker_details':'DigiLocker details','DigiLocker':'DigiLocker session','Hosted liveness':'Live face check',
+    'Face comparison':'Face comparison','Avatar generation':'Avatar'}
+ERRORS_DAYS=7
+
+
+def endpoint_label(path):
+    """A request path as words ('/api/v1/verification/summary' -> 'Verification summary'); ids dropped."""
+    import re
+    parts=[p for p in str(path or '').split('?')[0].split('/') if p and p not in ('api','v1') and not re.search(r'\d|[0-9a-f]{12,}',p)]
+    text=' '.join(parts[-2:]).replace('-',' ').replace('_',' ').strip()
+    return text[:1].upper()+text[1:] if text else 'App'
+
+
+def checks(c,errors_all=False,now=None):
     results=rows(c,'SELECT operation,environment,state,COUNT(*) AS checks FROM "BgvRequest" GROUP BY operation,environment,state ORDER BY operation,environment,state')
     for table,label in [('DigiLockerSession','DigiLocker'),('LivenessSession','Hosted liveness'),('FaceMatchJob','Face comparison'),('AvatarJob','Avatar generation')]:
         # These face/avatar implementations are explicitly sandbox or non-BGV; never label them production proof.
@@ -281,21 +296,63 @@ def checks(c):
         else:data=rows(c,'SELECT state,COUNT(*) AS checks FROM "'+table+'" GROUP BY state')
         for row in data:results.append({'operation':label,'environment':row.get('environment','not an identity check' if table=='AvatarJob' else 'preproduction'),'state':row['state'],'checks':row['checks']})
     pauses=rows(c,'SELECT environment,operation,error_code,paused_until,updated_at FROM "SignzyGuard" WHERE active=1 AND (paused_until=0 OR paused_until>?) ORDER BY updated_at DESC LIMIT 50',(int(time.time()),))
-    errors=rows(c,'SELECT reference,occurred_at,user_id,endpoint,error_type FROM "ErrorReport" ORDER BY occurred_at DESC LIMIT 50')
+    errors=rows(c,'SELECT reference,occurred_at,user_id,endpoint,error_type FROM "ErrorReport" ORDER BY occurred_at DESC LIMIT 200')
+    # Recent application errors: the last 7 days by default ("Show older" asks for all), plain endpoint names.
+    from datetime import datetime,timezone
+    cutoff=(now or time.time())-ERRORS_DAYS*86400
+    def when(value):
+        try:
+            moment=datetime.fromisoformat(str(value).replace('Z','+00:00'))
+            return (moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)).timestamp()
+        except ValueError:
+            return None
+    older=0
+    if not errors_all:
+        kept=[e for e in errors if (when(e['occurred_at']) or 0)>=cutoff];older=len(errors)-len(kept);errors=kept
+    errors=[{'reference':e['reference'],'occurred_at':e['occurred_at'],'user_id':e['user_id'],'where':endpoint_label(e['endpoint']),'error_type':e['error_type']} for e in errors[:50]]
+    for row in results:row['label']=OPERATION_LABELS.get(row['operation'],str(row['operation']).replace('_',' ').capitalize())
     import verification_stuck   # speed-verify Part B: where each member is in verification
     stuck=verification_stuck.summary(c)
-    return {'rows':results,'pauses':pauses,'errors':errors,'stuck':stuck['members'],'stuck_by_step':stuck['by_step'],'notes':['Check counts are request/session records, not distinct verified people. Sandbox results remain labelled sandbox.',
+    return {'rows':results,'pauses':pauses,'errors':errors,'errors_window':'all' if errors_all else f'last {ERRORS_DAYS} days','older_errors':older,'stuck':stuck['members'],'stuck_by_step':stuck['by_step'],'notes':['Check counts are request/session records, not distinct verified people. Sandbox results remain labelled sandbox.',
         'Technical errors are not identity failures. No raw provider response, document, stack trace or private error message is exposed.',
         'The existing CLI recovery procedure is still required to clear a provider pause. No paid check can be retriggered here.',
         'Where members are: one row per member still in onboarding, blocked first, then the longest waiting. Internal ids only.']}
 
-def marketing(c, page=1):
-    enabled=' FROM "Account" a JOIN "User" u ON u.id=a.user_id WHERE a.auth_enabled=1 '
-    city=js(c,'city')
-    city_rows=rows(c,"SELECT COALESCE(NULLIF("+city+",''),'Not set') AS city,COUNT(*) AS registrations"+enabled+
-        ' GROUP BY '+city+' ORDER BY COUNT(*) DESC,city LIMIT 51 OFFSET ?',((page-1)*50,))
-    payments=rows(c,'SELECT mode,COUNT(DISTINCT b.user_id) AS users FROM "BillingPurchase" b JOIN "Account" a ON a.user_id=b.user_id WHERE a.auth_enabled=1 AND b.payment_status=? AND b.refund_status=? GROUP BY mode',('captured','none'))
-    return {'cities':city_rows[:50],'page':page,'has_more':len(city_rows)>50,'payments':payments,'notes':['City and payment figures cover enabled accounts; they do not establish campaign attribution.',
+MARKETING_DAYS=(7,30,90)
+
+
+def marketing(c, page=1, days=None, city='', now=None):
+    """App sign-ups (enabled accounts) by city and by IST day, with the page's date range (7/30/90 days
+    or all time) and city filter. Distinct accounts; the city list is paged 50 at a time (perf-limit)."""
+    from datetime import datetime,timedelta,timezone
+    from waitlist_service import ist_day
+    city_sql="COALESCE(NULLIF("+js(c,'city')+",''),'Not set')"
+    accounts=rows(c,'SELECT a.user_id,a.created_at,'+city_sql+' AS city FROM "Account" a JOIN "User" u ON u.id=a.user_id WHERE a.auth_enabled=1')
+    today=ist_day(int(now or time.time()))
+    since=today-timedelta(days=days-1) if days else None
+    first=today-timedelta(days=(days or 90)-1)
+    counts={};by_day={};kept=set();all_cities=set()
+    for a in accounts:
+        all_cities.add(a['city'])
+        day=ist_day(a['created_at'])
+        if since and (day is None or day<since):continue
+        if city and a['city']!=city:continue
+        kept.add(a['user_id']);counts[a['city']]=counts.get(a['city'],0)+1
+        if day and day>=first:by_day[day]=by_day.get(day,0)+1
+    ordered=sorted(counts.items(),key=lambda kv:(-kv[1],kv[0]))
+    city_rows=[{'city':k,'registrations':v} for k,v in ordered[(page-1)*50:(page-1)*50+51]]
+    series=[{'day':(first+timedelta(days=i)).isoformat(),'registrations':by_day.get(first+timedelta(days=i),0)} for i in range((today-first).days+1)]
+    paid=rows(c,'SELECT b.user_id,b.mode FROM "BillingPurchase" b JOIN "Account" a ON a.user_id=b.user_id WHERE a.auth_enabled=1 AND b.payment_status=? AND b.refund_status=?',('captured','none'))
+    by_mode={}
+    for p in paid:
+        if p['user_id'] in kept:by_mode.setdefault(p['mode'],set()).add(p['user_id'])
+    payments=[{'mode':m,'users':len(v)} for m,v in sorted(by_mode.items())]
+    verified=rows(c,"SELECT DISTINCT b.user_id FROM \"BillingPurchase\" b WHERE b.product='verification' AND b.payment_status=? AND b.refund_status=?",('captured','none'))
+    summary={'app_signups':len(kept),'paid_verifications':sum(1 for v in verified if v['user_id'] in kept),
+             'paid_test':sum(len(v) for m,v in by_mode.items() if m!='live'),'paid_live':len(by_mode.get('live',set()))}
+    return {'cities':city_rows[:50],'page':page,'has_more':len(city_rows)>50,'payments':payments,'by_day':list(reversed(series)),'summary':summary,
+            'days':days or 'all','city':city,'city_options':sorted(all_cities),'timezone':'IST',
+            'rule':'App sign-ups count distinct enabled accounts; the waitlist counts people (the same name and email once). Days are India time (IST).','notes':['City and payment figures cover enabled accounts; they do not establish campaign attribution.',
         'Captured sandbox payments are test transactions, not revenue. Live payments are shown separately.',
         'Downloads, first opens, campaign spend, acquisition cost and campaign attribution are not connected in this release.',
         'Brand Meadows billable registrations are not calculated until the contractual definition, billing period and exclusions are confirmed.'],

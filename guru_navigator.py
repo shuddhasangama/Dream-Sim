@@ -258,6 +258,8 @@ def send_message(conn,uid,guidance,body,refresh_guidance=None):
             {'role':'guru','text':answer,'topic':topic,'at':stamp(),'mode':mode}])[-100:]
         current['receipts']=(current['receipts']+[{'id':rid,'text':message,'topic':topic}])[-50:]
         save_private(conn,uid,current)
+        import guru_admin   # guru-admin: counts only (never text); never fails the reply
+        guru_admin.record_usage(conn,uid,'reply_ai' if mode=='ai' else 'reply_guided')
 
 
 BUSY_NOTE = 'Guru is busy, please try again in a moment. Here is a quick answer meanwhile: '
@@ -322,6 +324,8 @@ def _settle_locked(conn, uid, token, answer, mode):
             {'role': 'guru', 'text': answer, 'topic': pending['topic'], 'at': stamp(), 'mode': mode}])[-100:]
         current['receipts'] = (current['receipts'] + [{'id': pending['rid'], 'text': pending['message'], 'topic': pending['topic']}])[-50:]
         save_private(conn, uid, current)
+        import guru_admin   # guru-admin: counts only (never text); never fails the reply
+        guru_admin.record_usage(conn, uid, 'reply_ai' if mode == 'ai' else 'reply_guided')
         return True
 
 
@@ -482,6 +486,8 @@ def register(api,get_db,journey_state):
             if not allowed_discussion(conn,uid,row): raise ApiError('unavailable','Both partners must be eligible.',409)
             row['payload']=pack({'topic':topic,'inviter':uid,'status':'invited','revision':1,'perspectives':{},'proposal':'','confirmed':[]})
             save(conn,'GuruDiscussion',row)
+            import guru_admin   # guru-admin: one Talk together session started (count only)
+            guru_admin.record_usage(conn,uid,'together')
         return jsonify(state(conn,uid,guidance))
 
     @api.post('/guru/discussions/<did>')

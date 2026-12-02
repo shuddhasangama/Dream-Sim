@@ -7,6 +7,7 @@ import base64
 import secrets
 from datetime import datetime, timezone
 import urllib.error
+import urllib.parse
 import urllib.request
 from . import current_employer, pan_extensive, pan_simple, individual_search, individual_result, uan_passbook, employment_history
 from .errors import classify, action
@@ -130,7 +131,10 @@ class Client:
             receipt.update(action('provider_unavailable'))
             receipt['retry_automatically'] = False
             return finish()
-        except (urllib.error.URLError, TimeoutError, OSError):
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            # bgv-results: host, operation, class and timeout only (no body, no inputs).
+            import provider_failure
+            provider_failure.transport_error(urllib.parse.urlsplit(BASES[self.config.environment]).hostname, operation, exc, self.timeout)
             receipt['outcome'] = 'transport_error_outcome_unknown'
             receipt.update(action('network_error_outcome_unknown'))
             receipt['retry_automatically'] = False

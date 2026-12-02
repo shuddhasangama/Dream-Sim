@@ -30,6 +30,9 @@ function data(path, search) {
   }
   if (path.endsWith('/signzy')) return {...g, backoff_minutes: [5, 15, 60], rows: [{active: 0, error_code: 'authentication_failed', environment: 'preproduction', operation: '*', paused_at: now, resume: 'automatic', recheck_count: 1, last_recheck_at: now, resume_reason: 'credentials accepted'}]};
   if (path.endsWith('/payments')) return {...g, mode: 'test', test_mode: true, payments: [], paid_totals: {}, abuse_24h: {}, webhook_last_received_at: null, webhook_hint: 'No Razorpay webhook has arrived yet.'};
+  if (path === '/api/verification/board') return {...g, can_act: true, rule: 'Distinct members.', truncated: false, counts: {verified_today: 0, waiting_for_team: 1, members_turn: 0, working: 0, failed: 0}, in_progress: [],
+    needs_action: [{user_id: 'synthetic-member-1', phone: '98••••01', city: 'Bangalore', stage: 'Background checks', waiting: '3 h', blockers: ['FIR result not collected'], resets: [],
+      checks: [{check: 'fir', label: 'FIR', words: 'Result not collected', tone: 'team', actions: [], request_id: 'r1', next_step: 'Ask Signzy for the result of this case', required: true, no_reset: 'A reset could repeat a paid search; use Re-check result.'}]}]};
   if (path.endsWith('/resets')) return {...g, rows: [{user_id: 'synthetic-member-1', step: 'fir_search', state: 'outcome_unknown', label: 'FIR search', provider: 'Signzy', resettable: false,
     why_not: 'The provider may already have run and charged this search.', next_action: 'Ask Signzy for the result', age_hours: 3}], history: []};
   if (path.endsWith('/providers')) return {...g, providers: ['signzy', 'razorpay', 'msg91', 'openai_text', 'openai_images', 'firebase', 'sentry'], owner_member_set: false};
@@ -65,7 +68,9 @@ for (const width of [1280, 1024]) {
       await expect(page.locator('link[rel="icon"][href="/static/favicon.svg"]')).toHaveCount(1);
       // admin-fixes item 8 (owner, 2 Dec; deliberately changed): no billing-mode chip in the header; the mode is on Payments.
       await expect(page.locator('#fees-policy')).toHaveCount(0);
-      for (const s of SECTIONS) {
+      // Resets merged (owner, 2 Dec; deliberately changed): Verification resets is no longer a menu item; it lives in Verification & errors.
+      await expect(page.locator('#navigation button[data-section="resets"]')).toHaveCount(0);
+      for (const s of SECTIONS.filter((x) => x !== 'resets')) {
         const label = await page.locator(`#navigation button[data-section="${s}"]`).textContent();
         await page.locator(`#navigation button[data-section="${s}"]`).click();
         await expect(page.locator('#page-title')).toHaveText(label);
@@ -85,16 +90,20 @@ for (const width of [1280, 1024]) {
       await expect(page.locator('.provider-card').nth(1)).toContainText('Subscriptions is off in the Razorpay account');
       await expect(page.locator('.provider-card').nth(1)).toContainText('Fix: Razorpay dashboard');
       await page.locator(`#navigation button[data-section="markets"]`).click();
-      await expect(page.locator('.market-summary')).toHaveText('Not ready: needs Restaurants');
+      // markets-admin (owner, 2 Dec; markup changed, same intent): the status now sits in the row's Status cell.
+      await expect(page.locator('.market-state')).toHaveText('Not ready: needs Restaurants');
       await expect(page.locator('.switch-row input[role="switch"]')).toHaveCount(6);
       for (const box of await page.locator('.switch-row').all()) expect((await box.boundingBox()).height).toBeGreaterThanOrEqual(44);
       await page.locator(`#navigation button[data-section="signzy"]`).click();
       await expect(page.locator('.state-banner')).toContainText('No active pause');
       await expect(page.locator('#report')).toContainText('Resolved · authentication_failed');
-      await page.locator(`#navigation button[data-section="resets"]`).click();
-      await expect(page.locator('#report')).toContainText('Not resettable here:');
+      // Resets merged (deliberately changed): a step that cannot be reset says why on the member's card.
+      await page.locator(`#navigation button[data-section="checks"]`).click();
+      await expect(page.locator('#report .vinfo')).toContainText('No reset: A reset could repeat a paid search');
       await page.locator(`#navigation button[data-section="activities"]`).click();
-      await expect(page.locator('.empty')).toContainText('No activity suggestions to review');
+      // ci-81 (Verification page redesign, markup changed, same intent): that page now has several empty-state lines,
+      // so a bare '.empty' matched them while Activity review was still loading. Wait for Activity review's own empty state.
+      await expect(page.locator('.empty', {hasText: 'No activity suggestions to review'})).toBeVisible();
       await page.locator(`#navigation button[data-section="marketing"]`).click();          // a capped list never hides rows
       await expect(page.locator('#pagination')).toBeVisible();
       await expect(page.locator('#page-number')).toHaveText('Page 1');

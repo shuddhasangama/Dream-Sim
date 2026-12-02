@@ -42,7 +42,7 @@ TABLES = {
     "DigiLockerSession",
     "WaitlistEntry", "WaitlistMarket", "WaitlistAudit", "WaitlistInvite",
     "NotificationPreference", "ProblemReport",
-    "GuruChecklist", "GuruFeedback", "VerificationReset", "AdminNote",
+    "GuruChecklist", "GuruFeedback", "VerificationReset", "AdminNote", "GuruAccessGrant", "AppSetting", "AppSettingHistory", "GuruUsageDay",
     "BgvEvidence",
     "BgvRequest",
     "ProviderJob",
@@ -111,6 +111,8 @@ TABLES = {
 
 CONFLICT_COLUMNS = {
     "UserActivity": ("user_id",),
+    "AppSetting": ("key",),                     # guru-admin: one row per setting key
+    "GuruUsageDay": ("user_id", "day"),         # guru-admin: one counter row per member per IST day
     "PasswordGrant": ("session_id",),
     "BgvMarketPolicy": ("country_code", "city_code"),
     "Verification": ("user_id", "field"),

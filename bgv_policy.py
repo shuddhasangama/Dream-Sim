@@ -138,7 +138,10 @@ def review(conn,case_check_id,source_id,decision,reason,reviewer):
             source=db.fetch_one(conn,'BgvRequest',id=attempt['request_id']) if attempt else db.fetch_one(conn,'DigiLockerSession',id=source_id)
             if not source or source.get('case_check_id')!=case_check_id or source['user_id']!=case['user_id'] or source['environment']!=case['environment']:
                 raise ValueError('Evidence does not belong to this account/case/environment')
-            if source['state'] not in ('needs_review','verified','partially_verified','complete'):
+            # bgv-results: employment answers that need a person (no current employer confirmed, only past
+            # employment, a different employer) can be reviewed too; they are never verified automatically.
+            ready=('needs_review','verified','partially_verified','complete')+(('not_confirmed','history_available','record_available','employment_mismatch') if source.get('operation')=='current_employer' else ())
+            if source['state'] not in ready:
                 raise ValueError('Evidence is not ready for review')
             if source.get('operation') in ('individual_search','fir_search'):
                 raise ValueError('Review the linked result, not the search acknowledgement')

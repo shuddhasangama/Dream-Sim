@@ -1,12 +1,17 @@
 {% extends "base.html" %}
 {% block title %}Chemistry — DhaShu{% endblock %}
 {% block content %}
-<div class="eyebrow">Chemistry</div>
-<h1>What you'd actually do together</h1>
-<div class="lede">
-  Hobbies, skills and activities. This is what Guru draws on when suggesting things to try
-  together through the DREAM stages — the overlap matters more than the total.
-</div>
+{# chemistry-ui (2 Dec): the same look as the app: our icon per activity (icons.js drawings via web_icons), #}
+{# real radio groups, a live counter, a dashed "Add your own" card and no native select arrow. #}
+{% set chem_icons = {'Cooking':'cook','Hiking':'hike','Walking':'run','Salsa':'music','Tennis':'racket','Badminton':'racket','Yoga':'yoga','Photography':'camera','Board games':'dice','Gaming':'dice','Live gigs':'music','Music':'music','Cycling':'bike','Pottery':'palette','Painting':'palette','Stand-up':'mic','Scuba diving':'wave','Swimming':'wave','Running':'run','Fitness training':'run','Football':'ball','Cricket':'ball','Basketball':'ball','Reading':'book','Movies':'film','Gardening':'leaf','Travel':'travel','Volunteering':'heart'} %}
+<section class="chem-web-head">
+  <div>
+    <h1 class="chem-title">Chemistry</h1>
+    <p class="lede">Sort at least {{ min_activities }} activities: choose how each one fits you.
+      This is what Guru draws on when suggesting things to try together through the DREAM stages — the overlap matters more than the total.</p>
+  </div>
+  <p class="chem-web-count" id="chem-web-count" data-min="{{ min_activities }}" aria-hidden="true">{% if sorted_count >= min_activities %}{{ sorted_count }} chosen{% else %}{{ sorted_count }} of {{ min_activities }} chosen{% endif %}</p>
+</section>
 
 {% if has_partner and overlap %}
 <div class="card">
@@ -33,9 +38,10 @@
       {% for activity in activities %}
       {% set picked = remembered.fields.get('act__' + activity, chosen.get(activity)) if remembered.fields else chosen.get(activity) %}
       <div class="activity-row{% if picked %} is-chosen{% endif %}">
+        <span class="activity-icon" aria-hidden="true">{{ icon(chem_icons.get(activity, 'sparkle'), size=22) }}</span>
         <span class="activity-mark{% if picked %} is-on{% endif %}" role="img" aria-label="{{ 'Chosen' if picked else 'Not chosen' }}">{% if picked %}{{ icon('check', size=14) }}{% endif %}</span>
         <span class="activity-name">{{ activity }} <span class="activity-answer">· {{ bucket_labels.get(picked, 'Choose your answer') }}</span></span>
-        <span class="activity-buckets">
+        <span class="activity-buckets" role="radiogroup" aria-label="{{ activity }}: your answer">
           {% for bucket_id, glyph, label in buckets %}
           <label class="bucket-pick" title="{{ label }}">
             <input type="radio" name="act__{{ activity }}" value="{{ bucket_id }}"
@@ -50,9 +56,10 @@
       {% for activity in custom_activities %}
       {% set picked = remembered.fields.get('act__' + activity, chosen.get(activity)) if remembered.fields else chosen.get(activity) %}
       <div class="activity-row activity-custom{% if picked %} is-chosen{% endif %}">
+        <span class="activity-icon" aria-hidden="true">{{ icon('sparkle', size=22) }}</span>
         <span class="activity-mark{% if picked %} is-on{% endif %}" role="img" aria-label="{{ 'Chosen' if picked else 'Not chosen' }}">{% if picked %}{{ icon('check', size=14) }}{% endif %}</span>
         <span class="activity-name">{{ activity }} <span class="hint">(your own)</span> <span class="activity-answer">· {{ bucket_labels.get(picked, 'Choose your answer') }}</span></span>
-        <span class="activity-buckets">
+        <span class="activity-buckets" role="radiogroup" aria-label="{{ activity }}: your answer">
           {% for bucket_id, glyph, label in buckets %}
           <label class="bucket-pick" title="{{ label }}">
             <input type="radio" name="act__{{ activity }}" value="{{ bucket_id }}"
@@ -65,10 +72,10 @@
       {% endfor %}
     </div>
     {% if custom_activities|length < 4 %}
-    <div class="activity-add">
-      <label>Add your own activity <input type="text" name="new_activity" maxlength="60" autocomplete="off"></label>
-      <label>Your answer
-        <select name="new_activity_bucket">
+    <div class="activity-add chem-add-card">
+      <label><span class="chem-add-icon" aria-hidden="true">{{ icon('plus', size=20) }}</span> Add your own activity <input type="text" name="new_activity" maxlength="60" autocomplete="off"></label>
+      <label class="chem-new-answer">Your answer
+        <select name="new_activity_bucket" class="chem-select">
           {% for bucket_id, glyph, label in buckets %}<option value="{{ bucket_id }}">{{ label }}</option>{% endfor %}
         </select>
       </label>

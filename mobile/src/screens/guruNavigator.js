@@ -1,3 +1,4 @@
+import {time as istTime} from '../dates.js';  // bgv-results: one date format everywhere (en-IN, IST)
 import {confirmAction} from '../ui/confirmSheet.js';
 import {waitForReply} from '../guruWait.js';
 
@@ -33,7 +34,7 @@ let sending = null;
 export function _resetNavigatorForTest() { queued = null; sending = null; }
 export const queuedMessage = () => queued;
 
-const time = (at) => { const d = new Date(at); return Number.isNaN(d.getTime()) ? '' : d.toLocaleTimeString(undefined, {hour: '2-digit', minute: '2-digit'}); };
+const time = (at) => istTime(at);
 
 export function renderChat(n, safe, {aiAvailable}) {
   if (!n?.enabled) return '';

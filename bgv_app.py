@@ -19,6 +19,17 @@ CHECKS = {'current_employer': 'Current employer',
           'individual_search': 'Criminal court screening', 'fir_search': 'FIR screening'}
 RESULTS = {'individual_search':'individual_result', 'fir_search':'fir_result'}
 RESULT_LABELS = {'individual_result':'Criminal court result', 'fir_result':'FIR result'}
+RESULT_SOURCE = {result: search for search, result in RESULTS.items()}
+
+def provider_operation(row, data):
+    """The provider call a queued row makes. bgv-results (2 Dec): result lookups queued before the fix
+    inherited their search's provider_operation ('individual_search' / 'fir_search'), so work_one refused
+    them before any provider call and they ended outcome_unknown. A result row that names its own source
+    search is read as its own result operation; any other mismatch is still refused."""
+    op = data.get('provider_operation', row['operation'])
+    if row['operation'] in RESULT_SOURCE and op == RESULT_SOURCE[row['operation']] and data.get('source_request_id'):
+        return row['operation']
+    return op
 
 def stamp():
     # Strictly increasing within the process (see timestamps.py): rows created back to
@@ -169,7 +180,8 @@ def fetch_result(conn, uid, source_id, request_id):
         except (ValueError, AttributeError):
             raise ApiError('contract_review','The provider identifier requires support review.',409) from None
         snapshot = protection.open(source['protected_input'])
-        snapshot = {**snapshot,'inputs':inputs,'source_request_id':source_id}
+        # bgv-results: the result lookup names its OWN provider call, never the paid search's.
+        snapshot = {**snapshot,'inputs':inputs,'source_request_id':source_id,'provider_operation':operation}
         stamp_now = stamp()
         auth_sessions.sql(conn,'INSERT INTO "BgvRequest" (id,user_id,operation,environment,state,protected_input,created_at,updated_at,parent_request_id,case_check_id) VALUES (?,?,?,?,?,?,?,?,?,?)',
             (rid,uid,operation,cfg.environment,'queued',protection.seal(snapshot),stamp_now,stamp_now,source_id,source.get('case_check_id')))
@@ -259,7 +271,7 @@ def work_one(conn, request_id=None):
         queued = claim_candidates(conn, cfg.environment)
         rows = sorted((r for r in queued
                        if r['operation'] in {*CHECKS,*RESULTS.values(),'digilocker_details'} and (request_id is None or r['id']==request_id)), key=lambda r:r['created_at'])
-        rows = [r for r in rows if not signzy_guard.blocked(conn,cfg,protection.open(r['protected_input']).get('provider_operation',r['operation']))]
+        rows = [r for r in rows if not signzy_guard.blocked(conn,cfg,provider_operation(r,protection.open(r['protected_input'])))]
         if not rows:
             return False
         row = rows[0]
@@ -290,10 +302,10 @@ def work_one(conn, request_id=None):
                         ('unavailable',json.dumps({'message':'The assigned plan or provider is not enabled. Support review required.'}),stamp(),row['id']))
                 return True
         evidence = []
-        provider_operation=data.get('provider_operation',row['operation'])
-        if provider_operation!=row['operation'] and not (row['operation']=='current_employer' and provider_operation=='employment_history'):
+        provider_op=provider_operation(row,data)
+        if provider_op!=row['operation'] and not (row['operation']=='current_employer' and provider_op=='employment_history'):
             raise ValueError('Unsupported provider operation mapping')
-        summary = signzy_guard.execute(conn, cfg, Client(cfg), provider_operation, data['inputs'], consent_confirmed=True, evidence_sink=evidence.append)
+        summary = signzy_guard.execute(conn, cfg, Client(cfg), provider_op, data['inputs'], consent_confirmed=True, evidence_sink=evidence.append)
         item = evidence[0]
         item['binding'] = binding(row['user_id'], data['declared'])
         item['consent'] = data['consent']
@@ -327,7 +339,7 @@ def work_one(conn, request_id=None):
             auth_sessions.sql(conn,'INSERT INTO "BgvAttempt" (id,request_id,protected_evidence,created_at) VALUES (?,?,?,?)',
                 (item['receipt_id'],row['id'],protection.seal(item),stamp()))
             auth_sessions.sql(conn, 'UPDATE "BgvRequest" SET protected_result=? WHERE id=?', (protection.seal(item), row['id']))
-        if row['operation'] == 'current_employer' and provider_operation!='employment_history' and state == 'needs_review':
+        if row['operation'] == 'current_employer' and provider_op!='employment_history' and state == 'needs_review':
             status = ingest(conn, item, protection)
             saved = db.fetch_one(conn, 'BgvEvidence', id=item['receipt_id'])
             public['fields'] = json.loads(saved['fields_json'])
@@ -340,7 +352,7 @@ def work_one(conn, request_id=None):
             if row['operation'] in RESULTS.values():
                 state,extra=bgv_result_policy.legal(conn,row,summary,protection)
                 public.update(extra)
-            elif row['operation']=='current_employer' and provider_operation=='employment_history':
+            elif row['operation']=='current_employer' and provider_op=='employment_history':
                 import employment_lookup
                 # "No record(s) found" (404) is the same outcome as an empty record list: the existing rule.
                 body={'result':[]} if summary.get('error_code')=='no_records_found' else item['provider_response'].get('json')
@@ -354,7 +366,11 @@ def work_one(conn, request_id=None):
         with auth_sessions.transaction(conn):
             auth_sessions.sql(conn, 'UPDATE "BgvRequest" SET state=?,summary_json=?,updated_at=? WHERE id=?',
                 (state, json.dumps(public), stamp(), row['id']))
-    except Exception:
+    except Exception as exc:
+        # bgv-results: never silent. One structured line + a scrubbed Sentry event (class only),
+        # then the same safe state: nothing is re-sent automatically.
+        import provider_failure
+        provider_failure.step_failed('bgv', row['operation'], exc, row['id'])
         with auth_sessions.transaction(conn):
             auth_sessions.sql(conn, 'UPDATE "BgvRequest" SET state=?,summary_json=?,updated_at=? WHERE id=?',
                 ('outcome_unknown', json.dumps({'message':'Support review needed. Please do not resubmit.'}), stamp(), row['id']))
