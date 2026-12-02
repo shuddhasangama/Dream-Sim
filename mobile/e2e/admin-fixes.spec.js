@@ -230,7 +230,7 @@ test.describe('every page has its own address (1280 px)', () => {
     await expect(page.locator('#navigation .nav-group > summary')).toHaveText(['Overview', 'Members', 'Verification', 'Money', 'Growth', 'System']);
     await nav(page, 'payments').click();
     await page.locator('select[name="status"]').selectOption('paid');
-    await page.getByRole('button', {name: 'Apply filters'}).click();
+    // Payments polish (owner, 2 Dec; deliberately changed): a filter applies as soon as it changes (no Apply button).
     await expect(page).toHaveURL(/\?s=payments&pstatus=paid$/);
     await page.reload();
     await expect(page.locator('#page-title')).toHaveText('Payments');
@@ -280,7 +280,8 @@ test.describe('waitlist, member page, overview and marketing (1280 px)', () => {
     await expect(page.locator('.invite-made')).toContainText('ABCDE-FGHJK');
     await expect(page.locator('.invite-made')).toContainText('https://app.example.org/invite/ABCDE-FGHJK');
     await expect(page.locator('.wait-card').first()).toContainText('Invited');
-    await expect(page.locator('#report table')).toContainText('Pending');
+    // waitlist-polish (owner, 2 Dec; wording deliberately changed): a pending invite reads "Not sent yet".
+    await expect(page.locator('#report table')).toContainText('Not sent yet');
     expect(state.requests.filter((r) => r.startsWith('/api/reports/waitlist')).length).toBeGreaterThanOrEqual(2);   // re-read after the action
     await page.screenshot({path: info.outputPath('waitlist-after.png'), fullPage: true});
   });
@@ -297,7 +298,9 @@ test.describe('waitlist, member page, overview and marketing (1280 px)', () => {
     await expect(account.locator('td[data-field="lock_reason"]')).toHaveText('—');
     await expect(account.locator('td[data-field="bgv_status"]')).toHaveText('Declared (not verified yet)');
     await nav(page, 'marketing').click();
-    await expect(page.locator('#report')).toContainText('Website registrations (waitlist)');
-    await expect(page.locator('#report')).toContainText('2 registrations; 1 test entry not counted');
+    // Marketing polish (owner, 2 Dec; deliberately changed): its own section, registrations and people, test entries apart.
+    await expect(page.locator('#report')).toContainText('Website waitlist (interest)');
+    await expect(page.locator('#website-waitlist')).toContainText('2 registrations');
+    await expect(page.locator('#website-waitlist')).toContainText('1 test entry not counted');
   });
 });

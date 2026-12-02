@@ -36,6 +36,37 @@ def get(conn, pid, uid=None):
     return row
 
 
+def mark_captured(price_json, now=None):
+    try:
+        price = json.loads(price_json or '{}')
+    except (TypeError, ValueError):
+        price = {}
+    if not isinstance(price, dict):
+        price = {}
+    price.setdefault('captured_at', int(now or time.time()))
+    return json.dumps(price)
+
+
+CAPTURE_EVENTS = ('payment.captured', 'order.paid', 'subscription.charged')
+
+
+def paid_at(conn, row):
+    """When the payment was confirmed (Razorpay capture), or None if it never was. Older rows without
+    the recorded time use their first capture webhook, then (never refunded) their last update."""
+    if row.get('payment_status') != 'captured' and row.get('status') not in ('paid', 'refunded', 'cancelled'):
+        return None
+    try:
+        captured = json.loads(row.get('price_json') or '{}').get('captured_at')
+    except (TypeError, ValueError, AttributeError):
+        captured = None
+    if isinstance(captured, int) and captured > 0:
+        return captured
+    events = [e['received_at'] for e in db.fetch_all(conn, 'BillingEvent', purchase_id=row['id']) if e.get('kind') in CAPTURE_EVENTS and e.get('received_at')]
+    if events:
+        return min(events)
+    return row['updated_at'] if (row.get('refund_status') or 'none') == 'none' else None
+
+
 def update(conn, pid, **fields):
     fields['updated_at'] = int(time.time())
     sql(conn, 'UPDATE "BillingPurchase" SET '+','.join('"'+key+'"=?' for key in fields)+' WHERE id=?',
@@ -209,6 +240,10 @@ def apply_payment(conn, row, payment, paid_until=None):
     status = 'cancelled' if row['status']=='cancelled' else 'paid'
     extra = {'subscription_status': 'cancelled' if status == 'cancelled' else 'active'} if row['product'] == 'guru' else {}
     first_capture = row['payment_status'] != 'captured'
+    if first_capture:
+        # Payments polish (owner, 2 Dec): remember WHEN Razorpay confirmed the payment. updated_at moves
+        # again on a refund, so it is not the paid time. Kept in price_json: no schema change.
+        extra['price_json'] = mark_captured(row.get('price_json'))
     update(conn, row['id'], status=status, payment_status='captured', payment_id=payment['id'], paid_until=expiry,
            last_outcome=None, last_error_code=None, **extra)
     grant(conn, get(conn, row['id']))

@@ -78,18 +78,32 @@ def step_sql(c):
     }
 
 
+def reached_sql(c, step):
+    """bgv-results "Funnel fix": a member has reached a step when they reached it OR any later step
+    (the furthest step reached counts down the chain). Fixed text from step_sql() only."""
+    exprs = step_sql(c)
+    # CASE: a missing JSON key is NULL, and NOT (NULL OR ...) would silently drop the member from the list.
+    return '(' + ' OR '.join('(CASE WHEN ' + exprs[k] + ' THEN 1 ELSE 0 END)=1' for k in STEP_KEYS[STEP_KEYS.index(step):]) + ')'
+
+
 def stuck_condition(c, step):
-    """Users list filter 'stuck:<step>': reached the step before, not this one."""
+    """Users list filter 'stuck:<step>': the furthest step reached is the step before this one
+    (cumulative, the same rule as the funnel counts). Chemistry 'unknown' members are listed at Chemistry."""
     if step not in STEP_KEYS or step == 'signed_up':
         raise ValueError('Invalid account filter')
-    exprs = step_sql(c)
     previous = STEP_KEYS[STEP_KEYS.index(step) - 1]
-    return '(' + exprs[previous] + ') AND NOT (' + exprs[step] + ')', ()
+    return reached_sql(c, previous) + ' AND NOT ' + reached_sql(c, step), ()
+
+
+FUNNEL_RULE = ('Cumulative: a member counts at every step up to the furthest step they reached, so each step is at most '
+               'the one before. Distinct members; test accounts are left out unless included.')
 
 
 def funnel(c, city='', days=None, include_tests=False, now=None):
-    """Counts of members who reached each step, with the drop-off from the step before. One SQL
-    statement computes every step per member (indexed lookups); Python only adds them up."""
+    """Cumulative counts (bgv-results "Funnel fix"): each member is counted at every step up to the
+    furthest step they reached. Steps used to be counted independently, so a member who did DigiLocker
+    before the payment step existed made DigiLocker larger than Paid and the drop-off negative.
+    One SQL statement computes every step per member (indexed lookups); Python only adds them up."""
     now = int(now or time.time())
     exprs = step_sql(c)
     city_sql = "COALESCE(NULLIF(" + _json(c, 'city') + ",''),'Not set')"
@@ -108,21 +122,33 @@ def funnel(c, city='', days=None, include_tests=False, now=None):
         created = epoch(r['created_at'])
         if since and (created is None or created < since):
             continue
-        for k in STEP_KEYS:
-            counts[k] += int(r['s_' + k])
-        if not r['s_chemistry'] and r['s_stats'] and created is not None and created < CHEMISTRY_SINCE:
+        furthest = max(i for i, k in enumerate(STEP_KEYS) if i == 0 or int(r['s_' + k]))
+        for i, k in enumerate(STEP_KEYS):
+            if i <= furthest:
+                counts[k] += 1
+        # Stopped at Stats before Chemistry was recorded: unknown, shown apart, never a drop.
+        if STEP_KEYS[furthest] == 'stats' and created is not None and created < CHEMISTRY_SINCE:
             unknown += 1
-    steps, previous = [], None
+    steps, previous, first = [], None, counts[STEP_KEYS[0]]
     for key, label in STEPS:
         n = counts[key]
-        drop = None if previous is None else previous - n
-        steps.append({'key': key, 'label': label, 'count': n, 'drop': drop,
-                      'drop_pct': None if previous in (None, 0) else round(100 * drop / previous, 1),
-                      'clickable': key != 'signed_up'})
+        held = unknown if key == 'chemistry' else 0
+        drop = None if previous is None else previous - n - held
+        assert drop is None or drop >= 0, 'a cumulative funnel never grows'
+        step = {'key': key, 'label': label, 'count': n, 'drop': drop,
+                'drop_pct': None if previous in (None, 0) else round(100 * drop / previous, 1),
+                'conversion_pct': round(100 * n / first, 1) if first else None,
+                'clickable': key != 'signed_up', 'biggest_drop': False}
+        if key == 'chemistry':
+            step['unknown'] = unknown
+        steps.append(step)
         previous = n
+    top = max((s for s in steps if s['drop']), key=lambda s: (s['drop'], s['drop_pct'] or 0), default=None)
+    if top:
+        top['biggest_drop'] = True
     return {'steps': steps, 'chemistry_unknown': unknown, 'cities': sorted(cities), 'city': city, 'days': days,
-            'include_tests': include_tests, 'test_accounts_left_out': 0 if include_tests else tests_left_out,
-            'chemistry_note': 'Chemistry is recorded from 2 Dec 2026. Members who reached Stats before then show as unknown, never guessed.'}
+            'include_tests': include_tests, 'test_accounts_left_out': 0 if include_tests else tests_left_out, 'rule': FUNNEL_RULE,
+            'chemistry_note': 'Chemistry is recorded from 2 Dec 2026. Members who stopped at Stats before then show as unknown, never counted as a drop; a member who reached a later step counts as having passed it.'}
 
 
 # ── B. member timeline ──────────────────────────────────────────────────────────────────────
@@ -349,8 +375,39 @@ def export_name(kind, now=None):
 
 # ── F. health strip ─────────────────────────────────────────────────────────────────────────
 
+TONE_LEVEL = {'green': 'ok', 'blue': 'waiting_client', 'amber': 'restricted', 'red': 'problem'}
+
+
 def _chip(key, label, tone, text):
-    return {'key': key, 'label': label, 'tone': tone, 'text': text}
+    # provider-levels: every chip carries the same four levels as Provider status (words + icon).
+    import provider_status
+    level = TONE_LEVEL.get(tone, 'problem')
+    return {'key': key, 'label': label, 'tone': tone, 'text': text, 'level': level, 'level_label': provider_status.LEVELS[level]['label']}
+
+
+def _ago(seconds):
+    seconds = max(0, int(seconds))
+    return f'{max(1, seconds // 60)} min ago' if seconds < 7200 else f'{seconds // 3600} h ago' if seconds < 172800 else f'{seconds // 86400} days ago'
+
+
+def provider_chips(conn, now=None):
+    """provider-levels: the last Check now result per provider (from the audit; no provider is called)
+    and the web service's own OTP SMS signal, in the four Provider status levels."""
+    import delivery_signal
+    import provider_status
+    now = int(now or time.time())
+    chips = []
+    signal = delivery_signal.last(conn, 'msg91', now)
+    if signal['failing']:
+        chips.append(_chip('otp_sms', 'OTP SMS', 'red', 'Sends failing (last failure ' + _ago(now - signal['last_failure']) + ')'))
+    elif signal['recent_success']:
+        chips.append(_chip('otp_sms', 'OTP SMS', 'green', 'Last sent ' + _ago(now - signal['last_success'])))
+    else:
+        chips.append(_chip('otp_sms', 'OTP SMS', 'amber', 'None sent in the last 24 h'))
+    for provider, last in provider_status.last_known(conn).items():
+        chips.append(_chip('provider_' + provider, provider_status.NAMES.get(provider, provider), last['tone'],
+                           last['level_label'] + ' · checked ' + _ago(now - last['checked_at'])))
+    return chips
 
 
 def health(conn, now=None):
@@ -396,6 +453,16 @@ def health(conn, now=None):
     except Exception:   # noqa: BLE001
         chips.append(_chip('push', 'Push', 'amber', 'Push state unavailable'))
     chips.append(_chip('sentry', 'Sentry', 'green' if os.environ.get('SENTRY_DSN') else 'amber', 'DSN set' if os.environ.get('SENTRY_DSN') else 'DSN not set'))
+    try:   # guru-admin: the same Paid / Free setting the Guru page and the app read
+        import guru_admin
+        free = guru_admin.access_mode(conn) == 'free_for_all'
+        chips.append(_chip('guru', 'Guru', 'amber' if free else 'green', 'Free for everyone' if free else 'Paid (₹199/month)'))
+    except Exception:   # noqa: BLE001
+        pass
+    try:
+        chips.extend(provider_chips(conn, now))
+    except Exception:   # noqa: BLE001 - the strip never breaks Overview
+        pass
     if mode == 'test':
         import pay_service
         testers = len(pay_service.guru_testers({'DHASHU_GURU_TESTERS': os.environ.get('DHASHU_GURU_TESTERS', '')}))

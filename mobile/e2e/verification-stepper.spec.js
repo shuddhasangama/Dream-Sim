@@ -2,6 +2,7 @@
 // one status each (Done / In progress / Needs attention / Locked / To do, each with its own SVG icon), one plain
 // sentence, no double numbering, no developer text, age (never the date of birth), the face
 // retry with tips, "Try again tomorrow", and the DigiLocker return that updates on its own.
+// bgv-results 6b (owner, 2 Dec redesign; deliberately changed): "To do" is now "Your turn" for the current step, "Locked" is "Not started", "In progress" is "Working…" or "Waiting for our team".
 import {test, expect} from '@playwright/test';
 import {signInMember} from './fixtures/auth.js';
 
@@ -30,15 +31,15 @@ const face = (state, extra = {}) => ({operation: 'liveness_secure', enabled: tru
 const CASES = [
   {name: 'not paid: payment is next, everything else locked', overrides: {'/api/v1/verification/payment': UNPAID, '/api/v1/verification/digilocker': dl(null)},
     check: async (page) => {
-      await expect(page.locator('.verify-step[data-step="payment"]')).toContainText('To do');
+      await expect(page.locator('.verify-step[data-step="payment"]')).toContainText('Your turn');
       await expect(page.locator('.verify-step.is-locked')).toHaveCount(4);
       await expect(page.locator('#verification-pay')).toContainText('Test payment');
     }},
   {name: 'paid: DigiLocker is next with tries left', overrides: {'/api/v1/verification/payment': PAID, '/api/v1/verification/digilocker': dl(null)},
     check: async (page) => {
       await expect(page.locator('.verify-step[data-step="payment"]')).toContainText('Done');
-      await expect(page.locator('.verify-step[data-step="digilocker"]')).toContainText('To do');
-      await expect(page.locator('.verify-step[data-step="face"]')).toContainText('Locked');
+      await expect(page.locator('.verify-step[data-step="digilocker"]')).toContainText('Your turn');
+      await expect(page.locator('.verify-step[data-step="face"]')).toContainText('Not started');
     }},
   {name: 'face did not match: tips first, then Try again', overrides: {'/api/v1/verification/payment': PAID, '/api/v1/verification/digilocker': dl({id: 's1', state: 'complete', identity, reference_photo_available: true}),
     '/api/v1/profile/liveness': face('not_matched', {can_retry: true, retries_left: 2})},

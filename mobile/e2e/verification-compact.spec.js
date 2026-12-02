@@ -1,3 +1,4 @@
+// bgv-results 6b (owner, 2 Dec redesign; deliberately changed): "To do" is now "Your turn" for the current step, "Locked" is "Not started", "In progress" is "Working…" or "Waiting for our team".
 import {test,expect} from '@playwright/test';
 const fixture={enabled:true,environment:'preproduction',bundle:{enabled:true,consented:true,employer_declared:true,pan_state:'received',mobile_available:true,declared_age:34},digilocker:{enabled:true,session:{state:'complete',reference_photo_available:true,identity:{name:'Arjun Mehta',age:42,dob:'1984-01-01',document_address:'SYNTHETIC DOCUMENT ADDRESS'}}},results:[{operation:'current_employer',environment:'preproduction',state:'processing',message:'Confirming your declared employer'},{operation:'individual_result',environment:'preproduction',state:'needs_review',message:'Result received for review'},{operation:'fir_search',environment:'preproduction',state:'queued',message:'Checking available records'}]};
 async function preview(page,data=fixture){
@@ -20,7 +21,7 @@ test('compact verification fits a narrow screen and keeps private address collap
  await expect(row('Age').locator('.bgv-badge')).toHaveText('Needs attention');
  await expect(row('Age')).toContainText('Your profile age is different.');
  // was 'Setup needed': the live face step not started yet is now To do.
- await expect(row('Identity / live face').locator('.bgv-badge')).toHaveText('To do');
+ await expect(row('Identity / live face').locator('.bgv-badge')).toHaveText('Not started');   // no face check yet: grey Not started (was To do)
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  await page.screenshot({path:'../outputs/bgv-compact-preview.png',fullPage:true});
  await page.getByText('View document details',{exact:true}).click();
@@ -41,11 +42,11 @@ test('exact checks and source employment history have distinct outcomes',async({
  const row=label=>page.locator('.bgv-row').filter({has:page.locator('.bgv-label',{hasText:new RegExp('^'+label+'$')})});
  // was 'History found': the earlier employment record has its own sentence (and is not Done).
  await expect(row('Employment record')).toContainText('We found an earlier employment record.');
- await expect(row('Employment record').locator('.bgv-badge')).toHaveText('In progress');
+ await expect(row('Employment record').locator('.bgv-badge')).toHaveText('Waiting for our team');   // our team reviews an earlier employment record
  // was 'Verified': the exact zero-result search shows Done.
  await expect(row('Criminal court').locator('.bgv-badge')).toHaveText('Done');
  // the result held for review shows Needs attention.
- await expect(row('FIR check').locator('.bgv-badge')).toHaveText('Needs attention');
+ await expect(row('FIR check').locator('.bgv-badge')).toHaveText('Waiting for our team');   // held for team review: the member has nothing to do
  await expect(page.getByText(/1 year, 3 days/)).toBeVisible();
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  await page.screenshot({path:'../outputs/bgv-exact-history-preview.png',fullPage:true});

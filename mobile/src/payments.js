@@ -1,6 +1,7 @@
 // payments-verify Part A: the app side of every paid step. The server owns the price, the
 // order and the result; this module only asks, opens the hosted checkout in the in-app
 // browser, and reads back the server-confirmed state. Nothing here unlocks anything.
+import {dateTime} from './dates.js';  // bgv-results: one date format everywhere (en-IN, IST)
 import {Browser} from '@capacitor/browser';
 
 export const PRODUCTS = ['verification', 'date_mechanics', 'relationship_entry', 'engagement_marriage', 'guru'];
@@ -71,6 +72,6 @@ export async function refresh(session, purchaseId) {
 
 export function receiptText(r) {
   return [`DhaShu payment receipt ${r.receipt_number}`, `${r.label}: ${money(r.amount, r.currency)}${r.test_payment ? ' (Test payment)' : ''}`,
-    `Paid: ${new Date(r.paid_at * 1000).toLocaleString('en-IN')}`, `Status: ${r.status_label}`, `Payment reference: ${r.payment_reference || '—'}`,
+    `Paid: ${dateTime(r.paid_at)}`, `Status: ${r.status_label}`, `Payment reference: ${r.payment_reference || '—'}`,
     'Payment receipt. Not a tax invoice.'].join('\n');
 }

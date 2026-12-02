@@ -147,7 +147,8 @@ def reconcile(conn,uid):
     required=['individual_result','fir_result']+(['current_employer'] if stats.get('employment_category')=='Salaried' else [])
     import bgv_policy
     checks=bgv_policy.view(conn,uid).get('checks',[])
-    employment_reviewed=any(c.get('key')=='current_employer' and c.get('state')=='reviewed_satisfied' for c in checks)
+    # bgv-results: an owner waiver (audited, with a reason) also settles employment. Court and FIR cannot be waived.
+    employment_reviewed=any(c.get('key')=='current_employer' and c.get('state') in ('reviewed_satisfied','waived') for c in checks)
     if any(latest.get(op,{}).get('state')!='verified' and not (op=='current_employer' and employment_reviewed) for op in required):return
     with auth_sessions.transaction(conn):
         changed=auth_sessions.sql(conn,'UPDATE "User" SET bgv_status=?,journey_state=? WHERE id=? AND journey_state=?',('verified','dating',uid,'onboarding'))

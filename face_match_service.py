@@ -120,7 +120,9 @@ def work_one(conn,client_factory=Client):
   summary=signzy_guard.execute(conn, Config.from_env(), client_factory(Config.from_env()), 'face_match',{'firstImage':base+'selfie','secondImage':base+'aadhaar','threshold':0.5,'detectMask':[base+'selfie']},consent_confirmed=True,evidence_sink=sink)
   if not summary.get('error_code') and summary.get('face_match_passed') is True:state='matched'
   elif not summary.get('error_code') and summary.get('face_match_passed') is False:state='not_matched'
- except Exception:state='unknown'
+ except Exception as exc:
+  import provider_failure   # bgv-results: never silent
+  provider_failure.step_failed('face_match','face_match',exc,r['id'],'unknown');state='unknown'
  finally:
   with auth_sessions.transaction(conn):
    auth_sessions.sql(conn,'UPDATE "FaceImageLease" SET revoked=1,protected_images=? WHERE id=?',('',lease_id))

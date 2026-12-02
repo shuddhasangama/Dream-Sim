@@ -4,6 +4,7 @@
 // specs opened Verification from the main navigation, where every helper exists).
 // The preview API answers payments (no gateway is called); window.__payPreview sets the result.
 // window.open is recorded: on the web build the in-app browser (@capacitor/browser) opens there.
+// bgv-results 6b (owner, 2 Dec redesign; deliberately changed): "To do" is now "Your turn" for the current step, "Locked" is "Not started", "In progress" is "Working…" or "Waiting for our team".
 import {test, expect} from '@playwright/test';
 import {signUpWithCode} from './fixtures/auth.js';
 import {patchPreview} from './fixtures/payPreview.js';
@@ -43,8 +44,8 @@ for (const width of [320, 375, 414]) {
     test('Pay ₹1,999 opens the pay screen inside sign-up; paid returns to step 4 with Payment Done and DigiLocker next', async ({page}) => {
       await patchPreview(page);
       await toVerificationStep(page);
-      await expect(page.locator('.verify-step[data-step="payment"]')).toContainText('To do');
-      await expect(page.locator('.verify-step[data-step="digilocker"]')).toContainText('Locked');
+      await expect(page.locator('.verify-step[data-step="payment"]')).toContainText('Your turn');
+      await expect(page.locator('.verify-step[data-step="digilocker"]')).toContainText('Not started');
       await openPay(page);
       await page.screenshot({path: `${SHOTS}signup-pay-screen-${width}.png`, fullPage: true});
       await page.locator('#pay-start').click();
@@ -54,7 +55,7 @@ for (const width of [320, 375, 414]) {
       await link(page, 'dhashu://pay/return?purchase=' + 'a'.repeat(32));
       await inSignup(page);
       await expect(page.locator('.verify-step[data-step="payment"]')).toContainText('Done');
-      await expect(page.locator('.verify-step[data-step="digilocker"]')).toContainText('To do');
+      await expect(page.locator('.verify-step[data-step="digilocker"]')).toContainText('Your turn');
       await expect(page.locator('.verify-next')).toContainText('Share Aadhaar and your PAN from DigiLocker.');
       await expect(page.locator('#verification-pay')).toHaveCount(0);
       await page.screenshot({path: `${SHOTS}signup-paid-step4-${width}.png`, fullPage: true});

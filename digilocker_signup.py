@@ -244,7 +244,9 @@ def request_link(conn, cfg, sid, consent_version, timeout):
         else:
             protected = None
             state = 'outcome_unknown' if summary.get('http_status') is None else 'unavailable'
-    except Exception:
+    except Exception as exc:
+        import provider_failure   # bgv-results: never silent
+        provider_failure.step_failed('digilocker', 'digilocker_create_url', exc, sid)
         state, protected = 'outcome_unknown', None
     with auth_sessions.transaction(conn):
         update(conn, sid, state=state, protected_session=protected, protected_result=protection.seal({'provider_issue':summary}) if summary.get('error_code') else None)
@@ -310,7 +312,9 @@ def complete(conn, uid, sid, body):
             state = 'not_confirmed'
         else:
             state = 'outcome_unknown' if status is None else 'needs_review'
-    except Exception:
+    except Exception as exc:
+        import provider_failure   # bgv-results: never silent
+        provider_failure.step_failed('digilocker', 'digilocker_eaadhaar', exc, sid)
         state = 'outcome_unknown'
     if summary.get('error_code'):
         protected=protection.seal({'provider_issue':summary})

@@ -1,5 +1,13 @@
+import {dateTime} from './dates.js';  // bgv-results: one date format everywhere (en-IN, IST)
 import {Browser} from '@capacitor/browser';
 let returnListener=null;
+// bgv-results 6c: back from the live face check by the return link (dhashu://verify/face) or by closing
+// the in-app browser: whichever comes first is handled once; the other is dropped.
+export async function markReturned(){const l=returnListener;returnListener=null;try{await l?.remove();}catch{/* already gone */}}
+export async function completeOnReturn(session,face,pause){
+ if(face?.operation!=='liveness_secure'||!face.session_id||!face.can_complete||['queued_get','retrieving'].includes(face.state))return false;
+ const next=await session.post('/api/v1/profile/liveness/complete',{session_id:face.session_id});await waitForStatus(session,next,pause);return true;
+}
 export async function load(session){
  try{return await session.get('/api/v1/profile/liveness');}
  catch(error){if(![404,503].includes(error?.status))throw error;return session.get('/api/v1/profile/face-match');}
@@ -29,7 +37,7 @@ export function retryBlock(data,safe){
   <label class="checkbox-row"><input type="checkbox" id="face-retry-tips"> I have read the tips.</label>
   <label class="checkbox-row"><input type="checkbox" id="face-retry-consent"> I agree to a new live capture and comparison with my Aadhaar photo.</label>
   <button type="button" id="face-retry" class="primary">Try the face check again</button></div>`;
- if(data.retries_left===0&&data.retry_after){const when=new Date(data.retry_after);return `<p class="face-retry" role="status"><strong>Try again tomorrow.</strong> You have used today's face checks. You can try again after ${safe(Number.isNaN(when.getTime())?'tomorrow':when.toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'short'}))}.</p>`;}
+ if(data.retries_left===0&&data.retry_after){const when=new Date(data.retry_after);return `<p class="face-retry" role="status"><strong>Try again tomorrow.</strong> You have used today's face checks. You can try again after ${safe(Number.isNaN(when.getTime())?'tomorrow':dateTime(when))}.</p>`;}
  return '';
 }
 export async function waitForStatus(session,current,pause=ms=>new Promise(resolve=>setTimeout(resolve,ms))){

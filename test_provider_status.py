@@ -49,7 +49,10 @@ class ChecksTests(unittest.TestCase):
         table = {('GET', '/v1/orders'): (200, {}), ('GET', '/v1/plans?count'): (401, {'error': {'code': 'BAD_REQUEST_ERROR'}})}
         with patch.object(provider_status, '_http', side_effect=routes(table)):
             r = provider_status.run('razorpay')
-        self.assertEqual(r['status'], 'problem')
+        # provider-levels (owner, 2 Dec 12:16; deliberately changed from 'problem'): keys valid and only the
+        # client's Subscriptions switch off is "Waiting for client", not a red Problem. Still never 'ok'.
+        self.assertEqual(r['status'], 'waiting_client')
+        self.assertEqual(r['level_label'], 'Waiting for client')
         subs = next(i for i in r['items'] if i['label'] == 'Subscriptions enabled')
         self.assertIn('Subscriptions is off in the Razorpay account', subs['detail'])
         self.assertIn('enable Subscriptions', subs['fix'])

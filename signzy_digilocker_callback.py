@@ -13,6 +13,28 @@ import re
 from flask import jsonify, render_template, request
 
 APP_LINK = 'dhashu://verify/digilocker'
+FACE_LINK = 'dhashu://verify/face'
+PACKAGE = 'com.dhashu.app'
+LIVENESS_RETURN = '/public/signzy/liveness/return/'
+
+
+def intent_link(app_link, fallback):
+    """bgv-results 6c: Android Chrome / Custom Tabs open an installed app from an intent:// link even
+    after a redirect, and send the browser to the fallback (this page, ?app=missing) when it is not
+    installed. Fixed values only: nothing from the request is placed in the link."""
+    from urllib.parse import quote
+    path = app_link.split('://', 1)[1]
+    return f'intent://{path}#Intent;scheme=dhashu;package={PACKAGE};S.browser_fallback_url={quote(fallback, safe="")};end'
+
+
+def return_page(app, app_link, title, status):
+    missing = request.args.get('app') == 'missing'          # the only value read, and only as a yes/no
+    fallback = request.base_url + '?app=missing'
+    response = app.make_response(render_template('app_return.html', app_link=app_link, intent_link=intent_link(app_link, fallback),
+                                                 title=title, status=status, missing=missing))
+    response.headers['Cache-Control'] = 'no-store'
+    response.headers['Referrer-Policy'] = 'no-referrer'
+    return response
 
 
 def register(app):
@@ -21,10 +43,7 @@ def register(app):
         if request.method == 'GET':
             if not re.fullmatch(r'[a-f0-9]{32}', nonce):
                 return jsonify(error='Not found'), 404
-            response = app.make_response(render_template('digilocker_return.html', app_link=APP_LINK))
-            response.headers['Cache-Control'] = 'no-store'
-            response.headers['Referrer-Policy'] = 'no-referrer'
-            return response
+            return return_page(app, APP_LINK, 'Back to DhaShu', 'Taking you back to the app to receive your DigiLocker details…')
         if (os.getenv('SIGNZY_DIGILOCKER_SANDBOX_CALLBACK_ENABLED') != '1'
                 or os.getenv('SIGNZY_ENV', 'preproduction') != 'preproduction'
                 or not re.fullmatch(r'[a-f0-9]{32}', nonce)):
@@ -35,3 +54,11 @@ def register(app):
         response = jsonify(received=True)
         response.headers['Cache-Control'] = 'no-store'
         return response
+
+    # bgv-results 6c: where Signzy's live face check sends the member at the end (redirectUrl).
+    # Same rules as the DigiLocker page: fixed app link, nothing read or stored, no personal data.
+    @app.get(LIVENESS_RETURN + '<nonce>')
+    def signzy_liveness_return(nonce):
+        if not re.fullmatch(r'[a-f0-9]{32}', nonce):
+            return jsonify(error='Not found'), 404
+        return return_page(app, FACE_LINK, 'Back to DhaShu', 'Taking you back to the app to check your live face result…')

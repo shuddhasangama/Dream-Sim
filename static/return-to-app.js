@@ -1,6 +1,16 @@
-// payments-verify B4: send the member straight back into the app after DigiLocker.
+// payments-verify B4 + bgv-results 6c: send the member straight back into the app after DigiLocker
+// or the Signzy live face check. Android: the intent:// link (Chrome allows it, and falls back to
+// this page with ?app=missing when the app is not installed). Others: dhashu://. One automatic
+// try; Chrome may block it without a tap, so the large "Return to DhaShu" button stays.
 (function () {
   var root = document.getElementById('return');
-  var link = root && root.dataset.link;
-  if (link && /^dhashu:\/\//.test(link)) { window.setTimeout(function () { window.location.href = link; }, 300); }
+  if (!root || root.dataset.missing === 'true') return;
+  var scheme = root.dataset.link || '';
+  var intent = root.dataset.intent || '';
+  if (!/^dhashu:\/\//.test(scheme) || (intent && !/^intent:\/\//.test(intent))) return;
+  var android = /Android/i.test(navigator.userAgent || '');
+  var target = android && intent ? intent : scheme;
+  var button = document.getElementById('return-open');
+  if (button) button.setAttribute('href', target);
+  window.setTimeout(function () { window.location.href = target; }, 300);
 })();

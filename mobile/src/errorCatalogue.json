@@ -783,6 +783,24 @@
    "action": "wait",
    "useServerMessage": true
   },
+  "manual_check_required": {
+   "title": "Needs a manual check",
+   "message": "This result needs a manual check with our partner before anything is sent again.",
+   "action": "support",
+   "useServerMessage": true
+  },
+  "reason_required": {
+   "title": "Reason needed",
+   "message": "Give a short reason for this change.",
+   "action": "fix",
+   "useServerMessage": true
+  },
+  "setting_missing": {
+   "title": "Not set up yet",
+   "message": "This part is not set up yet. Try again later.",
+   "action": "wait",
+   "useServerMessage": true
+  },
   "reach_locked": {
    "title": "REACH is paused",
    "message": "You are in a match, so REACH is paused for now.",

@@ -160,7 +160,7 @@ export function createSignup({session, run, safe, finish, getBusy=()=>false, lat
       if (step === 3) data = withPay(await verification.load(session));
     },
     // dhashu://verify/digilocker during sign-up: stay in sign-up on step 4 and fetch the result.
-    async onDigilockerReturn() { await openStep(3, {digilockerReturn: true}); },
+    async onDigilockerReturn(params = {digilockerReturn: true}) { await openStep(3, params); },   // bgv-results 6c: DigiLocker or live face
     async begin() { showingReach=false;reachData=null;step=0;data=null;visionDraft=null;paying=null;reached=0;stepNote='';lastPayState='';const status=await session.get('/api/v1/signup/state/lite');modern=!!status.modern;if(modern)step=status.next_step;await load(); },
     // speed-verify Part B: the automatic signup -> Home handoff. On the Verification step the
     // poller asks the server (which re-checks every requirement itself) whether the member is
@@ -187,7 +187,7 @@ export function createSignup({session, run, safe, finish, getBusy=()=>false, lat
     render() {
       if(paying)return `${header()}<button id="signup-pay-back" class="secondary" type="button"><i class="icon-slot" data-icon="back" aria-hidden="true"></i> Back to verification</button>${payScreen.render({data:paying.data,safe,busy:getBusy()})}`;
       if(showingReach)return `<button id="signup-reach-back" class="primary" type="button">Continue setup</button>${reach.render({data:reachData,safe,onboarding:true,signupStep:step})}`;
-      const body = !data ? (step === 3 ? skeleton('verify') : '<p>Loading your profile…</p>')
+      const body = !data ? (step === 3 ? skeleton('verify') : step === 2 ? skeleton('chemistry') : '<p>Loading your profile…</p>')
         : step === 0 ? vision.render(ctx())
         : step === 2 ? chemistry.render(ctx())
         : step === 3 ? verification.render(ctx())

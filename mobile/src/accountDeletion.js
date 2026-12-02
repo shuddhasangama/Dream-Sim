@@ -1,9 +1,10 @@
 // feat-delete: Settings -> Delete account, and the grace-period screen.
 // The server decides everything (grace days, the due date); this only asks for a
 // confirmation (password, or a code sent to the member's own phone) and shows state.
+import {longDate} from './dates.js';  // bgv-results: one date format everywhere (en-IN, IST)
 import { supportLine } from './config.js';
 export function dueDate(epochSeconds) {
-  return new Date(epochSeconds * 1000).toLocaleDateString('en-IN', {day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC'});
+  return longDate(epochSeconds);
 }
 
 export function renderConfirm(state, safe) {

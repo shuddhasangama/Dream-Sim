@@ -1208,6 +1208,49 @@ CREATE TABLE IF NOT EXISTS "AdminNote" (
     deleted_by    TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_admin_note_user ON "AdminNote" (user_id, created_at);
+-- guru-admin (owner, 2 Dec): free Guru access given in admin (a gift: never a purchase, receipt or
+-- revenue), owner settings stored in the database (guru_access_mode, cached provider checks) with
+-- who/when/reason history, and counts-only Guru usage per member and IST day (never message text).
+CREATE TABLE IF NOT EXISTS "GuruAccessGrant" (
+    id                TEXT PRIMARY KEY,
+    user_id           TEXT NOT NULL,
+    granted_by        TEXT NOT NULL,
+    reason            TEXT NOT NULL,
+    starts_at         BIGINT NOT NULL,
+    ends_at           BIGINT,
+    revoked_at        BIGINT,
+    revoked_by        TEXT,
+    ended_notified_at BIGINT
+);
+CREATE INDEX IF NOT EXISTS idx_guru_grant_user ON "GuruAccessGrant" (user_id, starts_at);
+CREATE TABLE IF NOT EXISTS "AppSetting" (
+    key         TEXT PRIMARY KEY,
+    value       TEXT NOT NULL,
+    updated_at  BIGINT NOT NULL,
+    updated_by  TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS "AppSettingHistory" (
+    id          TEXT PRIMARY KEY,
+    key         TEXT NOT NULL,
+    value       TEXT NOT NULL,
+    previous    TEXT,
+    reason      TEXT NOT NULL,
+    changed_by  TEXT NOT NULL,
+    changed_at  BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_app_setting_history ON "AppSettingHistory" (key, changed_at);
+CREATE TABLE IF NOT EXISTS "GuruUsageDay" (
+    user_id         TEXT NOT NULL,
+    day             TEXT NOT NULL,
+    messages        INTEGER NOT NULL DEFAULT 0,
+    ai_replies      INTEGER NOT NULL DEFAULT 0,
+    guided_replies  INTEGER NOT NULL DEFAULT 0,
+    together        INTEGER NOT NULL DEFAULT 0,
+    last_at         BIGINT NOT NULL,
+    PRIMARY KEY (user_id, day)
+);
+CREATE INDEX IF NOT EXISTS idx_guru_usage_day ON "GuruUsageDay" (day);
+
 
 -- guru-batch C: private date-prep checklist ticks (one row per member and current date).
 CREATE TABLE IF NOT EXISTS "GuruChecklist" (

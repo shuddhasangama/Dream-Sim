@@ -10,7 +10,9 @@ test('verification shows no developer text and explains an unavailable check pla
   assert.doesNotMatch(html,/Sandbox|Overall account approval is separate/);
   assert.match(html,/This check could not run right now/);
   // owner icon rule (1 Dec; deliberately changed): status labels are the word + our SVG icon, never emoji.
-  assert.match(html,/data-icon="progress" aria-hidden="true"><\/i>In progress/);
+  // bgv-results 6b (owner, 2 Dec redesign; deliberately changed): a check our team handles reads
+  // "Waiting for our team" with the clock icon (was "In progress"). Still the word + our icon.
+  assert.match(html,/data-icon="clock" aria-hidden="true"><\/i>Waiting for our team/);
   assert.ok(!html.includes('<private>'));
   assert.match(html,/Verification checklist/);
   assert.doesNotMatch(html,/bgv-form|name="address"/);
@@ -36,7 +38,8 @@ test('compact checklist uses received identity, flags age difference and never i
   assert.match(html,/data-icon="warning" aria-hidden="true"><\/i>Needs attention/);assert.match(html,/profile says 34/);assert.match(html,/PAN required:/);
   assert.match(html,/42 · Verified from Aadhaar/);assert.doesNotMatch(html,/1984-01-01/);
   assert.doesNotMatch(html,/<private>|<address>|None found|Live face match/);
-  assert.match(html,/To do/);assert.match(html,/View document details/);
+  // bgv-results 6b (deliberately changed): a step that has not begun reads "Not started" (was "To do").
+  assert.match(html,/Not started/);assert.match(html,/View document details/);
 });
 
 test('exact zero results show Verified and historical employer shows History found',()=>{
@@ -94,7 +97,8 @@ test('payments-verify B1: one stepper, five steps in order, one status each, loc
   const html=render({safe,data:{enabled:true,payment:{required:true,can_begin:false,flow:'checkout',state:'not_paid',amount:199900,currency:'INR',label:'Verification',unlocks:'Opens DigiLocker',test_payment:true,links:{refund_policy:'/refund-policy'}},results:[]}});
   const names=[...html.matchAll(/class="verify-step-name">([^<]+)</g)].map(m=>m[1].trim());
   assert.deepEqual(names,['Payment','DigiLocker (Aadhaar + PAN)','Live face check','Avatar','Background checks']);
-  assert.equal((html.match(/data-icon="lock" aria-hidden="true"><\/i>Locked/g)||[]).length>=4,true);   // owner icon rule (1 Dec; deliberately changed): status labels are the word + our SVG icon, never emoji.
+  // bgv-results 6b (deliberately changed): locked steps read "Not started" (grey, lock icon; was "Locked").
+  assert.equal((html.match(/data-icon="lock" aria-hidden="true"><\/i>Not started/g)||[]).length>=4,true);   // owner icon rule (1 Dec; deliberately changed): status labels are the word + our SVG icon, never emoji.
   assert.match(html,/Test payment/);assert.match(html,/Pay ₹1,999/);
   assert.doesNotMatch(html,/(\d)\. \./);                     // no "4. 4." double numbering
   assert.doesNotMatch(html,/[3-6]\. (Live face|Your avatar|Background|Final)/);

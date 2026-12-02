@@ -80,24 +80,50 @@ def is_test_entry(data):
     @example.invalid email address, which no real person can have)."""
     return data.get('source')=='deployment-smoke-test' or str(data.get('email') or '').lower().endswith('@example.invalid')
 
-def marketing_counts(conn, days=30):
-    """admin-fixes: website (waitlist) registrations for Admin > Marketing: counts only, by city and
-    by day (last `days` days, UTC), test entries excluded and counted separately. No names or emails."""
+IST=timezone(timedelta(hours=5,minutes=30))
+
+
+def ist_day(value):
+    """The India (IST) calendar day of a stored time (ISO text or epoch seconds), or None."""
+    try:
+        if isinstance(value,(int,float)) or (isinstance(value,str) and value.replace('.','',1).isdigit()):
+            moment=datetime.fromtimestamp(float(value),timezone.utc)
+        else:
+            moment=datetime.fromisoformat(str(value).replace('Z','+00:00'))
+            if moment.tzinfo is None:moment=moment.replace(tzinfo=timezone.utc)
+    except (TypeError,ValueError,OverflowError,OSError):
+        return None
+    return moment.astimezone(IST).date()
+
+
+def marketing_counts(conn, days=30, city='', now=None):
+    """admin-fixes + Marketing polish (owner, 2 Dec): website (waitlist) interest for Admin > Marketing,
+    counts only. Days are IST days (not UTC). Registrations AND people: the same person registering twice
+    is one person (waitlist_invites.person_key, the rule the invites page uses). Test entries are left out
+    and counted apart. `days` = 7/30/90 or None (all time); `city` narrows to one city. No names or emails."""
     import launch_cities
+    from waitlist_invites import person_key
     metadata={m['id']:m for m in markets()}
-    by_city={}; by_day={}; total=tests=0
-    cutoff=(datetime.now(timezone.utc)-timedelta(days=days)).date().isoformat()
+    today=(now or datetime.now(timezone.utc)).astimezone(IST).date()
+    first=today-timedelta(days=(days or 90)-1)
+    since=today-timedelta(days=days-1) if days else None
+    by_city={}; people_by_city={}; by_day={}; total=tests=0; people=set()
     for row in db.fetch_all(conn,'WaitlistEntry'):
-        if is_test_entry(json.loads(cipher().decrypt(row['protected_data'].encode()))):
+        data=json.loads(cipher().decrypt(row['protected_data'].encode()))
+        if is_test_entry(data):
             tests+=1; continue
+        day=ist_day(row['created_at'])
+        if since and (day is None or day<since):continue
+        place=launch_cities.display(metadata.get(row['market_id'],{}).get('city',row['market_id']))
+        if city and place!=city:continue
         total+=1
-        city=launch_cities.display(metadata.get(row['market_id'],{}).get('city',row['market_id']))
-        by_city[city]=by_city.get(city,0)+1
-        day=str(row['created_at'])[:10]
-        if day>=cutoff: by_day[day]=by_day.get(day,0)+1
-    return {'registrations':total,'test_entries':tests,
-            'by_city':[{'city':k,'registrations':v} for k,v in sorted(by_city.items(),key=lambda kv:(-kv[1],kv[0]))],
-            'by_day':[{'day':k,'registrations':v} for k,v in sorted(by_day.items(),reverse=True)],'days':days}
+        key=person_key(data,row['id']); people.add(key)
+        by_city[place]=by_city.get(place,0)+1; people_by_city.setdefault(place,set()).add(key)
+        if day and day>=first:by_day[day]=by_day.get(day,0)+1
+    series=[{'day':(first+timedelta(days=i)).isoformat(),'registrations':by_day.get(first+timedelta(days=i),0)} for i in range((today-first).days+1)]
+    return {'registrations':total,'people':len(people),'duplicates':total-len(people),'test_entries':tests,
+            'by_city':[{'city':k,'registrations':v,'people':len(people_by_city[k])} for k,v in sorted(by_city.items(),key=lambda kv:(-kv[1],kv[0]))],
+            'by_day':list(reversed(series)),'days':days or 'all','timezone':'IST'}
 
 def statistics(conn):
     rows=db.fetch_all(conn,'WaitlistEntry'); counts={}; daily={}; surveys={}

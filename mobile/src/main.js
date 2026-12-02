@@ -36,6 +36,7 @@ import './style.css';
 import './bone.css';
 import './brand-review.css';
 import './ui.css';
+import './verify.css';   // bgv-results 6b: Verification flow
 import {renderSplash, renderBootOffline, bootView, hideNativeSplash} from './ui/splash.js';
 import * as welcome from './ui/welcome.js';
 import {createToast} from './ui/toast.js';
@@ -72,6 +73,9 @@ import {createResumeGuard} from './resume.js';
 import {createAppLock, createPrivacy, LOCK_FLAG} from './appLock.js';
 import * as accountDeletion from './accountDeletion.js';
 import * as leaveGuard from './leaveGuard.js';
+import * as keepView from './ui/keepView.js';
+import {markReturned as digilockerReturned} from './digilocker.js';
+import {markReturned as faceReturned} from './faceMatch.js';
 
 const native = Capacitor.isNativePlatform();
 // Which server (if any) this build talks to: see apiConfig.js. Release
@@ -299,6 +303,7 @@ function buildCtx() {
     // e2e-flow 8/16: Settings actions run here (one place for confirm sheets and sign-out).
     appVersion: appInfo.version,
     rerender: () => render(),
+    startPush: () => startPush(),   // push 6d: a screen may offer notifications at its own moment
     settings: {
       version: appInfo.version, build: appInfo.build, config: appConfig, support: errors.SUPPORT_EMAIL,
       avatarPhoto: journey?.own_avatar?.photo || null, displayName: journey?.user?.display_name || '',
@@ -339,8 +344,15 @@ function restoreFocus() {
   try { if (m.start != null) el.setSelectionRange(m.start, m.end); } catch { /* not a text field */ }
   return true;
 }
+// bgv-results "Scroll jump": >0 while a background refresh (poll, resume) is rendering. Such a render
+// keeps the scroll anchor and every open/closed section of the SAME screen (ui/keepView.js); it
+// never moves focus or scrolls to a result. A skeleton frame reuses the last real snapshot.
+let backgroundDepth = 0, lastKeep = null, coverKeep = null;
 function render() {
   rememberFocus();
+  const keepFrom = lastScreenKey;
+  const keep = backgroundDepth > 0 ? (root.querySelector('[data-skeleton]') && lastKeep ? lastKeep : keepView.snapshot(root)) : null;
+  lastKeep = keep;
   busyBar.hidden = true;   // one-loader: afterRender shows it again only when nothing else indicates busy
   const signedIn = !!journey;
   privacy?.setPrivate(signedIn);   // Android FLAG_SECURE only while signed in; iOS blur always
@@ -476,12 +488,13 @@ function render() {
   });
   syncChoices(root);
   hydrateIcons(root);
-  afterRender(signedIn);
+  afterRender(signedIn, !!keep);
+  if (keep && lastScreenKey === keepFrom) keepView.restore(root, keep);
 }
 
 // ui-ux: everything that runs after any full render (eyes, busy button, transitions,
 // offline read-only, toast, focus and scroll).
-function afterRender(signedIn) {
+function afterRender(signedIn, background = false) {
   applyInlineStyles(root);                                            // F: release CSP drops style="" attributes
   bindEyes(root);                                                     // 18
   forms.enhance(root);                                                // forms A3/A6/B7-B11
@@ -518,7 +531,7 @@ function afterRender(signedIn) {
     root.querySelector('#offline-retry')?.addEventListener('click', () => run(reloadCurrent, {retry: true}));
   }
   if (restoreFocus() && !busy) { revealPending = false; autofocusPending = false; return; }
-  if (busy) return;
+  if (busy || background) return;
   if (pendingScroll !== null) { const y = pendingScroll; pendingScroll = null; globalThis.scrollTo?.(0, y); }
   if (focusAfterRender) { const el = root.querySelector(focusAfterRender); focusAfterRender = null; el?.focus?.({preventScroll: false}); autofocusPending = false; return; }
   // forms A4: bring the result into view, unless the screen already moved focus to a field (its own error jump).
@@ -664,18 +677,23 @@ function bindChrome(current) {
 }
 
 // ── e2e-flow 8: account actions shared by the sheet and the Settings screen ──
-// push batch: ask once, after sign-up is finished (here: a signed-in member's Home has loaded),
-// with our explainer; then keep the token current. Native app only; never blocks the screen.
+// push batch: ask once with our explainer, then keep the token current. Native app only; never blocks.
+// push 6d (2 Dec root cause): this used to run only after load() reached a finished member's Home; a
+// member still in sign-up / verification returned earlier, so the app never asked, never called
+// register() and never sent a token ("Your phone is not registered yet"). It now runs for EVERY
+// signed-in member on every app start: right away on Home, a few seconds in when sign-up is open so
+// the screen has settled. Also on the screen ctx as ctx.startPush() (a no-op once started).
 let pushStarted = false, pushOs = 'unavailable', pushServer = {enabled: false};
+const pushReported = new Set();   // a refusal is reported to the server once per app start
 function startPush() {
   if (!native || pushStarted) return;
   pushStarted = true;
   setTimeout(async () => {
-    const result = await push.setup({load: () => import('@capacitor/push-notifications'), session, ask: confirmAction,
-      toast: (text) => { message = text; messageKind = 'info'; render(); }, openLink: (url) => openLink(url), interactive: !signupActive});
+    const result = await push.setup({load: () => import('@capacitor/push-notifications'), session, ask: confirmAction, reported: pushReported,
+      toast: (text) => { message = text; messageKind = 'info'; render(); }, openLink: (url) => openLink(url), interactive: true});
     pushOs = result.enabled ? 'granted' : result.reason === 'denied' ? 'denied' : pushOs;
     try { pushServer = await session.get('/api/v1/push/devices/status'); } catch { /* Settings shows the saved choices either way */ }
-  }, 1200);
+  }, (signupActive || needsSignup(journey?.user)) ? 4000 : 1200);
 }
 async function signOut(everywhere) {
   if (!(await confirmAction(everywhere ? PRESETS.signOutAll : PRESETS.signOut))) return;   // ui-ux 8
@@ -955,6 +973,7 @@ async function reloadCurrent() {
 async function load() {
   const [nextJourney,nextProfile]=await Promise.all([session.get('/api/v1/journey/status'),session.get('/api/v1/profile')]);
   journey=nextJourney;profile=nextProfile;
+  startPush();   // push 6d: every signed-in member, also while sign-up / verification is open
   // speed-verify Part B: verified on the server (poller, resume or another device) -> leave signup for Home.
   if(signupActive&&!needsSignup(journey?.user)){signupActive=false;screenDirty=false;nav.resetTo('dashboard');}
   if(needsSignup(journey?.user)){
@@ -1088,6 +1107,10 @@ wireKeyboardScroll();
 // overwrite an edited form, or interrupt a playing walkthrough.
 async function refreshAcceleratedClock() {
   if (busy || !journey || document.hidden) return;
+  backgroundDepth += 1;
+  try { await backgroundRefresh(); } finally { backgroundDepth -= 1; }
+}
+async function backgroundRefresh() {
   if(signupActive){
     try{
       const changed=await signup.refreshStatus();
@@ -1124,11 +1147,17 @@ async function refreshAcceleratedClock() {
   }
 }
 setInterval(refreshAcceleratedClock, 15000);
+// bgv-results 6b: while a provider step runs, the Verification screen asks for a refresh every 5 s
+// (verification.schedulePoll: only while something is running and the app is visible). It is a
+// background refresh: the scroll, focus and open sections stay where the member left them.
+window.addEventListener('dhashu:verify-poll', () => { refreshAcceleratedClock(); });
 const resumeGuard=createResumeGuard({
   session,
   isSignedIn:()=>!!journey,
-  setCovered:value=>{if(resumeCovered!==value){resumeCovered=value;render();}},
-  onResumed:async()=>{await reloadCurrent();},   // reloadCurrent() loads journey + the current screen
+  // bgv-results "Scroll jump": the privacy cover replaces the page while the app is away; the member's
+  // place (scroll anchor + open sections) is put back when it lifts.
+  setCovered:value=>{if(resumeCovered!==value){const keep=value?keepView.snapshot(root):null;if(keep)coverKeep=keep;resumeCovered=value;render();if(!value&&coverKeep){keepView.restore(root,coverKeep);coverKeep=null;}}},
+  onResumed:async()=>{backgroundDepth+=1;try{await reloadCurrent();render();}finally{backgroundDepth-=1;}},   // reloadCurrent() loads journey + the current screen; bgv-results: a resume keeps the scroll and open sections
   onSignedOut:async()=>{journey=null;profile=null;screenData=null;message='Your session ended. Please sign in again.';},
   appLock:()=>appLock,
   onLocked:async()=>{appLocked=true;},
@@ -1194,18 +1223,22 @@ function openLink(url) {
   if (!route) return;
   // payments-verify: back from the hosted checkout or from DigiLocker. Close the in-app
   // browser and ask the server for the result; the link itself proves nothing.
-  if (route.kind === 'pay-return' || route.kind === 'digilocker-return') {
+  if (route.kind === 'pay-return' || route.kind === 'digilocker-return' || route.kind === 'face-return') {
+    // bgv-results 6c: the return link wins over the browser-closed listener (handled once, not twice).
+    if (route.kind === 'digilocker-return') digilockerReturned();
+    if (route.kind === 'face-return') faceReturned();
     paymentHelpers.browser.close();
-    if (booting || !journey) { pendingLink = route.kind === 'digilocker-return' ? {kind: 'screen', key: 'verify', params: {digilockerReturn: true}} : null; return; }
+    const params = route.kind === 'face-return' ? {faceReturn: true} : {digilockerReturn: true};
+    if (booting || !journey) { pendingLink = route.kind !== 'pay-return' ? {kind: 'screen', key: 'verify', params} : null; return; }
     if (route.kind === 'pay-return') {
       if (signupActive) { signup.onPayReturn().then(() => render()).catch((e) => { message = errors.sentence(e); messageKind = 'error'; render(); }); return; }
       if (nav.current.key === 'pay') payScreen.onReturn(buildCtx()).catch(() => {});
       return;
     }
-    // signup-pay: back from DigiLocker during sign-up: stay in sign-up, step 4 (Verification).
-    if (signupActive) { run(() => signup.onDigilockerReturn()); return; }
-    if (nav.current.key === 'verify') { screenData = {...(screenData || {}), _digilockerReturn: true}; run(() => loadScreen('verify', {digilockerReturn: true})); }
-    else navigateTo('verify', {digilockerReturn: true});
+    // signup-pay: back from DigiLocker (or the live face check) during sign-up: stay in sign-up, step 4.
+    if (signupActive) { run(() => signup.onDigilockerReturn(params)); return; }
+    if (nav.current.key === 'verify') { screenData = {...(screenData || {}), _returning: params.faceReturn ? 'face' : 'digilocker'}; render(); run(() => loadScreen('verify', params)); }
+    else navigateTo('verify', params);
     return;
   }
   if (booting) { pendingLink = route; return; }                 // decided once start-up knows who is signed in

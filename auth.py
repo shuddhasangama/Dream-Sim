@@ -235,9 +235,15 @@ def start_challenge(conn, channel, destination, kind, signup=False):
         try:
             otp_policy.record_send(conn)
             provider_sid = auth_delivery.start(channel, destination)
+            if channel == 'phone':
+                import delivery_signal   # provider-levels: non-personal "last OTP SMS sent" time for Provider status
+                delivery_signal.record(conn, auth_delivery.provider(), True)
         except auth_delivery.DeliveryUnavailable as exc:
             current_app.logger.warning('OTP delivery unavailable: http_status=%s provider_code=%s signup=%s',
                                        exc.http_status, exc.provider_code, signup)
+            if channel == 'phone':
+                import delivery_signal
+                delivery_signal.record(conn, auth_delivery.provider(), False)
             if signup:
                 return None, failure('We could not send the SMS. Please try again shortly or contact support.', 503, 'otp_delivery_failed')
     with sessions.transaction(conn):

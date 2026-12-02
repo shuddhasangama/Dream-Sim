@@ -61,6 +61,9 @@ EVENTS = {
     'guru_renewal_soon':  ('guru_billing', 'DhaShu', 'Your Guru subscription renews in 2 days.', 'dhashu://guru'),
     'guru_renewal_failed': ('guru_billing', 'DhaShu', 'Your Guru renewal did not go through. Update it to keep Guru.', 'dhashu://guru'),
     'partner_exit':       ('partner',      'DhaShu', 'There is an update about your match.', 'dhashu://home'),
+    # guru-admin (owner, 2 Dec): a gift ended / the owner switched Guru back to paid. No amounts on the lock screen.
+    'guru_free_ended':    ('guru_billing', 'DhaShu', 'Your free Guru access has ended.', 'dhashu://guru'),
+    'guru_now_paid':      ('guru_billing', 'DhaShu', 'Guru is now a paid feature. Open Guru to see the plan.', 'dhashu://guru'),
 }
 
 
@@ -124,16 +127,28 @@ def _valid_token(token) -> bool:
     return isinstance(token, str) and 20 <= len(token) <= 4096 and all(c.isalnum() or c in ':-_.' for c in token)
 
 
+def masked(user_id) -> str:
+    """push 6d: a member id for logs, e.g. su_9...19 (never the whole id, never a token)."""
+    text = str(user_id or '')
+    return text[:4] + '...' + text[-2:] if len(text) > 8 else '***'
+
+
+DECLINE_REASONS = {'denied', 'not_now', 'error', 'unavailable'}
+
+
 def register(conn, user_id: str, token, platform) -> dict:
     """The caller's phone. The same token registered by another member moves to the caller (one
     phone, one member at a time), so a signed-out member never gets the next member's pushes."""
     from api_contract import ApiError
     if not _valid_token(token):
+        log.warning('push device refused member=%s reason=invalid_token', masked(user_id))
         raise ApiError('validation_error', 'This device could not be registered for notifications.', 400)
     if platform not in PLATFORMS:
+        log.warning('push device refused member=%s reason=invalid_platform', masked(user_id))
         raise ApiError('validation_error', 'Choose android or ios.', 400)
     cipher = _cipher()
     if cipher is None or not service_account():
+        log.warning('push device refused member=%s reason=%s', masked(user_id), status()['reason'])
         return {'registered': False, 'push': status()['reason']}
     did = device_id(token)
     now = int(time.time())
@@ -147,7 +162,56 @@ def register(conn, user_id: str, token, platform) -> dict:
         else:
             auth_sessions.sql(conn, 'INSERT INTO "PushDevice" (id,user_id,protected_token,platform,created_at,last_seen_at) VALUES (?,?,?,?,?,?)',
                               (did, user_id, sealed, platform, now, now))
+        _set_choice(conn, user_id, None)
+    # push 6d: one line per save, so the logs show registration working (no token, masked member id).
+    log.info('push device saved member=%s platform=%s %s', masked(user_id), platform, 'refreshed' if existing else 'new')
     return {'registered': True, 'push': 'ok'}
+
+
+def _set_choice(conn, user_id, reason):
+    """The phone's last refusal (denied / not now / error), for the admin's "Push: off (reason)".
+    Caller holds the transaction. None clears it once a token is saved."""
+    import auth_sessions
+    row = auth_sessions.sql(conn, 'SELECT stats_json FROM "User" WHERE id=?', (user_id,)).fetchone()
+    if not row:
+        return
+    stats = json.loads(row['stats_json'] or '{}')
+    if reason is None and 'push_choice' not in stats:
+        return
+    if reason is None:
+        stats.pop('push_choice', None)
+    else:
+        stats['push_choice'] = {'reason': reason, 'at': int(time.time())}
+    auth_sessions.sql(conn, 'UPDATE "User" SET stats_json=? WHERE id=?', (json.dumps(stats, ensure_ascii=False), user_id))
+
+
+def declined(conn, user_id: str, reason) -> dict:
+    """push 6d: the app reports that this phone did not turn push on (no token involved)."""
+    from api_contract import ApiError
+    if reason not in DECLINE_REASONS:
+        raise ApiError('validation_error', 'Unknown notification choice.', 400)
+    import auth_sessions
+    with auth_sessions.transaction(conn):
+        _set_choice(conn, user_id, reason)
+    log.info('push device refused member=%s reason=%s', masked(user_id), reason)
+    return {'recorded': True}
+
+
+def admin_line(conn, user_id: str) -> str:
+    """push 6d: "Push: on (Android)" / "Push: off (reason)" for the admin member page."""
+    names = {'android': 'Android', 'ios': 'iPhone'}
+    state = status()
+    if not state['enabled']:
+        return 'off (push is not set up on the server: ' + state['reason'].replace('_', ' ') + ')'
+    platforms = sorted({names.get(r['platform'], r['platform']) for r in devices(conn, user_id)})
+    if platforms:
+        return 'on (' + ', '.join(platforms) + ')'
+    row = db.fetch_one(conn, 'User', id=user_id)
+    choice = (json.loads((row or {}).get('stats_json') or '{}').get('push_choice') or {}).get('reason')
+    reasons = {'denied': 'notifications blocked on the phone', 'not_now': 'member chose Not now',
+               'error': 'the phone could not register', 'unavailable': 'not using the phone app'}
+    return 'off (' + reasons.get(choice, 'phone not registered yet') + ')'
+
 
 
 def unregister(conn, user_id: str, token=None) -> dict:
@@ -160,6 +224,7 @@ def unregister(conn, user_id: str, token=None) -> dict:
             if not _valid_token(token):
                 return {'removed': 0}
             removed = auth_sessions.sql(conn, 'DELETE FROM "PushDevice" WHERE id=? AND user_id=?', (device_id(token), user_id)).rowcount
+    log.info('push device removed member=%s count=%s', masked(user_id), max(0, removed or 0))
     return {'removed': max(0, removed or 0)}
 
 
@@ -340,6 +405,11 @@ def guru_renewal_reminders(conn, at: int | None = None) -> int:
         return 0
     at = at or int(time.time())
     sent = 0
+    try:   # guru-admin: "Your free Guru access has ended", once per gift (worker sweep)
+        import guru_admin
+        sent += guru_admin.sweep_ended(conn, at)
+    except Exception as error:   # noqa: BLE001 - never stops the renewal reminders
+        log.warning('guru free-access sweep failed: %s', type(error).__name__)
     for row in db.fetch_all(conn, 'BillingPurchase', product='guru'):
         paid_until = row.get('paid_until') or 0
         if (row.get('payment_status') != 'captured' or row.get('refund_status') != 'none' or row.get('status') == 'cancelled'
@@ -382,6 +452,14 @@ def register_routes(api, get_db):
         uid = actor(); request.max_content_length = 8192
         body = json_object(optional={'token'})
         return jsonify(unregister(get_db(), uid, body.get('token')))
+
+    @api.post('/push/devices/declined')
+    def push_device_declined():
+        uid = actor(); request.max_content_length = 1024
+        body = json_object(required={'reason'})
+        if not auth_sessions.throttle(get_db(), ['push-declined:' + uid], 20, 3600):
+            raise ApiError('rate_limited', 'Please try again later.', 429)
+        return jsonify(declined(get_db(), uid, body['reason']))
 
     @api.get('/push/devices/status')
     def push_device_status():

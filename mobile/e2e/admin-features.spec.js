@@ -92,7 +92,7 @@ for (const width of [1280, 1024, 768]) {
       await expect(page.locator('.health-chip[data-chip="signzy"]')).toHaveText(/Signzy:\s*1 active pause/);
       await expect(page.locator('.health-chip.is-red')).toHaveCount(1);
       await expect(page.locator('.funnel li')).toHaveCount(8);
-      await expect(page.locator('.funnel li').nth(3)).toContainText('12 · −13 (52%) · 5 unknown');
+      await expect(page.locator('.funnel li').nth(3)).toContainText('12 · 13 left (52%) · 5 unknown')   // bgv-results Funnel fix (owner, 2 Dec; deliberately changed): "13 left", never a sign built twice;
       await expect(page.locator('.funnel-card')).toContainText('3 test accounts left out');
       await page.locator('select[name="funnel_days"]').selectOption('7');
       await expect(page.locator('.funnel li').first()).toContainText('20');

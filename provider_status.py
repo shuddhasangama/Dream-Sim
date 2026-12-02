@@ -5,8 +5,18 @@ when the owner presses "Check now". Every check:
   the OWNER's own phone, the avatar test uses a built-in sample picture, never a member's photo);
 - costs nothing except where the owner explicitly presses a "Test" button (OpenAI greeting / avatar).
 
-Each check returns {provider, status: ok|problem|not_configured, items: [{label, ok, detail, fix}],
-latency_ms}. `fix` names the Railway setting (or account switch) to change.
+Each check returns {provider, status: ok|waiting_client|restricted|problem|not_configured,
+level, level_label, tone, summary, note, items: [{label, ok, detail, fix}], latency_ms}. `fix` names the
+Railway setting (or account switch) to change.
+
+provider-levels (owner, 2 Dec 12:16): four honest levels, always words + icon, never colour alone:
+  ok              OK                    green  - nothing to do
+  waiting_client  Waiting for client    blue   - the client must switch something on (e.g. Razorpay
+                                                 Subscriptions); what works today keeps working
+  restricted      Restricted, expected  amber  - the provider limits THIS check by design (MSG91 answers
+                                                 only the main server's IP) while the real use works
+  problem         Problem               red    - something we must fix (not_configured counts here)
+LEVELS / level_of() / last_known() are shared with the Overview health strip and the Guru page.
 
 The admin route adds the owner-only gate, the DHASHU_PROVIDER_CHECK_LIMIT checks / 10 min limit (default 20)
 and the audit row.
@@ -24,13 +34,69 @@ import urllib.request
 TIMEOUT = 15
 
 
-def _item(label, ok, detail='', fix=''):
-    return {'label': label, 'ok': bool(ok), 'detail': detail, 'fix': fix if not ok else ''}
+LEVELS = {
+    'ok': {'label': 'OK', 'tone': 'green', 'icon': 'success'},
+    'waiting_client': {'label': 'Waiting for client', 'tone': 'blue', 'icon': 'clock'},
+    'restricted': {'label': 'Restricted, expected', 'tone': 'amber', 'icon': 'warning'},
+    'problem': {'label': 'Problem', 'tone': 'red', 'icon': 'no'},
+}
+NAMES = {'signzy': 'Signzy', 'razorpay': 'Razorpay', 'msg91': 'MSG91', 'openai_text': 'OpenAI · Guru (text)',
+         'openai_images': 'OpenAI · Avatar (images)', 'firebase': 'Firebase (push)', 'sentry': 'Sentry'}
 
 
-def _result(provider, items, started, configured=True):
-    status = 'not_configured' if not configured else ('ok' if all(i['ok'] for i in items) else 'problem')
-    return {'provider': provider, 'status': status, 'items': items, 'latency_ms': int((time.monotonic() - started) * 1000)}
+def level_of(status):
+    """ok / waiting_client / restricted / problem for any check status (not_configured is a problem)."""
+    return status if status in LEVELS else 'problem'
+
+
+def with_level(result):
+    level = level_of(result.get('status'))
+    return {**result, 'level': level, 'level_label': LEVELS[level]['label'], 'tone': LEVELS[level]['tone'],
+            'summary': result.get('summary') or '', 'note': result.get('note') or ''}
+
+
+def _item(label, ok, detail='', fix='', kind=''):
+    item = {'label': label, 'ok': bool(ok), 'detail': detail, 'fix': fix if not ok else ''}
+    if kind and not ok:
+        item['kind'] = kind
+    return item
+
+
+def _result(provider, items, started, configured=True, status=None, summary='', note=''):
+    if status is None:
+        status = 'not_configured' if not configured else ('ok' if all(i['ok'] for i in items) else 'problem')
+    return with_level({'provider': provider, 'status': status, 'items': items, 'summary': summary, 'note': note,
+                       'latency_ms': int((time.monotonic() - started) * 1000)})
+
+
+def ist(epoch):
+    """'2 Dec 2026, 11:35 am IST' (the admin's shared wording)."""
+    from datetime import datetime, timedelta, timezone
+    moment = datetime.fromtimestamp(int(epoch), timezone(timedelta(hours=5, minutes=30)))
+    return f"{moment.day} {moment:%b %Y}, {moment.hour % 12 or 12}:{moment:%M} {'am' if moment.hour < 12 else 'pm'} IST"
+
+
+def last_known(conn, now=None):
+    """The last Check now result per provider, from the access audit (provider_check_<p>_<status>):
+    no provider is called. {provider: {status, level, level_label, tone, checked_at}}."""
+    out = {}
+    try:
+        rows = conn.execute('SELECT action, created_at FROM "AdminAudit" WHERE action LIKE ? ORDER BY created_at DESC LIMIT 500',
+                            ('provider_check_%',)).fetchall()
+    except Exception:   # noqa: BLE001
+        return out
+    for row in rows:
+        action = row['action'] if hasattr(row, 'keys') else row[0]
+        at = row['created_at'] if hasattr(row, 'keys') else row[1]
+        rest = action[len('provider_check_'):]
+        for provider in sorted(CHECKS, key=len, reverse=True):
+            if rest.startswith(provider + '_') and provider not in out:
+                status = rest[len(provider) + 1:]
+                level = level_of(status)
+                out[provider] = {'status': status, 'level': level, 'level_label': LEVELS[level]['label'],
+                                 'tone': LEVELS[level]['tone'], 'checked_at': int(at)}
+                break
+    return out
 
 
 def _http(method, url, headers=None, body=None, timeout=TIMEOUT):
@@ -114,11 +180,30 @@ def razorpay():
         items.append(_item('Guru plan', False, 'Cannot be checked until Subscriptions is on.', 'Razorpay: enable Subscriptions first'))
     secret_ok = len(os.getenv('RAZORPAY_WEBHOOK_SECRET', '')) >= 16
     items.append(_item('Webhook secret set', secret_ok, 'Set (16+ characters).' if secret_ok else 'Missing or shorter than 16 characters.', 'RAZORPAY_WEBHOOK_SECRET'))
+    # provider-levels: keys valid and only the client's Subscriptions switch / Guru plan missing ->
+    # "Waiting for client": one-time payments work; Guru subscriptions wait. Anything else stays a Problem.
+    failing = [i for i in items if not i['ok']]
+    client_side = {'Subscriptions enabled', 'Guru plan'}
+    if failing and all(i['label'] in client_side for i in failing):
+        for i in failing:
+            i['kind'] = 'client'
+        summary = ("Razorpay Subscriptions is off on the client's account; one-time payments work; Guru subscriptions wait." if not subs
+                   else 'The Guru plan is not set yet (RAZORPAY_GURU_PLAN_ID); one-time payments work; Guru subscriptions wait.')
+        return _result('razorpay', items, started, status='waiting_client', summary=summary)
     return _result('razorpay', items, started)
 
 
 # ── MSG91 (runs from the server, whose IP is whitelisted) ───────────────────
-def msg91():
+WHITELIST_WORDS = ('whitelist', 'white list', 'whitelisted', 'ip address', 'not allowed', 'ip not', 'unauthorized ip', 'authorised ip', 'authorized ip')
+WHITELIST_ITEM = 'MSG91 only answers the main server (IP whitelist). This check from admin cannot read it.'
+
+
+def _whitelist_text(data):
+    text = json.dumps(data).lower() if isinstance(data, (dict, list)) else str(data or '').lower()
+    return any(word in text for word in WHITELIST_WORDS)
+
+
+def msg91(conn=None):
     started = time.monotonic()
     key, template = os.getenv('MSG91_AUTH_KEY', ''), os.getenv('MSG91_TEMPLATE_ID', '')
     if not key:
@@ -127,13 +212,16 @@ def msg91():
     for route, name in (('106', 'OTP route (106)'), ('4', 'Transactional route (4)')):
         code, data = _http('GET', 'https://control.msg91.com/api/balance.php?' + urllib.parse.urlencode({'authkey': key, 'type': route}))
         if code == 418:
-            items.append(_item(name, False, 'MSG91 refused this server: IP not whitelisted (error 418).', 'MSG91 dashboard › API security: whitelist the Railway outbound IP'))
+            items.append(_item(name, False, 'MSG91 refused this server: IP not whitelisted (error 418).', 'MSG91 dashboard › API security: whitelist the Railway outbound IP', 'whitelist'))
             continue
         text = str(data.get('_text', data.get('balance', ''))).strip() if isinstance(data, dict) else ''
         try:
             credits = float(text)
         except ValueError:
-            items.append(_item(name, False, f'Balance unavailable (MSG91 answered {code or "nothing"}).', 'MSG91_AUTH_KEY'))
+            # 200 with an error body naming the IP is the whitelist answer; an unreadable 200 is a
+            # possible one (decided below together with the template answer).
+            kind = 'whitelist' if _whitelist_text(data) else 'whitelist_maybe' if code == 200 else ''
+            items.append(_item(name, False, f'Balance unavailable (MSG91 answered {code or "nothing"}).', 'MSG91_AUTH_KEY', kind))
             continue
         items.append(_item(name, credits >= 500, f'{credits:g} credits' + ('' if credits >= 500 else ' (below 500: top up soon)'), 'MSG91 dashboard: top up credits'))
     if not template:
@@ -142,7 +230,9 @@ def msg91():
         code, data = _http('POST', 'https://control.msg91.com/api/v5/sms/getTemplateVersions', {'authkey': key, 'Content-Type': 'application/json', 'accept': 'application/json'},
                            {'template_id': template})
         if code == 418:
-            items.append(_item('OTP template', False, 'MSG91 refused this server: IP not whitelisted (error 418).', 'MSG91 dashboard › API security: whitelist the Railway outbound IP'))
+            items.append(_item('OTP template', False, 'MSG91 refused this server: IP not whitelisted (error 418).', 'MSG91 dashboard › API security: whitelist the Railway outbound IP', 'whitelist'))
+        elif code == 401:
+            items.append(_item('OTP template', False, 'Template not readable (MSG91 answered 401).', 'MSG91_TEMPLATE_ID', 'whitelist'))
         else:
             versions = data.get('data') if isinstance(data, dict) else None
             version = versions[0] if isinstance(versions, list) and versions else (versions if isinstance(versions, dict) else {})
@@ -153,7 +243,33 @@ def msg91():
             items.append(_item('OTP template', ok, (f'Text: "{str(text)[:200]}" · Sender ID: {sender or "—"} · DLT template ID: {dlt or "—"}') if ok
                                else f'Template not readable (MSG91 answered {code or "nothing"}).', 'MSG91_TEMPLATE_ID'))
     items.append(_item('No SMS sent', True, 'This check never sends an SMS.'))
-    return _result('msg91', items, started)
+    return _msg91_level(conn, items, started)
+
+
+def _msg91_level(conn, items, started):
+    """provider-levels: the whitelist pattern (418 anywhere, 401 on the template, or a 200 whose body
+    names the IP) is "Restricted, expected" ONLY when the web service's own OTP sends work. Sends failing
+    after the last success -> Problem. No success in 24 h -> still amber, with that note."""
+    import delivery_signal
+    signal = delivery_signal.last(conn, 'msg91') if conn is not None else {'last_success': None, 'last_failure': None, 'failing': False, 'recent_success': False}
+    seen = 'Last OTP SMS sent successfully: ' + ist(signal['last_success']) if signal['last_success'] else 'No successful OTP SMS recorded yet.'
+    failing = [i for i in items if not i['ok']]
+    strong = any(i.get('kind') == 'whitelist' for i in failing)
+    pattern = failing and strong and all(i.get('kind') in ('whitelist', 'whitelist_maybe') for i in failing)
+    if signal['failing']:
+        items.append(_item('Sending from the app', False, 'OTP SMS sends are failing: last failure ' + ist(signal['last_failure']) + '.', 'Check MSG91 credits, the template and the Dream-Sim logs'))
+        return _result('msg91', items, started, status='problem', summary='OTP SMS sends from the app are failing.', note=seen)
+    if pattern:
+        for i in failing:
+            i['kind'] = 'whitelist'
+            i['detail'] = WHITELIST_ITEM + ' (' + i['detail'] + ')'
+            i['fix'] = ''
+        items.append(_item('Sending from the app', True, seen if signal['recent_success'] else seen + ' None in the last 24 h.'))
+        summary = 'MSG91 only answers the main server (IP whitelist). SMS sending works from the app; this check from admin cannot read the balance.'
+        if not signal['recent_success']:
+            summary = 'MSG91 only answers the main server (IP whitelist). No OTP SMS was sent successfully in the last 24 h, so sending cannot be confirmed.'
+        return _result('msg91', items, started, status='restricted', summary=summary, note=seen)
+    return _result('msg91', items, started, note=seen if signal['last_success'] else '')
 
 
 # ── OpenAI: Guru (text) and Avatar (images); the only two uses ──────────────
@@ -224,7 +340,7 @@ def sentry() -> dict:
 
 
 CHECKS = {'signzy': signzy, 'razorpay': razorpay, 'msg91': msg91, 'openai_text': openai_text, 'openai_images': openai_images, 'firebase': firebase, 'sentry': sentry}
-NEEDS_CONN = {'signzy'}
+NEEDS_CONN = {'signzy', 'msg91'}
 
 
 def run(provider: str, conn=None, owner_first_name: str = '') -> dict:
@@ -237,8 +353,8 @@ def run(provider: str, conn=None, owner_first_name: str = '') -> dict:
             return openai_text(owner_first_name)
         return CHECKS[provider]()
     except Exception as error:                      # a check never breaks the page; the code only
-        return {'provider': provider, 'status': 'problem', 'latency_ms': 0,
-                'items': [_item('Check', False, f'The check could not run ({type(error).__name__}).', 'Try again')]}
+        return with_level({'provider': provider, 'status': 'problem', 'latency_ms': 0,
+                           'items': [_item('Check', False, f'The check could not run ({type(error).__name__}).', 'Try again')]})
 
 
 def sentry_test() -> dict:

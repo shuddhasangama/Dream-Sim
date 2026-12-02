@@ -178,6 +178,22 @@ def clear(conn, uid):
         ('deleted', stamp(), uid))
 
 
+def return_url(env=None):
+    """bgv-results 6c: redirectUrl for the hosted capture: our branded page that hands control back to
+    the app (dhashu://verify/face). Only an https public origin; otherwise none (Signzy's own end page)."""
+    import secrets
+    from urllib.parse import urlsplit as _split
+    from face_match_service import face_image_origin
+    from signzy_digilocker_callback import LIVENESS_RETURN
+    try:
+        origin = face_image_origin(env)
+    except ValueError:
+        return {}
+    if _split(origin).scheme != 'https':
+        return {}
+    return {'redirectUrl': origin.rstrip('/') + LIVENESS_RETURN + secrets.token_hex(16)}
+
+
 def work_one(conn, client_factory=Client, download=None):
     from digilocker_photo_cache import download as download_image
     download = download or download_image
@@ -223,7 +239,7 @@ def work_one(conn, client_factory=Client, download=None):
         if creating:
             original = Protection().open(r['protected_input'])
             summary = signzy_guard.execute(conn, config, client_factory(config), 'liveness_secure_create', {'matchImage': [original['photo_url']],
-                'faceMatchThreshold': .6, 'piiDeletionTTL': '6 months'}, consent_confirmed=True, evidence_sink=sink)
+                'faceMatchThreshold': .6, 'piiDeletionTTL': '6 months', **return_url()}, consent_confirmed=True, evidence_sink=sink)
             if summary.get('capture_link_received') is True and evidence and not summary.get('error_code'):
                 token, url, consumer = session(evidence['provider_response']['json'])
                 if urlsplit(url).hostname != HOST:
@@ -251,7 +267,9 @@ def work_one(conn, client_factory=Client, download=None):
                 state = 'not_matched'
             elif summary.get('outcome') == 'capture_not_completed':
                 state = 'pending' if count < 3 else 'unknown'
-    except Exception:
+    except Exception as exc:
+        import provider_failure   # bgv-results: never silent
+        provider_failure.step_failed('liveness', 'liveness_secure_create' if creating else 'liveness_secure_data', exc, r['id'], 'unknown')
         state = 'unknown'
     result.update(summary=summary, evidence=evidence)
     with auth_sessions.transaction(conn):
