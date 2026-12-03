@@ -90,7 +90,14 @@ export function bindVideoPlayers(root) {
     // with preload="metadata" so a missing file is known before a tap. Nothing at all is fetched before that.
     const inView = () => { if (v.getAttribute('src')) return; v.preload = 'metadata'; load(); };
     const fold = fig.closest('details');
-    if (fold) { if (fold.open) inView(); fold.addEventListener('toggle', () => { if (fold.open) inView(); else v.pause(); }); }
+    if (fold) {
+      if (fold.open) inView();
+      // CI #98: the details "toggle" event is queued (fires a task later), so a closed fold kept playing for a
+      // moment. Closing by the summary (tap, Enter or Space all fire click) now pauses at once, before the fold
+      // closes; "toggle" still covers a fold closed any other way (code, find-in-page).
+      fold.querySelector(':scope > summary')?.addEventListener('click', () => { if (fold.open) v.pause(); });
+      fold.addEventListener('toggle', () => { if (fold.open) inView(); else v.pause(); });
+    }
     else if (globalThis.IntersectionObserver) { const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) { io.disconnect(); inView(); } }); io.observe(fig); }
     else inView();
   });

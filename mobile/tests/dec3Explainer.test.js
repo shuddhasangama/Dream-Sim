@@ -49,3 +49,18 @@ test('the text follows each page\'s real rules', () => {
   for (const step of ['Payment', 'DigiLocker', 'Live face check', 'Avatar', 'Background checks']) assert.match(verify, new RegExp(`<strong>${step}</strong>`));
   assert.equal(pageExplainer('nope', safe), '');
 });
+
+// CI #98 follow-up: a video inside an animated "How it works" fold is paused at the start of closing.
+test('closing an explainer pauses any video inside it at once', async () => {
+  const {bindExplainers} = await import('../src/ui/explainer.js');
+  let paused = 0;
+  const video = {pause: () => { paused += 1; }};
+  const listeners = {};
+  const head = {dataset: {}, getAttribute: () => 'true', setAttribute() {}, addEventListener: (t, f) => { listeners[t] = f; }};
+  const body = {hidden: false, scrollHeight: 100, querySelectorAll: (sel) => (sel === 'video' ? [video] : []), animate: () => ({})};
+  const box = {dataset: {explainer: 'week'}, classList: {contains: () => true, toggle() {}}, querySelector: (sel) => (sel.includes('head') ? head : body)};
+  const root = {querySelectorAll: () => [box]};
+  bindExplainers(root);
+  listeners.click();
+  assert.equal(paused, 1);
+});

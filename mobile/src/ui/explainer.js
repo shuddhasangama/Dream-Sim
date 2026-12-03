@@ -41,6 +41,7 @@ export function bindExplainers(root) {
       const open = head.getAttribute('aria-expanded') !== 'true';
       head.setAttribute('aria-expanded', String(open)); box.classList.toggle('is-open', open);
       remember(box.dataset.explainer, open);
+      if (!open) body.querySelectorAll('video').forEach((v) => v.pause());   // silent at once, not after the close animation
       if (still() || !body.animate) { body.hidden = !open; return; }
       if (open) {
         body.hidden = false; const h = body.scrollHeight;

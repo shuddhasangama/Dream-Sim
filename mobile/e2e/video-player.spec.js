@@ -79,3 +79,20 @@ test('reduced motion: no control or poster animation', async ({page}) => {
   // bone.css turns every transition to ~0 under reduced motion (effectively none).
   expect(t.split(',').every((x) => parseFloat(x) <= 0.001)).toBe(true);
 });
+
+// CI #98 root cause: the details "toggle" event is queued, so the pause used to land a task after the tap.
+// The pause now happens inside the summary tap itself: checked in the same task as the click, before any
+// queued event can run.
+test('closing the fold pauses in the same moment as the tap', async ({page}) => {
+  await page.goto('/');
+  await page.locator('.how-it-works summary').click();
+  const fig = page.locator('.how-it-works [data-vp]');
+  await fig.getByRole('button', {name: /^Play video/}).click();
+  await expect(fig).toHaveAttribute('data-state', 'playing');
+  const pausedInTheTap = await page.evaluate(() => {
+    const fold = document.querySelector('.how-it-works'), v = fold.querySelector('video');
+    fold.querySelector('summary').click();                 // synchronous: no task has run since the tap
+    return {paused: v.paused, closed: !fold.open};
+  });
+  expect(pausedInTheTap).toEqual({paused: true, closed: true});
+});
