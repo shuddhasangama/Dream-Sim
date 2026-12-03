@@ -1,34 +1,68 @@
 import {ftInInputs, readHeight} from './heightUnits.js';
-import {optionLabel} from './choiceLabels.js';   // next-fixes item 8
-import {limitGroup, bindLimits} from './ui/limitChoice.js';   // dec3: count, gentle 4th tap, wraps
+import {limitGroup, bindLimits, bindFilters, bindFormKit, refreshCounts, sectionCard, progressBar, errorHtml} from './ui/limitChoice.js';   // dec3: count, gentle 4th tap, wraps
+import {statQuestion, NEVER_MARRIED, neverMarriedNote} from './statsFields.js';   // dec3 phone fixes D: one set of answer rules
 const LABELS={nationality:'Nationality',education:'Education',employment_category:'Employment category',profession:'Profession',employer:'Employer / business',income_band:'Income band',marital_history:'Marital history',has_children:'Already have children?',ethnicity:'Ethnicity',religion:'Religion',languages:'Languages',height_cm:'Height (cm, or feet and inches)',weight_kg:'Weight (kg)',waist_in:'Waist (in)',diet:'Diet',smoking:'Smoking',drinking:'Drinking',fitness_routine:'Fitness routine',cuisine:'Cuisine',budget:'Food budget per person',neighbourhoods:'Neighbourhoods',food_needs:'Dietary needs / food allergies',venue_accessibility:'Venue accessibility',share_verification_summary:'Share check summaries and dates with matches'};
 const MULTI=['neighbourhoods','religion','ethnicity','languages','cuisine','budget'];
+const TEXT=['profession','employer','food_needs','venue_accessibility'];
 const GROUPS={work:['education','employment_category','profession','employer','income_band'],background:['nationality','marital_history','has_children','ethnicity','religion','languages','share_verification_summary'],lifestyle:['height_cm','weight_kg','waist_in','smoking','drinking','fitness_routine'],date:['neighbourhoods','diet','budget','cuisine','food_needs','venue_accessibility']};
+// dec3 phone fixes D: a server refusal names its field first ("Religion: choose up to two."), so it shows under that field.
+export function fieldErrors(message){
+ const byField={},rest=[];
+ for(const part of String(message||'').split('; ').filter(Boolean)){
+  const low=part.toLowerCase();
+  const key=Object.keys(LABELS).find(k=>low.startsWith(LABELS[k].toLowerCase()+':')||low.startsWith(k.replace(/_/g,' ')+':'))||(low.includes('budget')?'budget':null);
+  if(key)byField[key]=part;else rest.push(part);
+ }
+ return {byField,general:rest.join('; ')};
+}
 export function neighbourhoodFields(city, selected, options, safe){
  const places=options.neighbourhoods_by_city?.[city]||[];
  return limitGroup({name:'s__neighbourhoods',legend:'Where would you like to meet? <span class="legend-hint">(up to three)</span>',max:3,safe,id:'signup-meet',
+  helper:'Places for your dates. They can differ from where you live.',
   items:places.map(p=>({value:p.id,label:p.name})),chosen:Array.isArray(selected)?selected:[],
   empty:city?'No neighbourhoods are listed for your city yet. You can leave this for now.':'Choose your city in Basics to see neighbourhoods.'});
 }
+const filled=v=>Array.isArray(v)?v.length>0:v!==null&&v!==undefined&&v!=='';
 export function render({data,safe}){
  const values=data.values||{},opts=data.options||{},health=values.health||{};
+ const errors=data._fieldErrors||{};
+ const never=values.marital_history===NEVER_MARRIED;
  const field=key=>{
-  if(key==='neighbourhoods')return `<div id="signup-neighbourhoods">${neighbourhoodFields(values.city,values.neighbourhoods,opts,safe)}</div>`;
-  const selected=Array.isArray(values[key])?values[key]:values[key]?[values[key]]:[];
-  if(MULTI.includes(key))return `${key==='ethnicity'?`<details><summary>Ethnicity / cultural background · ${safe(selected.join(", ")||"Optional")}</summary>`:''}<fieldset class="signup-stats-multi"><legend>${safe(LABELS[key])}${['religion','ethnicity'].includes(key)?' · up to two':''}</legend><div>${(opts.fields?.[key]||[]).map(v=>`<label><input type="checkbox" name="s__${key}" value="${safe(v)}" ${selected.includes(v)?'checked':''}> ${safe(v)}</label>`).join('')}</div></fieldset>${key==='ethnicity'?'</details>':''}`;
-  return `<label>${safe(LABELS[key])}${opts.fields?.[key]?`<select name="s__${key}"><option value="">Not shared</option>${opts.fields[key].map(v=>`<option value="${safe(v)}" ${values[key]===v?'selected':''}>${safe(optionLabel(key,v))}</option>`).join('')}</select>`:`<input name="s__${key}" ${opts.ranges?.[key]?`type="number" min="${opts.ranges[key][0]}" max="${opts.ranges[key][1]}"`:'maxlength="200"'} value="${safe(values[key]??'')}" placeholder="Optional">${key==='height_cm'?ftInInputs(values[key],safe,'s__'):''}`}</label>`;
+  if(key==='neighbourhoods')return `<div id="signup-meet-box" class="meet-box">${neighbourhoodFields(values.city,values.neighbourhoods,opts,safe)}</div>`;
+  if(TEXT.includes(key)&&!opts.fields?.[key])return `<label class="field-cell" data-question><span class="field-label q-label">${safe(LABELS[key])}</span><input name="s__${key}" maxlength="200" value="${safe(values[key]??'')}" placeholder="Optional" aria-describedby="q-s__${key}-err"><span class="q-error" id="q-s__${key}-err" aria-live="polite"${errors[key]?` data-error-for="${key}" role="alert"`:''}>${errorHtml(errors[key],safe)}</span></label>`;
+  const options=opts.fields?.[key]||(MULTI.includes(key)?[]:null);
+  const has=key==='has_children';
+  const html=statQuestion({key,name:'s__'+key,value:has&&never?'No':values[key],options,range:opts.ranges?.[key],safe,labelText:LABELS[key],error:errors[key],
+   hidden:has&&never,disabled:has&&never,wrapAttrs:has?'data-has-children':'',extra:key==='height_cm'?ftInInputs(values[key],safe,'s__'):''});
+  return has?`${html}<p class="q-note" data-never-married-note ${never?'':'hidden'}>${safe(neverMarriedNote)}</p>`:html;
  };
- return `<section class="card signup-stats-modern"><header class="section-banner"><h1>About you</h1><p class="hint">Start with the required details.</p></header><form id="signup-stats-modern" novalidate><p id="signup-selection-note" role="status" class="hint"></p>
- ${data.age_discrepancy?'<p role="status">Your verified age differs from the age you entered. Your profile now uses the DigiLocker age. Contact support if the document is incorrect.</p>':''}<fieldset><legend>Basics · required</legend><label>Age<input name="age" type="number" inputmode="numeric" required min="18" max="120" step="1" value="${safe(values.age??'')}" ${data.identity_confirmed?'readonly':''}></label><p class="hint">${data.identity_confirmed?'Age confirmed by DigiLocker.':'Enter your age to explore REACH. DigiLocker will provide your name and confirm your age during verification.'}</p>
- <label>Gender · self-declared<select name="gender" required><option value="">Choose for matching</option>${(opts.gender||[]).map(v=>`<option value="${safe(v)}" ${values.gender===v?'selected':''}>${safe(v)}</option>`).join('')}</select></label><label>City<select name="city" required><option value="">Choose your city</option>${(opts.cities||[]).map(c=>`<option value="${safe(c.name)}" ${values.city===c.name?'selected':''}>${safe(c.name)}</option>`).join('')}</select></label></fieldset>
- <details class="optional-section" id="signup-optional"><summary>Optional · add now or set up later</summary><p class="hint">None of these are needed to continue. You can finish them later from Home.</p>
- <details id="signup-date-preferences"><summary>Date preferences · optional for now</summary><p class="hint">Set these now or return after matching, before choosing availability. Your date neighbourhoods can differ from where you live. You can choose up to three.</p>${GROUPS.date.map(key=>key==='neighbourhoods'?field(key):`<details class="preference-row"><summary>${safe(LABELS[key])}</summary>${field(key)}</details>`).join('')}<button type="button" id="date-preferences-later" class="text-button">Set up later</button></details>
- <details><summary>Work &amp; education</summary>${GROUPS.work.map(field).join('')}</details>
- <details><summary>Background &amp; family</summary>${GROUPS.background.map(field).join('')}</details>
- <details><summary>Lifestyle</summary>${GROUPS.lifestyle.map(field).join('')}</details>
- <details><summary>Health &amp; accessibility · optional</summary><label>Disclosure<select name="health_disclosure"><option value="undisclosed" ${!health.disclosure||health.disclosure==='undisclosed'?'selected':''}>Prefer not to share</option><option value="none" ${health.disclosure==='none'?'selected':''}>Nothing I wish to disclose</option><option value="shared" ${health.disclosure==='shared'?'selected':''}>I want to share details</option></select></label><div id="signup-health-details" ${health.disclosure==='shared'?'':'hidden'}><p class="hint">Self-declared; not medically verified.</p>${Object.entries(opts.health||{}).map(([key,label])=>`<label class="checkbox-row"><input type="checkbox" name="health_category" value="${safe(key)}" ${(health.categories||[]).includes(key)?'checked':''}> ${safe(label)}</label>`).join('')}<label>Anything else a match should know?<textarea name="health_note" maxlength="500">${safe(health.note||'')}</textarea></label><label class="checkbox-row"><input type="checkbox" name="health_consent" ${health.consent?'checked':''}> I consent to storing and sharing these health/accessibility details with my matches.</label></div></details>
+ const basicsDone=['age','gender','city'].filter(k=>filled(values[k])).length;
+ const count=keys=>{const asked=keys.filter(k=>!(k==='has_children'&&never));return [asked.filter(k=>filled(values[k])).length,asked.length];};
+ const card=(id,title,helper,keys,extra='')=>{const [n,total]=count(keys);return sectionCard({id,title,helper,tag:'details',safe,answered:n,total,open:keys.some(k=>errors[k]),body:keys.map(field).join('')+extra});};
+ const anyError=Object.keys(errors).length>0;
+ const sums=[GROUPS.date,GROUPS.work,GROUPS.background,GROUPS.lifestyle].map(count);
+  return `<section class="card signup-stats-modern form-card"><header class="section-banner"><h1>About you</h1><p class="hint">Start with the required details. Everything else is optional.</p></header><form id="signup-stats-modern" class="stats-form" novalidate>
+ ${progressBar({answered:basicsDone+sums.reduce((a,[n])=>a+n,0),total:3+sums.reduce((a,[,t])=>a+t,0),safe,label:'Your answers'}).replace('data-form-progress','data-form-progress data-live')}
+ <p id="signup-selection-note" role="status" class="hint"></p>
+ ${data.age_discrepancy?'<p role="status" class="form-info">Your verified age differs from the age you entered. Your profile now uses the DigiLocker age. Contact support if the document is incorrect.</p>':''}<fieldset class="form-section is-basics" data-form-section><legend>Basics · required</legend><div class="form-section-head"><span class="form-section-helper">Needed to continue.</span><span class="form-section-count" data-section-count aria-live="polite">${basicsDone} of 3 answered</span></div>
+ <div class="form-section-body"><label class="field-cell" data-question><span class="field-label q-label">Age</span><input name="age" type="number" inputmode="numeric" required min="18" max="120" step="1" value="${safe(values.age??'')}" ${data.identity_confirmed?'readonly':''}></label><p class="hint">${data.identity_confirmed?'Age confirmed by DigiLocker.':'Enter your age to explore REACH. DigiLocker will provide your name and confirm your age during verification.'}</p>
+ <label class="field-cell" data-question><span class="field-label q-label">Gender · self-declared</span><select name="gender" required><option value="">Choose for matching</option>${(opts.gender||[]).map(v=>`<option value="${safe(v)}" ${values.gender===v?'selected':''}>${safe(v)}</option>`).join('')}</select></label><label class="field-cell" data-question><span class="field-label q-label">City</span><select name="city" required><option value="">Choose your city</option>${(opts.cities||[]).map(c=>`<option value="${safe(c.name)}" ${values.city===c.name?'selected':''}>${safe(c.name)}</option>`).join('')}</select></label></div></fieldset>
+ <details class="optional-section" id="signup-optional" ${anyError?'open':''}><summary>Optional · add now or set up later</summary><p class="hint">None of these are needed to continue. You can finish them later from Home.</p>
+ ${card('signup-date-preferences','Date preferences · optional for now','Set these now or return after matching, before choosing availability. Your date neighbourhoods can differ from where you live. You can choose up to three.',GROUPS.date,'<button type="button" id="date-preferences-later" class="text-button">Set up later</button>')}
+ ${card('signup-work','Work &amp; education','Self-declared. Education and income are checked during verification.',GROUPS.work)}
+ ${card('signup-background','Background &amp; family','Shown on your match profile. Religion and ethnicity: one or two.',GROUPS.background)}
+ ${card('signup-lifestyle','Lifestyle','Numbers can be typed or set with − and +.',GROUPS.lifestyle)}
+ ${sectionCard({id:'signup-health',title:'Health &amp; accessibility · optional',helper:'Self-declared; not medically verified. Shared only with your consent.',tag:'details',safe,attrs:'data-count-skip',body:`<label class="field-cell" data-question><span class="field-label q-label">Disclosure</span><select name="health_disclosure"><option value="undisclosed" ${!health.disclosure||health.disclosure==='undisclosed'?'selected':''}>Prefer not to share</option><option value="none" ${health.disclosure==='none'?'selected':''}>Nothing I wish to disclose</option><option value="shared" ${health.disclosure==='shared'?'selected':''}>I want to share details</option></select></label><div id="signup-health-details" ${health.disclosure==='shared'?'':'hidden'}>${Object.entries(opts.health||{}).map(([key,label])=>`<label class="checkbox-row"><input type="checkbox" name="health_category" value="${safe(key)}" ${(health.categories||[]).includes(key)?'checked':''}> ${safe(label)}</label>`).join('')}<label class="field-cell">Anything else a match should know?<textarea name="health_note" maxlength="500">${safe(health.note||'')}</textarea></label><label class="checkbox-row"><input type="checkbox" name="health_consent" ${health.consent?'checked':''}> I consent to storing and sharing these health/accessibility details with my matches.</label></div>`})}
  </details>
- <div class="form-message-area" aria-live="polite">${data._error?`<p role="alert" class="warn form-error-summary">${safe(data._error)}</p>`:''}</div><button class="primary" type="submit">Save and continue</button>${data._saved?'<p class="save-note">Saved.</p>':''}</form></section>`;
+ <div class="form-savebar" data-savebar><div class="form-message-area" aria-live="polite">${data._error?`<p role="alert" class="warn form-error-summary">${safe(data._error)}</p>`:''}${data._saved?'<p class="save-note is-saved">Saved.</p>':''}</div><button class="primary" type="submit">Save and continue</button></div></form></section>`;
+}
+// Re-count the sections and the bar (after answers are put back from a draft).
+export function refresh(root){const form=root?.querySelector?.('#signup-stats-modern');if(!form)return;form.querySelectorAll('.chip-option').forEach(c=>c.classList.toggle('is-selected',!!c.querySelector('input')?.checked));syncNever(form);refreshCounts(form);}
+function syncNever(form){
+ const never=(form.elements.s__marital_history?.value||'')===NEVER_MARRIED;   // a select or a radio group (RadioNodeList)
+ const wrap=form.querySelector('[data-has-children]'),note=form.querySelector('[data-never-married-note]');
+ if(wrap){wrap.hidden=never;if(wrap.tagName==='FIELDSET')wrap.disabled=never;wrap.querySelectorAll('input,select').forEach(i=>{i.disabled=never;});}
+ if(note)note.hidden=!never;
 }
 export function bind(root,{session,run,patch,data,safe=String,onSaved}){
  const form=root.querySelector('#signup-stats-modern');if(!form)return;
@@ -36,16 +70,15 @@ export function bind(root,{session,run,patch,data,safe=String,onSaved}){
  // dec3 root cause ("the answer field sometimes did not show"): the neighbourhood list was built only from the SAVED
  // city. A city chosen on the form but not saved yet (or restored from a draft after the render) left the old
  // "Choose your city" line in place. The list now follows the city on the form, at bind and on every change.
- const meetFor=(city,keep)=>{const box=root.querySelector('#signup-neighbourhoods');if(!box)return;box.innerHTML=neighbourhoodFields(city,keep,data.options,safe);bindLimits(box);box.dataset.city=city||'';};
- const shownCity=()=>root.querySelector('#signup-neighbourhoods')?.dataset.city;
- root.querySelector('#signup-neighbourhoods')?.setAttribute('data-city',(data.values||{}).city||'');
+ const meetFor=(city,keep)=>{const box=root.querySelector('#signup-meet-box');if(!box)return;box.innerHTML=neighbourhoodFields(city,keep,data.options,safe);bindLimits(box);bindFilters(box);box.dataset.city=city||'';refreshCounts(form);};
+ const shownCity=()=>root.querySelector('#signup-meet-box')?.dataset.city;
+ root.querySelector('#signup-meet-box')?.setAttribute('data-city',(data.values||{}).city||'');
  form.elements.city.addEventListener('change',()=>{meetFor(form.elements.city.value,[]);root.querySelector('#signup-selection-note').textContent='City changed. Choose your date neighbourhoods again, or leave them for later.';});
  const resync=()=>{const c=form.elements.city.value;if(c&&c!==shownCity())meetFor(c,c===(data.values||{}).city?(data.values||{}).neighbourhoods||[]:[]);};
  resync();queueMicrotask(resync);setTimeout(resync,0);   // a draft restored right after bind
- bindLimits(root.querySelector('#signup-neighbourhoods')||form);
- 
- for(const key of ['religion','ethnicity'])form.querySelectorAll(`[name="s__${key}"]`).forEach(input=>input.addEventListener('change',()=>{if(form.querySelectorAll(`[name="s__${key}"]:checked`).length>2){input.checked=false;root.querySelector('#signup-selection-note').textContent=`Choose up to two ${key} options.`;}}));
-
+ bindFormKit(form);   // chips, filters, steppers, "x of y answered", Save loading state
+ form.addEventListener('change',e=>{if(e.target?.name==='s__marital_history'){syncNever(form);refreshCounts(form);}});
+ syncNever(form);refreshCounts(form);
  form.elements.health_disclosure.addEventListener('change',()=>{root.querySelector('#signup-health-details').hidden=form.elements.health_disclosure.value!=='shared';});
  form.addEventListener('submit',event=>{event.preventDefault();if(!form.reportValidity())return;const input=new FormData(form),fields={};
   for(const key of Object.values(GROUPS).flat()){
@@ -54,9 +87,10 @@ export function bind(root,{session,run,patch,data,safe=String,onSaved}){
     if(height.error){root.querySelector('#signup-selection-note').textContent=height.error;return;}fields[key]=height.cm;}
    else{const value=input.get('s__'+key);fields[key]=value===null||value===''?null:data.options.ranges?.[key]?Number(value):value;}
   }
+  if(fields.marital_history===NEVER_MARRIED)fields.has_children='No';   // dec3 phone fixes D: never married = no children
   const health={disclosure:input.get('health_disclosure'),categories:input.getAll('health_category'),note:input.get('health_note')||'',consent:input.has('health_consent')};
   const body={age:Number(input.get('age')),gender:input.get('gender'),city:input.get('city'),fields,health};
   run(async()=>{try{const next=await session.put('/api/v1/signup/stats',body);const confirmed=await session.get('/api/v1/signup/state/lite');if(confirmed.next_step<2)throw Error('Could not confirm your saved Stats.');patch({...next,_saved:true});if(onSaved)await onSaved();}
-   catch(error){patch({...data,values:{...data.values,...fields,age:body.age,gender:body.gender,city:body.city,health},_saved:false,_error:error.message});}});
+   catch(error){const parsed=fieldErrors(error.message);patch({...data,values:{...data.values,...fields,age:body.age,gender:body.gender,city:body.city,health},_saved:false,_fieldErrors:parsed.byField,_error:parsed.general||(Object.keys(parsed.byField).length?'Please check the fields marked above.':error.message)});}});
  });
 }

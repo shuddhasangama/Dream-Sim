@@ -1,5 +1,9 @@
-{% extends "base.html" %}
+{% extends "public_base.html" %}
+{# dec3 phone fixes O: the shared public base and stylesheet (visual only; fields and routes unchanged). #}
+{% block demo %}{% if secure_auth_enabled is defined and not secure_auth_enabled %}{% include "_demo_bar.html" %}{% endif %}{% endblock %}
+
 {% block title %}Sign up — DhaShu{% endblock %}
+{% from "_public_form.html" import field, form_error %}
 {% block content %}
 <div class="eyebrow">DhaShu</div>
 <h1>Start your journey</h1>
@@ -9,31 +13,17 @@
   Give us one way to reach you. Neither is verified yet — that comes with background verification.
 </div>
 
-{% if error %}<div class="card form-error">{{ error }}</div>{% endif %}
+{% if error %}{{ form_error(error) }}{% endif %}
 
-<form method="post" action="{{ url_for('signup') }}">
-  <div class="card">
-    <label class="field">
-      <span class="field-label">Email address</span>
-      <input class="field-input" type="text" name="email" value="{{ draft.email or '' }}" placeholder="you@example.com" autocomplete="email">
-      {% if hints and draft.email and not hints.email_looks_valid %}
-      <span class="field-hint">That doesn't look like an email address. Continuing anyway.</span>
-      {% endif %}
-    </label>
-
-    <label class="field">
-      <span class="field-label">Phone number</span>
-      <input class="field-input" type="text" name="phone" value="{{ draft.phone or '' }}" placeholder="98765 43210" autocomplete="tel">
-      {% if hints and draft.phone and not hints.phone_looks_valid %}
-      <span class="field-hint">That doesn't look like a phone number. Continuing anyway.</span>
-      {% endif %}
-    </label>
+<form method="post" action="{{ url_for('signup') }}" class="pf-form">
+  <div class="card pf-section">
+    {% call field('signup-email', 'Email address', help=("That doesn't look like an email address. Continuing anyway." if hints and draft.email and not hints.email_looks_valid else '')) %}<input class="pf-input field-input" id="signup-email" type="text" name="email" value="{{ draft.email or '' }}" placeholder="you@example.com" autocomplete="email"{% if hints and draft.email and not hints.email_looks_valid %} aria-describedby="signup-email-help"{% endif %}>{% endcall %}
+    {% call field('signup-phone', 'Phone number', help=("That doesn't look like a phone number. Continuing anyway." if hints and draft.phone and not hints.phone_looks_valid else '')) %}<input class="pf-input field-input" id="signup-phone" type="text" name="phone" value="{{ draft.phone or '' }}" placeholder="98765 43210" autocomplete="tel"{% if hints and draft.phone and not hints.phone_looks_valid %} aria-describedby="signup-phone-help"{% endif %}>{% endcall %}
   </div>
-
-  <button type="submit" class="btn-primary">Continue to your vision {{ icon('forward') }}</button>
+  <div class="pf-actions"><button type="submit" class="btn-primary">Continue to your vision {{ icon('forward') }}</button></div>
 </form>
 
-<div class="micro" style="margin-top:22px;">
+<div class="micro micro-gap">
   Play-testing the simulation instead?
   <a href="{{ url_for('picker') }}">Pick one of the seeded users</a>.
 </div>

@@ -20,8 +20,14 @@ test('the label maps both ways and leaves other values alone', () => {
 test('Stats: a saved Everything shows as Non-vegetarian, the option value stays Everything', () => {
   const html = editableFieldsForm({rows: [{key: 'diet', value: 'Everything', editable: true}],
     options: {diet: ['Vegetarian', 'Everything', 'Eggetarian']}, ranges: {}}, safe, 'f');
-  assert.match(html, /<option value="Everything" selected>Non-vegetarian<\/option>/);
+  // dec3 phone fixes (owner, 3 Dec; deliberately changed): one choice from five or fewer options shows as chips,
+  // a longer list (the real diet list has seven) stays a select. Both read Non-vegetarian and keep the value.
+  assert.match(html, /<input type="radio" name="diet" value="Everything" checked[^>]*><span class="chip-text">Non-vegetarian<\/span>/);
   assert.doesNotMatch(html, />Everything</);
+  const long = editableFieldsForm({rows: [{key: 'diet', value: 'Everything', editable: true}],
+    options: {diet: ['Vegetarian', 'Everything', 'Eggetarian', 'Vegan', 'Jain', 'Halal', 'No red meat']}, ranges: {}}, safe, 'f');
+  assert.match(long, /<option value="Everything" selected>Non-vegetarian<\/option>/);
+  assert.doesNotMatch(long, />Everything</);
 });
 
 test('date preferences show Non-vegetarian and post Everything', () => {

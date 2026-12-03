@@ -27,6 +27,7 @@ import auth_sessions
 import local_harness
 import bgv
 import brand
+import public_pages   # dec3 phone fixes O: shared public pages, /privacy, policy links
 import cadence
 import calendar_dating
 import ceremony
@@ -596,8 +597,9 @@ def inject_globals():
         "brand_name": brand.NAME,
         "support_email": brand.SUPPORT_EMAIL,
         # payments-verify A6: Terms/Privacy link slots, shown only when configured.
-        "terms_url": os.environ.get("DHASHU_TERMS_URL", "") if os.environ.get("DHASHU_TERMS_URL", "").startswith("https://") else "",
-        "privacy_url": os.environ.get("DHASHU_PRIVACY_URL", "") if os.environ.get("DHASHU_PRIVACY_URL", "").startswith("https://") else "",
+        # dec3 phone fixes O2: one source (public_pages): Privacy falls back to our own /privacy.
+        "terms_url": public_pages.terms_url() or "",
+        "privacy_url": public_pages.privacy_url() or "",
         "bottom_tabs": _bottom_tabs(reached, request.endpoint) if user else [],
         "session_user_name": own_display_name(user["user_id"], user["gender"]) if user else None,
         "week_number": get_week_number(),
@@ -5060,7 +5062,10 @@ def delete_account_info():
     return render_template("delete_account_info.html", grace_days=account_deletion.grace_days(),
                            retention_days=account_deletion.retention_days(),
                            deleted_retention_days=account_deletion.deleted_retention_days(),
-                           support_email=brand.SUPPORT_EMAIL)
+                           support_email=brand.SUPPORT_EMAIL,
+                           # dec3 phone fixes O: the full web-app address (AUTH_PUBLIC_ORIGIN), not dhashu.com
+                           app_origin=public_pages.app_address(), signin_url=public_pages.app_address("/signin"),
+                           delete_url=public_pages.app_address("/account/delete"))
 
 
 @app.get("/invite/<code>")
@@ -5120,6 +5125,8 @@ import waitlist_api
 waitlist_api.register(app, get_db)
 import signzy_digilocker_callback
 signzy_digilocker_callback.register(app)
+# dec3 phone fixes O2: GET /privacy (public, cacheable) and the shared public-page footer global.
+public_pages.register(app)
 import face_image_lease
 face_image_lease.register(app,get_db)
 import restaurant_service

@@ -56,11 +56,14 @@ for (const width of [320, 375, 414]) {
       await page.locator('[data-ring="stats"]').click(); await page.locator('[data-open-editor]').click();
       const form = page.locator('#dashboard-stats-form');
       // bug-children: the count only shows after "Yes"; "No" hides and clears it.
-      const kids = form.locator('select[name="has_children"]');
+      // dec3 phone fixes (owner, 3 Dec; deliberately changed): "Already has children" is a two-chip choice, asked
+      // only when the marital history is not "Never married".
+      const chip = (name, value) => form.locator('label.chip-option', {has: page.locator(`input[name="${name}"][value="${value}"]`)});
+      await chip('marital_history', 'Divorced').click();
       const count = form.locator('[name="children_count"]');
-      await kids.selectOption('No'); await expect(count).toBeHidden();
-      await kids.selectOption('Yes'); await expect(count).toBeVisible(); await count.fill('2');
-      await kids.selectOption('No'); await expect(count).toBeHidden(); await expect(count).toHaveValue('');
+      await chip('has_children', 'No').click(); await expect(count).toBeHidden();
+      await chip('has_children', 'Yes').click(); await expect(count).toBeVisible(); await count.fill('2');
+      await chip('has_children', 'No').click(); await expect(count).toBeHidden(); await expect(count).toHaveValue('');
       // bug-reach: a server refusal shows next to the field AND above Save; focus moves there; edits stay.
       await form.locator('input[name="waist_in"]').fill('31');
       await form.locator('input[name="age"]').fill('150');

@@ -31,7 +31,7 @@ def create_account(conn,phone):
 def options():
     return {'cities':launch_cities.active(),'metro_catalogue':launch_cities.CITIES,'gender':onboarding.GENDERS_FOR_SIGNUP,
         'fields':onboarding.STAT_OPTIONS,'ranges':{k:v for k,v in onboarding.STAT_RANGES.items() if k not in ('age','children_count')},
-        'neighbourhoods_by_city':neighbourhood_catalog.catalogue(), 'health':profile_choices.HEALTH,'max_religions':2,'max_ethnicities':2}
+        'neighbourhoods_by_city':neighbourhood_catalog.catalogue(), 'health':profile_choices.HEALTH,'max_religions':2,'max_ethnicities':2,'max_budget':1}
 
 def parts(conn,uid):
     user=db.fetch_one(conn,'User',id=uid)
@@ -46,7 +46,8 @@ def state(conn,uid):
     claims=Protection().open(payload['identity_claims']) if payload.get('identity_claims') else {}
     import verified_identity
     identity=verified_identity.owner_identity(conn,uid)
-    values={k:stats.get(k) for k in FIELDS}
+    tidy=stats_edit.tidy(stats,onboarding.STAT_OPTIONS)   # dec3 phone fixes: the shapes the app shows and sends back
+    values={k:tidy.get(k) for k in FIELDS}
     values.update(name=identity['name'] if identity else claims.get('name',''),dob=identity['dob'] if identity else claims.get('dob',''),
         age=identity['age'] if identity else stats.get('declared_age',stats.get('age','')),
         gender=stats.get('gender',''),city=stats.get('city',''),health=stats.get('health_shared',{}))
@@ -81,15 +82,30 @@ def save_stats(conn,uid,body):
     fields=body['fields']
     if type(fields) is not dict or set(fields)-FIELDS:raise ApiError('validation_error','Unknown Stats field.')
     clean={}
+    # dec3 phone fixes (owner, 3 Dec): the app sends the whole form, so an answer the member
+    # did not change is never refused (it was saved before, perhaps under an older option
+    # list); it is kept in its tidy shape. Only CHANGED budget/religion/ethnicity answers are
+    # checked, each with its own message (one budget; one or two religions/ethnicities).
+    _,saved_stats=parts(conn,uid)
+    saved=stats_edit.tidy(saved_stats,onboarding.STAT_OPTIONS)
+    problems=[]
     for key,value in fields.items():
-        if value is None or value=='':continue
+        if value is None or value=='' or value==[]:continue
+        if key in stats_edit.CHOICE_LIMITS:
+            if stats_edit.same_answer(value,saved_stats.get(key)) or stats_edit.same_answer(value,saved.get(key)):
+                if saved.get(key):clean[key]=saved[key]
+                continue
+            problem=stats_edit.check_choice(key,value,onboarding.STAT_OPTIONS[key])
+            if problem:problems.append(problem);continue
+            clean[key]=[value] if isinstance(value,str) else list(value)
+            continue
         if key == 'neighbourhoods':
             clean[key]=neighbourhood_catalog.validate(city['name'],value)
         elif key in TEXT_FIELDS:
             if not isinstance(value,str) or len(value)>200:raise ApiError('validation_error',key+' must be up to 200 characters.')
             clean[key]=value.strip()
         elif key in MULTI:
-            if type(value) is not list or any(type(v) is not str or v not in onboarding.STAT_OPTIONS[key] for v in value) or len(set(value))!=len(value) or (key in ('religion','ethnicity') and len(value)>2):raise ApiError('validation_error','Choose listed '+key+' options; religion and ethnicity allow up to two.')
+            if type(value) is not list or any(type(v) is not str or v not in onboarding.STAT_OPTIONS[key] for v in value) or len(set(value))!=len(value):raise ApiError('validation_error','Choose listed '+key+' options.')
             if value:clean[key]=value
         elif key in onboarding.STAT_RANGES:
             lo,hi=onboarding.STAT_RANGES[key]
@@ -98,6 +114,8 @@ def save_stats(conn,uid,body):
         elif key in onboarding.STAT_OPTIONS:
             if type(value) is not str or value not in onboarding.STAT_OPTIONS[key]:raise ApiError('validation_error','Choose a listed '+key+' option.')
             clean[key]=value
+    if problems:raise ApiError('validation_error','; '.join(p.rstrip('.') for p in problems)+'.')
+    if clean.get('marital_history')==stats_edit.NEVER_MARRIED:clean['has_children']='No'   # dec3: never married = no children
     health=body['health']
     if type(health) is not dict or set(health)!={'disclosure','categories','note','consent'} or health['disclosure'] not in ('undisclosed','none','shared') or type(health['consent']) is not bool:raise ApiError('validation_error','Choose whether to disclose health/accessibility details.')
     if health['disclosure']=='shared' and not health['consent']:raise ApiError('consent_required','Confirm consent to share your health/accessibility details.')

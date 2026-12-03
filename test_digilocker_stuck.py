@@ -20,7 +20,7 @@ _Base = type('_Base', (DigiLockerSignupTests,), {k: None for k in dir(DigiLocker
 # Mocked Signzy refusals, one per operator-side code (classified by signzy/errors.py).
 REFUSALS = {
     'authentication_failed': {'error': {'statusCode': 401, 'message': 'No API key found in request'}},
-    'credits_unavailable': {'error': {'status': 402, 'reason': 'Insufficient wallet balance'}},
+    'credits_exhausted': {'error': {'status': 402, 'reason': 'Insufficient wallet balance'}},  # dec3 phone fixes (owner, 3 Dec; deliberately changed): all credit wording is now credits_exhausted
     'payment_required': {'error': {'statusCode': 402, 'message': 'Payment required'}},
     'access_denied': {'error': {'statusCode': 403, 'message': 'Forbidden'}},
     'rate_limited': {'error': {'statusCode': 429, 'message': 'Too many requests'}},

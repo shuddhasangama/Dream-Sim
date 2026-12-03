@@ -11,9 +11,9 @@ async function preview(page,data=fixture){
 }
 test('compact verification fits a narrow screen and keeps private address collapsed',async({page})=>{
  await preview(page);
- // ci-fix (B1/B2 replaced the labels): 7 checklist rows (Name, Age, Document address, Employment,
- // Criminal court, FIR, Identity / live face) under the new 5-step stepper.
- await expect(page.locator('.bgv-row')).toHaveCount(7);
+ // dec3 phone fixes C (owner, 3 Dec; deliberately changed): 6 checklist rows (Name, Age, Document address, Employment,
+ // Criminal court, FIR). The live face check is step 3 with its own card, so its duplicate row here is gone.
+ await expect(page.locator('.bgv-row')).toHaveCount(6);
  await expect(page.locator('.verify-steps > li')).toHaveCount(5);
  await expect(page.getByText('SYNTHETIC DOCUMENT ADDRESS')).not.toBeVisible();
  const row=label=>page.locator('.bgv-row').filter({has:page.locator('.bgv-label',{hasText:new RegExp('^'+label+'$')})});
@@ -21,7 +21,10 @@ test('compact verification fits a narrow screen and keeps private address collap
  await expect(row('Age').locator('.bgv-badge')).toHaveText('Needs attention');
  await expect(row('Age')).toContainText('Your profile age is different.');
  // was 'Setup needed': the live face step not started yet is now To do.
- await expect(row('Identity / live face').locator('.bgv-badge')).toHaveText('Not started');   // no face check yet: grey Not started (was To do)
+ // the face check not taken yet: its step card and the stepper say the same thing (the member's turn, not done)
+ const faceStep=(await page.locator('.verify-step[data-step="face"] .bgv-badge').textContent()).trim();
+ expect(['Your turn','Not started']).toContain(faceStep);
+ await expect(page.locator('#verification-face .bgv-badge').first()).toHaveText(faceStep);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  await page.screenshot({path:'../outputs/bgv-compact-preview.png',fullPage:true});
  await page.getByText('View document details',{exact:true}).click();

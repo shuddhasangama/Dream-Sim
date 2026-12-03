@@ -1,7 +1,9 @@
 // dec3 batch: Home "Option A — Progress rings" (before and after verification).
 //  header chip (Verified / Not verified) · greeting eyebrow + "<Name>, your profile is X of 3 complete"
 //  · one ring card with Vision / Stats / Chemistry (real counts) · a dark Next step card with ONE
-//  terracotta Continue · the Week card · no sideways overflow at 360/390 · reduced motion: no ring fill.
+//  charcoal pill Continue · the Week card · no sideways overflow at 360/390 · reduced motion: no ring fill.
+// dec3 phone fixes K (owner, 3 Dec): each ring carries the approved part icon (eye, person, star) at exactly
+//  32 x 32 px, centred in its ring within 1 px, at 360 and 390 px.
 import {test, expect} from '@playwright/test';
 import {signInMember} from './fixtures/auth.js';
 
@@ -39,13 +41,21 @@ for (const width of [360, 390]) {
       const [, answered, total] = stats.match(/^(\d+) of (\d+) · (?:finish|done)$/);
       const done = await page.locator('.h-col.is-done').count();
       await expect(title).toHaveText(done === 3 ? 'Preview, your profile is complete' : `Preview, your profile is ${done} of 3 complete`);
-      // Next step: the first unfinished part, ONE terracotta Continue.
+      // Next step: the first unfinished part, ONE charcoal Continue.
       if (Number(answered) < Number(total)) {
         const missing = Number(total) - Number(answered);
         await expect(page.locator('.h-next-title')).toHaveText(`Add ${missing} more detail${missing === 1 ? '' : 's'} to Stats`);
         await expect(page.locator('.h-next .primary')).toHaveCount(1);
         const bg = await page.locator('#home-next-step').evaluate((b) => getComputedStyle(b).backgroundColor);
-        expect(bg).toBe('rgb(158, 79, 53)');
+        // dec3 phone fixes K (owner, 3 Dec; deliberately changed): the Next card is the DARK card again (charcoal
+        // gradient with a soft shine); its Continue is a WHITE pill with charcoal text, as in design A (owner's choice).
+        const card = await page.locator('.h-next').evaluate((c) => getComputedStyle(c).backgroundImage);
+        expect(card).toContain('rgb(37, 33, 31)');
+        expect(card).toContain('rgb(58, 51, 47)');
+        expect(await page.locator('.h-next-title').evaluate((t) => getComputedStyle(t).color)).toBe('rgb(252, 251, 249)');
+        expect(bg).toBe('rgb(252, 251, 249)');
+        expect(await page.locator('#home-next-step').evaluate((b) => getComputedStyle(b).color)).toBe('rgb(37, 33, 31)');
+        expect(await page.locator('#home-next-step').evaluate((b) => parseFloat(getComputedStyle(b).borderTopLeftRadius))).toBeGreaterThanOrEqual(22);
       }
       await expect(page.locator('#p-next-up .p-next-up-eyebrow')).toHaveText('THIS WEEK');
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -61,6 +71,44 @@ for (const width of [360, 390]) {
       await expect(page.locator('.h-part-progress')).toContainText(`${answered} of ${total} answered`);
       await expect(page.locator('#home-part')).toBeInViewport();
     });
+  });
+}
+
+// dec3 phone fixes K: the three approved drawings (24 x 24 grid), exactly.
+const PART_PATHS = {
+  vision: ['path:M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z', 'circle:12,12,3'],
+  stats: ['circle:12,8,3.5', 'path:M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5'],
+  chemistry: ['path:M12 3l2.2 5.3L20 9l-4.4 3.8L17 19l-5-3-5 3 1.4-6.2L4 9l5.8-.7z'],
+};
+for (const width of [360, 390]) {
+  test(`each ring has its own icon (eye, person, star), 32 x 32 px and centred in its ring at ${width} px`, async ({page}) => {
+    await page.setViewportSize({width, height: 800});
+    await home(page);
+    for (const [key, shapes] of Object.entries(PART_PATHS)) {
+      const svg = page.locator(`[data-ring="${key}"] .h-ring .h-ring-icon svg`);
+      await expect(svg).toHaveCount(1);
+      // One evaluate per ring: the ring and its icon are measured in the same frame (the entrance may still move both).
+      const m = await svg.evaluate((s) => {
+        const ring = s.closest('.h-ring').getBoundingClientRect(), r = s.getBoundingClientRect();
+        const shapes = [...s.children].map((c) => c.tagName === 'path' ? `path:${c.getAttribute('d')}` : `circle:${c.getAttribute('cx')},${c.getAttribute('cy')},${c.getAttribute('r')}`);
+        return {w: r.width, h: r.height, dx: (r.left + r.width / 2) - (ring.left + ring.width / 2), dy: (r.top + r.height / 2) - (ring.top + ring.height / 2),
+          ring: ring.width, stroke: getComputedStyle(s).strokeWidth, shapes};
+      });
+      expect(m.shapes, `${key} drawing`).toEqual(shapes);
+      expect(m.w, `${key} icon width`).toBeCloseTo(32, 0);
+      expect(m.h, `${key} icon height`).toBeCloseTo(32, 0);
+      expect(Math.abs(m.dx), `${key} icon horizontal centre`).toBeLessThanOrEqual(1);
+      expect(Math.abs(m.dy), `${key} icon vertical centre`).toBeLessThanOrEqual(1);
+      expect(m.ring, `${key} ring size`).toBeCloseTo(92, 0);
+      expect(m.stroke).toBe('1.7px');
+    }
+    // The same icon beside the open part's name and on the Next step card.
+    await expect(page.locator('#home-part .h-part-icon svg.icon-vision')).toHaveCount(1);
+    const next = await page.locator('#home-next-step').getAttribute('data-step').catch(() => null);
+    if (next && next !== 'verify') {
+      const box = await page.locator(`.h-next-icon svg.icon-${next}`).boundingBox();
+      expect(Math.round(box.width)).toBe(32);
+    }
   });
 }
 

@@ -65,7 +65,8 @@ for (const width of WIDTHS) {
       await page.getByRole('button', {name: 'Family', exact: true}).click();
       await page.getByRole('button', {name: 'Continue to Stats'}).click();
       await expect(page.getByRole('heading', {name: 'Step 2 of 4 · Stats'})).toBeVisible();
-      await expect(page.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '2');
+      // dec3 D (deliberately changed): the Stats step also has an "answered" bar, so the step meter is named, as on line 63
+      await expect(page.getByRole('progressbar', {name: 'Profile setup progress'})).toHaveAttribute('aria-valuenow', '2');
       await shot(page, '04-signup-stats', width);
       // Save and continue later: the server remembers the step; the member sees where they will return.
       await page.getByRole('button', {name: 'Save and continue later'}).click();

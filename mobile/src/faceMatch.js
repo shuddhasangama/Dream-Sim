@@ -15,7 +15,12 @@ export async function load(session){
 }
 export function render(data,safe,compact=false){
  if(!data)return '';
- if(data.operation==='liveness_secure')return `<section class="card face-comparison">${compact?'':'<h2>Live face check</h2>'}<p role="status">${safe(data.message)}</p>
+ // dec3 phone fixes A4/A5 (owner, 3 Dec): the server's ONE calm line (user_message); while matching, an honest wait
+ // ("Usually under a minute") with a progress dot; a member-scoped failure or a check that ran past its time offers
+ // Try again, which starts a FRESH session (never "waiting for our team" for an ordinary failure). A real Signzy pause
+ // says it continues by itself and offers no button.
+ if(data.operation==='liveness_secure')return `<section class="card face-comparison">${compact?'':'<h2>Live face check</h2>'}<p role="status" class="face-line${data.member_state==='working'&&!data.timed_out?' is-working':''}">${data.member_state==='working'&&!data.timed_out?'<span class="bgv-progress-dot" aria-hidden="true"></span> ':''}${safe(data.user_message||data.message)}</p>
+ ${tryAgain(data)?'<button type="button" id="face-try-again" class="primary">Try again</button>':''}
  ${data.match_percentage!=null?`<p>Face match: ${safe(data.match_percentage)}% · Liveness: ${safe(data.liveness)}</p>`:''}
  ${data.enabled&&['not_started','reset'].includes(data.state)&&(!compact||data.reference_ready)?`${!data.reference_ready?'<p>Complete DigiLocker photo sharing first.</p>':''}<div class="before-camera"><p><strong>Before the camera opens</strong></p><ul><li>Find good light and face it; remove sunglasses or a mask.</li><li>Hold the phone at eye level and follow the on-screen prompts. It takes under a minute.</li><li>Your video is used only for this check and is not shown to anyone.</li></ul></div><label class="checkbox-row"><input type="checkbox" id="face-match-consent"> I agree to live capture and comparison with my Aadhaar photo.</label><details><summary>How this check works</summary><p>${safe(data.consent_text)}</p></details><button type="button" id="face-match-start" ${data.can_request?'':'disabled'}>Start face verification</button>`:''}
  ${data.capture_url?'<button type="button" id="face-hosted-open">Open Signzy capture</button>':''}
@@ -30,6 +35,7 @@ export function render(data,safe,compact=false){
  ${data.selfie_ready&&data.reference_ready&&!data.can_request?'<p>Submit your avatar generation to lock the current selfie before comparison.</p>':''}`:''}
  ${!data.enabled?'<p>Face comparison is being configured.</p>':''}${compact?'':'<button type="button" id="face-match-refresh" class="secondary">Refresh face status</button>'}</section>`;
 }
+export const tryAgain=(d)=>!!d&&d.operation==='liveness_secure'&&!d.provider_paused&&!!d.can_restart&&d.state!=='not_matched'&&(d.member_state==='retry'||!!d.timed_out);
 // payments-verify B5: after "did not match", up to 3 new captures a day, with the tips first.
 export function retryBlock(data,safe){
  if(data?.state!=='not_matched')return '';
@@ -41,6 +47,8 @@ export function retryBlock(data,safe){
  if(data.retries_left===0&&data.retry_after){const when=new Date(data.retry_after);return `<p class="face-retry" role="status"><strong>Try again tomorrow.</strong> You have used today's face checks. You can try again after ${safe(Number.isNaN(when.getTime())?'tomorrow':dateTime(when))}.</p>`;}
  return '';
 }
+// dec3 phone fixes A5: an honest line the moment the member taps (the camera link takes a few seconds).
+export function preparing(root){const note=root.querySelector?.('#face-match-note');if(note)note.innerHTML='<span class="bgv-progress-dot" aria-hidden="true"></span> Preparing your camera… usually a few seconds.';}
 export async function waitForStatus(session,current,pause=ms=>new Promise(resolve=>setTimeout(resolve,ms))){
  let next=current;
  for(let i=0;i<12&&['queued_create','creating','queued_get','retrieving'].includes(next.state);i++){
@@ -63,17 +71,24 @@ export function bind(root,{session,run},data,refresh,browser=Browser,pause){
    expectExternal('facecheck');
    await browser.open({url:url.href});
   };
+  // dec3 phone fixes A5 (owner, 3 Dec): the live face check was slow to open. Root cause: once the capture link was
+  // ready the app reloaded the whole Verification screen (several requests) BEFORE opening the camera. The camera
+  // opens as soon as the link is ready; the screen refreshes behind it. With no link yet, the screen refreshes now.
+  const openReady=async ready=>{if(ready?.capture_url){const behind=Promise.resolve().then(refresh).catch(()=>{});await open(ready);await behind;}else await refresh();};
   root.querySelector('#face-retry')?.addEventListener('click',()=>{
    const note=root.querySelector('#face-match-note');
    if(!root.querySelector('#face-retry-tips')?.checked||!root.querySelector('#face-retry-consent')?.checked){if(note)note.textContent='Read the tips and confirm consent first.';return;}
-   run(async()=>{const next=await session.post('/api/v1/profile/liveness/retry',{consent:true,consent_version:data.consent_version,tips_read:true});const ready=await waitForStatus(session,next,pause);await refresh();await open(ready);});
+   preparing(root);
+   run(async()=>{const next=await session.post('/api/v1/profile/liveness/retry',{consent:true,consent_version:data.consent_version,tips_read:true});await openReady(await waitForStatus(session,next,pause));});
   });
   root.querySelector('#face-match-refresh')?.addEventListener('click',()=>run(async()=>{await waitForStatus(session,data,pause);await refresh();}));
   root.querySelector('#face-match-start')?.addEventListener('click',()=>{
    if(!root.querySelector('#face-match-consent')?.checked){root.querySelector('#face-match-note').textContent='Confirm Signzy consent first.';return;}
-   run(async()=>{const next=await session.post('/api/v1/profile/liveness',{consent:true,consent_version:data.consent_version});const ready=await waitForStatus(session,next,pause);await refresh();await open(ready);});
+   preparing(root);
+   run(async()=>{const next=await session.post('/api/v1/profile/liveness',{consent:true,consent_version:data.consent_version});await openReady(await waitForStatus(session,next,pause));});
   });
   root.querySelector('#face-hosted-open')?.addEventListener('click',()=>run(()=>open(data)));
+  root.querySelector('#face-try-again')?.addEventListener('click',()=>{preparing(root);run(async()=>{const next=await session.post('/api/v1/profile/liveness',{consent:true,consent_version:data.consent_version});await openReady(await waitForStatus(session,next,pause));});});
   root.querySelector('#face-hosted-complete')?.addEventListener('click',()=>run(()=>complete(data.session_id)));
   return;
  }

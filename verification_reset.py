@@ -24,7 +24,9 @@ DIGILOCKER_STUCK = ('outcome_unknown', 'creating', 'retrieving')
 # members held up by a provider refusal. Resetting it only lets the member start a new link; the
 # Signzy pause, cooldown, daily limit and payment rule still apply when they do.
 DIGILOCKER_UNAVAILABLE = 'unavailable'
-LIVENESS_STUCK = ('unknown', 'creating', 'retrieving', 'expired')
+# dec3 phone fixes (owner, 3 Dec, A4): 'expired' (and the new 'abandoned' / 'failed') are the member's own
+# unfinished face check: the member starts a fresh one from the app, so they are never "stuck: can be reset".
+LIVENESS_STUCK = ('unknown', 'creating', 'retrieving')
 
 
 def _epoch(value):
@@ -35,15 +37,28 @@ def _epoch(value):
     return int((moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)).timestamp())
 
 
+def _member_can_retry(row):
+    """dec3 (A4): an 'unavailable' session the member restarts by themselves (a temporary provider answer or
+    a session they did not finish): not a stuck step, never listed for a reset."""
+    import digilocker_signup
+    try:
+        code = digilocker_signup.issue_code(row)
+    except Exception:   # noqa: BLE001 - evidence key not available: keep listing it
+        return False
+    return code in digilocker_signup.RETRY_AFTER_COOLDOWN or code == 'session_incomplete'
+
+
 def _stuck_digilocker(row, now):
-    if row['state'] in ('outcome_unknown', DIGILOCKER_UNAVAILABLE):
+    if row['state'] == 'outcome_unknown':
         return True
+    if row['state'] == DIGILOCKER_UNAVAILABLE:
+        return not _member_can_retry(row)
     since = _epoch(row['updated_at'])
     return row['state'] in ('creating', 'retrieving') and since is not None and now - since > STALLED_SECONDS
 
 
 def _stuck_liveness(row, now):
-    if row['state'] in ('unknown', 'expired'):
+    if row['state'] == 'unknown':          # dec3 (A4): 'expired' is the member's own Try again, not stuck
         return True
     since = _epoch(row['updated_at'])
     return row['state'] in ('creating', 'retrieving') and since is not None and now - since > STALLED_SECONDS
@@ -76,6 +91,7 @@ def candidates(conn, now=None):
     for item in out:
         source = _latest_digilocker(conn, item['user_id']) if item['step'] == 'digilocker' else db.fetch_one(conn, 'LivenessSession', id=item['user_id'])
         since = _epoch(source['updated_at']) if source else None
+        item['last_attempt'] = last_attempt(item['step'], source)
         item.update(label=STEPS[item['step']][0], provider=STEPS[item['step']][1], resettable=True,
                     next_action=item.get('next_action') or 'Check with Signzy that nothing completed, then Reset this step',
                     age_hours=None if since is None else round((now - since) / 3600, 1))
@@ -134,13 +150,65 @@ def _unavailable_reason(conn, row):
     return {'reason': reason, 'error_code': code, 'pause_active': paused, 'next_action': nxt}
 
 
+# dec3 phone fixes (owner, 3 Dec, A3): the last provider attempt of a stuck step, shown on the member's card and
+# kept with the reset. Codes and the provider's own error line only: HTTP status, catalogue error code, the
+# provider message (redacted by signzy.errors.provider_message: no digits, e-mails or links, <=160 chars) and
+# the provider trace id. Never names, Aadhaar data, photos or result fields.
+import re as _re
+_TRACE = _re.compile(r'[A-Za-z0-9._:-]{1,120}')
+LAST_MARK = '\n[last attempt] '
+
+
+def last_attempt(step, row):
+    if not row or not row.get('protected_result'):
+        return None
+    try:
+        from bgv_app import Protection
+        saved = Protection().open(row['protected_result'])
+    except Exception:   # noqa: BLE001 - no key here: nothing to show
+        return None
+    summary = (saved.get('provider_issue') if step == 'digilocker' else saved.get('summary')) or {}
+    evidence = saved.get('evidence') or {}
+    headers = ((evidence.get('provider_response') or {}).get('headers') or {}) if isinstance(evidence, dict) else {}
+    trace = summary.get('trace_id') or next((headers.get(k) for k in ('x-request-id', 'x-trace-id', 'trace-id') if headers.get(k)), None)
+    status = summary.get('http_status')
+    from signzy.errors import provider_message
+    message = summary.get('provider_message') or (saved.get('provider_detail') or {}).get('message')
+    if not message and isinstance(evidence, dict):
+        message = provider_message((evidence.get('provider_response') or {}).get('json'))
+    message = provider_message({'message': message}) if isinstance(message, str) else None
+    out = {'http_status': status if isinstance(status, int) else None,
+           'error_code': summary.get('error_code') if isinstance(summary.get('error_code'), str) else None,
+           'provider_message': message,
+           'trace_id': str(trace) if trace and _TRACE.fullmatch(str(trace)) else None,
+           'at': row.get('updated_at')}
+    return out if any(out[k] for k in ('http_status', 'error_code', 'provider_message', 'trace_id')) else None
+
+
+def attempt_line(item):
+    if not item:
+        return ''
+    parts = [f"HTTP {item['http_status']}" if item.get('http_status') else 'no HTTP answer', item.get('error_code') or 'no error code']
+    if item.get('provider_message'):
+        parts.append('"' + item['provider_message'] + '"')
+    if item.get('trace_id'):
+        parts.append('trace ' + item['trace_id'])
+    return ' · '.join(parts)
+
+
 BGV_LABELS = {'individual_search': 'Criminal court search', 'individual_result': 'Criminal court result', 'fir_search': 'FIR search',
               'fir_result': 'FIR result', 'digilocker_details': 'DigiLocker documents (PAN)', 'current_employer': 'Employment'}
 
 
 def history(conn, limit=50):
     rows = auth_sessions.sql(conn, 'SELECT user_id, step, provider, previous_state, reason, actor, created_at FROM "VerificationReset" ORDER BY created_at DESC').fetchall()
-    return [dict(r) for r in rows[:limit]]
+    out = []
+    for r in rows[:limit]:
+        r = dict(r)
+        reason, _, last = (r.get('reason') or '').partition(LAST_MARK)
+        r.update(reason=reason, last_attempt=last or None)
+        out.append(r)
+    return out
 
 
 def reset(conn, actor, user_id, step, reason, provider_checked):
@@ -170,6 +238,10 @@ def reset(conn, actor, user_id, step, reason, provider_checked):
                                         ('reset', stamp, user_id, row['state']))
         if changed.rowcount != 1:
             raise ApiError('state_conflict', 'This step changed while you were looking. Refresh the list.', 409)
+        # dec3 (A3): the reset keeps the last attempt (status, code, provider line, trace id) with the record;
+        # the session row itself is kept too (only its link is closed).
+        last = last_attempt(step, row)
+        line = attempt_line(last)
         auth_sessions.sql(conn, 'INSERT INTO "VerificationReset" (id, user_id, step, provider, previous_state, reason, actor, created_at) VALUES (?,?,?,?,?,?,?,?)',
-                          (uuid.uuid4().hex, user_id, step, STEPS[step][1], row['state'], reason.strip(), actor, now))
-    return {'user_id': user_id, 'step': step, 'previous_state': row['state'], 'state': 'reset'}
+                          (uuid.uuid4().hex, user_id, step, STEPS[step][1], row['state'], reason.strip() + (LAST_MARK + line if line else ''), actor, now))
+    return {'user_id': user_id, 'step': step, 'previous_state': row['state'], 'state': 'reset', 'last_attempt': last}

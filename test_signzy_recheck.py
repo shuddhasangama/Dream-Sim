@@ -74,12 +74,19 @@ class RecheckTests(unittest.TestCase):
         self.assertEqual(self.recheck(T0 + 300, 'unreachable'), ('unreachable', 1))
         self.assertTrue(guard.blocked(self.conn, self.cfg, 'face_match'))
 
-    def test_billing_and_credit_pauses_never_auto_resume(self):
-        for status, body in [(402, {}), (200, {'error': {'reason': 'Insufficient wallet balance', 'status': 400}})]:
+    def test_billing_and_credit_pauses_now_resume_automatically_on_ok_only(self):
+        # dec3 phone fixes (owner, 3 Dec; deliberately changed): billing/credit pauses were manual-only. Every
+        # pause now re-checks itself; only a probe 'ok' ends it, 'credits' / 'auth' / 'unreachable' keep it.
+        for status, body in [(402, {}), (200, {'error': {'reason': 'Insufficient wallet balance', 'status': 400}}),
+                             (403, {'message': 'No remaining API credits. Contact support for assistance.'})]:
             self.conn.execute('DELETE FROM "SignzyGuard"'); self.conn.commit()
             self.pause(status, body)
-            self.assertEqual(self.recheck(T0 + 10 * 3600, 'ok'), (None, 0))   # no probe at all
+            self.assertEqual(self.recheck(T0 + 299, 'ok'), (None, 0))                # back-off first
+            self.assertEqual(self.recheck(T0 + 300, 'credits'), ('credits', 1))     # still no credits
             self.assertTrue(guard.blocked(self.conn, self.cfg, 'face_match'))
+            self.assertEqual(self.recheck(T0 + 1200, 'ok'), ('ok', 1))
+            self.assertIsNone(guard.blocked(self.conn, self.cfg, 'face_match'))
+            self.pause(status, body, at=T0 + 2000)
             guard.resume(self.conn, self.cfg, '*', 'Top up confirmed')       # manual resume still works
             self.assertIsNone(guard.blocked(self.conn, self.cfg, 'face_match'))
 
@@ -100,7 +107,8 @@ class RecheckTests(unittest.TestCase):
 
     def test_members_see_the_temporary_message(self):
         self.pause()
-        message = 'Verification is temporarily unavailable. Please try again later.'
+        # dec3 phone fixes (owner, 3 Dec; deliberately changed): one calm line for every pause (they all end by themselves).
+        message = "Verification is paused for a short while. We'll continue automatically."
         self.assertEqual(action('authentication_failed')['user_message'], message)
         self.assertEqual(guard.public_pause(self.conn, self.cfg, 'face_match')['user_message'], message)
         with self.assertRaises(Exception) as caught:
@@ -135,24 +143,65 @@ class RecheckTests(unittest.TestCase):
 
 
 class ProbeTests(unittest.TestCase):
-    """The probe itself: one GET on the API base, mocked transport."""
+    """dec3 phone fixes (owner, 3 Dec; deliberately changed): the probe is no longer a GET on the API base
+    (which could never see "No remaining API credits"). It POSTs an EMPTY body ({}) to the DigiLocker create
+    URL: a validation error proves key + credits; it can never create a session or use a credit. Mocked transport."""
     cfg = Config(token=TOKEN)
+    URL = 'https://api-preproduction.signzy.app/api/v3/digilocker-v2/createUrl'
+
+    @staticmethod
+    def http(code, body):
+        return HTTPError('u', code, 'x', {}, io.BytesIO(json.dumps(body).encode()))
 
     def test_outcomes(self):
-        ok = io.BytesIO(b'{}'); ok.status = 200
-        ok.__enter__ = lambda s=ok: s; ok.__exit__ = lambda *a: False
         cases = [
-            (mock.MagicMock(**{'__enter__.return_value': mock.Mock(status=200)}), 'ok'),
-            (HTTPError('u', 404, 'Not Found', {}, None), 'ok'),            # credentials accepted, route unknown
-            (HTTPError('u', 401, 'Unauthorized', {}, None), 'auth'),
+            (mock.MagicMock(**{'__enter__.return_value': mock.Mock(status=200, **{'read.return_value': b'{}'})}), 'ok'),
+            (self.http(400, {'error': {'message': 'callbackUrl is required'}}), 'ok'),        # validation error: key + credits fine
+            (self.http(422, {'message': 'Invalid request'}), 'ok'),
+            (self.http(404, {}), 'ok'),
+            (self.http(403, {'message': 'No remaining API credits. Contact support for assistance.'}), 'credits'),
+            (self.http(402, {'error': {'reason': 'Insufficient wallet balance'}}), 'credits'),
+            (self.http(401, {'message': 'Unauthorized'}), 'auth'),
+            (self.http(403, {'message': 'Invalid API key'}), 'auth'),
+            (self.http(503, {}), 'unreachable'),
             (OSError('down'), 'unreachable'),
         ]
         for answer, expected in cases:
             kw = {'side_effect': answer} if isinstance(answer, BaseException) else {'return_value': answer}
-            with mock.patch('signzy_guard.urllib.request.urlopen', **kw) as opener:
+            with self.subTest(expected=expected), mock.patch('signzy_guard.urllib.request.urlopen', **kw) as opener:
                 self.assertEqual(guard.probe(self.cfg), expected)
             request = opener.call_args[0][0]
-            self.assertEqual((request.get_method(), request.full_url), ('GET', 'https://api-preproduction.signzy.app/api/v3'))
+            self.assertEqual((request.get_method(), request.full_url), ('POST', self.URL))
+
+    def test_the_body_sent_is_empty_so_nothing_can_be_created_or_billed(self):
+        with mock.patch('signzy_guard.urllib.request.urlopen', side_effect=self.http(400, {})) as opener:
+            guard.probe(self.cfg)
+        request = opener.call_args[0][0]
+        self.assertEqual(request.data, b'{}')
+        self.assertEqual(json.loads(request.data), {})
+        for field in ('callbackUrl', 'docType', 'purpose', 'internalId', 'serviceName'):
+            self.assertNotIn(field, request.data.decode())
+        self.assertEqual(request.get_header('Authorization'), TOKEN)                   # an authenticated request
+        self.assertEqual(guard.PROBE_OPERATION, 'digilocker_create_url')
+
+    def test_a_credits_probe_keeps_the_pause(self):
+        conn = sqlite3.connect(':memory:'); conn.row_factory = sqlite3.Row
+        self.addCleanup(conn.close)
+        schema = Path('schema.sql').read_text(encoding='utf-8')
+        start = schema.index('CREATE TABLE IF NOT EXISTS "SignzyGuard"')
+        conn.executescript(schema[start:schema.index(');', start) + 2])
+        self.addCleanup(setattr, guard, 'PROBE', guard.PROBE)
+        guard.PROBE = guard.probe                                   # the real probe, over a mocked urlopen
+        with mock.patch('signzy_guard.time.time', return_value=T0):
+            guard.record(conn, self.cfg, 'digilocker_create_url', classify(403, {'message': 'No remaining API credits. Contact support for assistance.'}))
+        row = guard.blocked(conn, self.cfg, 'liveness_secure_create')
+        self.assertEqual((row['error_code'], row['operation']), ('credits_exhausted', '*'))   # every Signzy check
+        with mock.patch('signzy_guard.urllib.request.urlopen', side_effect=self.http(403, {'message': 'No remaining API credits.'})):
+            self.assertEqual(guard.recheck_due(conn, self.cfg, now=T0 + 300), 'credits')
+        self.assertTrue(guard.blocked(conn, self.cfg, 'face_match'))
+        with mock.patch('signzy_guard.urllib.request.urlopen', side_effect=self.http(400, {'message': 'callbackUrl is required'})):
+            self.assertEqual(guard.recheck_due(conn, self.cfg, now=T0 + 1200), 'ok')
+        self.assertIsNone(guard.blocked(conn, self.cfg, 'face_match'))
 
 
 _Admin = type('_Admin', (test_admin_dashboard.AdminDashboardTests,),

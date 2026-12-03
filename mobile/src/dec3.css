@@ -27,51 +27,9 @@
 /* ── Home: greeting ─────────────────────────────────────────────────────────────── */
 .h-greet{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin:4px 0 16px}
 .h-greet-copy{min-width:0}
-.h-eyebrow{margin:0 0 4px;font:700 12px/1.3 'DM Sans',system-ui,sans-serif;letter-spacing:.08em;color:var(--brand-terracotta)}
-.h-title{margin:0;font:600 26px/1.2 'Newsreader',Georgia,serif;color:var(--brand-charcoal);overflow-wrap:anywhere}
 .h-week-label{margin:6px 0 0;font-size:13px;color:var(--d3-muted)}
 
-/* ── Home: ring card ────────────────────────────────────────────────────────────── */
-.h-rings{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;background:#fff;border:1px solid var(--d3-border);
-  border-radius:24px;padding:16px 8px 12px;margin:0 0 16px;box-shadow:0 6px 20px rgba(37,33,31,.05)}
-.h-col{display:flex;flex-direction:column;align-items:center;gap:6px;min-height:44px;padding:8px 4px;border:0;border-radius:16px;
-  background:transparent;color:var(--brand-charcoal);font:inherit;cursor:pointer;text-align:center;min-width:0;
-  transition:transform .15s var(--d3-ease),background-color .15s var(--d3-ease)}
-.h-col:hover{background:rgba(243,223,213,.45)}
-.h-col:active{transform:scale(.98)}
-.h-col:focus-visible{outline:3px solid var(--brand-terracotta);outline-offset:2px}
-.h-col.is-selected{background:rgba(243,223,213,.55)}
-.h-ring{position:relative;width:92px;height:92px;max-width:100%;display:grid;place-items:center}
-.h-ring svg{position:absolute;inset:0;width:100%;height:100%;transform:rotate(-90deg)}
-.h-ring-track{fill:none;stroke:var(--brand-clay);stroke-width:8}
-.h-ring-value{fill:none;stroke-width:8;stroke-linecap:round;stroke-dasharray:var(--c);stroke-dashoffset:var(--off)}
-.h-ring-value.is-animated{animation:h-ring-fill .7s var(--d3-ease) both}
-@keyframes h-ring-fill{from{stroke-dashoffset:var(--c)}}
-.h-col.is-done .h-ring-value{stroke:var(--brand-terracotta)}
-.h-col.is-progress .h-ring-value{stroke:var(--d3-coral)}
-.h-col.is-todo .h-ring-value,.h-col.is-unavailable .h-ring-value{stroke:transparent}
-.h-ring-icon{position:relative;display:grid;place-items:center;width:44px;height:44px;border-radius:50%;background:var(--brand-warm-white);color:var(--brand-terracotta)}
-.h-ring-icon svg{width:24px;height:24px}
-.h-col-name{font:600 15px/1.2 'DM Sans',system-ui,sans-serif}
-.h-col-status{display:inline-flex;align-items:center;gap:4px;font-size:12.5px;font-weight:600;line-height:1.25;color:var(--d3-muted);overflow-wrap:anywhere}
-.h-col-status svg{width:14px;height:14px;flex:none}
-.h-col.is-done .h-col-status{color:var(--d3-green)}
-.h-col.is-progress .h-col-status{color:var(--d3-coral-text)}
-.h-col.is-loading{cursor:default}
-.h-ring-sk{display:block;width:92px;height:92px;max-width:100%;border-radius:50%;border:8px solid var(--brand-clay);animation:d3-breathe 1.2s ease-in-out infinite alternate}
-.h-col.is-loading .sk-line{height:10px;margin:2px auto}
 @keyframes d3-breathe{from{opacity:.55}to{opacity:1}}
-
-/* ── Home: dark Next step card ──────────────────────────────────────────────────── */
-.h-next{background:var(--brand-charcoal);color:var(--brand-warm-white);border-radius:24px;padding:20px;margin:0 0 16px}
-.h-next.is-entering{animation:d3-rise .32s var(--d3-ease) both}   /* once per app session, never on a background refresh */
-.h-next-eyebrow{margin:0 0 6px;font:700 12px/1.3 'DM Sans',system-ui,sans-serif;letter-spacing:.08em;color:#F3B9A7}
-.h-next-title{margin:0 0 6px;font:600 22px/1.25 'Newsreader',Georgia,serif;color:var(--brand-warm-white)}
-.h-next-body{margin:0 0 16px;color:#E8E0DA;font-size:14.5px;line-height:1.5}
-.h-next .h-next-go{width:100%;min-height:48px;display:inline-flex;align-items:center;justify-content:center;gap:8px;
-  background:var(--brand-terracotta)!important;color:#fff!important;border:0!important;border-radius:14px;font-weight:600}
-.h-next .h-next-go:hover{filter:brightness(1.08)}
-.h-next .h-next-go:focus-visible{outline:3px solid var(--brand-warm-white);outline-offset:2px}
 
 /* ── Home: Week card ────────────────────────────────────────────────────────────── */
 .h-week{display:flex!important;align-items:flex-start;gap:12px;text-align:left;width:100%;margin:0 0 16px;background:#fff!important;
@@ -87,11 +45,8 @@
 .h-part-progress{margin:0 0 12px;font-weight:600;color:var(--brand-charcoal)}
 
 @keyframes d3-rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
-@media (max-width:359px){.h-ring,.h-ring-sk{width:76px;height:76px}.h-title{font-size:23px}.h-col-name{font-size:14px}}
-@media (prefers-reduced-motion:reduce){
-  .h-ring-value.is-animated,.h-next,.status-chip,.h-ring-sk{animation:none}
-  .h-col{transition:none}
-}
+/* Home (rings, Next step card, entrance motion) lives in home.css since dec3 phone fixes K. */
+@media (prefers-reduced-motion:reduce){.status-chip{animation:none}}
 
 /* ── Settings: avatar row, Verification row with the status chip, new-avatar sheet ── */
 .settings-avatar-btn{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:12px;width:100%;min-height:64px;padding:8px 4px;
@@ -141,7 +96,8 @@
 .limit-chip input{flex:none;width:18px;height:18px;min-height:0;margin:0;accent-color:var(--brand-terracotta)}
 .limit-chip span{overflow-wrap:normal}
 .limit-chip:active{transform:scale(.98)}
-.limit-chip:has(input:checked){background:var(--brand-clay);border-color:var(--brand-terracotta);color:var(--brand-terracotta);font-weight:600}
+.limit-chip:has(input:checked){background:var(--brand-charcoal);border-color:var(--brand-charcoal);color:#fff;font-weight:600}   /* J: selected = charcoal pill */
+.limit-chip:has(input:checked) input{accent-color:#FCFBF9}
 .limit-chip:has(input:focus-visible){outline:3px solid var(--brand-terracotta);outline-offset:2px}
 .limit-group.is-full .limit-chip:not(:has(input:checked)){opacity:.6}
 .limit-note{margin:8px 0 0;font-size:13.5px;color:var(--d3-amber);min-height:0}
@@ -155,21 +111,50 @@
 main.container > .toolbar:not(:has(#back)){display:none}
 main.container > .toolbar:not(:has(#back)) + *{margin-top:4px}
 
-/* ── One button rule for the app (dec3; admin follows the same rule in dashboard.css) ──
-   primary: terracotta · success: #287A4C · secondary: charcoal outline · destructive: red (always behind a
-   confirm sheet in main.js) · disabled: lighter, with the reason beside it. Press scale .98; loading keeps width. */
-.primary,.btn-widen,button.primary{background:var(--brand-terracotta)!important;color:#fff!important;border:1px solid var(--brand-terracotta)!important;
-  transition:transform .15s var(--d3-ease),background-color .15s var(--d3-ease),box-shadow .15s var(--d3-ease)}
-.primary:hover:not(:disabled),.btn-widen:hover:not(:disabled){background:#8A4430!important;border-color:#8A4430!important}
-.primary:focus-visible,.secondary:focus-visible,.success:focus-visible,.danger:focus-visible{outline:3px solid var(--d3-coral);outline-offset:2px}
+/* ── One button + chip rule for the app (dec3 phone fixes J, owner 3 Dec: the DhaShu website / privacy-page theme) ──
+   The ONE shared source for app buttons (admin follows the same rule in dashboard.css, public pages in pay.css).
+   Pills everywhere. primary: charcoal #25211F, white text (16.9:1), hover/pressed #3A332F · secondary: white with a
+   #E8DED6 border, hover #F7F3EC · success: #287A4C (5.3:1) · destructive: red outline, red fill only on the confirm
+   sheet · disabled: #D8CFC8 / #8A7F79, never invisible · text buttons: terracotta, underline offset 3px.
+   Terracotta is an accent only, never a button background. Press scale .98 over 150 ms; none under reduced motion. */
+:root{--btn-line:#E8DED6;--btn-hover:#3A332F;--btn-soft:#F7F3EC;--btn-off-bg:#D8CFC8;--btn-off-ink:#8A7F79;--btn-red:#B3261E}
+.primary,.btn-widen,button.primary,.secondary,button.secondary,.success,button.success,.danger,button.danger{
+  border-radius:999px!important;padding:0 18px;display:inline-flex;align-items:center;justify-content:center;gap:8px;
+  font-family:'DM Sans',system-ui,sans-serif;font-weight:600;font-size:15px;line-height:1.2;
+  transition:transform .15s var(--d3-ease),background-color .15s var(--d3-ease),border-color .15s var(--d3-ease),color .15s var(--d3-ease)}
+/* the 44 px floor has zero weight, so a screen's own taller button (lock screen 52 px, full-width 48 px) keeps its height */
+:where(.primary,.btn-widen,.secondary,.success,.danger){min-height:44px}
+.primary,.btn-widen,button.primary{background:var(--brand-charcoal)!important;color:#fff!important;border:1px solid var(--brand-charcoal)!important}
+.primary:hover:not(:disabled),.btn-widen:hover:not(:disabled),.primary:active:not(:disabled){background:var(--btn-hover)!important;border-color:var(--btn-hover)!important}
+.secondary,button.secondary{background:#fff!important;color:var(--brand-charcoal)!important;border:1px solid var(--btn-line)!important}
+.secondary:hover:not(:disabled),.secondary:active:not(:disabled){background:var(--btn-soft)!important}
 .success,button.success{background:var(--d3-green-solid)!important;color:#fff!important;border:1px solid var(--d3-green-solid)!important}
-.secondary,button.secondary{background:transparent!important;color:var(--brand-charcoal)!important;border:1px solid var(--brand-charcoal)!important}
-.secondary:hover:not(:disabled){background:rgba(243,223,213,.6)!important}
-.danger,button.danger{background:#B3261E!important;color:#fff!important;border:1px solid #B3261E!important}
-.danger:hover:not(:disabled){background:#9A1F19!important}
+.danger,button.danger{background:#fff!important;color:var(--btn-red)!important;border:1px solid var(--btn-red)!important}
+.danger:hover:not(:disabled){background:#FDECEA!important}
+.confirm-sheet .danger,.confirm-sheet button.danger{background:var(--btn-red)!important;color:#fff!important}      /* red fill only on the confirm sheet */
+.confirm-sheet .danger:hover:not(:disabled){background:#9A1F19!important;border-color:#9A1F19!important}
+form > button.primary:only-of-type,.btn-block,button.primary.full{min-height:48px}
+.primary:focus-visible,.secondary:focus-visible,.success:focus-visible,.danger:focus-visible,.text-button:focus-visible{outline:2px solid var(--brand-terracotta)!important;outline-offset:3px}
 .primary:active:not(:disabled),.secondary:active:not(:disabled),.success:active:not(:disabled),.danger:active:not(:disabled),.text-button:active:not(:disabled){transform:scale(.98)}
-.primary:disabled,.secondary:disabled,.success:disabled,.danger:disabled{opacity:.45!important;cursor:not-allowed;transform:none}
-@media (prefers-reduced-motion:reduce){.primary,.btn-widen,.secondary,.success,.danger{transition:none}}
+.primary:disabled,.secondary:disabled,.success:disabled,.danger:disabled,.btn-widen:disabled{background:var(--btn-off-bg)!important;color:var(--btn-off-ink)!important;border-color:var(--btn-off-bg)!important;opacity:1!important;cursor:not-allowed;transform:none}
+.primary[aria-busy="true"],.secondary[aria-busy="true"],.success[aria-busy="true"]{opacity:1!important;pointer-events:none}
+.text-button{color:var(--brand-terracotta);text-decoration:underline;text-underline-offset:3px;background:none;border:0}
+.text-button:hover:not(:disabled){color:#7d3d29}
+@media (prefers-reduced-motion:reduce){.primary,.btn-widen,.secondary,.success,.danger,.text-button{transition:none}
+  .primary:active,.secondary:active,.success:active,.danger:active,.text-button:active{transform:none!important}}
+
+/* Chips / tags (J): pill, warm white, #E8DED6 border, 14px muted text with a bold value. A selected choice chip is a
+   charcoal fill with white text and a tick. Status chips keep their colours in the same pill shape. */
+.status-chip{border-radius:999px}
+.tag-chip{display:inline-flex;align-items:center;gap:6px;min-height:28px;padding:0 12px;border-radius:999px;background:var(--brand-warm-white);border:1px solid var(--btn-line);color:#6B605B;font-size:14px}
+.tag-chip b,.tag-chip strong{color:var(--brand-charcoal);font-weight:700}
+
+/* Section eyebrow (J): small uppercase terracotta label with a short coral line before it. */
+.eyebrow,.section-eyebrow{display:inline-flex;align-items:center;gap:8px;color:var(--brand-terracotta);font:600 12px/1.3 'DM Sans',system-ui,sans-serif;letter-spacing:.12em;text-transform:uppercase}
+.eyebrow::before,.section-eyebrow::before{content:'';width:18px;height:2px;border-radius:2px;background:var(--d3-coral)}
+/* Info notes (J): clay, radius 16. */
+.info-note{background:var(--brand-clay);border-radius:16px;padding:12px 14px;color:var(--brand-charcoal);display:flex;gap:10px;align-items:flex-start}
+.info-note .icon{color:var(--brand-terracotta);flex:none}
 
 /* ── How it works (item 1a): one dropdown look ───────────────────────────────── */
 .explainer{margin:0 0 16px;border-radius:20px;background:rgba(243,223,213,.38);border:1px solid var(--d3-border);overflow:hidden}
@@ -199,14 +184,20 @@ main.container > .toolbar:not(:has(#back)) + *{margin-top:4px}
 
 /* ── Video player (item 2) ──────────────────────────────────────────────────── */
 .vp{margin:12px 0;}
-.vp-stage{position:relative;border-radius:16px;overflow:hidden;background:var(--brand-charcoal);aspect-ratio:3/4;max-height:70vh;width:100%}
-.vp-video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:var(--brand-charcoal)}
+.vp-stage{position:relative;border-radius:16px;overflow:hidden;background:var(--brand-charcoal);aspect-ratio:16/9;width:100%;max-width:100%;container-type:inline-size}
+/* dec3 phone fixes E4: the old .how-it-works video {margin:16px 0} and .tw-video-player {max-height:60vh} rules still
+   reached the themed player and pushed the video 16 px down inside its 3:4 frame. The frame is 16:9 and the video
+   fills it exactly, at every width. */
+.vp .vp-video,.how-it-works .vp .vp-video,.vp video.tw-video-player{position:absolute;inset:0;width:100%;height:100%;max-height:none;margin:0;border-radius:0;object-fit:contain;background:var(--brand-charcoal)}
+.vp-stage:fullscreen{aspect-ratio:auto;border-radius:0;width:100vw;height:100vh}
+.vp-stage:-webkit-full-screen{aspect-ratio:auto;border-radius:0;width:100vw;height:100vh}
+@container (max-width:360px){.vp-time{display:none}.vp-controls{gap:2px;padding:6px}}   /* controls always inside the frame */
 .vp-poster{position:absolute;inset:0;transition:opacity .25s var(--d3-ease)}
 .vp-poster img{width:100%;height:100%;object-fit:cover}
 .vp-poster.is-branded{display:grid;place-items:end start;padding:20px;background:linear-gradient(160deg,var(--brand-clay),#EBC9B8 60%,#E2B5A1)}
 .vp-poster-title{font:600 22px/1.2 'Newsreader',Georgia,serif;color:var(--brand-charcoal)}
 .vp:not([data-state="idle"]) .vp-poster{opacity:0;pointer-events:none}
-.vp-big{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:72px;height:72px;border-radius:50%;border:0;background:var(--brand-terracotta);
+.vp-big{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:72px;height:72px;border-radius:50%;border:0;background:var(--brand-charcoal);
   color:#fff;display:grid;place-items:center;box-shadow:0 8px 24px rgba(37,33,31,.3);cursor:pointer;transition:transform .15s var(--d3-ease)}
 .vp-big svg{width:32px;height:32px}
 .vp-big:active{transform:translate(-50%,-50%) scale(.96)}
@@ -249,3 +240,86 @@ main.container > .toolbar:not(:has(#back)) + *{margin-top:4px}
 #custom-pillars fieldset .checkbox-row:has(input:checked){background:var(--brand-clay);border-color:var(--brand-terracotta);color:var(--brand-terracotta);font-weight:600}
 /* Conditional: a pillar's detail choices appear only once that pillar is chosen */
 #custom-pillars fieldset:not(:has(legend input:checked)) > .checkbox-row{display:none}
+
+/* J: a selected choice row / chip anywhere in the app is a charcoal fill with white text; its own box stays visible
+   (a white tick box on charcoal), so the selection is never colour alone. */
+label.choice-row{border-radius:22px;border-color:#E8DED6;background:var(--brand-warm-white)}
+label.choice-row.is-selected{background:var(--brand-charcoal)!important;border-color:var(--brand-charcoal)!important;color:#fff!important}
+label.choice-row.is-selected input[type=checkbox],label.choice-row.is-selected input[type=radio]{accent-color:#FCFBF9}
+label.choice-row.is-selected *{color:inherit}
+
+/* dec3 phone fixes E3: welcome / log in / sign up. Heading, switch, one form card, one explainer, generous spacing. */
+.auth-hero{margin:28px 0 22px}
+.auth-hero h1{font:600 clamp(34px,10vw,44px)/1.05 'Newsreader',Georgia,serif;letter-spacing:-.01em;margin:10px 0 10px;color:var(--brand-charcoal)}
+.auth-hero p{margin:0;color:#5E5550;font-size:16px;line-height:1.5}
+.auth-options{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:0 0 16px}
+.auth-options > button{width:100%}
+#signin-form.card{padding:20px;border-radius:24px;border:1px solid #E8DED6;background:#fff;box-shadow:0 8px 24px rgba(37,33,31,.05)}
+#signin-form label{display:block;margin:14px 0 6px;font-weight:600}
+#signin-form label:first-child{margin-top:0}
+#signin-form > button.primary{width:100%;min-height:48px;margin-top:18px}
+#signin-form .hint{margin:8px 0 0;line-height:1.45}
+.auth-explainer{margin:24px 0 8px}
+.auth-explainer .how-it-works{margin:0}
+
+/* dec3 phone fixes C: the header's "Your turn" is a real button to its step (scrolls smoothly, opens the card). */
+.verify-here-go{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 14px 0 4px;margin:0;border:1px solid #E8DED6;border-radius:999px;background:#fff;color:var(--brand-charcoal);font:600 15px/1.2 'DM Sans',system-ui,sans-serif;cursor:pointer;text-align:left}
+.verify-here-go:hover{background:#F7F3EC}
+.verify-here-go:focus-visible{outline:2px solid var(--brand-terracotta);outline-offset:3px}
+.verify-here-go .icon-slot{width:16px;height:16px;flex:none}
+
+/* dec3 phone fixes F: the REACH-in-sign-up next-step card. */
+.next-step-card{padding:20px;border-radius:24px;border:1px solid #E8DED6;background:#fff;box-shadow:0 8px 24px rgba(37,33,31,.05);margin:4px 0 16px}
+.next-step-card h2{font:600 24px/1.2 'Newsreader',Georgia,serif;margin:8px 0 6px;color:var(--brand-charcoal)}
+.next-step-card .next-step-text{margin:0 0 16px;color:#5E5550;line-height:1.5}
+.next-step-card .primary{width:100%;min-height:48px}
+
+/* dec3 phone fixes L/L2: the Verified / Verify badge is one look everywhere (top bar, Settings sheet, Settings page)
+   and a real button where it stands alone: >= 44 px tap area without changing the chip's size. */
+.verify-pill{display:inline-flex;align-items:center;gap:6px;min-height:28px;padding:4px 12px 4px 8px;border-radius:999px;border:0;font:600 13px/1.2 'DM Sans',system-ui,sans-serif;white-space:nowrap}
+.verify-pill.is-verified{background:var(--d3-green-bg)!important;color:var(--d3-green)!important}
+.verify-pill.is-pending{background:var(--brand-clay)!important;color:var(--brand-charcoal)!important}
+.verify-pill .icon-slot,.verify-pill svg{width:16px;height:16px;flex:none}
+button.verify-pill{position:relative;cursor:pointer}
+button.verify-pill::after{content:'';position:absolute;inset:-8px -4px}       /* 44 px target around a 28 px chip */
+button.verify-pill:focus-visible{outline:2px solid var(--brand-terracotta);outline-offset:3px}
+button.verify-pill:active{transform:scale(.97)}
+.p-sheet-name-row{display:flex;align-items:center;justify-content:space-between;gap:12px}.p-sheet-name-row .p-sheet-name{min-width:0;overflow-wrap:anywhere}
+@media (prefers-reduced-motion:reduce){button.verify-pill:active{transform:none}}
+
+/* dec3 phone fixes M (owner, 3 Dec): ONE checkbox row for every popup, sheet and form. Root cause: labels are
+   display:block app-wide (style.css), and rows without the .checkbox-row class (the Settings sheet's .check-row,
+   consent labels) put the box on its own line with the text under it; .checkbox-row itself centred the box against
+   multi-line text. Now: flex, box 20 px never shrinking and aligned with the FIRST line, text wrapping beside it,
+   the whole row >= 44 px. Chip-style rows (limit chips, choice rows, the Date preferences / pillar chips, settings
+   switches) use stronger selectors and keep their own look; a bare label is matched through :where() only. */
+.checkbox-row,.check-row,.bgv-consent,label:where(:has(> input[type=checkbox]:first-child),:has(> input[type=radio]:first-child)){
+  display:flex;align-items:flex-start;gap:10px;min-height:44px;padding:10px 0;margin:4px 0;box-sizing:border-box;
+  font-size:14.5px;line-height:1.45;color:var(--brand-charcoal);cursor:pointer;text-align:left;overflow-wrap:anywhere}
+:is(.checkbox-row,.check-row,.bgv-consent) > input:where([type=checkbox],[type=radio]):first-child,:where(label) > input:where([type=checkbox],[type=radio]):first-child{
+  flex:none;width:20px;height:20px;min-height:0;margin:1px 0 0;padding:0;accent-color:var(--brand-charcoal)}
+
+/* dec3 phone fixes N (owner, 3 Dec): Week's top boxes sat uneven: 18 px under the header, then the Next step card and
+   "How your week works" touching (0 px). One 12 px rhythm: header → Next step → How your week works → the rest. */
+main.container:has(> .wk-head){padding-top:12px}
+main.container:has(> .wk-head) > .toolbar{margin-bottom:0!important}
+main.container:has(> .wk-head) > section.card:first-of-type{margin-top:0!important}
+main.container:has(> .wk-head) > section.card + .explainer,
+main.container:has(> .wk-head) > .explainer + *{margin-top:12px}
+main.container:has(> .wk-head) > section.card:has(+ .explainer){margin-bottom:0}
+main.container:has(> .wk-head) > .explainer{margin-bottom:0}
+
+/* dec3 phone fixes P (owner, 3 Dec): ONE form system for the app. The field look itself is the one global field rule
+   (brand-review.css: 48 px, radius 12, padding 0 14, 1 px #E8DED6), whose selector weight lets class-specific
+   controls (OTP boxes, steppers, chips, switches) keep their own look. Here: the charcoal focus ring, the muted
+   placeholder (a hint, never the label), labels in DM Sans 600 14 px above their field, 13 px helper text and the
+   rhythm label→field 6 px, field→next label 16 px. */
+input:not([type=checkbox]):not([type=radio]):focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--brand-charcoal);outline-offset:2px;border-color:var(--brand-charcoal)}
+input::placeholder,textarea::placeholder{color:#6B605B;opacity:1}
+form label:not(.checkbox-row):not(.check-row):not(.choice-row):not(.limit-chip):not(.settings-switch):not(.chip-option){font:600 14px/1.35 'DM Sans',system-ui,sans-serif;color:var(--brand-charcoal)}
+form .hint{font-size:13px;line-height:1.45;color:#6B605B}
+#signin-form label{margin:16px 0 6px}
+#signin-form label:first-child{margin-top:0}
+#signin-form .hint{margin:6px 0 0}
+#signin-form > button.primary{margin-top:20px}
+#signin-form > .secondary,#signin-form > .text-button{display:block;margin:16px auto 0;text-align:center}

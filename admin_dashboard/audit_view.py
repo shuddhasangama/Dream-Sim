@@ -38,6 +38,7 @@ EXACT = {
     'market_readiness': ('Changed city readiness', 'change'), 'activity_alias_review': ('Reviewed an activity suggestion', 'change'),
     'member_lock': ('Locked a member', 'change'), 'member_unlock': ('Unlocked a member', 'change'),
     'payment_refund': ('Refunded a payment', 'change'), 'payment_refund_refused': ('A refund was refused', 'change'),
+    'signzy_resume': ('Resumed a Signzy pause', 'change'), 'signzy_resume_refused': ('A Signzy resume was refused (no active pause)', 'change'),
     'bgv_result_recheck': ('Re-checked a background-check result', 'change'),
     'verification_rules_saved': ('Changed the Verification rules', 'change'), 'verification_rules_restored': ('Restored an earlier version of the Verification rules', 'change'),
     'verification_rules_refused': ('A Verification rules change was refused', 'change'), 'final_approval_given': ('Gave a member final approval', 'change'),

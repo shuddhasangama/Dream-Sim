@@ -17,7 +17,7 @@ let section='overview',page=1,query='',csrf='',busy=false,serial=0,cohort='',coh
 let lastInvite=null,showTests=false,allowedSections=[],adminEmail='',popping=false,typedSearch=false;
 // admin-fixes item 9: the sidebar in groups, in the owner's order. Pages this admin may not open are left out.
 const GROUPS=[['Overview',['overview']],['Members',['users','sessions','problems','activities']],['Verification',['checks','rules','signzy']],['Money',['payments','guru']],['Growth',['marketing','waitlist','markets']],['System',['providers','audit']]];
-const NAV_ICONS={overview:'home',users:'users',sessions:'lock',problems:'warning',activities:'star',checks:'verified',resets:'back',signzy:'pause',payments:'payment',guru:'guru',marketing:'stats',waitlist:'mail',markets:'reach',providers:'eye',audit:'audit',rules:'sliders'};
+const NAV_ICONS={overview:'home',users:'users',sessions:'lock',problems:'warning',activities:'star',checks:'verified',resets:'back',signzy:'pause',payments:'payment',guru:'guru',marketing:'chart',waitlist:'mail',markets:'reach',providers:'eye',audit:'audit',rules:'sliders'};
 // Owner icon rule (1 Dec): the admin's copy of DhaShu's own SVG icon set (mobile/src/icons.js, same
 // drawings): 24 px grid, 1.8 px round strokes, currentColor only, decorative (aria-hidden). No emoji.
 const ICON_PATHS={check:'<path d="M5 12.5l4.2 4.2L19 7"/>',success:'<circle class="f" cx="12" cy="12" r="8.5"/><path class="cut" d="M8 12.3l2.7 2.7L16.2 9.5"/>',warning:'<path class="f" d="M12 3.8L21 19.5H3z"/><path class="cut" d="M12 10v4.2"/><circle cx="12" cy="16.9" r=".6" class="dot cut"/>',no:'<circle class="f" cx="12" cy="12" r="8.5"/><path class="cut" d="M6 18L18 6"/>',todo:'<circle class="f" cx="12" cy="12" r="8.5"/>',pause:'<rect class="f" x="7" y="5.5" width="3.2" height="13" rx="1"/><rect class="f" x="13.8" y="5.5" width="3.2" height="13" rx="1"/>',back:'<path d="M19 12H5.5"/><path d="M11 6.5L5.5 12l5.5 5.5"/>',
@@ -27,7 +27,7 @@ const ICON_PATHS={check:'<path d="M5 12.5l4.2 4.2L19 7"/>',success:'<circle clas
  payment:'<rect class="f" x="3.5" y="6" width="17" height="12" rx="2.2"/><path class="cut" d="M3.5 10h17"/><path class="cut" d="M7 14.5h3.5"/>',
  guru:'<path class="f" d="M5 5.5h14a1.5 1.5 0 0 1 1.5 1.5v8.5A1.5 1.5 0 0 1 19 17h-7.5L7 20.5V17H5A1.5 1.5 0 0 1 3.5 15.5V7A1.5 1.5 0 0 1 5 5.5z"/><circle cx="15" cy="11.2" r="1.3" class="dot cut"/>',
  mail:'<rect class="f" x="3.5" y="5.5" width="17" height="13" rx="2.2"/><path class="cut" d="M4.5 7l7.5 6 7.5-6"/>',
- star:'<path class="f" d="M12 4l2.4 5 5.4.6-4 3.7 1.1 5.4L12 16l-4.9 2.7 1.1-5.4-4-3.7 5.4-.6z"/>',stats:'<path d="M5 19V11M12 19V5M19 19v-6"/>',
+ star:'<path class="f" d="M12 4l2.4 5 5.4.6-4 3.7 1.1 5.4L12 16l-4.9 2.7 1.1-5.4-4-3.7 5.4-.6z"/>',chart:'<path d="M5 19V11M12 19V5M19 19v-6"/>',
  reach:'<circle class="f" cx="12" cy="12" r="9"/><path class="cut" d="m16 8-2 6-6 2 2-6z"/>',eye:'<path class="f" d="M2.8 12s3.4-6 9.2-6 9.2 6 9.2 6-3.4 6-9.2 6-9.2-6-9.2-6z"/><circle class="cut" cx="12" cy="12" r="2.6"/>',
  users:'<circle class="f" cx="9" cy="8.5" r="3.2"/><path class="f" d="M3.5 19a5.5 5.5 0 0 1 11 0z"/><path d="M15.2 5.6a3 3 0 0 1 0 5.8M17 14.2a5.2 5.2 0 0 1 3.5 4.8"/>',
  audit:'<rect class="f" x="5" y="3.5" width="14" height="17" rx="2.2"/><path class="cut" d="M8.5 8h7M8.5 12h7M8.5 16h4"/>',
@@ -92,19 +92,38 @@ function renderGuru(data){const root=$('report');
  root.append(button,out);table('Reply ratings (counts only, no text)',data.rows||[]);if(window.renderGuruAdmin)window.renderGuruAdmin(root);   // guru-admin hook
  $('updated').textContent='Updated '+date(data.generated_at);$('pagination').hidden=true;}
 // speed-verify add-on 5: Signzy pauses — error code, when it paused, how it resumes and the last automatic re-check.
-function renderSignzy(data){const root=$('report');const rows=data.rows||[];
+// dec3 phone fixes (owner, 3 Dec): every pause resumes by itself; an owner can also "Resume now" an ACTIVE pause
+// (short non-personal reason in the shared reason box, audited), and "Signzy calls today" counts every request
+// that left for Signzy, by operation.
+function renderSignzy(data){const root=$('report');const rows=data.rows||[];const canResume=!!data.can_resume;
  const active=rows.filter(r=>r.active);setNavCount('signzy',active.length);const banner=el('section',undefined,'card state-banner '+(active.length?'is-bad':'is-good'));
  banner.append(iel('h2',active.length?'no':'success',active.length?`${active.length} active pause${active.length>1?'s':''}`:'No active pause'));
- for(const r of active){banner.append(el('p',`${r.environment} · ${r.operation==='*'?'all checks':r.operation} · ${r.error_code} · since ${date(r.paused_at)} · resume: ${r.resume}`));
+ root.append(banner);
+ for(const r of active){const card=el('section',undefined,'card pause-card');card.dataset.pause=r.operation;card.dataset.code=r.error_code;
+  card.append(el('h2',`${r.operation==='*'?'All Signzy checks':r.operation} · ${r.error_code}`),
+   el('p',`${r.environment} · since ${date(r.paused_at)} · resume: ${r.resume}`));
   // dec3 (P0): the real reason in plain words, and when the automatic re-check runs next.
-  if(r.reason)banner.append(el('p','Reason: '+r.reason,'pause-reason'));
-  if(r.next_recheck_at)banner.append(el('p',`Next automatic re-check: ${date(r.next_recheck_at)} · re-checks so far: ${r.recheck_count}`,'note'));}
- root.append(banner);if(rows.some(r=>!r.active))root.append(el('h2','History'));
- root.append(explainer('How pauses resume',[el('p',`Authentication pauses re-check themselves after ${(data.backoff_minutes||[]).join(', ')} minutes (then hourly) and resume when the provider accepts the credentials. Billing and credit pauses need a manual resume.`)],'Automatic'));
+  if(r.reason)card.append(el('p','Reason: '+r.reason,'pause-reason'));
+  if(r.next_recheck_at)card.append(el('p',`Next automatic re-check: ${date(r.next_recheck_at)} · re-checks so far: ${r.recheck_count}`,'note'));
+  if(canResume&&r.resume!=='timed'){const holder=el('div',undefined,'pause-actions');const b=el('button','Resume now','primary');b.type='button';b.dataset.action='resume';
+   b.addEventListener('click',()=>{b.disabled=true;reasonConfirm(holder,{action:'pause_resume',label:'Reason (required, 1–200 characters, no personal details; kept in the audit log)',
+    question:'Resume Signzy checks now? Do this only after Signzy confirms the cause is fixed; if it is not, the next check pauses again.',confirmLabel:'Resume now',
+    check:()=>{const v=holder.querySelector('textarea')?.value.trim()||'';return !v?'Write a short reason.':v.length>200?'Keep the reason to 200 characters or fewer.':null;},
+    onClose:(done)=>{b.disabled=false;},
+    run:async(reason)=>{await api('/api/signzy/resume',{method:'POST',body:JSON.stringify({environment:r.environment,operation:r.operation,reason})});toast('Pause resumed');await load();}});});
+   holder.append(b);card.append(holder);}
+  root.append(card);}
+ const calls=data.calls_today||{rows:[],total:0};const callCard=el('section',undefined,'card signzy-calls');
+ callCard.append(el('h2',`Signzy calls today: ${calls.total}`),el('p',`Every request that left for Signzy on ${calls.day||'today'} (India time), by operation. Probes never use a credit.`,'note'));
+ if((calls.rows||[]).length){const list=el('ul',undefined,'signzy-call-list');for(const c of calls.rows){const li=el('li');li.dataset.operation=c.operation;li.append(el('strong',`${c.count}`),document.createTextNode(` · ${c.operation} · ${c.kind} · ${c.environment}`));list.append(li);}callCard.append(list);}
+ else callCard.append(el('p','No Signzy calls yet today.','muted'));
+ root.append(callCard);
+ if(rows.some(r=>!r.active))root.append(el('h2','History'));
+ root.append(explainer('How pauses resume',[el('p',`Every pause re-checks itself after ${(data.backoff_minutes||[]).join(', ')} minutes (then hourly) with one request that cannot use a credit, and resumes when Signzy accepts it. Rate and outage pauses end after their cooldown. You can also resume a pause now.`)],'Automatic'));
  if(!rows.length)root.append(emptyState('No provider pauses recorded.'));
  for(const r of rows.filter(x=>!x.active)){const card=el('div',undefined,'card');card.append(el('h2',`Resolved · ${r.error_code}`),
    el('p',`${r.environment} · ${r.operation==='*'?'all checks':r.operation} · paused ${date(r.paused_at)} · resume: ${r.resume}`),
-   el('p',`Re-checks: ${r.recheck_count} · last ${r.last_recheck_at?date(r.last_recheck_at):'—'}${r.active&&r.next_recheck_at?' · next '+date(r.next_recheck_at):''}`));
+   el('p',`Re-checks: ${r.recheck_count} · last ${r.last_recheck_at?date(r.last_recheck_at):'—'}`));
   if(r.resume_reason)card.append(el('p','Resolved: '+r.resume_reason));root.append(card);}
  $('updated').textContent='Updated '+date(data.generated_at);$('pagination').hidden=true;}
 // payments-verify A5: Admin › Payments — filters, refund with a reason (owner only, audited).
@@ -114,7 +133,7 @@ function renderSignzy(data){const root=$('report');const rows=data.rows||[];
 function rupees(minor){return F.money(minor);}
 // quick-fixes bug 1: write into the button's own label text node, never into lastChild. lastChild can be a
 // decoration (the receipt chevron span, rotated 180° when open), which then showed an upside-down copy of the label.
-function busyButton(button,text){const label=[...button.childNodes].find(n=>n.nodeType===3&&n.textContent.trim())||button.appendChild(document.createTextNode(''));const old=label.textContent;button.disabled=true;button.setAttribute('aria-busy','true');label.textContent=' '+text;return()=>{button.disabled=false;button.removeAttribute('aria-busy');label.textContent=old;};}
+function busyButton(button,text){const label=[...button.childNodes].find(n=>n.nodeType===3&&n.textContent.trim())||button.appendChild(document.createTextNode(''));const old=label.textContent;const width=button.style.minWidth;button.style.minWidth=button.offsetWidth+'px';button.disabled=true;button.setAttribute('aria-busy','true');label.textContent=' '+text;return()=>{button.disabled=false;button.removeAttribute('aria-busy');label.textContent=old;button.style.minWidth=width;};}   // dec3 theme: keeps its width; a spinner shows instead of the label
 // quick-fixes bug 3 (owner, 2 Dec): ONE reason box for every admin decision. The reason is optional and comes
 // prefilled with a sensible default (the server stores that default when it is left empty); no minimum, at most
 // 1,000 characters with a live counter; any problem shows right under the box (role="alert"), never only at the
@@ -220,6 +239,7 @@ function renderResets(data){const root=$('report');
  for(const r of data.rows||[]){const card=el('div',undefined,'card');const who=el('button',`Member ${r.user_id}`,'link');who.addEventListener('click',()=>openMember(r.user_id));
   card.append(el('h2',`${r.label} · ${r.state}`));const line=el('p');line.append(who,document.createTextNode(` · ${r.provider} · ${r.age_hours===null?'—':r.age_hours+' h'} · Next: ${r.next_action||''}`));card.append(line);
   if(r.reason)card.append(el('p','Reason: '+r.reason+(r.pause_active===true?' · Signzy pause active':r.pause_active===false?' · Signzy pause resolved':'')));
+  if(r.last_attempt){const a=r.last_attempt;card.append(el('p','Last attempt: '+[a.http_status?'HTTP '+a.http_status:'no HTTP answer',a.error_code||'no error code',...(a.provider_message?['“'+a.provider_message+'”']:[]),...(a.trace_id?['trace '+a.trace_id]:[])].join(' · '),'note last-attempt'));}   // dec3 (A3)
   if(r.resettable===false){card.append(el('p','Not resettable here: '+r.why_not,'muted'));root.append(card);continue;}
   const check=el('label','I checked with the provider: no result and no completed charge');const box=el('input');box.type='checkbox';check.prepend(box);
   const b=el('button','Reset this step','danger-outline');b.type='button';const holder=el('div');
@@ -227,7 +247,7 @@ function renderResets(data){const root=$('report');
    check:()=>box.checked?null:'Tick the box to confirm you checked with the provider first.',onClose:()=>{b.disabled=false;},
    run:async(reason)=>{await api('/api/verification/reset',{method:'POST',body:JSON.stringify({user_id:r.user_id,step:r.step,reason,provider_checked:true})});await load();}});});
   card.append(check,b,holder);root.append(card);}
- table('Recent resets',(data.history||[]).map(h=>({user_id:h.user_id,step:h.step,previous_state:h.previous_state,reason:h.reason,by:h.actor,created_at:h.created_at})));
+ table('Recent resets',(data.history||[]).map(h=>({user_id:h.user_id,step:h.step,previous_state:h.previous_state,reason:h.reason,last_attempt:h.last_attempt||'—',by:h.actor,created_at:h.created_at})));
  $('updated').textContent='Updated '+date(data.generated_at);$('pagination').hidden=true;}
 // full-journey: Provider status. A live check runs only when the owner presses "Check now" (5 per
 // 10 minutes, audited). Results show OK or the exact problem and which setting to fix; never a key.

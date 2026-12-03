@@ -34,8 +34,19 @@ export function videoPlayer({id, src, poster = '', captions = '', title, label =
 const players = new Set();
 let wired = false;
 function pauseAll() { players.forEach((v) => { if (v.isConnected && !v.paused) v.pause(); }); }
+// dec3 phone fixes E4: a video whose screen was replaced (navigation, a re-render) is detached but would keep playing
+// its audio unseen. Detached players are paused and forgotten.
+export function pauseDetached() { players.forEach((v) => { if (!v.isConnected) { if (!v.paused) v.pause(); players.delete(v); } }); }
 function wireGlobal() {
   if (wired) return; wired = true;
+  if (globalThis.MutationObserver && document.body) new MutationObserver(pauseDetached).observe(document.body, {childList: true, subtree: true});
+  // Full screen: the button says what it will do; leaving full screen (Back, Esc, the system gesture) keeps the
+  // video inline in the same state.
+  document.addEventListener('fullscreenchange', () => {
+    const on = !!document.fullscreenElement;
+    document.querySelectorAll('[data-vp] [data-vp-full]').forEach((b) => b.setAttribute('aria-label', on && b.closest('.vp-stage') === document.fullscreenElement ? 'Exit full screen' : 'Full screen'));
+    document.querySelectorAll('[data-vp]').forEach((fig) => fig.classList.toggle('is-fullscreen', !!on && fig.contains(document.fullscreenElement)));
+  });
   document.addEventListener('visibilitychange', () => { if (document.hidden) pauseAll(); });
   globalThis.addEventListener?.('pagehide', pauseAll);
   // Capacitor: the app going to the background.

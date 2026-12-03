@@ -1,24 +1,64 @@
-<!doctype html>
-<html lang="en"><head><link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}" type="image/svg+xml"><link rel="icon" href="{{ url_for('static', filename='favicon-32.png') }}" sizes="32x32" type="image/png"><link rel="apple-touch-icon" href="{{ url_for('static', filename='apple-touch-icon.png') }}"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>How to delete your DhaShu account</title>
-<style nonce="{{ csp_nonce() }}">:root{--brand-warm-white:#FCFBF9;--brand-charcoal:#25211F;--brand-terracotta:#9E4F35;--brand-clay:#F3DFD5;}body{font-family:system-ui,sans-serif;max-width:640px;margin:32px auto;padding:0 16px;line-height:1.55;color:var(--brand-charcoal);background:var(--brand-warm-white)}h1{font-size:26px}li{margin:6px 0}</style>
-</head><body>
-<h1>How to delete your DhaShu account</h1>
-<p>You can delete your account at any time, from the app or the website.</p>
-<h2>In the app</h2>
-<ol><li>Open DhaShu and sign in.</li><li>Tap <strong>Settings</strong> (top of Home).</li><li>Tap <strong>Delete account</strong>.</li>
-<li>Confirm with your password, or with a one-time code sent to your phone.</li></ol>
-<h2>On the website</h2>
-<ol><li>Sign in.</li><li>Go to <strong>/account/delete</strong>.</li><li>Confirm with your password.</li></ol>
-<h2>What happens</h2>
-<ul>
-<li>Your profile is hidden immediately and you are signed out on every device. A person you were matched with sees only "No longer available".</li>
-<li>For {{ grace_days }} days you can change your mind: sign in and choose <strong>Cancel deletion</strong>.</li>
-<li>After {{ grace_days }} days everything is deleted permanently: profile, stats, photos and avatars, verification images,
-Guru conversations, messages, files and sign-in details.</li>
-<li>Payment records the law requires us to keep are kept for the legal period, with your name, phone number and email removed.</li>
-<li>Security records (for example a locked account) are kept for at most {{ retention_days }} days without your identity, then deleted.</li>
-<li>To recognise a returning member, we keep only a one-way scrambled (hashed) copy of your phone number, or of your email if you had no phone, and whether you left in good standing, for {{ deleted_retention_days }} days (2 years). Nobody can read your number or email from it, and it is then deleted automatically.</li>
-</ul>
-<p>Questions: write to <a href="mailto:{{ support_email }}">{{ support_email }}</a>.</p>
-</body></html>
+{% extends "public_base.html" %}
+{# Play launch (3 Dec): the public deletion page for the Google Play and App Store listings. Shared base and
+   stylesheet (dec3 phone fixes O). No personal data; every number comes from account_deletion. #}
+{% block meta %}<meta name="referrer" content="no-referrer">{% endblock %}
+{% block title %}How to delete your DhaShu account{% endblock %}
+{% block body_class %}delete-info-page{% endblock %}
+{% block tagline %}<small>Opening in India's metro cities</small>{% endblock %}
+{% block content %}
+  <p class="site-eyebrow">Account deletion</p>
+  <h1>How to delete your DhaShu account</h1>
+  <p class="lede">You can delete your account at any time, from the app, the website or by email.</p>
+
+  <section class="site-card" aria-labelledby="del-app"><h2 id="del-app">In the app</h2>
+    <ol class="site-steps">
+      <li class="site-step"><span class="site-step-tile" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/></svg><span class="site-step-n">1</span></span><p>Open DhaShu and sign in.</p></li>
+      <li class="site-step"><span class="site-step-tile" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg><span class="site-step-n">2</span></span><p>Open <strong>Settings</strong>.</p></li>
+      <li class="site-step"><span class="site-step-tile" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7h14M10 11v6M14 11v6M6 7l1 12.5a1.5 1.5 0 0 0 1.5 1.5h7a1.5 1.5 0 0 0 1.5-1.5L18 7M9 7V4.5h6V7"/></svg><span class="site-step-n">3</span></span><p>Tap <strong>Delete account</strong>.</p></li>
+      <li class="site-step"><span class="site-step-tile" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8.5 10.5V7.5a3.5 3.5 0 0 1 7 0v3"/></svg><span class="site-step-n">4</span></span><p>Confirm with your password, or with a one-time code sent to your phone.</p></li>
+    </ol>
+  </section>
+
+  <section class="site-card" aria-labelledby="del-web"><h2 id="del-web">On the website</h2>
+    <p>This is the web version of the DhaShu app{% if signin_url %} at <strong>{{ app_origin }}</strong>{% endif %}, not dhashu.com.</p>
+    <ol><li>Sign in{% if signin_url %} at <a href="{{ signin_url }}">{{ signin_url }}</a>{% endif %}.</li>
+      <li>Go to {% if delete_url %}<a href="{{ delete_url }}">{{ delete_url }}</a>{% else %}<strong>/account/delete</strong>{% endif %}.</li>
+      <li>Confirm with your password.</li></ol>
+  </section>
+
+  <section class="site-card" aria-labelledby="del-email"><h2 id="del-email">By email</h2>
+    <p>If you cannot use the app or the website, write to <a href="mailto:{{ support_email }}">{{ support_email }}</a>
+    with the subject “Delete my account”, from the email address on your account or giving the phone number you signed up with.
+    We check that the account is yours before anything is deleted. Please do not send passwords or ID numbers.</p>
+    <p class="site-actions"><a class="site-button" href="mailto:{{ support_email }}?subject=Delete%20my%20account">Email us to delete my account</a></p>
+  </section>
+
+  <div class="site-note" role="note"><svg class="site-note-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 11v6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="7.5" r="1.3" fill="currentColor"/></svg>
+    <p>You have {{ grace_days }} days to change your mind. Sign in again and tap <strong>Cancel deletion</strong>; signing in alone does not cancel it.</p></div>
+
+  <section class="site-card" aria-labelledby="del-what"><h2 id="del-what">What happens</h2>
+    <ul>
+      <li>Your profile is hidden at once and you are signed out on every device. A person you were matched with sees only “No longer available”.</li>
+      <li>For {{ grace_days }} days you can change your mind: sign in again and tap <strong>Cancel deletion</strong>. Cancelling restores everything.</li>
+      <li>After {{ grace_days }} days your account is deleted permanently: profile, stats, photos and avatars, your selfie and verification images,
+        Guru conversations, messages, files and sign-in details.</li>
+      <li>If you shared a match, date or agreement with someone, they keep that shared record with your identity removed; your side of shared text is cleared.</li>
+    </ul>
+  </section>
+
+  <section class="site-card" aria-labelledby="del-keep"><h2 id="del-keep">What we keep</h2>
+    <ul>
+      <li><strong>Payment records</strong> the law requires us to keep: amounts, dates and status only, under an anonymous id. Your name,
+        phone number, email and any refund note are removed. Our payment provider, Razorpay, keeps its own record of each payment.</li>
+      <li><strong>Security records</strong> (for example a locked account): kept for at most {{ retention_days }} days under an anonymous id, then deleted.</li>
+      <li><strong>A scrambled copy of your contact</strong>: to recognise a returning member, we keep only a one-way scrambled (hashed) copy of
+        your phone number, or of your email if you had no phone, and whether you left in good standing, for {{ deleted_retention_days }} days{% if deleted_retention_days == 730 %}
+        (2 years){% endif %}. Nobody can read your number or email from it, and it is then deleted automatically.</li>
+      <li><strong>Our identity-check partner</strong> keeps the captured verification images for up to 6 months on its side, then deletes them.
+        Signzy, our verification partner, deletes the live face check data it holds 6 months after the check.</li>
+    </ul>
+  </section>
+
+  <p class="hint">Questions: write to <a href="mailto:{{ support_email }}">{{ support_email }}</a>.</p>
+  <p class="site-actions"><a class="site-button site-button-secondary" href="mailto:{{ support_email }}">Contact support</a></p>
+{% endblock %}

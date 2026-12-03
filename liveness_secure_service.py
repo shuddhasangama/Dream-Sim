@@ -24,8 +24,72 @@ MESSAGES = {'not_started': 'Verify your live face against Aadhaar.', 'queued_cre
     'pending': 'Capture is not complete yet. Finish on Signzy before checking again.',
     'matched': 'Liveness and Aadhaar face match passed.', 'not_matched': 'One or more face checks did not pass.',
     'unknown': 'We are double-checking this with our partner. You do not need to do anything.',
-    'expired': 'The capture session has expired. Contact support.', 'deleted': 'Private face evidence removed.',
-    'reset': 'Our team has reopened this step. Start a new face check when you are ready.'}
+    'expired': "The face check link expired. Try again.", 'deleted': 'Private face evidence removed.',
+    'reset': 'Our team has reopened this step. Start a new face check when you are ready.',
+    'abandoned': "The face check wasn't finished. Try again.", 'failed': "The face check could not finish. Try again."}
+
+# dec3 phone fixes (owner, 3 Dec, A4 + A5).
+# A4: an ordinary failed / abandoned / expired session is member-scoped: state 'abandoned' / 'failed' / 'expired',
+#     never 'unknown' (which is "our team checks it" and was listed in the admin as "stuck: can be reset"). The
+#     member's Try again creates a FRESH Signzy session (new flow id, new token); the same daily allowance as a
+#     "did not match" retry applies (RETRY_LIMIT per RETRY_WINDOW), so a tap loop can never burn credits.
+#     'unknown' stays only for an outcome we really cannot know (no answer to a create, a session-binding mismatch).
+# A5: root cause of the slow "Matching your face with Aadhaar": (1) the result fetch only ran in the worker
+#     loop (5 s idle, and the same iteration also runs background-check calls of up to 45 s); (2) Signzy often
+#     answers "capture not completed" for the first seconds after the member returns, which parked the session
+#     in 'pending' with a ONE-MINUTE cooldown and NO automatic re-fetch: the member had to tap again; (3) during a
+#     Signzy pause the job sat in 'queued_get' showing "Matching..." with a manual-only resume. Now the fetch runs
+#     inline right after the member returns (and the create right after consent), 'pending' is re-fetched by
+#     itself after POLL_GAP seconds (still at most MAX_FETCHES result fetches per session, as before), a pause
+#     says so and continues automatically, and the view carries started_at / expected_seconds / timed_out.
+RESTARTABLE = ('reset', 'expired', 'abandoned', 'failed')
+CHECKING = ('queued_get', 'retrieving', 'pending')
+MAX_FETCHES = 3
+POLL_GAP = 15                 # seconds between automatic result fetches (was a 60 s cooldown and a member tap)
+EXPECTED_SECONDS = 60         # "Usually under a minute"
+CHECK_TIMEOUT_SECONDS = 180   # after this the member is offered Try again (a fresh session)
+
+
+def inline_enabled():
+    """Run the provider call inside the member's request (fast) as well as in the worker (fallback).
+    DHASHU_LIVENESS_INLINE=0 turns it off (the test suite does, so route tests never reach a provider)."""
+    return os.getenv('DHASHU_LIVENESS_INLINE', '1') == '1'
+
+
+def inline_client(config):
+    return Client(config, timeout=20)
+
+
+def run_inline(conn, uid):
+    """One worker step for this member only, right now. Never raises: the worker remains the fallback."""
+    if not inline_enabled():
+        return False
+    try:
+        return work_one(conn, inline_client, uid=uid)
+    except Exception as error:   # noqa: BLE001
+        import logging
+        logging.getLogger('dhashu.liveness').warning('Inline face step skipped: %s', type(error).__name__)
+        return False
+
+
+def _session(r):
+    return Protection().open(r['protected_session']) if r and r.get('protected_session') else {}
+
+
+def check_started_at(r):
+    return _session(r).get('check_started_at') if r and r['state'] in CHECKING else None
+
+
+def timed_out(r, now=None):
+    started = check_started_at(r)
+    if not started:
+        return False
+    now = now or datetime.now(timezone.utc)
+    return (now - datetime.fromisoformat(started)).total_seconds() >= CHECK_TIMEOUT_SECONDS
+
+
+def restartable(r):
+    return bool(r) and (r['state'] in RESTARTABLE or (r['state'] in ('queued_get', 'pending') and timed_out(r)))
 
 
 # payments-verify B5 (owner decision): after a face mismatch the member may try again, up to
@@ -69,18 +133,21 @@ def view(conn, uid):
     state = r['state'] if r else 'not_started'
     result = Protection().open(r['protected_result']) if r and r.get('protected_result') else {}
     summary = result.get('summary', {})
-    if enabled() and state in ('not_started','queued_create','queued_get'):
-        summary={**summary,**signzy_guard.public_pause(conn,Config.from_env(),'liveness_secure_data' if state=='queued_get' else 'liveness_secure_create')}
+    if enabled() and state not in ('matched', 'not_matched', 'deleted'):
+        summary={**summary,**signzy_guard.public_pause(conn,Config.from_env(),'liveness_secure_data' if state in CHECKING else 'liveness_secure_create')}
     can_complete = bool(r and state in ('awaiting_capture', 'pending') and r['fetch_count'] < 3
         and r['next_fetch_at'] <= stamp() and r['capture_until'] > stamp())
     retries_left, retry_after = retry_state(r)
+    paused = bool(summary.get('provider_paused'))
+    late = timed_out(r) and not paused
+    restart_ok = enabled() and bool(source) and not paused and (not r or state == 'reset' or (restartable(r) and retries_left > 0))
     url = None
     if r and state in ('awaiting_capture', 'pending') and r.get('protected_session') and r['capture_until'] > stamp():
         url = Protection().open(r['protected_session'])['url']
     return {'enabled': enabled(), 'operation': 'liveness_secure', 'provider': 'signzy', 'sandbox': True,
         'state': state, 'session_id': r['flow_id'] if r else None, 'message': summary.get('user_message') or MESSAGES.get(state, 'Check status.'),
         'checked_at': r['updated_at'] if r and state in ('matched', 'not_matched') else None,
-        'reference_ready': bool(source), 'can_request': enabled() and (not r or state == 'reset') and bool(source) and not summary.get('provider_paused'),
+        'reference_ready': bool(source), 'can_request': restart_ok and (not r or restartable(r)),
         'can_complete': enabled() and can_complete, 'capture_url': url, 'consent_version': VERSION, 'consent_text': CONSENT,
         'threshold': .6, 'liveness': 'passed' if summary.get('liveness_passed') is True else 'failed' if summary.get('liveness_passed') is False else 'pending',
         'face_match_passed': summary.get('face_match_passed'), 'match_percentage': summary.get('match_percentage'),
@@ -88,7 +155,50 @@ def view(conn, uid):
         'automatic_verification': False,
         'can_retry': enabled() and state == 'not_matched' and retries_left > 0 and not summary.get('provider_paused'),
         'retries_left': retries_left if state == 'not_matched' else None, 'retry_after': retry_after if state == 'not_matched' else None,
-        'retry_limit': RETRY_LIMIT, 'tips': TIPS}
+        'retry_limit': RETRY_LIMIT, 'tips': TIPS,
+        **member_view(r, state, summary, paused, late, restart_ok, retries_left, retry_after)}
+
+
+def member_view(r, state, summary, paused, late, restart_ok, retries_left, retry_after):
+    """dec3 phone fixes (A4/A5): the fields the app relies on.
+    member_state: 'start' | 'working' | 'action' (finish capture) | 'retry' | 'paused' | 'team' | 'not_matched' | 'done' | 'deleted'
+    user_message: the one line to show; can_restart: Try again (POST /profile/liveness) makes a FRESH session;
+    provider_paused: only during a real Signzy pause (it ends by itself; the step continues automatically);
+    started_at / expected_seconds / timeout_seconds / timed_out: the honest wait for the face match."""
+    from signzy.errors import PAUSE_MESSAGE
+    if state == 'matched':
+        kind = 'done'
+    elif state == 'not_matched':
+        kind = 'not_matched'
+    elif state == 'deleted':
+        kind = 'deleted'
+    elif paused:
+        kind = 'paused'
+    elif state == 'unknown':
+        kind = 'team'
+    elif state == 'not_started':
+        kind = 'start'
+    elif late or state in RESTARTABLE:
+        kind = 'retry'
+    elif state == 'awaiting_capture':
+        kind = 'action'
+    else:
+        kind = 'working'
+    if kind == 'paused':
+        message = PAUSE_MESSAGE
+    elif late:
+        message = "This is taking longer than usual. Try again."
+    elif kind == 'working' and state in CHECKING:
+        message = 'Matching your face with Aadhaar. Usually under a minute.'
+    else:
+        message = summary.get('user_message') if kind == 'not_matched' and summary.get('user_message') else MESSAGES.get(state, 'Check status.')
+    if kind == 'retry' and state != 'reset' and retries_left <= 0:
+        message = "You have used today's face checks. Please try again tomorrow."
+    return {'member_state': kind, 'user_message': message, 'provider_paused': paused,
+            'can_restart': bool(restart_ok and kind in ('retry', 'start')),
+            'restart_after': retry_after if kind == 'retry' and retries_left <= 0 else None,
+            'started_at': check_started_at(r), 'expected_seconds': EXPECTED_SECONDS,
+            'timeout_seconds': CHECK_TIMEOUT_SECONDS, 'timed_out': late}
 
 
 def queue_create(conn, uid, body):
@@ -100,8 +210,22 @@ def queue_create(conn, uid, body):
     with auth_sessions.transaction(conn):
         db.lock_user_rows(conn, uid)  # perf-rowlock (was a table-wide LOCK TABLE)
         existing = row(conn, uid)
-        if existing and existing['state'] != 'reset':
+        if existing and not restartable(existing):
             return  # Existing capture reservation is idempotent, including lost responses.
+        used, window, history = (existing['retry_count'] if existing else 0), (existing['retry_window_start'] if existing else None), (existing['protected_history'] if existing else None)
+        if existing and existing['state'] != 'reset':
+            # dec3 phone fixes (A4): a member restart after an ordinary failure. Same allowance as a retry
+            # after "did not match"; the old session is kept (encrypted summary only) and never reused.
+            now = datetime.now(timezone.utc)
+            left, _ = retry_state(existing, now)
+            if left <= 0:
+                raise ApiError('face_retry_limit', "You have used today's face checks. Please try again tomorrow.", 429)
+            if not window or now - datetime.fromisoformat(window) >= RETRY_WINDOW:
+                window, used = now.isoformat(), 0
+            previous = Protection().open(existing['protected_result']) if existing.get('protected_result') else {}
+            old = Protection().open(history) if history else []
+            old.append({'at': existing['updated_at'], 'state': existing['state'], 'summary': previous.get('summary', {})})
+            used, history = used + 1, Protection().seal(old)
         _, source = face_match_service.sources(conn, uid)
         if not source or not reference({'result': {'photo': source[1].get('url')}}):
             raise ApiError('aadhaar_photo_required', 'Complete DigiLocker photo sharing first.', 409)
@@ -112,8 +236,7 @@ def queue_create(conn, uid, body):
             'consent_version': VERSION, 'consent_at': stamp(), 'created_at': stamp(), 'updated_at': stamp(),
             'capture_until': (now + timedelta(hours=24)).isoformat(), 'expires_at': (now + timedelta(days=30)).isoformat(),
             # payments-verify B6: after an owner reset, earlier results and retry counters are kept.
-            'retry_count': existing['retry_count'] if existing else 0, 'retry_window_start': existing['retry_window_start'] if existing else None,
-            'protected_history': existing['protected_history'] if existing else None})
+            'retry_count': used, 'retry_window_start': window, 'protected_history': history})
 
 
 def retry(conn, uid, body):
@@ -160,10 +283,12 @@ def queue_get(conn, uid, flow_id):
             return
         if r['capture_until'] <= stamp():
             raise ApiError('capture_expired', 'The capture session expired. Contact support.', 409)
-        if r['fetch_count'] >= 3 or r['next_fetch_at'] > stamp():
-            raise ApiError('capture_cooldown', 'Finish capture before checking again. Checks have a one-minute cooldown and a three-request limit.', 409)
-        auth_sessions.sql(conn, 'UPDATE "LivenessSession" SET state=?,updated_at=? WHERE id=? AND state=?',
-            ('queued_get', stamp(), uid, r['state']))
+        if r['fetch_count'] >= MAX_FETCHES or r['next_fetch_at'] > stamp():
+            raise ApiError('capture_cooldown', 'Finish capture before checking again. Checks have a short cooldown and a three-request limit.', 409)
+        link = _session(r)
+        link.setdefault('check_started_at', stamp())        # A5: when the member finished capture
+        auth_sessions.sql(conn, 'UPDATE "LivenessSession" SET state=?,protected_session=?,updated_at=? WHERE id=? AND state=?',
+            ('queued_get', Protection().seal(link), stamp(), uid, r['state']))
 
 
 def selfie(conn, uid):
@@ -194,7 +319,7 @@ def return_url(env=None):
     return {'redirectUrl': origin.rstrip('/') + LIVENESS_RETURN + secrets.token_hex(16)}
 
 
-def work_one(conn, client_factory=Client, download=None):
+def work_one(conn, client_factory=Client, download=None, uid=None):
     from digilocker_photo_cache import download as download_image
     download = download or download_image
     with auth_sessions.transaction(conn):
@@ -203,6 +328,10 @@ def work_one(conn, client_factory=Client, download=None):
             ('unknown', stamp(), 'creating', 'retrieving', cutoff))
         auth_sessions.sql(conn, 'UPDATE "LivenessSession" SET state=? WHERE capture_until<? AND state IN (?,?,?)',
             ('expired', stamp(), 'awaiting_capture', 'pending', 'queued_create'))
+        # A5: a result Signzy called "not complete yet" is fetched again by itself after POLL_GAP seconds
+        # (no member tap); still at most MAX_FETCHES result fetches per session.
+        auth_sessions.sql(conn, 'UPDATE "LivenessSession" SET state=?,updated_at=? WHERE state=? AND next_fetch_at<=? AND fetch_count<?',
+            ('queued_get', stamp(), 'pending', stamp(), MAX_FETCHES))
         expired = auth_sessions.sql(conn, 'SELECT * FROM "LivenessSession" WHERE expires_at<? AND (protected_input IS NOT NULL OR protected_session IS NOT NULL)', (stamp(),)).fetchall()
         for old in expired:
             old = dict(old)
@@ -212,7 +341,8 @@ def work_one(conn, client_factory=Client, download=None):
     if not enabled():
         return False
     with auth_sessions.transaction(conn):
-        raw = auth_sessions.sql(conn, 'SELECT * FROM "LivenessSession" WHERE state IN (?,?) ORDER BY created_at LIMIT 1', ('queued_create', 'queued_get')).fetchone()
+        raw = (auth_sessions.sql(conn, 'SELECT * FROM "LivenessSession" WHERE state IN (?,?) AND id=?', ('queued_create', 'queued_get', uid)).fetchone() if uid else
+               auth_sessions.sql(conn, 'SELECT * FROM "LivenessSession" WHERE state IN (?,?) ORDER BY created_at LIMIT 1', ('queued_create', 'queued_get')).fetchone())
         if not raw:
             return False
         r = dict(raw)
@@ -240,7 +370,9 @@ def work_one(conn, client_factory=Client, download=None):
             original = Protection().open(r['protected_input'])
             summary = signzy_guard.execute(conn, config, client_factory(config), 'liveness_secure_create', {'matchImage': [original['photo_url']],
                 'faceMatchThreshold': .6, 'piiDeletionTTL': '6 months', **return_url()}, consent_confirmed=True, evidence_sink=sink)
-            if summary.get('capture_link_received') is True and evidence and not summary.get('error_code'):
+            if summary.get('error_code'):
+                state = _refused_state(summary, 'queued_create', 'failed')
+            elif summary.get('capture_link_received') is True and evidence and not summary.get('error_code'):
                 token, url, consumer = session(evidence['provider_response']['json'])
                 if urlsplit(url).hostname != HOST:
                     raise ValueError('Unexpected capture host')
@@ -249,7 +381,17 @@ def work_one(conn, client_factory=Client, download=None):
         else:
             link = Protection().open(r['protected_session'])
             summary = signzy_guard.execute(conn, config, client_factory(config), 'liveness_secure_data', {'token': link['token']}, consent_confirmed=True, evidence_sink=sink)
-            if summary.get('error_code'): raise ValueError('Provider request could not complete')
+            if summary.get('error_code'):
+                # A4: the member's own session refused (left, cancelled, expired at Signzy) -> 'abandoned';
+                # a pause -> back in the queue (continues automatically, the fetch is not counted); any other
+                # answer -> fetched again later, then 'failed' (member Try again). Never 'unknown'.
+                if summary['error_code'] == 'session_incomplete':
+                    state = 'abandoned'
+                else:
+                    state = _refused_state(summary, 'queued_get', 'pending' if count < MAX_FETCHES else 'failed')
+                if state == 'queued_get':
+                    count -= 1
+                raise _Handled()
             body = ((evidence or {}).get('provider_response') or {}).get('json') or {}
             provider = body.get('result') if isinstance(body, dict) else None
             if not isinstance(provider, dict) or provider.get('token') != link['token'] or provider.get('consumerId') != link['consumer']:
@@ -266,13 +408,33 @@ def work_one(conn, client_factory=Client, download=None):
             elif summary.get('combined_passed') is False:
                 state = 'not_matched'
             elif summary.get('outcome') == 'capture_not_completed':
-                state = 'pending' if count < 3 else 'unknown'
+                state = 'pending' if count < MAX_FETCHES else 'abandoned'   # A4: was 'unknown' (team)
+    except _Handled:
+        pass
     except Exception as exc:
         import provider_failure   # bgv-results: never silent
         provider_failure.step_failed('liveness', 'liveness_secure_create' if creating else 'liveness_secure_data', exc, r['id'], 'unknown')
         state = 'unknown'
     result.update(summary=summary, evidence=evidence)
     with auth_sessions.transaction(conn):
-        auth_sessions.sql(conn, 'UPDATE "LivenessSession" SET state=?,protected_session=?,protected_result=?,next_fetch_at=?,updated_at=? WHERE id=? AND state=?',
-            (state, protected_session, Protection().seal(result), stamp() if creating else (datetime.now(timezone.utc) + timedelta(minutes=1)).isoformat(), stamp(), r['id'], claimed))
+        auth_sessions.sql(conn, 'UPDATE "LivenessSession" SET state=?,fetch_count=?,protected_session=?,protected_result=?,next_fetch_at=?,updated_at=? WHERE id=? AND state=?',
+            (state, count, protected_session, Protection().seal(result), stamp() if creating else (datetime.now(timezone.utc) + timedelta(seconds=POLL_GAP)).isoformat(), stamp(), r['id'], claimed))
     return True
+
+
+class _Handled(Exception):
+    """A provider answer already turned into a state (no failure log needed)."""
+
+
+def _refused_state(summary, requeue, otherwise):
+    """A provider error answer. Not sent because of a pause, or a pause-type refusal (credits, key, entitlement,
+    rate): back to the queue; the guard holds it and it continues by itself when the pause ends. No answer at
+    all on a create: 'unknown' (a session may exist and be billed; never replayed). Otherwise `otherwise`."""
+    code = summary.get('error_code')
+    if summary.get('outcome') == 'provider_paused' or (summary.get('http_status') is not None and code in signzy_guard.AUTO_RECHECK | set(signzy_guard.TIMED)):
+        return requeue
+    if str(summary.get('outcome') or '').startswith('not_sent'):
+        return otherwise                     # nothing left our side (local circuit breaker): member can try again
+    if summary.get('http_status') is None and requeue == 'queued_create':
+        return 'unknown'
+    return otherwise

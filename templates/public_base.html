@@ -1,0 +1,60 @@
+<!doctype html>
+{# dec3 phone fixes O (owner, 3 Dec): the ONE base for every public web page, with the ONE stylesheet
+   static/public.css (the dhashu.com/privacy theme). Needs no request context beyond csp_nonce and the
+   brand globals, so the error page can use it too. Local fonts only; no inline style or script here.
+   Blocks: title, meta, head, body_class, tagline (public info pages only), main (or content), scripts. #}
+{# brand.SUPPORT_EMAIL through the app's global; the literal is only for bare test apps without it. #}
+{%- set footer_email = brand_support_email if brand_support_email is defined else 'hello@dhashu.com' -%}
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#F7F3EC">
+  {% block meta %}{% endblock %}
+  <title>{% block title %}DhaShu{% endblock %}</title>
+  <link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}" type="image/svg+xml">
+  <link rel="icon" href="{{ url_for('static', filename='favicon-32.png') }}" sizes="32x32" type="image/png">
+  <link rel="apple-touch-icon" href="{{ url_for('static', filename='apple-touch-icon.png') }}">
+  <link rel="preload" href="{{ url_for('static', filename='fonts/dmsans-variable.ttf') }}" as="font" type="font/ttf" crossorigin>
+  <link rel="stylesheet" href="{{ url_for('static', filename='public.css') }}">
+  {% block head %}{% endblock %}
+</head>
+<body class="public-page {% block body_class %}{% endblock %}">
+<a class="site-skip" href="#site-content">Skip to content</a>
+<header class="site-header">
+  <div class="site-in">
+    <span class="site-brand">
+      <svg class="site-mark" viewBox="0 0 64 64" aria-hidden="true" focusable="false"><path d="M15 8h13a24 24 0 0 1 0 48H15V8zm9 9v30h4a15 15 0 0 0 0-30z" fill="currentColor"/><circle cx="33" cy="32" r="5" fill="#ed7658"/></svg>
+      <span class="site-name"><b>DhaShu</b>{% block tagline %}{% endblock %}</span>
+    </span>
+  </div>
+</header>
+{% block demo %}{% endblock %}
+<div class="site-content" id="site-content">
+{% block main %}
+<main class="site-main">
+  {# A rejected submit on a signed-in page says why (base.html did the same for every page). #}
+  {% block remembered %}{% if remembered is defined and remembered and remembered.error %}<div class="card form-error" role="alert">{{ remembered.error }}</div>{% endif %}{% endblock %}
+  {% block content %}{% endblock %}
+</main>
+{% endblock %}
+</div>
+<footer class="site-footer">
+  <div class="site-in">
+    <div class="site-footer-brand">
+      <span class="site-brand">
+        <svg class="site-mark" viewBox="0 0 64 64" aria-hidden="true" focusable="false"><path d="M15 8h13a24 24 0 0 1 0 48H15V8zm9 9v30h4a15 15 0 0 0 0-30z" fill="currentColor"/><circle cx="33" cy="32" r="5" fill="#ed7658"/></svg>
+        <span class="site-name"><b>DhaShu</b></span>
+      </span>
+      <p class="site-motto">Start with truth. Build with trust.</p>
+    </div>
+    <div class="site-footer-small">
+      <p>&copy; 2026 Shuddha Sangama Private Limited &middot; Bangalore</p>
+      <p><a href="mailto:{{ footer_email }}">{{ footer_email }}</a></p>
+      <nav class="site-footer-links" aria-label="Policies"><a href="/privacy">Privacy policy</a> <span aria-hidden="true">&middot;</span> <a href="/refund-policy">Refund policy</a> <span aria-hidden="true">&middot;</span> <a href="/delete-account">Delete your account</a></nav>
+    </div>
+  </div>
+</footer>
+{% block scripts %}{% endblock %}
+</body>
+</html>

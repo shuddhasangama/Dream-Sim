@@ -738,7 +738,12 @@
   },
   "provider_paused": {
    "title": "Verification paused",
-   "message": "Verification is temporarily unavailable. Please try again later.",
+   "message": "Verification is paused for a short while. We'll continue automatically.",
+   "action": "wait"
+  },
+  "credits_exhausted": {
+   "title": "Verification paused",
+   "message": "Verification is paused for a short while. We'll continue automatically.",
    "action": "wait"
   },
   "provider_response_invalid": {

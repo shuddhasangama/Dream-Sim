@@ -119,7 +119,11 @@ test('settings: grouped Account, Security, Privacy, Notifications, Help, About, 
   assert.match(html, /Privacy policy/);
   assert.match(html, /Push notifications are not switched on/);
   const noLinks = settings.render({safe, data: {phone: null, notifications: null, _notificationsError: true}, settings: {}});
-  assert.match(noLinks, /will be linked here/);                              // no dead links when unset
+  // dec3 phone fixes O3: no "will be linked here" hint any more; Legal & privacy is always shown, with our own
+  // /privacy and /delete-account pages when the server sends no https link, and Terms only when set.
+  assert.doesNotMatch(noLinks, /will be linked here/);
+  assert.match(noLinks, /id="settings-privacy-policy" data-legal-url="\/privacy"/);
+  assert.doesNotMatch(noLinks, /Terms of use/);
   assert.match(noLinks, /could not be loaded/);
   for (const [, a] of settings.FAQ) assert.ok(a.length <= 200);
 });

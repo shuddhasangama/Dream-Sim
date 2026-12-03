@@ -249,6 +249,28 @@ def main(argv=None):
         member_app.app.add_url_rule('/__e2e/exit/expire', 'e2e_exit_expire', e2e_exit_expire, methods=['POST'])
         member_app.app.add_url_rule('/__e2e/waitlist-invite', 'e2e_waitlist_invite', e2e_waitlist_invite, methods=['POST'])
         member_app.app.add_url_rule('/__e2e/signup', 'e2e_signup', e2e_signup, methods=['POST'])
+
+        def e2e_form_page(name):
+            # Test server only (dec3 phone fixes P): this server runs without secure sign-in, so /signin redirects
+            # to /signup. The real sign-in template (and sign-up / contact states that need set-up) are rendered
+            # here with sample values, to check the shared form layout in a browser. Reads and changes nothing.
+            from flask import abort, render_template
+            contact = {'satisfied': False, 'can_deliver': True, 'email': 'member@example.invalid', 'phone': '+919876500099',
+                       'verified_email': False, 'verified_phone': False}
+            pages = {
+                'signin': lambda: render_template('signin.html', challenge=None, message=None, error=None),
+                'signin-code': lambda: render_template('signin.html', challenge=True, message='We sent a code.',
+                                                       error='That code is not right.'),
+                'signup': lambda: render_template('signup.html', draft={'email': '', 'phone': ''}, hints=None, error=None, wizard_steps=[]),
+                'signup-hints': lambda: render_template('signup.html', draft={'email': 'not-an-email', 'phone': '12'},
+                                                        hints={'email_looks_valid': False, 'phone_looks_valid': False},
+                                                        error='That phone number is already in use.', wizard_steps=[]),
+                'verify-contact': lambda: render_template('verify_contact.html', state=contact, sent=None, channel_sent=None),
+            }
+            if name not in pages:
+                abort(404)
+            return pages[name]()
+        member_app.app.add_url_rule('/__e2e/form/<name>', 'e2e_form_page', e2e_form_page)
         from waitress import serve
         print(f'E2E backend on http://127.0.0.1:{args.port} (temporary SQLite, seeded {", ".join(MEMBERS)})', flush=True)
         serve(member_app.app, host='127.0.0.1', port=args.port, threads=4, _quiet=True)

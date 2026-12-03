@@ -1,0 +1,124 @@
+/* dec3 phone fixes K (owner, 3 Dec): Home, "design A, progress rings", exactly; K2: the premium motion pass.
+   Loaded right after dec3.css, so these rules replace its Home rules (.h-rings/.h-col/.h-ring*, .h-next*).
+   Theme: charcoal #25211F, warm white #FCFBF9, clay #F3DFD5, terracotta #9E4F35 (accent only), coral #ed7658,
+   green #1F6B45, border #E8DED6. Motion: transform/opacity only, ONCE per app session (screens/home.js
+   motionGate), all of it off under reduced motion. */
+:root{--hk-border:#E8DED6;--hk-ease:cubic-bezier(.2,.7,.2,1)}
+
+/* ── greeting ─────────────────────────────────────────────────────────────────── */
+.h-greet{margin:4px 0 14px}
+.h-eyebrow{margin:0 0 4px;font:600 12px/1.3 'DM Sans',system-ui,sans-serif;letter-spacing:.12em;color:var(--brand-terracotta)}
+.h-title{margin:0;overflow-wrap:anywhere;font:600 30px/1.15 'Newsreader',Georgia,serif;letter-spacing:-.01em;color:var(--brand-charcoal)}
+
+/* ── the one part icon: 32 px, absolutely centred in its tile, never pushed by text or padding ── */
+.part-icon{position:relative;display:inline-block;flex:none;width:44px;height:44px;color:var(--brand-terracotta)}
+.part-icon > .icon-slot,.h-ring > .h-ring-icon{position:absolute;left:50%;top:50%;width:32px;height:32px;transform:translate(-50%,-50%);
+  display:block;margin:0;padding:0;line-height:0;background:none;border-radius:0}
+.part-icon svg,.h-ring .h-ring-icon svg{position:static;inset:auto;display:block;width:32px;height:32px;transform:none;stroke-width:1.7;
+  stroke-linecap:round;stroke-linejoin:round}
+.h-ring .h-ring-icon .icon-slot{display:block;width:32px;height:32px;line-height:0}
+
+/* ── ring card: Vision · Stats · Chemistry ─────────────────────────────────────── */
+.h-rings{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;background:#fff;border:1px solid var(--hk-border);
+  border-radius:24px;padding:22px 12px 18px;margin:0 0 14px;box-shadow:none}
+.h-col{display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:6px;min-width:0;min-height:44px;padding:6px 0;
+  border:0;border-radius:18px;background:transparent;color:var(--brand-charcoal);font:inherit;text-align:center;cursor:pointer;
+  transition:transform .14s var(--hk-ease),background-color .14s var(--hk-ease);-webkit-tap-highlight-color:transparent}
+.h-col:hover{background:rgba(243,223,213,.4)}
+.h-col:active{transform:scale(.97)}
+.h-col:focus-visible{outline:2px solid var(--brand-terracotta);outline-offset:2px}
+.h-col.is-selected{background:rgba(243,223,213,.5)}
+.h-ring{position:relative;display:block;flex:none;width:92px;height:92px;max-width:none}
+.h-ring > .h-ring-svg{position:absolute;inset:0;width:100%;height:100%;transform:none;overflow:visible}
+.h-ring .h-ring-track{fill:none;stroke:#F3DFD5;stroke-width:3.2}
+.h-ring .h-ring-value{fill:none;stroke-width:3.2;stroke-linecap:round;stroke-dasharray:126;stroke-dashoffset:var(--off);
+  transition:stroke-dashoffset .6s var(--hk-ease);animation:none}
+.h-ring .h-ring-value.is-animated{animation:hk-ring-fill .9s var(--hk-ease) .25s both}
+@keyframes hk-ring-fill{from{stroke-dashoffset:126}}
+.h-col.is-done .h-ring-value{stroke:#9E4F35}
+.h-col.is-progress .h-ring-value{stroke:#ed7658}
+.h-col.is-todo .h-ring-value,.h-col.is-unavailable .h-ring-value{stroke:transparent}
+.h-ring .h-ring-icon{color:#9E4F35}
+.h-col.is-progress .h-ring-icon{color:#ed7658}
+.h-col.is-unavailable .h-ring-icon{color:#8A7F79}
+.h-col-name{display:block;font:600 15px/1.2 'DM Sans',system-ui,sans-serif;color:var(--brand-charcoal)}
+.h-col-status{display:inline-flex;align-items:center;justify-content:center;gap:4px;min-height:15px;font:600 12px/1.25 'DM Sans',system-ui,sans-serif;
+  color:#5E5650;overflow-wrap:anywhere}
+.h-col-status .icon-slot,.h-col-status svg{width:13px;height:13px;flex:none}
+.h-col.is-done .h-col-status{color:#1F6B45}
+.h-col.is-progress .h-col-status{color:#A8442A}   /* coral family, AA on white (#ed7658 itself is 2.9:1) */
+
+/* "your turn": the part the Next step points at breathes a soft coral glow (opacity only, 3 pulses) */
+.h-ring::before{content:'';position:absolute;inset:5px;border-radius:50%;box-shadow:0 0 16px 3px rgba(237,118,88,.45);opacity:0;pointer-events:none}
+.h-col.is-turn .h-ring::before{animation:hk-glow 2.4s ease-in-out 1s 3}
+@keyframes hk-glow{0%,100%{opacity:0}50%{opacity:1}}
+/* a part that has just become done: one gentle check pop */
+.h-col.is-just-done .h-col-status .icon-slot,.h-col.is-just-done .h-ring-icon .icon-slot{animation:hk-pop .45s cubic-bezier(.3,1.5,.5,1) both}
+@keyframes hk-pop{0%{transform:scale(.6);opacity:.2}100%{transform:none;opacity:1}}
+
+/* skeleton: the same ring, name and status boxes, shimmering (no layout jump when the data lands) */
+.h-col.is-loading{cursor:default;pointer-events:none}
+.h-ring.is-sk .h-ring-track{animation:hk-breathe 1.2s ease-in-out infinite alternate}
+.hk-sk-bar{display:inline-block;vertical-align:middle;width:58px;height:11px;border-radius:6px}
+.hk-sk-bar.is-short{width:72px;height:9px}
+@keyframes hk-breathe{from{opacity:.5}to{opacity:1}}
+
+/* ── Next step: the dark card, with the black pill made readable on it ─────────── */
+.h-next{position:relative;overflow:hidden;margin:0 0 14px;padding:18px 18px 18px;border:0;border-radius:20px;color:#FCFBF9;
+  background:radial-gradient(120% 90% at 100% 0%,rgba(252,251,249,.10) 0%,rgba(252,251,249,0) 55%),linear-gradient(150deg,#25211F 0%,#3A332F 100%);
+  box-shadow:0 10px 28px rgba(37,33,31,.18),inset 0 1px 0 rgba(252,251,249,.08)}
+.h-next-row{display:flex;align-items:center;gap:12px;margin:0 0 14px}
+.h-next-copy{min-width:0;flex:1}
+.h-next .h-next-icon{width:48px;height:48px;border-radius:50%;background:rgba(252,251,249,.08);color:#ed7658}
+.h-next-eyebrow{display:block;margin:0 0 4px;font:600 12px/1.3 'DM Sans',system-ui,sans-serif;letter-spacing:.12em;text-transform:uppercase;color:#F3DFD5}
+.h-next-eyebrow::before{content:none}
+.h-next-title{margin:0;font:600 18px/1.3 'Newsreader',Georgia,serif;color:#FCFBF9;overflow-wrap:anywhere}
+.h-next-body{margin:-4px 0 14px;font-size:14px;line-height:1.45;color:rgba(252,251,249,.8)}
+/* Owner (3 Dec): on the dark Next step card the button is a WHITE pill with charcoal text, as in design A (the one
+   place the primary is inverted; charcoal on white is 15.6:1). Same pill, size, press and focus as the shared rule. */
+.h-next .h-next-go.primary{width:100%;min-height:48px;background:#FCFBF9!important;color:#25211F!important;border-color:#FCFBF9!important;
+  box-shadow:0 2px 8px rgba(0,0,0,.25)}
+.h-next .h-next-go.primary:hover:not(:disabled),.h-next .h-next-go.primary:active:not(:disabled){background:#EFE6E0!important;border-color:#EFE6E0!important}
+.h-next .h-next-go.primary:focus-visible{outline-color:#F3DFD5!important}   /* the terracotta ring is too dark on charcoal */
+.h-next.is-sk{min-height:0}
+.h-next.is-sk .h-next-copy .sk{display:block;background:rgba(252,251,249,.14)}
+.hk-sk-bar.is-eyebrow{width:84px;height:10px;margin:3px 0 9px}
+.hk-sk-bar.is-title{width:70%;height:16px}
+.hk-sk-button{display:block;height:48px;border-radius:999px;background:rgba(252,251,249,.14)}
+.h-next.is-sk .h-next-icon{background:rgba(252,251,249,.08)}
+
+/* ── Week card ────────────────────────────────────────────────────────────────── */
+.h-week{margin:0 0 14px!important;border-color:var(--hk-border)!important}
+
+/* ── part panel header: the same 32 px icon beside the part's name ─────────────── */
+#home-part .p-detail-head{align-items:center}
+.h-part-head{display:inline-flex;align-items:center;gap:6px;min-width:0}
+.h-part-head .h-part-icon{width:40px;height:40px;margin-left:-4px}
+
+/* ── K2 entrance: header, greeting, ring card, Next step, Week card rise in, 70 ms apart, once ─── */
+.hk-enter{animation:hk-rise .5s var(--hk-ease) both}
+.hk-d0{animation-delay:0ms}.hk-d1{animation-delay:70ms}.hk-d2{animation-delay:140ms}.hk-d3{animation-delay:210ms}.hk-d4{animation-delay:280ms}
+@keyframes hk-rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+
+@media (max-width:359px){
+  .h-ring{width:76px;height:76px}
+  .h-title{font-size:26px}
+  .h-col-name{font-size:14px}
+}
+@media (prefers-reduced-motion:reduce){
+  .hk-enter,.h-ring .h-ring-value,.h-ring .h-ring-value.is-animated,.h-col.is-turn .h-ring::before,.h-col.is-just-done .icon-slot,
+  .h-ring.is-sk .h-ring-track,.h-next{animation:none!important}
+  .h-ring .h-ring-value,.h-col{transition:none}
+  .h-col:active{transform:none}
+}
+
+/* dec3 phone fixes K2: the first-frame Home skeleton (ui/skeleton.js 'dashboard') in design A's layout. */
+.skeleton .sk-ring-card{background:#fff;border:1px solid #E8DED6;border-radius:24px;padding:22px 12px 18px;margin:0 0 14px}
+.skeleton .sk-ring-card .sk-rings{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+.skeleton .sk-ring-col{display:flex;flex-direction:column;align-items:center;gap:8px}
+.skeleton .sk-ring-card .sk-ring{width:92px;height:92px;max-width:100%;aspect-ratio:1;border-radius:50%}
+.skeleton .sk-ring-name{width:56%;height:14px}
+.skeleton .sk-ring-status{width:70%;height:10px}
+.skeleton .sk-next-card.is-dark{height:156px;border-radius:20px;margin:0 0 14px;background:linear-gradient(90deg,#2E2926,#3A332F,#2E2926)}
+.skeleton .sk-week-home{border-radius:20px;margin:0 0 14px}
+@media (max-width:359px){.skeleton .sk-ring-card .sk-ring{width:76px;height:76px}}

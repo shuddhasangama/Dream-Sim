@@ -27,9 +27,26 @@ def intent_link(app_link, fallback):
     return f'intent://{path}#Intent;scheme=dhashu;package={PACKAGE};S.browser_fallback_url={quote(fallback, safe="")};end'
 
 
+def android_browser():
+    """Only a yes/no from the User-Agent: is this an Android browser (Chrome Custom Tab)? Nothing is stored."""
+    return 'android' in (request.headers.get('User-Agent') or '').lower()
+
+
 def return_page(app, app_link, title, status):
     missing = request.args.get('app') == 'missing'          # the only value read, and only as a yes/no
     fallback = request.base_url + '?app=missing'
+    # dec3 phone fixes B (owner, 3 Dec phone test): after DigiLocker / the live face check the member was left on
+    # this page (or a white page) in the Custom Tab. Root cause: the page's timed jump to intent:// is a script
+    # navigation without a user tap, and Chrome Custom Tabs block external-app navigation without one. A server
+    # redirect that continues the member's own tap in DigiLocker / Signzy is allowed, so Android browsers get a 302
+    # straight to the intent:// link (the app opens, closes the tab and fetches the result). The intent's fallback is
+    # this page with ?app=missing, which never redirects, so there is no loop. Other browsers (iOS) keep the page.
+    if not missing and android_browser():
+        response = app.make_response(('', 302))
+        response.headers['Location'] = intent_link(app_link, fallback)
+        response.headers['Cache-Control'] = 'no-store'
+        response.headers['Referrer-Policy'] = 'no-referrer'
+        return response
     response = app.make_response(render_template('app_return.html', app_link=app_link, intent_link=intent_link(app_link, fallback),
                                                  title=title, status=status, missing=missing))
     response.headers['Cache-Control'] = 'no-store'

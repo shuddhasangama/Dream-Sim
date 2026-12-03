@@ -43,9 +43,8 @@ test('item 4: "Waiting for our team" sentence once on the summary, and Next: doe
   assert.equal(count(html, TEAM_NOTE), 1, 'shown once');
   const header = html.slice(html.indexOf('<header class="verify-here"'), html.indexOf('</header>'));
   assert.equal(count(header, TEAM_NOTE), 1);
-  const next = html.match(/<p role="status" class="verify-next">([\s\S]*?)<\/p>/)[1];
-  assert.ok(!next.includes(TEAM_NOTE), next);
-  assert.ok(!header.includes(next.replace(/<[^>]+>/g, '').replace(/^Next:\s*/, '')), 'Next line is not the header text word for word');
+  // dec3 phone fixes C (owner, 3 Dec; deliberately changed): the stepper's "Next:" line repeated the header and is gone.
+  assert.doesNotMatch(html, /class="verify-next"/);
 });
 
 test('item 5: the pause sentence shows once, calm, with the cooldown end and tries left', () => {

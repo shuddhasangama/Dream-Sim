@@ -414,7 +414,8 @@ def board(conn, now=None, can_act=False):
         if item.get('resettable') and item['step'] in verification_reset.STEPS:
             resettable.setdefault(item['user_id'], []).append(
                 {'step': item['step'], 'label': item['label'], 'state': item['state'], 'reason': item.get('reason'),
-                 'next_action': item.get('next_action'), 'age_hours': item.get('age_hours')})
+                 'next_action': item.get('next_action'), 'age_hours': item.get('age_hours'),
+                 'last_attempt': item.get('last_attempt')})   # dec3 (A3): HTTP status, code, provider line, trace id
     for user in users:
         uid = user['id']
         stats = json.loads(user.get('stats_json') or '{}')

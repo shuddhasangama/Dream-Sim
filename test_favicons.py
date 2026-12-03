@@ -8,13 +8,23 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent
 PAGES = sorted([p for p in (ROOT / 'templates').glob('*.html') if '<head' in p.read_text(encoding='utf-8')]) + [ROOT / 'admin_dashboard' / 'templates' / 'dashboard.html']
+EXTENDS = re.compile(r'{%\s*extends\s+"([^"]+)"\s*%}')
+
+
+def page_head(page):
+    """The text that holds this page's <head>: its own, or the base it extends (dec3 phone fixes O: every
+    public page now extends templates/public_base.html, so its icons are in that one head)."""
+    text = page.read_text(encoding='utf-8')
+    match = EXTENDS.search(text)
+    return page_head(page.parent / match.group(1)) if match and '<head' not in text else text
 
 
 class FaviconTests(unittest.TestCase):
     def test_every_page_with_a_head_links_the_icons(self):
-        self.assertGreaterEqual(len(PAGES), 9)
-        for page in PAGES:
-            text = page.read_text(encoding='utf-8')
+        rendered = PAGES + sorted(p for p in (ROOT / 'templates').glob('*.html') if p not in PAGES and EXTENDS.search(p.read_text(encoding='utf-8')))
+        self.assertGreaterEqual(len(rendered), 9)
+        for page in rendered:
+            text = page_head(page)
             self.assertRegex(text, r'<link rel="icon"[^>]*favicon\.svg', page.name)
             self.assertIn('apple-touch-icon', text, page.name)
 

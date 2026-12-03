@@ -60,10 +60,10 @@ def now():
 
 def links():
     """Refund & cancellation policy (always ours) plus Terms/Privacy when configured."""
+    import public_pages   # dec3 phone fixes O2: one source; Privacy falls back to our own /privacy page
     out = {'refund_policy': '/refund-policy'}
-    for key, setting in (('terms', 'DHASHU_TERMS_URL'), ('privacy', 'DHASHU_PRIVACY_URL')):
-        value = os.environ.get(setting, '')
-        if value.startswith('https://') and len(value) <= 300:
+    for key, value in (('terms', public_pages.terms_url()), ('privacy', public_pages.privacy_url())):
+        if value:
             out[key] = value
     return out
 

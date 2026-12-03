@@ -3,6 +3,7 @@ import {dayMonth} from '../dates.js';  // bgv-results: one date format everywher
 import {sentence} from '../errors.js';
 import {avatarMarkup, uploadPrompt} from '../ui/avatar.js';
 import {statusChip} from '../ui/chip.js';
+import {policyUrl} from '../ui/policyLinks.js';   // Play launch: https-only policy links
 // e2e-flow 8: Settings, grouped. Account (phone, change password, sign out, sign out of
 // all devices), Security (app lock; active-session listing is not offered by the server,
 // so "sign out of all devices" is the control), Privacy (what is shared and when, policy
@@ -68,7 +69,13 @@ function group(title, id, inner) {
   return `<section class="card settings-group" aria-labelledby="${id}"><h2 id="${id}">${title}</h2>${inner}</section>`;
 }
 const row = (id, label, hint = '', cls = 'settings-row') => `<button type="button" id="${id}" class="${cls}"><span>${label}</span>${hint ? `<small>${hint}</small>` : ''}<span aria-hidden="true" class="settings-chevron"><i class="icon-slot" data-icon="chevron" aria-hidden="true"></i></span></button>`;
-const link = (href, label) => `<a class="settings-row" href="${href}" target="_blank" rel="noopener"><span>${label}</span><span aria-hidden="true" class="settings-chevron"><i class="icon-slot" data-icon="external" aria-hidden="true"></i></span></a>`;
+// dec3 phone fixes O3: a legal page row, same row style and chevron. bind() opens data-legal-url in the in-app browser.
+const attr = (v) => String(v).replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
+const legalRow = (id, label, url) => `<a class="settings-row" href="#" id="${id}" data-legal-url="${attr(url)}"><span>${label}</span><span aria-hidden="true" class="settings-chevron"><i class="icon-slot" data-icon="chevron" aria-hidden="true"></i></span></a>`;
+export function legalLinks(config) {
+  const c = config || {};
+  return {privacy: policyUrl(c.privacy_url) || '/privacy', deletion: policyUrl(c.delete_account_url) || '/delete-account', terms: policyUrl(c.terms_url)};
+}
 
 // push batch: this phone's push state, one line and at most one action.
 export function pushLine(s, safe) {
@@ -131,19 +138,23 @@ export function render(ctx) {
   if (!data) return skeleton('settings');
   const prefs = data.notifications?.preferences || {};
   const c = s.config || {};
+  // dec3 phone fixes O3 (owner, 3 Dec): "Legal & privacy", always shown. Privacy policy and How account deletion
+  // works use the server's https links, else our own pages (/privacy, /delete-account on the API host); Terms only
+  // when terms_url is set. All open in the in-app browser, like the refund policy.
+  const legal = legalLinks(c);
   return `<section class="intro"><h1 id="settings-title" tabindex="-1">Settings</h1></section>
     ${group('Account', 'set-account', `
       ${(() => { const photo = data.avatar?.avatar?.photo || s.avatarPhoto;
         return photo ? `<button type="button" class="settings-avatar settings-avatar-btn" id="settings-avatar" aria-haspopup="dialog">${avatarMarkup({photo, name: s.displayName, size: 'md', alt: ''}, safe)}<span><strong>Your avatar</strong><small>Tap to make a new one</small></span><span aria-hidden="true" class="settings-chevron"><i class="icon-slot" data-icon="chevron" aria-hidden="true"></i></span></button>`
           : `<div class="settings-avatar">${avatarMarkup({photo, name: s.displayName, size: 'md', alt: 'Your avatar'}, safe)}${uploadPrompt(false, safe, 'settings-avatar-prompt')}</div>`; })()}
-      <button type="button" id="settings-verification" class="settings-row settings-row-status"><span>Verification</span><small>${s.verified ? 'Your checks and receipt' : 'Finish verifying to receive matches'}</small>${statusChip(s.verified ? 'done' : 'todo', s.verified ? 'Verified' : 'Not verified', safe, {icon: s.verified ? 'check' : 'unverified', className: 'settings-status'})}<span aria-hidden="true" class="settings-chevron"><i class="icon-slot" data-icon="chevron" aria-hidden="true"></i></span></button>
+      ${''/* dec3 phone fixes L/L2: the row (and its badge, the Home header chip's look) opens Verification directly */}
+      <button type="button" id="settings-verification" class="settings-row settings-row-status"><span>Verification</span><small>${s.verified ? 'Your checks and receipt' : 'Finish verifying to receive matches'}</small><span class="verify-pill settings-status ${s.verified ? 'is-verified' : 'is-pending'}"><i class="icon-slot" data-icon="${s.verified ? 'check' : 'unverified'}" aria-hidden="true"></i>${s.verified ? 'Verified' : 'Verify'}</span><span aria-hidden="true" class="settings-chevron"><i class="icon-slot" data-icon="chevron" aria-hidden="true"></i></span></button>
       <p class="settings-fact"><span>Phone</span><strong>${safe(maskPhone(data.phone))}</strong></p>
       ${row('settings-password', data.passwordSet === false ? 'Set your password' : 'Change password', 'Confirmed with an SMS code')}
       ${row('settings-signout', 'Sign out')}
       ${row('settings-signout-all', 'Sign out of all devices', 'Every phone signed in to your account')}`)}
     ${group('Payments', 'set-payments', `
-      ${row('settings-payments', 'Payments and receipts', 'History, receipts and your Guru subscription')}
-      <a class="settings-row" href="#" id="settings-refund-policy"><span>Refund &amp; cancellation policy</span><span aria-hidden="true" class="settings-chevron"><i class="icon-slot" data-icon="chevron" aria-hidden="true"></i></span></a>`)}
+      ${row('settings-payments', 'Payments and receipts', 'History, receipts and your Guru subscription')}`)}
     ${group('Security', 'set-security', `
       ${s.lockAvailable ? `<label class="settings-switch"><span><strong>App lock</strong><small>Fingerprint, face or device PIN when you open DhaShu</small></span><input type="checkbox" id="settings-app-lock" role="switch" ${s.lockEnabled ? 'checked' : ''}></label>${s.lockEnabled ? lockAfterChoice(s, safe) : ''}`
         : '<p class="hint">App lock needs fingerprint, face or a device PIN set up on this phone.</p>'}
@@ -155,8 +166,6 @@ export function render(ctx) {
         <li><strong>Your name:</strong> stays hidden from a match until you have both given feedback after your first date.</li>
         <li><strong>Never shared:</strong> your phone number, ID documents, check results and private Guru notes.</li>
       </ul>
-      ${c.privacy_url ? link(safe(c.privacy_url), 'Privacy policy') : ''}${c.terms_url ? link(safe(c.terms_url), 'Terms of use') : ''}
-      ${!c.privacy_url || !c.terms_url ? '<p class="hint">The full privacy policy and terms will be linked here. Until then, ask us anything at the address below.</p>' : ''}
       ${row('settings-guru-delete', 'Delete all my Guru data', 'Private chat, saved notes, checklist and ratings')}`)}
     ${group('Notifications', 'set-notifications', data._notificationsError ? '<p class="hint">Your notification choices could not be loaded. Pull down or try again later.</p>' : `
       <form id="settings-notifications">${NOTIFICATION_KINDS.map((k) => `<label class="settings-switch"><span><strong>${safe(k.label)}</strong><small>${safe(k.hint)}</small></span><input type="checkbox" role="switch" name="notify_${k.key}" ${prefs[k.key] ? 'checked' : ''}></label>`).join('')}
@@ -170,11 +179,16 @@ export function render(ctx) {
     ${group('About', 'set-about', `
       <p class="settings-fact"><span>Version</span><strong id="settings-version">${safe(s.version || '—')}</strong></p>
       <p class="settings-fact"><span>Build</span><strong id="settings-build">${safe(s.build || '—')}</strong></p>
-      <details><summary>Open-source licences</summary><ul class="settings-list">${LICENCES.map(([n, l]) => `<li>${safe(n)} — ${safe(l)}</li>`).join('')}</ul></details>
-      ${c.delete_account_url ? link(safe(c.delete_account_url), 'How account deletion works') : ''}`)}
+      <details><summary>Open-source licences</summary><ul class="settings-list">${LICENCES.map(([n, l]) => `<li>${safe(n)} — ${safe(l)}</li>`).join('')}</ul></details>`)}
+    ${group('Legal &amp; privacy', 'set-legal', `
+      ${legalRow('settings-privacy-policy', 'Privacy policy', legal.privacy)}
+      <a class="settings-row" href="#" id="settings-refund-policy"><span>Refund &amp; cancellation policy</span><span aria-hidden="true" class="settings-chevron"><i class="icon-slot" data-icon="chevron" aria-hidden="true"></i></span></a>
+      ${legalRow('settings-deletion-info', 'How account deletion works', legal.deletion)}
+      ${legal.terms ? legalRow('settings-terms', 'Terms of use', legal.terms) : ''}`)}
     <section class="card settings-group danger-zone" aria-labelledby="set-delete"><h2 id="set-delete">Delete account</h2>
       <p class="hint">You have 30 days to change your mind by signing in again.</p>
-      <button type="button" id="settings-delete" class="danger">Delete account</button></section>
+      <button type="button" id="settings-delete" class="danger">Delete account</button>
+      ${legalRow('settings-delete-info', 'How account deletion works', legal.deletion)}</section>
     ${avatarSheet(data.avatar, safe, {error: data._avatarError || ''})}`;
 }
 
@@ -191,6 +205,12 @@ export function bind(root, ctx) {
   root.querySelector('#settings-report')?.addEventListener('click', () => ctx.navigateTo('report'));
   root.querySelector('#settings-payments')?.addEventListener('click', () => ctx.navigateTo('payments'));
   root.querySelector('#settings-refund-policy')?.addEventListener('click', (e) => { e.preventDefault(); ctx.payments?.openPolicy?.(); });
+  // Legal & privacy rows open in the in-app browser, like the refund policy (a /path is on our API host).
+  root.querySelectorAll('[data-legal-url]').forEach((a) => a.addEventListener('click', (e) => {
+    e.preventDefault();
+    const url = a.getAttribute('data-legal-url');
+    if (url && (/^\/[^/]/.test(url) || policyUrl(url))) Promise.resolve(ctx.payments?.openLink?.(url)).catch(() => {});
+  }));
   root.querySelectorAll('[data-open-avatar]').forEach((b) => b.addEventListener('click', () => ctx.navigateTo('avatar')));
   root.querySelector('#settings-verification')?.addEventListener('click', () => ctx.navigateTo('verify'));
   bindAvatarSheet(root, ctx);

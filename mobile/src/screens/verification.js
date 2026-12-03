@@ -188,8 +188,8 @@ export function render({data,safe,busy=false}) {
     <details class="card verification-fold has-chevron" id="verification-avatar" data-step-card="avatar" ${foldOpen('verification-avatar',faceReady&&['not_started','draft'].includes(data.avatar?.state))}>${summary('Your avatar',avatarStatus,['queued','submitting'].includes(data.avatar?.state))}
       <div id="verification-avatar-body">${!faceReady&&!['queued','submitting','ready','accepted'].includes(data.avatar?.state)?'<p>Complete live face verification first. Then review your verified selfie and consent to avatar generation.</p>':data.avatar?keep('avatar',avatarScreen.render({data:data.avatar,safe,busy,embedded:true})):'<p>Avatar status unavailable.</p>'}</div>
     </details>
-    ${!['queued','submitting','ready','accepted'].includes(data.avatar?.state)?'<p class="hint">After live face verification, your verified selfie is ready for two avatar choices. Confirm avatar consent and start generation while employment, court and FIR checks continue.</p>':''}
-    <p class="bgv-live-status" role="status">${data._statusError?safe(data._statusError):processing(data)?'<span class="bgv-progress-dot" aria-hidden="true"></span> Checks are running in the background. Status updates automatically.':'Follow each check below.'}</p>
+    ${''/* dec3 phone fixes C: the avatar hint repeated the Avatar step and "Follow each check below" said nothing; gone. */}
+    ${data._statusError||processing(data)?`<p class="bgv-live-status" role="status">${data._statusError?safe(data._statusError):'<span class="bgv-progress-dot" aria-hidden="true"></span> Checks are running in the background. Status updates automatically.'}</p>`:''}
     <section class="card bgv-checklist" data-step-card="checks" aria-label="Verification checklist" aria-live="polite"><div class="verify-card-head"><h2>Background checks</h2>${badge(list.find(x=>x.key==='checks').status,safe)}</div><p class="hint">These run automatically after identity sharing and consent. An earlier employment record does not confirm where you work now.</p>
       ${ruled('court')?row('Criminal court',dated(court.text,court),court.status,court.running,extra('court',court.plain)):''}
       ${ruled('fir')?row('FIR check',dated(fir.text,fir),fir.status,fir.running,extra('fir',fir.plain)):''}
@@ -199,14 +199,14 @@ export function render({data,safe,busy=false}) {
       ${row('Name',identity?dated('Received securely · revealed to matches later',s?.field_verifications?.name):'From DigiLocker',identity?'done':'locked')}
       ${row('Age',identity?dated(`${identity.age} · Verified from Aadhaar${ageMismatch?` (profile says ${bundle.declared_age})`:''}`,s?.field_verifications?.dob):'From Aadhaar',ageMismatch?'attention':identity?'done':'locked',false,ageMismatch?'Your profile age is different. Our team will check it with you.':'')}
       ${row('Document address',identity?dated('Received from Aadhaar',s?.field_verifications?.document_address):'From Aadhaar',identity?'done':'locked')}
-      ${row('Identity / live face',dated(data.face?.message||(s?.reference_photo_available?'Document photo ready · Face comparison available':'Waiting for document photo'),{verified_at:data.face?.state==='matched'?data.face?.checked_at:null}),data.face?faceStatus:'locked',FACE_WORK.includes(data.face?.state))}
+      ${''/* dec3 phone fixes C: the live face check is step 3 with its own card; no second "Identity / live face" row here */}
     </section><p class="hint">${identity?'Your name and age have been updated from DigiLocker. Age is calculated from your Aadhaar date of birth, which we keep private.':'Your name and age will update automatically from confirmed DigiLocker details.'} Your name is revealed later in the matching journey.</p>
     ${identity?`<details class="bgv-details verify-details has-chevron" id="verification-details"><summary class="verify-fold-summary"><span class="verify-fold-title">View document details</span><span class="verify-chevron" aria-hidden="true">${ICON_SLOT('expand')}</span></summary><p>${safe(identity.name)}</p><p>Age ${safe(identity.age)} · Verified from Aadhaar</p><p>${safe(identity.document_address)}</p><p class="hint">The document address does not confirm your current residence. Received details are not a comparison against your profile declarations.</p><p>PAN: ${safe(({received:'Received from DigiLocker',pending:PLAIN.pan_pending,not_shared:'Not shared through DigiLocker',unavailable:PLAIN.outcome_unknown,needs_review:'Our team is reviewing it'})[bundle.pan_state]||'Not requested in this consent session')}</p>${s?.received_at||s?.updated_at?`<p class="hint">Received ${safe(dateTime(s.received_at||s.updated_at))}</p>`:''}</details>`:''}
     ${identity&&bundle.enabled&&!bundle.consented?`<form id="bgv-bundle-form" class="card"><h2>Continue background checks</h2><label class="bgv-consent"><input type="checkbox" name="consent" required> ${safe(bundle.consent_text)}</label><button type="submit" class="primary">Start relevant checks</button><p class="hint">Employment screening requires your issued PAN document from DigiLocker. Aadhaar alone does not supply PAN; an employer name is not required.</p></form>`:''}
     ${identity&&s.can_request_photo?`<details class="bgv-details has-chevron"><summary class="verify-fold-summary"><span class="verify-fold-title">Share a fresh DigiLocker session including PAN</span><span class="verify-chevron" aria-hidden="true">${ICON_SLOT('expand')}</span></summary>${demote(digilocker.render(data.digilocker,safe,true))}</details>`:''}
     ${!processing(data)||data._statusError?`<button type="button" id="bgv-refresh" class="secondary" ${busy?'disabled':''}>Check for updates</button>`:''}
     <p class="hint">Each check has its own result. A completed search with no records means that search returned nothing; it is not a full criminal clearance.</p>
-    <section class="card verify-final ${data.verified?'is-done':''}" data-step-card="verified"><div class="verify-card-head"><h2>Final approval</h2>${data.verified?`<span class="bgv-badge good">${ICON_SLOT('check')}Approved</span>`:badge('team',safe)}</div><p>${data.verified?`Approved${data.verified_at?` on ${safe(dateTime(data.verified_at))}`:''}.${settledVerified(data)?' You are verified: your matches can see that you are a real, checked member.':''}`:finalRule.enabled?"Final approval: our team reviews within 24 h. You don't need to do anything; we will let you know.":"When every check is done, our team gives final approval. You don't need to do anything; we will let you know."}</p>${settledVerified(data)?'<button type="button" class="primary" id="verify-go-home">Go to Home</button>':data.verified?'<p class="hint">Finish your avatar first; Home opens right after.</p>':''}</section>
+    <section class="card verify-final ${data.verified?'is-done':''}" data-step-card="verified"><div class="verify-card-head"><h2>Final approval</h2>${data.verified?`<span class="bgv-badge good">${ICON_SLOT('check')}Approved</span>`:badge('team',safe)}</div><p>${data.verified?`Approved${data.verified_at?` on ${safe(dateTime(data.verified_at))}`:''}.`:finalRule.enabled?"Final approval: our team reviews within 24 h. You don't need to do anything; we will let you know.":"When every check is done, our team gives final approval. You don't need to do anything; we will let you know."}</p>${settledVerified(data)?'<button type="button" class="primary" id="verify-go-home">Go to Home</button>':data.verified?'<p class="hint">Finish your avatar first; Home opens right after.</p>':''}</section>
     ${!data.enabled?'<p>Verification checks are not enabled yet.</p>':''}</div>`;
 }
 // bgv-results 6b: the "You are here" header: the current step, what happens now and what to do,
@@ -225,11 +225,14 @@ function header(data,list,here,safe){
   const live=liveLine(data);
   const done_=settledVerified(data);
   const title=done_?'Verified':here?here.name:'Final approval';
-  const text=done_?'You are verified.':here?(here.status==='turn'?NEXT_TEXT[here.key]:here.text):"Every step is done. Our team gives final approval next; we will notify you.";
+  // dec3 phone fixes (owner, 3 Dec): "Verified" and "You are verified" said the same thing twice (and the Final
+  // approval card and the step list said it again). The header says it ONCE, as the green Verified chip; below it,
+  // what it means. The Final approval card keeps only the date and Go to Home; the step list's last row says Done.
+  const text=done_?'Your matches can see that you are a real, checked member.':here?(here.status==='turn'?NEXT_TEXT[here.key]:here.text):"Every step is done. Our team gives final approval next; we will notify you.";
   return `<header class="verify-here" data-keep="here" aria-labelledby="verify-title">
     <p class="verify-eyebrow">STAGE 1 · BEFORE YOU MEET · ${done_||!here?'All steps done':`Step ${number} of ${list.length}`}</p>
     <h1 id="verify-title">Your verification</h1>
-    <p class="verify-here-step">${here?`${badge(here.status,safe)}<span class="visually-hidden">: </span>`:''}<span>${safe(title)}</span></p>
+    <p class="verify-here-step">${done_?`<span class="bgv-badge good verify-verified-chip">${ICON_SLOT('check')}Verified</span>`:here&&['turn','attention'].includes(here.status)?`<button type="button" class="verify-here-go" data-here-go="${here.key}" aria-label="${safe(`${STATUS[here.status][1]}: ${here.name}. Go to this step`)}">${badge(here.status,safe)}<span>${safe(title)}</span>${ICON_SLOT('forward')}</button>`:`${here?`${badge(here.status,safe)}<span class="visually-hidden">: </span>`:''}<span>${safe(title)}</span>`}</p>
     <p class="verify-here-text">${safe(text)}</p>
     ${(()=>{const note=here?.status==='working'?WORKING_NOTE:here?.status==='team'?TEAM_NOTE:'';return note&&note!==text?`<p class="verify-here-note">${safe(note)}</p>`:'';})()}
     <p class="verify-live" id="verify-live" role="status" aria-live="polite">${live?`<span class="verify-shimmer" aria-hidden="true"></span><span class="verify-live-list">${live.split(' · ').map(t=>{const [label,state]=t.includes(': ')?t.split(': '):[t,''];return `<span class="verify-live-item"><span>${safe(label)}${state?':':''}</span>${state?`<span class="verify-live-state"> ${safe(state)}</span>`:''}</span>`;}).join('<span class="visually-hidden"> · </span>')}</span>`:''}</p>
@@ -276,6 +279,8 @@ export function advanceTo(root,key){
   card.setAttribute?.('tabindex','-1');card.focus?.({preventScroll:true});
   return true;
 }
+// dec3 phone fixes C: arriving from "Go to identity & background checks": bring the member's own step into view, open.
+export function goToTurn(root,data){const here=current(steps(data||{}));return here&&['turn','attention'].includes(here.status)?advanceTo(root,here.key):false;}
 export function bind(root,ctx) {
   const {session,run,patch}=ctx;
   if(ctx.busy)root.querySelectorAll?.('button,input,select,textarea').forEach(el=>{el.disabled=true;});
@@ -296,8 +301,9 @@ export function bind(root,ctx) {
     openPolicy:()=>run(async()=>{await need('payments').openPolicy();}),openLink:url=>run(async()=>{await need('payments').openLink(url);})});
   // owner request: tap a stepper step to scroll to and open its card; a locked step says why.
   // A member's tap is the ONLY thing that scrolls this screen (bgv-results "Scroll jump").
-  root.querySelectorAll?.('[data-step-go]').forEach(b=>b.addEventListener('click',()=>{
-    const key=b.dataset.stepGo, step=steps(ctx.data||{}).find(x=>x.key===key), note=root.querySelector('#verify-step-note');
+  // dec3 C: the header's "Your turn" button (data-here-go) does the same as its stepper step.
+  root.querySelectorAll?.('[data-step-go],[data-here-go]').forEach(b=>b.addEventListener('click',()=>{
+    const key=b.dataset.stepGo||b.dataset.hereGo, step=steps(ctx.data||{}).find(x=>x.key===key), note=root.querySelector('#verify-step-note');
     if(step?.status==='locked'){if(note)note.textContent=`${step.name} is locked. ${step.text}`;return;}
     const target=root.querySelector(`[data-step-card="${key}"]`);
     if(!target||!target.textContent.trim()){if(note)note.textContent=`${step?.name||'This step'}: ${step?.text||''}`;return;}
@@ -361,6 +367,21 @@ export function steps(data){
   {key:'checks',name:'Background checks',status:!(identity&&data.bundle?.consented)?'locked':checksDone?'done':checkAttention?'attention':checkRunning?'working':'team',
    text:!(identity&&data.bundle?.consented)?'Employment, court and FIR checks start automatically after DigiLocker and your consent.':checksDone?'All checks are complete.':checkAttention?'One check needs you. See it below.':checkRunning?"Employment, court and FIR checks are running. You don't need to do anything.":TEAM_STEP},
  ];
+ // dec3 phone fixes A4 (owner, 3 Dec): the server says whose move it is (member_state). A member-scoped failure or a
+ // check past its time is the member's Try again (Needs attention, one calm line), never "Waiting for our team"; a
+ // real Signzy pause is Working… with its own line (it continues by itself). Only member_state 'team' waits for us.
+ const dms=data.digilocker?.member_state, dlStep=list.find(x=>x.key==='digilocker');
+ if(paid&&!identity&&dms){
+  if(dms==='retry'){dlStep.status='attention';dlStep.text=data.digilocker.user_message||dlStep.text;}
+  else if(dms==='paused'){dlStep.status='working';dlStep.text=data.digilocker.user_message||dlStep.text;}
+  else if(dms==='working'&&dlStep.status==='team'){dlStep.status='working';}
+ }
+ const ms=data.face?.member_state, faceStep=list.find(x=>x.key==='face');
+ if(identity&&!live&&ms){
+  if(ms==='retry'||(data.face?.timed_out&&data.face?.can_restart)){faceStep.status='attention';faceStep.text=data.face.user_message||'It did not finish this time. Tap Try again below.';}
+  else if(ms==='paused'){faceStep.status='working';faceStep.text=data.face.user_message||faceStep.text;}
+  else if(ms==='working'&&faceStep.status==='team'){faceStep.status='working';}
+ }
  // quick-fixes bug 5: a verified member is approved: every step is Done, whatever an old row still says.
  // dec3 (P0): except a step the member is still part of (the avatar being made or waiting for a pick).
  if(data.verified)for(const x of list){if(x.key==='avatar'&&(AVATAR_HOLD.includes(avatar)||data.avatar?._stagedSelfie))continue;x.status='done';x.text={payment:'Your verification payment is confirmed.',digilocker:'Aadhaar details received.',face:'Your live face check passed.',avatar:'Your avatar is ready.',checks:'All checks are complete.'}[x.key];}
@@ -373,9 +394,10 @@ export function sequence(data,safe){
  return `<section class="card verification-sequence verify-stepper" aria-labelledby="verify-steps-title"><h2 id="verify-steps-title">Your steps</h2>
   <div class="verify-progress" role="progressbar" aria-valuemin="0" aria-valuemax="${list.length}" aria-valuenow="${done}" aria-label="Verification progress"><span style="width:${Math.round(done*100/list.length)}%"></span></div>
   <p class="hint">${done} of ${list.length} steps done</p>
-  ${next?`<p role="status" class="verify-next"><strong>Next:</strong> ${safe(['working','team'].includes(next.status)?`${next.name}. Nothing for you to do right now.`:next.text)}</p>`:'<p role="status" class="verify-next">Every step is done. Our team gives final approval next.</p>'}
+  ${''/* dec3 phone fixes C (owner, 3 Dec): the "Next:" line repeated the header's "You are here" step word for word in
+     meaning; the header is the one place that says what to do now, and the step's own row below is marked Your turn. */}
   <ol class="verify-steps">${list.map((x,i)=>{const [tone,label,glyph]=STATUS[x.status];return `<li class="verify-step is-${x.status}" data-step="${x.key}"><button type="button" class="verify-step-btn" data-step-go="${x.key}" ${x===next?'aria-current="step"':''} ${x.status==='locked'?'aria-disabled="true"':''}><span class="verify-step-num" aria-hidden="true">${x.status==='done'?ICON_SLOT('check'):i+1}</span><span class="verify-step-body"><span class="verify-step-name">${safe(x.name)} <span class="bgv-badge ${tone}">${x.status==='working'?'<span class="bgv-progress-dot" aria-hidden="true"></span>':''}${ICON_SLOT(glyph)}${safe(label)}</span></span><span class="verify-step-text">${safe(x.text)}</span></span></button></li>`;}).join('')}</ol>
-  <div class="verify-step-final ${data.verified?'is-done':''}" data-step="verified"><span class="verify-step-num" aria-hidden="true">${ICON_SLOT(data.verified?'check':'verified')}</span><span class="verify-final-name">Verified</span><span class="hint">${data.verified?(data.verified_at?`Approved ${safe(dateTime(data.verified_at))}`:'Approved'):'After every step'}</span></div>
+  <div class="verify-step-final ${data.verified?'is-done':''}" data-step="verified"><span class="verify-step-num" aria-hidden="true">${ICON_SLOT(data.verified?'check':'verified')}</span><span class="verify-final-name">Verified</span><span class="hint">${data.verified?'Done':'After every step'}</span></div>
   <p class="hint" id="verify-step-note" role="status" aria-live="polite"></p>
  </section>`;
 }

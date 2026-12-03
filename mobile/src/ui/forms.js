@@ -205,6 +205,7 @@ function wireForm(form) {
       // every invalid field, which re-ran this handler forever while any field stayed invalid: an
       // endless focus + scroll back to the first error that also blocked tapping Save.
       const invalid = [...form.elements].filter((el) => el.willValidate && !el.validity.valid);
+      if (invalid.length) invalidHook?.();            // dec3 phone fixes: one short error haptic per failed submit
       showSummary(form, invalid);
       invalid[0]?.focus(); invalid[0]?.scrollIntoView?.({block: 'center'});
     });
@@ -228,6 +229,10 @@ export function prepareImage(img) {
   img.addEventListener('error', done, {once: true});
   return 'loading';
 }
+
+// dec3 phone fixes: the app shell sets this to the error haptic (forms.js itself stays free of Capacitor).
+let invalidHook = null;
+export function onInvalid(fn) { invalidHook = typeof fn === 'function' ? fn : null; }
 
 export function enhance(root) {
   if (!root?.querySelectorAll) return;

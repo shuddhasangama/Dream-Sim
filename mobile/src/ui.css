@@ -210,7 +210,7 @@ main.container,main.container *{min-width:0}
 .guru-help-link{flex:none;font-size:13px;font-weight:600}
 .guru-next{background:var(--brand-charcoal);color:var(--brand-warm-white);border:0}
 .guru-next .eyebrow{color:var(--brand-clay);display:block}.guru-next h2{color:#FFF;margin:6px 0}.guru-next p{color:var(--brand-clay);margin:0 0 12px;line-height:1.5}
-.guru-next .primary{background:var(--brand-terracotta);border-color:var(--brand-terracotta);width:100%}
+.guru-next .primary{background:var(--brand-charcoal);border-color:var(--brand-charcoal);width:100%}
 .guru-grows{margin:4px 2px 8px}
 .guru-quick{display:flex;gap:8px;overflow-x:auto;padding:4px 2px 10px;margin:0 -16px;padding-left:16px;padding-right:16px;scroll-snap-type:x proximity;-webkit-overflow-scrolling:touch}
 .guru-chip{flex:none;display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 14px;border-radius:22px;border:1px solid #E3D9D2;background:var(--brand-warm-white);color:var(--brand-charcoal);font-size:13.5px;font-weight:600;scroll-snap-align:start;white-space:nowrap}
@@ -250,7 +250,7 @@ main.container,main.container *{min-width:0}
 .guru-compose textarea{flex:1;min-height:44px!important;max-height:140px;resize:none;border-radius:22px!important;padding:11px 14px!important;line-height:1.4}
 .guru-icon-btn{flex:none;width:44px;height:44px;border-radius:22px;border:0;display:grid;place-items:center;background:var(--brand-clay);color:var(--brand-charcoal);padding:0}
 .guru-icon-btn svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-.guru-send{background:var(--brand-terracotta);color:#FFF}
+.guru-send{background:var(--brand-charcoal);color:#FFF}
 .guru-compose-note{display:flex;justify-content:space-between;margin:6px 4px 0;font-size:11.5px;color:var(--muted)}
 .guru-memories summary{min-height:48px;display:flex;align-items:center;cursor:pointer}
 .guru-memory-list{list-style:none;margin:0;padding:0}
@@ -650,7 +650,7 @@ button.chevron-btn:focus-visible{outline:3px solid var(--brand-coral,#ed7658);ou
 .guru-coach-inline{align-self:flex-start;color:#9E4F35;font-weight:700}
 .guru-mic{position:relative}
 .guru-mic[aria-disabled="true"]{opacity:.55}
-.guru-mic.is-listening{background:#9E4F35;color:#FCFBF9}
+.guru-mic.is-listening{background:#25211F;color:#FCFBF9}
 .guru-mic.is-listening::after{content:'';position:absolute;inset:-4px;border-radius:50%;border:2px solid #ed7658;animation:guru-listen 1.2s ease-out infinite}
 @keyframes guru-listen{from{transform:scale(.9);opacity:.9}to{transform:scale(1.35);opacity:0}}
 .guru-voice-note{margin:4px 0 0;font-size:14px;color:#5E5550}
@@ -786,7 +786,7 @@ button.chevron-btn:focus-visible{outline:3px solid var(--brand-coral,#ed7658);ou
 .wk-deadline{display:inline-flex;align-items:center;gap:6px;min-height:28px;padding:4px 10px;border-radius:999px;background:#FBEBD3;color:#6B4200;font-size:13px;font-weight:700}
 .wk-deadline .icon-slot{width:14px;height:14px}
 .candidate-card .action-row .wk-interest,.candidate-card .action-row .wk-pass{min-height:48px;flex:1 1 140px;font-weight:700}
-.candidate-card .action-row .wk-interest{background:var(--brand-terracotta);border-color:var(--brand-terracotta);color:#fff}
+.candidate-card .action-row .wk-interest{background:var(--brand-charcoal);border-color:var(--brand-charcoal);color:#fff}
 .candidate-card .action-row .wk-pass{background:transparent;border:1.5px solid var(--brand-charcoal);color:var(--brand-charcoal)}
 .wk-decided{margin:0;padding:12px 14px;border-radius:14px;background:var(--brand-warm-white);border:1px solid var(--brand-clay);line-height:1.5}
 .wk-closed{margin:0}
@@ -837,7 +837,7 @@ button.chevron-btn:focus-visible{outline:3px solid var(--brand-coral,#ed7658);ou
 .zero-reason .zero-head{display:flex;gap:12px;align-items:flex-start}.zero-reason .zero-head p{margin:0;line-height:1.45}
 .zero-reason .zero-fixes{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
 .zero-reason .zero-fixes button{min-height:48px;flex:1 1 150px;border-radius:14px;font-weight:600}
-.zero-reason .zero-fixes .primary{background:#9E4F35;color:#fff;border:0}
+.zero-reason .zero-fixes .primary{background:#25211F;color:#fff;border:0}
 .zero-reason .zero-fixes .secondary{background:transparent;color:#9E4F35;border:1.5px solid #9E4F35}
 .reach-widened{display:flex;gap:8px;align-items:center;margin:12px 0;padding:12px 14px;border-radius:14px;background:#E3EFE6;color:#1F5C33;font-weight:600;animation:rd-pop .25s ease}
 /* the sheet: full width at the bottom, above the tab bar, inside the safe area, scrolling inside itself */

@@ -1,0 +1,233 @@
+/* dec3 phone fixes O (owner, 3 Dec): THE one stylesheet for every public web page (templates/public_base.html):
+   /delete-account, /refund-policy, /privacy, /invite/<code>, the return-to-app pages, the secure payment page,
+   sign-in, sign-up, contact confirmation, /account/delete, the error and "not yet" pages.
+   It replaces static/pay.css (folded in below, rules unchanged) and the page-only delete-account.css.
+   Local fonts only (static/fonts); nothing is loaded from another host. */
+/* ── the secure payment and return-to-app pages (was static/pay.css) ── */
+@font-face{font-family:'DM Sans';font-style:normal;font-weight:100 1000;font-display:swap;src:url('fonts/dmsans-variable.ttf') format('truetype')}
+@font-face{font-family:'Newsreader';font-style:normal;font-weight:200 800;font-display:swap;src:url('fonts/newsreader-variable.ttf') format('truetype')}
+:root{--brand-warm-white:#FCFBF9;--brand-charcoal:#25211F;--brand-terracotta:#9E4F35;--brand-clay:#F3DFD5;--brand-muted:#5E5650}
+*{box-sizing:border-box}
+body.pay-page{margin:0;background:var(--brand-warm-white);color:var(--brand-charcoal);font:17px/1.5 'DM Sans',system-ui,sans-serif;
+  padding:max(24px,env(safe-area-inset-top)) max(20px,env(safe-area-inset-right)) max(32px,env(safe-area-inset-bottom)) max(20px,env(safe-area-inset-left))}
+.pay-shell{max-width:520px;margin:0 auto}
+.pay-brand{font-family:'Newsreader',Georgia,serif;font-size:22px;margin:0 0 16px;color:var(--brand-terracotta)}
+.pay-card{background:#fff;border:1px solid #E8DED6;border-radius:24px;padding:24px;box-shadow:0 8px 24px rgba(37,33,31,.06);animation:pay-in .24s ease-out}
+.pay-card h1,.policy h1,.policy h2{font-family:'Newsreader',Georgia,serif;font-weight:600;margin:0 0 8px}
+.pay-amount{font-size:34px;font-weight:700;margin:4px 0 8px}.pay-amount span{font-size:17px;font-weight:500;color:var(--brand-muted)}
+.pay-test{display:inline-block;background:var(--brand-clay);color:var(--brand-charcoal);border-radius:999px;padding:4px 12px;font-size:14px;font-weight:600;margin:0 0 12px}
+.pay-hint,.pay-links{color:var(--brand-muted);font-size:15px}
+.pay-status{min-height:1.5em;font-weight:600}
+/* dec3 phone fixes J (owner, 3 Dec): the website / privacy-page button theme. Pill; primary charcoal #25211F with
+   white text, hover/pressed #3A332F; secondary white with a #E8DED6 border, hover #F7F3EC; disabled #D8CFC8/#8A7F79;
+   focus ring 2px terracotta, offset 3px. Terracotta is an accent only, never a button background. */
+.pay-button{display:flex;align-items:center;justify-content:center;width:100%;min-height:48px;margin:16px 0 0;padding:0 18px;border:1px solid #25211F;border-radius:999px;background:#25211F;color:#fff;font:inherit;font-size:15px;font-weight:600;text-decoration:none;cursor:pointer;transition:background-color .15s ease-out,transform .15s ease-out}
+.pay-button:hover,.pay-button:active{background:#3A332F;border-color:#3A332F}
+.pay-button:active{transform:scale(.98)}
+.pay-button:focus-visible{outline:2px solid #9E4F35;outline-offset:3px}
+.pay-button[disabled]{background:#D8CFC8;border-color:#D8CFC8;color:#8A7F79;cursor:not-allowed;transform:none}
+.pay-secondary{background:#fff;color:#25211F;border:1px solid #E8DED6}
+.pay-secondary:hover,.pay-secondary:active{background:#F7F3EC;border-color:#E8DED6}
+@media (prefers-reduced-motion:reduce){.pay-button{transition:none}.pay-button:active{transform:none}}
+a{color:var(--brand-terracotta)}
+.pay-links a,.policy a{display:inline-block;min-height:44px;line-height:44px}
+.policy section{margin:20px 0}.policy li{margin:6px 0}
+@keyframes pay-in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+/* dec3 (P0): the return-to-app moment: logo, a tick that draws once, charcoal text on white. */
+.app-return-page .pay-brand{display:flex;align-items:center;gap:8px;color:var(--brand-charcoal)}
+.app-return-glyph{width:28px;height:28px;color:var(--brand-terracotta)}
+.app-return{text-align:center}
+.app-return h1{color:var(--brand-charcoal)}
+.app-return .pay-status{color:var(--brand-charcoal)}
+.app-return .pay-hint{text-align:left}
+.app-return-tick{width:64px;height:64px;margin:4px auto 12px}
+.app-return-tick svg{width:100%;height:100%}
+.app-return-ring{fill:#E6F4EC;stroke:#1F6B45;stroke-width:2.5}
+.app-return-check{fill:none;stroke:#1F6B45;stroke-width:4;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:40;stroke-dashoffset:40;animation:app-return-draw .5s .15s ease-out forwards}
+@keyframes app-return-draw{to{stroke-dashoffset:0}}
+.app-return-button{min-height:52px;font-size:18px}
+@media (prefers-reduced-motion:reduce){.pay-card{animation:none}.app-return-check{animation:none;stroke-dashoffset:0}}
+
+/* ── dec3 phone fixes O (owner, 3 Dec): the shared public-page theme (dhashu.com/privacy) ─────────────
+   One stylesheet for every public page (templates/public_base.html). Paper #F7F3EC, warm white #FCFBF9,
+   charcoal #25211F, clay #F3DFD5, terracotta #9E4F35 (accent and links only), coral #ed7658 (the mark's dot,
+   eyebrow line). Newsreader 600 headings, DM Sans body, both bundled in static/fonts. Mobile first (360px). */
+:root{--paper:#F7F3EC;--line:#E8DED6;--coral:#ed7658;--muted:#5E5650;--ink-soft:#4A403B}
+html{-webkit-text-size-adjust:100%}
+body.public-page{margin:0;padding:0;background:var(--paper);color:var(--brand-charcoal);font:17px/1.6 'DM Sans',system-ui,sans-serif;-webkit-font-smoothing:antialiased;min-height:100vh;display:flex;flex-direction:column}
+.public-page a{color:var(--brand-terracotta);text-underline-offset:3px}
+.public-page a:hover{color:#7d3d29}
+.public-page :focus-visible{outline:2px solid var(--brand-terracotta);outline-offset:3px}
+.public-page h1,.public-page h2,.public-page h3{font-family:'Newsreader',Georgia,serif;font-weight:600;color:var(--brand-charcoal);letter-spacing:-.01em}
+.public-page h1{font-size:clamp(30px,8vw,44px);line-height:1.1;margin:8px 0 12px}
+.public-page h2{font-size:24px;line-height:1.2;margin:0 0 8px}
+.public-page h3{font-size:19px;line-height:1.25;margin:12px 0 6px}
+.site-skip{position:absolute;left:-999px;top:8px;background:var(--brand-charcoal);color:#fff!important;padding:10px 14px;border-radius:10px;z-index:20}
+.site-skip:focus{left:12px}
+.site-in{max-width:1120px;margin:0 auto;padding:14px max(20px,env(safe-area-inset-left)) 14px max(20px,env(safe-area-inset-right))}
+.site-header{padding-top:env(safe-area-inset-top);border-bottom:1px solid var(--line);background:var(--paper)}
+.site-brand{display:inline-flex;align-items:center;gap:10px;color:var(--brand-charcoal)}
+.site-mark{width:34px;height:34px;flex:none;color:var(--brand-charcoal)}
+.site-name b{display:block;font:600 24px/1 'Newsreader',Georgia,serif;letter-spacing:-.01em;color:var(--brand-charcoal)}
+.site-name small{display:block;font-size:12px;font-weight:500;color:var(--muted);letter-spacing:.02em;margin-top:4px}
+.site-content{flex:1 0 auto}
+.site-main,.public-page .pay-shell{max-width:640px;margin:0 auto;padding:24px max(20px,env(safe-area-inset-right)) 40px max(20px,env(safe-area-inset-left))}
+.public-page .pay-shell{max-width:560px}
+.privacy-page .site-main{max-width:1120px}
+.site-eyebrow,.public-page .eyebrow{display:inline-flex;align-items:center;gap:8px;margin:8px 0 0;font-size:12px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--brand-terracotta)}
+.site-eyebrow::before,.public-page .eyebrow::before{content:"";display:block;width:22px;height:2px;border-radius:2px;background:var(--coral)}
+.public-page .lede{font-size:18px;color:var(--ink-soft);margin:0 0 16px}
+.public-page .hint,.public-page .micro{color:var(--muted);font-size:15px}
+.site-card,.public-page .card{background:#fff;border:1px solid var(--line);border-radius:22px;padding:20px 22px;margin:16px 0}
+.site-card ol,.site-card ul{margin:0;padding-left:22px}
+.site-card li{margin:6px 0}
+.site-steps{list-style:none;margin:0;padding:0;counter-reset:none}
+.site-step{display:flex;gap:14px;align-items:flex-start;margin:0 0 14px}
+.site-step:last-child{margin-bottom:0}
+.site-step-tile{flex:none;position:relative;display:inline-flex;align-items:center;justify-content:center;width:42px;height:42px;border-radius:12px;background:var(--brand-clay);color:var(--brand-terracotta)}
+.site-step-tile svg{width:22px;height:22px}
+.site-step-n{position:absolute;right:-6px;top:-6px;min-width:20px;height:20px;border-radius:999px;background:var(--brand-charcoal);color:#fff;font:600 12px/20px 'DM Sans',system-ui,sans-serif;text-align:center}
+.site-step p{margin:8px 0 0}
+.site-note{display:flex;gap:12px;align-items:flex-start;background:var(--brand-clay);border-radius:16px;padding:14px 16px;margin:16px 0;color:#4A3229}
+.site-note p{margin:0}
+.site-note-icon{flex:none;width:22px;height:22px;color:var(--brand-terracotta);margin-top:2px}
+.site-actions{display:flex;flex-wrap:wrap;gap:10px;margin:14px 0 0}
+/* Buttons: one look everywhere (the pay pill above): charcoal primary, white secondary. */
+.site-button,.public-page .btn-primary,.public-page .btn-secondary,.public-page button.primary,.public-page button.secondary,.public-page .primary,.public-page .secondary{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:0 18px;border-radius:999px;border:1px solid #25211F;background:#25211F;color:#fff;font:600 15px/1.2 'DM Sans',system-ui,sans-serif;text-decoration:none;cursor:pointer;transition:background-color .15s ease-out}
+.site-button:hover,.public-page .btn-primary:hover,.public-page .primary:hover{background:#3A332F;border-color:#3A332F;color:#fff}
+.site-button-secondary,.public-page .btn-secondary,.public-page .secondary{background:#fff;color:#25211F;border-color:#E8DED6}
+.site-button-secondary:hover,.public-page .btn-secondary:hover,.public-page .secondary:hover{background:#F7F3EC;color:#25211F;border-color:#E8DED6}
+.public-page a.site-button,.public-page a.btn-primary,.public-page a.pay-button{color:#fff}
+.public-page a.site-button-secondary,.public-page a.btn-secondary,.public-page a.pay-button.pay-secondary{color:#25211F}
+.public-page button[disabled]{background:#D8CFC8;border-color:#D8CFC8;color:#8A7F79;cursor:not-allowed}
+.public-page .action-row{display:flex;flex-wrap:wrap;gap:10px;margin:18px 0 0}
+/* dec3 phone fixes P (owner, 3 Dec): ONE form system for every public page with fields (templates/_public_form.html).
+   Label above its field on the same left edge (DM Sans 600 14px charcoal); the field full width, 48px high, radius 12,
+   1px #E8DED6, a charcoal focus ring; helper text 13px muted under it, and an error REPLACES the helper (red + own icon).
+   Rhythm: label to field 6px, field to next label 16px, section to section 24px. The primary pill is full width at the
+   bottom; a secondary action sits centred below it, 16px apart. Older class names keep the same look. */
+.public-page .pf-form{display:flex;flex-direction:column;gap:0;margin:0;text-align:left}
+.public-page .pf-form+.pf-form,.public-page .pf-form+.hint,.public-page .hint+.pf-form{margin-top:24px}
+.public-page .pf-section{display:flex;flex-direction:column;margin:0 0 24px}
+.public-page .pf-section>.pf-field:last-child{margin-bottom:0}
+.public-page .pf-field{display:flex;flex-direction:column;align-items:stretch;min-width:0;margin:0 0 16px;padding:0}
+.public-page .pf-label,.public-page form label,.public-page .field-label{display:block;margin:0 0 6px;padding:0;min-width:0;max-width:100%;color:#25211F;font:600 14px/1.35 'DM Sans',system-ui,sans-serif;text-align:left;overflow-wrap:anywhere}
+.public-page .pf-optional{font-weight:400;color:#6B605B}
+.public-page .pf-input,.public-page form input:not([type=hidden]):not([type=checkbox]):not([type=radio]),.public-page .field-input{box-sizing:border-box;display:block;width:100%;max-width:100%;height:48px;min-height:48px;margin:0;padding:0 14px;border:1px solid #E8DED6;border-radius:12px;background:#fff;color:#25211F;font:400 16px/1.25 'DM Sans',system-ui,sans-serif;-webkit-appearance:none;appearance:none}
+.public-page .pf-input::placeholder,.public-page form input::placeholder{color:#6B605B;opacity:1}
+.public-page .pf-input:focus,.public-page form input:focus{outline:none}
+.public-page .pf-input:focus-visible,.public-page form input:focus-visible,.public-page .field-input:focus-visible{outline:2px solid #25211F;outline-offset:2px;border-color:#25211F}
+.public-page .pf-input[aria-invalid=true]{border-color:#B3261E}
+.public-page .pf-code{letter-spacing:.3em;font-variant-numeric:tabular-nums}
+.public-page .pf-help,.public-page .field-hint{display:block;margin:6px 0 0;color:#6B605B;font:400 13px/1.4 'DM Sans',system-ui,sans-serif;overflow-wrap:anywhere}
+.public-page .pf-error,.public-page .field-error{display:flex;align-items:flex-start;gap:6px;margin:6px 0 0;color:#B3261E;font:400 13px/1.4 'DM Sans',system-ui,sans-serif;overflow-wrap:anywhere}
+.public-page .pf-error>span{min-width:0}
+.public-page .pf-error-icon{flex:none;width:16px;height:16px;margin-top:1px}
+.public-page .pf-error-banner{margin:0 0 16px;padding:12px 14px;border:1px solid #F0C9C4;border-radius:12px;background:#FFF6F5;font-size:14px}
+.public-page .pf-status{margin:0 0 16px;padding:12px 14px;border:1px solid #E8DED6;border-radius:12px;background:#fff;font-size:14px}
+.public-page .pf-actions{display:flex;flex-direction:column;align-items:stretch;gap:16px;margin:8px 0 0}
+.public-page .pf-actions>.btn-primary,.public-page .pf-actions>.primary,.public-page .pf-actions>button[type=submit]{width:100%}
+.public-page .pf-actions>.btn-secondary,.public-page .pf-actions>.secondary,.public-page .pf-actions>a{align-self:center}
+.public-page .pf-form .pf-actions:first-child{margin-top:0}
+.public-page .check-row{display:flex;align-items:flex-start;gap:10px;min-height:44px;font-weight:400}
+.public-page .check-row input{flex:none;width:22px;height:22px;margin:1px 0 0}
+.public-page .form-error,.public-page .warn{color:#B3261E}
+.public-page .card.form-error{border-color:#F0C9C4;background:#FFF6F5}
+/* Password: our own eye icon inside the field, vertically centred, a 44px tap area (static/password-eye.js). */
+.public-page .password-wrap{position:relative;display:block;width:100%}
+.public-page .password-wrap input{padding-right:52px!important}
+.public-page .password-eye{position:absolute;right:2px;top:50%;transform:translateY(-50%);display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;min-height:44px;padding:0;border:0;border-radius:10px;background:transparent;color:#6B605B;cursor:pointer}
+.public-page .password-eye:hover{color:#25211F}
+.public-page .password-eye:focus-visible{outline:2px solid #25211F;outline-offset:0}
+.public-page .password-eye-icon{width:22px;height:22px}
+/* The older sign-in, sign-up and contact pages: same classes as before, in the public theme. */
+.public-page .section-label{font-size:12px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);margin:0 0 6px}
+.public-page .error-code{font:600 22px/1.3 ui-monospace,'SFMono-Regular',Consolas,monospace;letter-spacing:2px;background:var(--brand-clay);border-radius:12px;padding:10px 14px;display:inline-block;margin:4px 0}
+.public-page .lever-row{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.public-page .clause-body{word-break:break-word}
+.public-page .sensitive-tag{display:inline-block;border-radius:999px;background:#E6F4EC;color:#1F6B45;font-size:13px;font-weight:600;padding:4px 10px}
+.public-page .field-grid{display:grid;gap:10px}
+.public-page .form-gap{margin-top:10px}
+.public-page .guru-card{display:flex;gap:12px;align-items:flex-start}
+.public-page .guru-avatar{flex:none;width:36px;height:36px;border-radius:999px;background:var(--brand-clay);color:var(--brand-terracotta);display:inline-flex;align-items:center;justify-content:center;font-weight:700}
+.public-page .wizard-rail{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 16px}
+.public-page .wizard-step{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--muted)}
+.public-page .wizard-dot{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:999px;background:#fff;border:1px solid var(--line);font-size:12px;font-weight:600}
+.public-page .wizard-step.current .wizard-dot,.public-page .wizard-step.done .wizard-dot{background:#25211F;border-color:#25211F;color:#fff}
+.public-page .demo-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;max-width:640px;margin:8px auto 0;padding:8px 20px;font-size:13px;color:var(--muted)}
+.public-page .demo-tag{background:var(--brand-clay);border-radius:999px;padding:2px 10px;font-weight:600;color:var(--brand-charcoal)}
+.public-page .demo-steps{display:flex;flex-wrap:wrap;gap:6px;margin:0}
+.public-page .demo-step{min-height:36px;padding:0 12px;border-radius:999px;border:1px solid var(--line);background:#fff;color:var(--brand-charcoal);font:600 13px 'DM Sans',system-ui,sans-serif;cursor:pointer}
+.public-page .micro-gap{margin-top:22px}
+.public-page .icon{width:18px;height:18px;vertical-align:-3px}
+/* Policy pages (refund, deletion) */
+.public-page .policy section{margin:20px 0}
+.public-page .policy li{margin:6px 0}
+.public-page .policy a,.public-page .pay-links a{min-height:0;line-height:inherit;display:inline}
+.public-page .pay-links a{display:inline-block;min-height:44px;line-height:44px}
+/* The invite code */
+.invite-code{display:inline-block;font:600 24px/1.3 ui-monospace,'SFMono-Regular',Consolas,monospace;letter-spacing:2px;background:var(--brand-clay);color:var(--brand-charcoal);padding:12px 16px;border-radius:12px;margin:4px 0 8px}
+/* Footer, on every page */
+.site-footer{background:var(--brand-charcoal);color:#CFC4BD;margin-top:32px;padding-bottom:env(safe-area-inset-bottom)}
+.site-footer .site-in{display:flex;flex-wrap:wrap;justify-content:space-between;gap:20px;align-items:flex-end;padding-top:32px;padding-bottom:32px}
+.site-footer .site-brand,.site-footer .site-mark,.site-footer .site-name b{color:#fff}
+.site-motto{font:500 20px/1.3 'Newsreader',Georgia,serif;color:#fff;margin:12px 0 0}
+.site-footer-small{font-size:14px}
+.site-footer-small p{margin:0 0 6px}
+.public-page .site-footer a{color:#FFC7B5;display:inline-block;min-height:44px;line-height:44px}
+.public-page .site-footer a:hover{color:#fff}
+.site-footer-links{display:flex;flex-wrap:wrap;gap:0 8px;align-items:center}
+/* The privacy policy body (docs/privacy-source.html, cleaned): the dhashu.com/privacy layout. */
+.privacy-doc .hero{padding:16px 0 8px}
+.privacy-doc .eyebrow{margin:0}
+.privacy-doc .lede{font-size:19px;max-width:60ch}
+.privacy-doc .meta{display:flex;flex-wrap:wrap;gap:10px;margin:18px 0 0}
+.privacy-doc .chip{display:inline-flex;align-items:center;gap:6px;padding:7px 14px;border-radius:999px;background:#FCFBF9;border:1px solid var(--line);font-size:14px;color:var(--muted)}
+.privacy-doc .chip b{color:var(--brand-charcoal);font-weight:600}
+.privacy-doc .note{margin:22px 0 0}
+.privacy-doc .note>div{display:flex;gap:12px;align-items:flex-start;background:var(--brand-clay);border-radius:16px;padding:16px 18px;font-size:15px;color:#4A3229}
+.privacy-doc .note svg{flex:none;width:22px;height:22px;color:var(--brand-terracotta);margin-top:2px}
+.privacy-doc .glance{margin:28px 0 0;display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
+.privacy-doc .g{background:#fff;border:1px solid var(--line);border-radius:20px;padding:20px 18px}
+.privacy-doc .gi{display:inline-flex;width:42px;height:42px;border-radius:12px;background:var(--brand-clay);color:var(--brand-terracotta);align-items:center;justify-content:center}
+.privacy-doc .gi svg{width:22px;height:22px}
+.privacy-doc .g h3{font-size:18px;margin:14px 0 6px}
+.privacy-doc .g p{margin:0;font-size:14.5px;line-height:1.55;color:var(--muted)}
+.privacy-doc .layout{margin:32px 0 0;display:grid;grid-template-columns:minmax(0,1fr);gap:24px;align-items:start}
+.privacy-doc .content{min-width:0}
+.privacy-doc .toc{background:#FCFBF9;border:1px solid var(--line);border-radius:20px;padding:18px 12px}
+.privacy-doc .toc p{margin:0 8px 8px;font-size:12px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+.privacy-doc .toc ol{list-style:none;margin:0;padding:0}
+.privacy-doc .toc a{display:flex;gap:10px;align-items:baseline;min-height:44px;padding:10px;border-radius:10px;color:var(--brand-charcoal);text-decoration:none;font-size:15px;line-height:1.35}
+.privacy-doc .toc a:hover{background:var(--paper)}
+.privacy-doc .toc .n{font:600 12px 'DM Sans',system-ui,sans-serif;color:var(--muted);min-width:18px}
+.privacy-doc .sec{background:#fff;border:1px solid var(--line);border-radius:20px;padding:22px 18px;margin:0 0 18px;scroll-margin-top:16px}
+.privacy-doc .sec-head{display:flex;align-items:baseline;gap:14px;margin-bottom:6px}
+.privacy-doc .num{font:600 14px 'DM Sans',system-ui,sans-serif;color:#B4482F;letter-spacing:.06em}
+.privacy-doc .sec h2{font-size:25px;line-height:1.15;margin:0}
+.privacy-doc .sec p,.privacy-doc .sec li{margin:.55rem 0}
+.privacy-doc .sec ul{padding-left:1.25rem}
+.privacy-doc .sec li::marker{color:var(--brand-terracotta)}
+.privacy-doc .tbl{overflow-x:auto;margin:1.1rem 0;border:1px solid var(--line);border-radius:16px}
+.privacy-doc table{width:100%;border-collapse:collapse;font-size:15px;min-width:520px}
+.privacy-doc th,.privacy-doc td{text-align:left;padding:12px 16px;border-bottom:1px solid var(--line);vertical-align:top}
+.privacy-doc th{background:var(--paper);font-weight:600;font-size:13px;letter-spacing:.05em;text-transform:uppercase;color:var(--muted)}
+.privacy-doc tr:last-child td{border-bottom:0}
+.privacy-doc td:first-child{font-weight:600}
+.privacy-doc .contact{background:var(--brand-charcoal);color:#F3EDE6;border-color:var(--brand-charcoal)}
+.privacy-doc .contact h2{color:#fff}
+.privacy-doc .contact a{color:#FFC7B5}
+.privacy-doc .contact .num{color:var(--coral)}
+@media (min-width:600px){.privacy-doc .glance{grid-template-columns:repeat(2,minmax(0,1fr))}.privacy-doc .sec{padding:30px 32px;border-radius:24px}.privacy-doc .sec h2{font-size:30px}}
+@media (min-width:980px){.privacy-doc .glance{grid-template-columns:repeat(4,minmax(0,1fr))}.privacy-doc .layout{grid-template-columns:260px minmax(0,1fr);gap:40px}.privacy-doc .toc{position:sticky;top:16px}}
+@media (max-width:420px){.site-name small{max-width:200px}}
+@media (prefers-reduced-motion:reduce){.public-page *{transition:none!important;animation:none!important}.app-return-check{stroke-dashoffset:0}}
+@media print{
+  body.public-page{background:#fff;color:#000;display:block}
+  .site-skip,.site-actions,.privacy-doc .toc,.public-page .action-row,.public-page form,.public-page .demo-bar{display:none!important}
+  .site-header,.site-footer{background:#fff;color:#000;border:0}
+  .site-footer .site-brand,.site-footer .site-mark,.site-footer .site-name b,.site-motto,.public-page .site-footer a{color:#000}
+  .site-card,.public-page .card,.pay-card,.privacy-doc .sec,.privacy-doc .g{border:1px solid #ccc;box-shadow:none;break-inside:avoid}
+  .privacy-doc .contact{background:#fff;color:#000}.privacy-doc .contact h2,.privacy-doc .contact a{color:#000}
+  .public-page a[href^="http"]::after{content:" (" attr(href) ")";font-size:12px}
+}

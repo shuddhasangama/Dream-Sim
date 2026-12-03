@@ -172,22 +172,80 @@ export function greeting(date = new Date()) {
   const h = date.getHours();
   return h < 12 ? 'GOOD MORNING' : h < 17 ? 'GOOD AFTERNOON' : 'GOOD EVENING';
 }
-// 92 px ring: terracotta when done, coral while in progress, clay when not started.
-const RING_R = 40, RING_C = +(2 * Math.PI * RING_R).toFixed(2);
-let ringsPlayed = false;   // the 0 → value fill plays once per app session, never on a re-render
-// dec3 (scroll jump): the Next step card rises in once, like the rings. Replayed on every background refresh,
-// its 8 px rise moved the card under the scroll keeper's anchor and the page slid by 8 px on resume.
-let nextRisen = false;
-function ringColumn(part, c, selected, animate, safe) {
-  if (c.state === 'loading') return `<div class="h-col is-loading" aria-hidden="true"><span class="h-ring-sk"></span><span class="sk sk-line" style="width:60%"></span><span class="sk sk-line" style="width:80%"></span></div>`;
+// ── dec3 phone fixes K (owner, 3 Dec): "design A, progress rings", exactly ──────────────────
+// Each ring: a 48-unit SVG (track r=20, 3.2 wide, clay; value r=20, round caps, started at 12 o'clock),
+// dasharray 126 and a dashoffset from the real %. Terracotta when done, coral while in progress. The part's
+// own icon (icons.js: vision = eye, stats = person, chemistry = star) sits at exactly 32 px, absolutely centred
+// (home.css), so no text or padding can push it off centre.
+export const RING_DASH = 126;
+export const RING_COLOR = { done: '#9E4F35', progress: '#ed7658' };
+export const ringOffset = (pct) => +(RING_DASH * (1 - Math.min(100, Math.max(0, Number(pct) || 0)) / 100)).toFixed(2);
+export const PART_ICON = { vision: 'vision', stats: 'stats', chemistry: 'chemistry', verify: 'verified' };
+// One 32 px part icon, the same markup wherever a part appears (rings, the part panel header, Next step).
+export const partIcon = (key, extra = '') => `<span class="part-icon${extra ? ` ${extra}` : ''}" aria-hidden="true"><i class="icon-slot" data-icon="${PART_ICON[key] || key}" aria-hidden="true"></i></span>`;
+
+// Motion (K2): the entrance (header, greeting, ring card, Next step, Week card) and the 0 -> value ring fill
+// play ONCE per app session, on the first render that has real data. A short window keeps the same classes
+// on the busy + settled renders of that first moment (identical HTML, so quiet paints leave them alone);
+// after it, every render is static, so a background refresh never re-animates or moves anything that
+// keepView / the scroll keeper measures. Reduced motion: never.
+const ENTER_MS = 1000;
+let enteringNow = false;   // this render plays the entrance (bind() adds the brand bar to it)
+let enterUntil = 0;   // 0: not played yet; -1: skipped (reduced motion); otherwise the window's end
+const prefersReduced = () => !!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+export function motionGate(loading, { now = Date.now(), reduced = prefersReduced() } = {}) {
+  if (loading) return false;
+  if (!enterUntil) enterUntil = reduced ? -1 : now + ENTER_MS;
+  return enterUntil > 0 && now < enterUntil;
+}
+// A part that turns done between two renders gets one gentle check pop (kept for its short window).
+const POP_MS = 700;
+let lastStates = null, popUntil = {};
+export function justDone(parts, { now = Date.now(), reduced = prefersReduced() } = {}) {
+  const prev = lastStates;
+  lastStates = Object.fromEntries(parts.map(({ part, c }) => [part.key, c.state]));
+  if (reduced) { popUntil = {}; return new Set(); }
+  for (const { part, c } of parts) {
+    const was = prev?.[part.key];
+    if (c.state === 'done' && (was === 'progress' || was === 'todo')) popUntil[part.key] = now + POP_MS;
+  }
+  return new Set(Object.keys(popUntil).filter((k) => popUntil[k] > now && lastStates[k] === 'done'));
+}
+export function resetHomeMotion() { enterUntil = 0; lastStates = null; popUntil = {}; }
+
+// Week card line, recomputed every minute while Home is showing (one timer, no network).
+export function weekLineText(weekSummary, nowMs = Date.now()) {
+  const w = weekSummary?.waiting, arrive = arrivalText(w);
+  const left = w ? waitingCountdown(weekSummary.clock, nowMs).replace(/ to go$/, '') : '';
+  return arrive ? `Your matches arrive ${arrive}${left ? ` · in ${left}` : ''}` : (weekSummary?.clock ? countdownText(weekSummary.clock, nowMs) : '');
+}
+let latestWeek = null, weekTimer = null;
+export function stopWeekTimer() { if (weekTimer) clearTimeout(weekTimer); weekTimer = null; }
+function startWeekTimer(root) {
+  stopWeekTimer();
+  if (!root?.querySelector?.('.h-week-when')) return;
+  const tick = () => {
+    const el = root.isConnected === false ? null : root.querySelector('.h-week-when');
+    if (!el) { weekTimer = null; return; }   // Home left: the timer ends with it
+    const line = weekLineText(latestWeek);
+    if (line && el.textContent !== line) el.textContent = line;
+    weekTimer = setTimeout(tick, 60000 - (Date.now() % 60000) + 50);
+  };
+  weekTimer = setTimeout(tick, 60000 - (Date.now() % 60000) + 50);
+}
+
+const SK_COL = `<div class="h-col is-loading" aria-hidden="true"><span class="h-ring is-sk"><svg class="h-ring-svg" viewBox="0 0 48 48" focusable="false"><circle class="h-ring-track" cx="24" cy="24" r="20" fill="none" stroke="#F3DFD5" stroke-width="3.2"/></svg></span><span class="h-col-name"><span class="sk hk-sk-bar"></span></span><span class="h-col-status"><span class="sk hk-sk-bar is-short"></span></span></div>`;
+function ringColumn(part, c, selected, { animate, turn, pop }, safe) {
+  if (c.state === 'loading') return SK_COL;
   const pct = c.state === 'done' ? 100 : c.pct || 0;
-  const off = +(RING_C * (1 - pct / 100)).toFixed(2);
+  const off = pct > 0 ? ringOffset(pct) : RING_DASH;
   const tone = c.state === 'done' ? 'is-done' : c.state === 'progress' ? 'is-progress' : c.state === 'unavailable' ? 'is-unavailable' : 'is-todo';
+  const color = RING_COLOR[c.state] || 'none';
   const label = `${part.label}: ${c.line || (c.state === 'todo' ? 'Start' : 'Not available right now')}`;
-  return `<button type="button" class="h-col ${tone} ${selected ? 'is-selected' : ''}" data-ring="${part.key}" aria-pressed="${selected}" aria-label="${safe(label)}">
-      <span class="h-ring"><svg viewBox="0 0 92 92" aria-hidden="true"><circle class="h-ring-track" cx="46" cy="46" r="${RING_R}"/>
-        <circle class="h-ring-value ${animate ? 'is-animated' : ''}" cx="46" cy="46" r="${RING_R}" style="--c:${RING_C};--off:${pct > 0 ? off : RING_C}"/></svg>
-        <span class="h-ring-icon"><i class="icon-slot" data-icon="${part.icon}" aria-hidden="true"></i></span></span>
+  return `<button type="button" class="h-col ${tone}${selected ? ' is-selected' : ''}${turn ? ' is-turn' : ''}${pop ? ' is-just-done' : ''}" data-ring="${part.key}" aria-pressed="${selected}" aria-label="${safe(label)}">
+      <span class="h-ring"><svg class="h-ring-svg" viewBox="0 0 48 48" aria-hidden="true" focusable="false"><circle class="h-ring-track" cx="24" cy="24" r="20" fill="none" stroke="#F3DFD5" stroke-width="3.2"/>
+        <circle class="h-ring-value${animate ? ' is-animated' : ''}" cx="24" cy="24" r="20" fill="none" stroke="${color}" stroke-width="3.2" stroke-linecap="round" stroke-dasharray="${RING_DASH}" stroke-dashoffset="${off}" transform="rotate(-90 24 24)" style="--c:${RING_DASH};--off:${off}"/></svg>
+        <span class="h-ring-icon"><i class="icon-slot" data-icon="${PART_ICON[part.key]}" aria-hidden="true"></i></span></span>
       <span class="h-col-name">${safe(part.label)}</span>
       <span class="h-col-status">${c.state === 'done' ? '<i class="icon-slot" data-icon="check" aria-hidden="true"></i>' : ''}${safe(c.line || 'Start')}</span>
     </button>`;
@@ -285,7 +343,7 @@ export function nextUpCard(journey, weekSummary) {
 }
 
 export function render(ctx) {
-  if(personalOwner!==ctx.journey?.user?.user_id){personalData=null;personalOwner=ctx.journey?.user?.user_id;}
+  if(personalOwner!==ctx.journey?.user?.user_id){personalData=null;personalOwner=ctx.journey?.user?.user_id;lastStates=null;popUntil={};}
   const { journey, folds, dashboardStats, statsSummary, weekSummary, safe, busy } = ctx;
   const user = journey.user;
   const nextUp = nextUpCard(journey, weekSummary);
@@ -297,19 +355,18 @@ export function render(ctx) {
   const parts = PARTS.map((p) => ({ part: p, c: partCompletion(p.key, ctx) }));
   const complete = parts.filter((x) => x.c.state === 'done').length;
   const loading = parts.some((x) => x.c.state === 'loading');
-  const animate = !ringsPlayed && !loading;
-  if (animate) ringsPlayed = true;
-  const nextRise = !nextRisen && !loading;
-  if (nextRise) nextRisen = true;
+  const animate = motionGate(loading);   // K2: entrance + ring fill, once per app session
+  enteringNow = animate;
+  const enter = (n) => (animate ? ` hk-enter hk-d${n}` : '');
+  const pops = loading ? new Set() : justDone(parts);
   const step = nextStep(ctx);
-  const w = weekSummary?.waiting, arrive = arrivalText(w);
-  const left = w ? waitingCountdown(weekSummary.clock).replace(/ to go$/, '') : '';
-  const weekLine = arrive ? `Your matches arrive ${arrive}${left ? ` · in ${left}` : ''}` : (weekSummary?.clock ? countdownText(weekSummary.clock) : '');
+  latestWeek = weekSummary;
+  const weekLine = weekLineText(weekSummary);
   const firstPlain = (user.display_name || 'there').trim().split(/\s+/)[0];
 
   // dec3 Option A ("Progress rings"), the same before and after verification. The header (DhaShu mark,
   // Verified / Not verified chip) is the app's brand bar above this screen.
-  return `<section class="h-greet">
+  return `<section class="h-greet${enter(1)}">
       <div class="h-greet-copy">
         <p class="h-eyebrow">${greeting()}</p>
         <h1 class="h-title">${complete === 3 ? `${safe(firstPlain)}, your profile is complete` : `${safe(firstPlain)}, your profile is ${complete} of 3 complete`}</h1>
@@ -319,25 +376,26 @@ export function render(ctx) {
     </section>
     ${uploadPrompt(!!journey.own_avatar?.photo, safe, 'home-avatar-prompt')}
 
-    <section class="h-rings" aria-label="Your profile" ${loading ? 'data-skeleton="rings" aria-busy="true"' : ''}>
-      ${parts.map(({part, c}) => ringColumn(part, c, selectedRing === part.key, animate, safe)).join('')}
+    <section class="h-rings${enter(2)}" aria-label="Your profile" ${loading ? 'data-skeleton="rings" aria-busy="true"' : ''}>
+      ${parts.map(({part, c}) => ringColumn(part, c, selectedRing === part.key, {animate, turn: step?.key === part.key, pop: pops.has(part.key)}, safe)).join('')}
     </section>
 
-    ${step ? `<section class="h-next${nextRise ? ' is-entering' : ''}" aria-labelledby="h-next-title">
-      <p class="h-next-eyebrow">NEXT STEP</p>
-      <h2 class="h-next-title" id="h-next-title">${safe(step.title)}</h2>
-      <p class="h-next-body">${safe(step.body)}</p>
+    ${loading ? `<section class="h-next is-sk" aria-hidden="true"><div class="h-next-row"><span class="part-icon h-next-icon"></span><div class="h-next-copy"><span class="sk hk-sk-bar is-eyebrow"></span><span class="sk hk-sk-bar is-title"></span></div></div><span class="sk hk-sk-button"></span></section>`
+      : step ? `<section class="h-next${enter(3)}" aria-labelledby="h-next-title">
+      <div class="h-next-row">${partIcon(step.key, 'h-next-icon')}<div class="h-next-copy"><p class="h-next-eyebrow">NEXT STEP</p>
+      <h2 class="h-next-title" id="h-next-title">${safe(step.title)}</h2></div></div>
+      ${step.key === 'verify' ? `<p class="h-next-body">${safe(step.body)}</p>` : `<p class="visually-hidden">${safe(step.body)}</p>`}
       <button type="button" class="primary h-next-go" id="home-next-step" data-step="${safe(step.key)}">Continue <i class="icon-slot" data-icon="forward" aria-hidden="true"></i></button>
     </section>` : ''}
 
-    ${nextUp ? (nextUp.actionable ? `<button type="button" id="p-next-up" class="p-next-up h-week" data-destination="${safe(nextUp.destinationKey || '')}">
+    ${nextUp ? (nextUp.actionable ? `<button type="button" id="p-next-up" class="p-next-up h-week${enter(4)}" data-destination="${safe(nextUp.destinationKey || '')}">
         <span class="h-week-icon" aria-hidden="true"><i class="icon-slot" data-icon="calendar" aria-hidden="true"></i></span>
         <div><div class="p-next-up-eyebrow">THIS WEEK</div><div class="p-next-up-title">${safe(nextUp.title)}</div>${weekLine ? `<p class="h-week-when">${safe(weekLine)}</p>` : ''}${nextUp.body ? `<p>${safe(nextUp.body)}</p>` : ''}</div>
         <span aria-hidden="true" class="p-next-up-arrow"><i class="icon-slot" data-icon="chevron" aria-hidden="true"></i></span>
-      </button>` : `<div class="p-next-up p-next-up-static h-week">
+      </button>` : `<div class="p-next-up p-next-up-static h-week${enter(4)}">
         <span class="h-week-icon" aria-hidden="true"><i class="icon-slot" data-icon="calendar" aria-hidden="true"></i></span>
         <div><div class="p-next-up-eyebrow">THIS WEEK</div><div class="p-next-up-title">${safe(nextUp.title)}</div>${weekLine ? `<p class="h-week-when">${safe(weekLine)}</p>` : ''}${nextUp.body ? `<p>${safe(nextUp.body)}</p>` : ''}</div>
-      </div>`) : `<div class="p-card p-next-up-empty h-week"><span class="h-week-icon" aria-hidden="true"><i class="icon-slot" data-icon="calendar" aria-hidden="true"></i></span><div><div class="p-next-up-eyebrow">THIS WEEK</div><div class="p-next-up-title">Nothing due — enjoy your week</div>${weekLine ? `<p class="h-week-when">${safe(weekLine)}</p>` : ''}</div></div>`}
+      </div>`) : `<div class="p-card p-next-up-empty h-week${enter(4)}"><span class="h-week-icon" aria-hidden="true"><i class="icon-slot" data-icon="calendar" aria-hidden="true"></i></span><div><div class="p-next-up-eyebrow">THIS WEEK</div><div class="p-next-up-title">Nothing due — enjoy your week</div>${weekLine ? `<p class="h-week-when">${safe(weekLine)}</p>` : ''}</div></div>`}
 
     ${journey.stage_indicator?.show ? `<div class="p-stage-stepper" role="list" aria-label="${safe(journey.stage_indicator.label)}">
       ${(journey.stage_indicator.stages || []).map((st) => `<div role="listitem" class="p-stage-col">
@@ -359,7 +417,7 @@ export function render(ctx) {
     ${laterCard(journey, safe)}
 
     <div class="p-detail-card" id="home-part">
-      <div class="p-detail-head"><span class="p-detail-title">${ringDef.label}</span><span class="p-detail-summary">${safe(detail.summary || '')}</span></div>
+      <div class="p-detail-head"><span class="h-part-head">${partIcon(selectedRing, 'h-part-icon')}<span class="p-detail-title">${ringDef.label}</span></span><span class="p-detail-summary">${safe(detail.summary || '')}</span></div>
       ${(() => { const c = partCompletion(selectedRing, ctx); return c.line && c.state !== 'loading' ? statusChip(c.state === 'done' ? 'done' : c.state === 'progress' ? 'progress' : 'todo', c.line, safe, {className: 'h-part-chip'}) : ''; })()}
       ${detail.blocked ? `<p class="hint">${safe(detail.blocked)}</p>` : `<div class="p-fact-grid">${(detail.tiles || []).map((t) => `<div class="p-fact-tile"><div class="p-fact-key">${safe(t.key)}</div><div class="p-fact-value">${t.verified ? '<i class="icon-slot" data-icon="verified" aria-hidden="true"></i> ' : ''}${safe(t.value)}</div></div>`).join('')}</div>`}
       ${!detail.blocked ? (editorOpen ? '' : `<button type="button" class="p-outline-cta" data-open-editor="${selectedRing}">${ringDef.cta} <i class="icon-slot" data-icon="forward" aria-hidden="true"></i></button>`) : ''}
@@ -432,6 +490,14 @@ export function bind(root, ctx) {
       ctx.toggleFold(key, true);
     });
   });
+  startWeekTimer(root);   // K2: the Week line counts down live (one timer; ends when Home is left)
+  if (enteringNow) {        // K2: the brand bar (DhaShu mark + chip) rises in with the rest, this once
+    const bar = root.ownerDocument?.querySelector?.('.brandbar');
+    if (bar && !bar.classList.contains('hk-enter')) {
+      bar.classList.add('hk-enter', 'hk-d0');
+      setTimeout(() => bar.classList.remove('hk-enter', 'hk-d0'), ENTER_MS);
+    }
+  }
   if (revealPart && !ctx.busy) {   // the settled render (run() paints once while busy, then again)
     revealPart = false;
     const part = root.querySelector('#home-part');

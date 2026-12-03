@@ -40,6 +40,10 @@ os.environ["MSG91_AUTH_KEY"] = "test-only-not-a-credential"
 os.environ["MSG91_TEMPLATE_ID"] = "0" * 24
 os.environ.pop("DHASHU_SMS_PROVIDER", None)
 os.environ.pop("DHASHU_LOCAL_HARNESS", None)
+# dec3 phone fixes (A5): the live face check runs its provider call inline in the member's request. Route tests
+# must never reach Signzy, so the suite keeps the worker-only path; test_dec3_signzy_credits.py turns it on with a
+# fake client to test the inline run itself.
+os.environ["DHASHU_LIVENESS_INLINE"] = "0"
 
 _TRACKED: list[tuple[str, sqlite3.Connection]] = []
 _REAL_CONNECT = sqlite3.connect

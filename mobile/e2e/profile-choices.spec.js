@@ -1,11 +1,14 @@
 import {test,expect} from '@playwright/test';
 import {signInMember} from './fixtures/auth.js';
-async function openBackgroundAndHealth(page){
+// dec3 phone fixes E1 (owner, 3 Dec; deliberately changed): opening one Stats section closes the others, so each
+// section is opened right before it is used instead of both being open together.
+async function openSection(page,title){
+ const section=page.locator('#personal-form details').filter({has:page.locator('summary',{hasText:title})});
+ if(!(await section.evaluate(d=>d.open)))await section.locator('summary').click();
+}
+async function openBackgroundAndHealth(page,title='Ethnicity / cultural background'){
  await page.locator('[data-ring=stats]').click();await page.locator('[data-open-editor=stats]').click();
- for(const title of ['Ethnicity / cultural background','Health & accessibility']){
-  const section=page.locator('#personal-form details').filter({has:page.locator('summary',{hasText:title})});
-  if(!(await section.evaluate(d=>d.open)))await section.locator('summary').click();
- }
+ await openSection(page,title);
 }
 test('new Vision templates and optional personal profile persist in preview',async({page})=>{
  await page.goto('/');
@@ -18,13 +21,14 @@ test('new Vision templates and optional personal profile persist in preview',asy
  // Stats editor ("Save background & health"), as collapsible sections (ab658cd).
  await openBackgroundAndHealth(page);
  await page.locator('input[name=ethnicity]').first().check();
+ await openSection(page,'Health & accessibility');
  await page.locator('input[name=categories][value=diabetes]').check();
  await page.locator('input[name=share_health]').check();
  await page.locator('textarea[name=note]').fill('Happy to discuss what helps.');
  await page.getByRole('button',{name:'Save background & health'}).click();
  // owner icon rule (1 Dec; deliberately changed): our SVG icon + the word, never emoji.
  await expect(page.getByRole('status').filter({hasText:'Saved'}).first()).toContainText('Saved');
- await page.locator('#p-close-editor').click();await openBackgroundAndHealth(page);
+ await page.locator('#p-close-editor').click();await openBackgroundAndHealth(page,'Health & accessibility');
  await expect(page.locator('input[name=categories][value=diabetes]')).toBeChecked();
  await expect(page.locator('input[name=share_health]')).toBeChecked();
 });

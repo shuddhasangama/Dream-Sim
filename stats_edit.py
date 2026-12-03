@@ -184,6 +184,8 @@ def rows(stats: dict[str, Any], state: dict[str, bool],
     CURRENTLY verified for this user (bgv.VERIFIED per bgv_field(field)) —
     the caller reads it off the Verification table.
     """
+    import onboarding   # dec3 phone fixes: one budget, up to two religions/ethnicities, never married = no children
+    stats = tidy(stats, onboarding.STAT_OPTIONS)
     out = []
     for field in EDITABLE + VERIFIED:
         verdict = editable(field, state, verified_now=field in verified_fields)
@@ -225,6 +227,11 @@ def coerce(field: str, raw: Any, ranges: dict[str, tuple[int, int]],
     if isinstance(raw, list):
         picks = [p.strip() for p in raw if p and str(p).strip()]
         limit = (limits or {}).get(field)
+        if field in CHOICE_LIMITS:   # dec3 phone fixes: budget is one choice
+            limit = CHOICE_LIMITS[field] if limit is None else min(limit, CHOICE_LIMITS[field])
+            if len(picks) > limit:
+                return {"ok": False, "value": None,
+                        "error": f"{CHOICE_LABELS[field]}: choose one." if limit == 1 else f"{CHOICE_LABELS[field]}: choose up to two."}
         if limit is not None and len(picks) > limit:
             return {"ok": False, "value": None,
                     "error": f"Pick at most {limit} for "
@@ -268,3 +275,93 @@ def change_record(user_id: str, field: str, before: Any, after: Any,
         "declared_at": declared_at,
         "disclosed_to_partner": 1,
     }
+
+
+# ── dec3 phone fixes (owner, 3 Dec): choice shapes the app and the server agree on ──
+#
+# Food budget per person is ONE choice (stored as a one-item list, the shape every
+# reader already handles). Religion and ethnicity allow one or two listed choices.
+# "Never married" means no children: the answer is No and the count is cleared.
+#
+# tidy() repairs a stored value on READ and on the next SAVE, so no migration is
+# needed: a saved multi-budget keeps its first listed band, a comma-joined string that
+# is itself a listed option ("₹₹ · 800 – 2,000") stays whole, religion/ethnicity drop
+# old or renamed values and duplicates and keep at most two.
+CHOICE_LIMITS = {"budget": 1, "religion": 2, "ethnicity": 2}
+CHOICE_LABELS = {"budget": "Food budget per person", "religion": "Religion", "ethnicity": "Ethnicity"}
+NEVER_MARRIED = "Never married"
+
+
+def _as_choice_list(value: Any, listed: list[str]) -> list[str]:
+    if value is None or value == "":
+        return []
+    if isinstance(value, str):
+        text = value.strip()
+        if text in listed or "," not in text:
+            return [text] if text else []
+        return [part.strip() for part in text.split(",") if part.strip()]
+    if not isinstance(value, list):
+        return [value] if isinstance(value, str) else []
+    return [v.strip() for v in value if isinstance(v, str) and v.strip()]
+
+
+def tidy_choice(field: str, value: Any, listed: list[str]) -> list[str] | None:
+    """One stored capped-choice value in its agreed shape (None when nothing is left)."""
+    picks = list(dict.fromkeys(_as_choice_list(value, listed)))
+    valid = [v for v in picks if v in listed]
+    if field == "budget":
+        # Keep the first listed band; an unlisted one (e.g. a booking-market range) is
+        # kept only when nothing listed was chosen, so no answer silently disappears.
+        picks = valid or picks
+    else:
+        picks = valid
+    picks = picks[:CHOICE_LIMITS[field]]
+    return picks or None
+
+
+def tidy(stats: dict[str, Any] | None, options: dict[str, list[str]]) -> dict[str, Any]:
+    """The stats with capped choices and the never-married rule applied (a copy)."""
+    out = dict(stats or {})
+    for field in CHOICE_LIMITS:
+        if field not in out:
+            continue
+        value = tidy_choice(field, out[field], list(options.get(field) or []))
+        if value is None:
+            out.pop(field, None)
+        else:
+            out[field] = value
+    if out.get("marital_history") == NEVER_MARRIED:
+        out["has_children"] = "No"
+        out.pop("children_count", None)
+    return out
+
+
+def check_choice(field: str, value: Any, listed: list[str]) -> str | None:
+    """Why a NEW capped-choice answer is refused (None = fine). Messages start with
+    the field's label so the app can show each one under its own field."""
+    label = CHOICE_LABELS[field]
+    if value is None or value == [] or value == "":
+        return None
+    if isinstance(value, str):
+        value = [value]
+    if type(value) is not list or any(type(v) is not str for v in value):
+        return f"{label}: choose from the list."
+    if len(set(value)) != len(value):
+        return f"{label}: each choice once."
+    limit = CHOICE_LIMITS[field]
+    if len(value) > limit:
+        return f"{label}: choose one." if limit == 1 else f"{label}: choose up to {'two' if limit == 2 else limit}."
+    if any(v not in listed for v in value):
+        return f"{label}: choose a listed option."
+    return None
+
+
+def same_answer(a: Any, b: Any) -> bool:
+    """Order-independent equality for stored answers (lists, strings, numbers)."""
+    def norm(v):
+        if v is None or v == "" or v == []:
+            return ()
+        if isinstance(v, list):
+            return tuple(sorted(map(str, v)))
+        return (str(v),)
+    return norm(a) == norm(b)

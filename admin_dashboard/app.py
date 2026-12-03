@@ -593,7 +593,33 @@ def create_app():
         with auth_sessions.transaction(get_db()):
             security.audit(get_db(), g.admin['admin_id'], 'report_view', 'signzy')
         return jsonify(rows=signzy_guard.status(get_db()), backoff_minutes=[b // 60 for b in signzy_guard.BACKOFF],
+                       calls_today=signzy_guard.calls_today(get_db()), can_resume=True,   # dec3 (A1/A2): owner only here
                        generated_at=int(time.time()))
+
+    # dec3 phone fixes (owner, 3 Dec, A1): "Resume now" on an ACTIVE pause. Owner only, CSRF-checked
+    # (before_request), a short non-personal reason (1-200 characters), audited (who/when in AdminAudit, why kept
+    # as the pause's resume reason). Runs signzy_guard.resume(), the same call as signzy_guard_admin.py.
+    PAUSE_REASON_PERSONAL = re.compile(r'@|\d{6,}|https?://', re.I)
+
+    @app.post('/api/signzy/resume')
+    def signzy_resume():
+        if g.admin['role'] != 'owner':
+            return jsonify(error='Owner access required.'), 403
+        body = request.get_json(silent=True)
+        if type(body) is not dict or set(body) != {'environment', 'operation', 'reason'} or not all(isinstance(body[k], str) for k in body):
+            return jsonify(error='Choose the pause and give a short reason.'), 400
+        reason = ' '.join(body['reason'].split())
+        if not 1 <= len(reason) <= 200 or PAUSE_REASON_PERSONAL.search(reason):
+            return jsonify(error='Write a short reason (1–200 characters) without personal details.', code='validation_error'), 400
+        if not auth_sessions.throttle(get_db(), ['admin-signzy-resume:' + auth_sessions.digest(g.admin['admin_id'])], 10, 600):
+            return jsonify(error='Please wait a few minutes before resuming again.'), 429
+        import signzy_guard
+        changed = signzy_guard.resume_scope(get_db(), body['environment'], body['operation'], 'Resumed by the owner: ' + reason)
+        with auth_sessions.transaction(get_db()):
+            security.audit(get_db(), g.admin['admin_id'], 'signzy_resume' if changed else 'signzy_resume_refused', 'signzy')
+        if not changed:
+            return jsonify(error='This pause is not active any more. Refresh the page.', code='state_conflict'), 409
+        return jsonify(ok=True, resumed=changed, rows=signzy_guard.status(get_db()))
 
     # payments-verify A5: Admin › Payments. Owner only; every view and refund audited.
     # Opaque member ids; never card data, keys or provider text.

@@ -84,7 +84,7 @@ class ReturnPageLayoutTests(unittest.TestCase):
         self.assertIn('app-return-tick', html)
         self.assertIn('DigiLocker step finished', html)
         self.assertIn('Return to DhaShu', html)
-        css = Path('static/pay.css').read_text(encoding='utf-8')
+        css = Path('static/public.css').read_text(encoding='utf-8')   # dec3 phone fixes O: pay.css folded into the shared public.css
         self.assertIn('.app-return h1{color:var(--brand-charcoal)}', css)
         self.assertRegex(css, r'prefers-reduced-motion:reduce\)\{\.pay-card\{animation:none\}\.app-return-check\{animation:none')
 

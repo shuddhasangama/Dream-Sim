@@ -1,28 +1,31 @@
-{% extends "base.html" %}
+{% extends "public_base.html" %}
+{# dec3 phone fixes O: the shared public base and stylesheet (visual only; fields and routes unchanged). #}
+
 {% block title %}Delete your account — DhaShu{% endblock %}
+{% from "_public_form.html" import field, form_error %}
 {% block content %}
+<p class="site-eyebrow">Account deletion</p>
 <section class="card">
   <h1>Delete your account</h1>
   {% if scheduled %}
     <p role="status">Your account is scheduled for deletion on <strong>{{ due_date }}</strong>.</p>
     <p>Until then nobody can see your profile. Cancelling restores everything.</p>
-    <form method="post" action="/account/delete/cancel"><button type="submit" class="primary">Cancel deletion</button></form>
+    <form method="post" action="/account/delete/cancel" class="pf-form"><div class="pf-actions"><button type="submit" class="primary">Cancel deletion</button></div></form>
   {% elif done %}
     <p role="status">Deletion requested. Your account will be deleted on <strong>{{ due_date }}</strong>. You have been signed out everywhere.</p>
-    <p>Signing in before then lets you cancel.</p>
+    <p>To keep your account, sign in again before then and choose <strong>Cancel deletion</strong>.</p>
   {% else %}
     <p>Your profile is hidden at once and you are signed out everywhere. After {{ grace_days }} days everything is
        deleted permanently: your profile, photos, avatars, Guru notes, files and sign-in details. Payment records the law
        requires us to keep are kept without your personal details.</p>
-    <p>You can cancel by signing in within {{ grace_days }} days.</p>
-    {% if error %}<p role="alert" class="warn">{{ error }}</p>{% endif %}
-    <form method="post" action="/account/delete">
-      <label>Your password <input type="password" name="password" autocomplete="current-password" required maxlength="128"></label>
-      <button type="submit" class="secondary">Delete my account</button>
+    <p>To cancel, sign in again within {{ grace_days }} days and choose <strong>Cancel deletion</strong>.</p>
+    <form method="post" action="/account/delete" class="pf-form">
+      {% call field('delete-password', 'Your password', error=error or '') %}<input class="pf-input" id="delete-password" type="password" name="password" autocomplete="current-password" required maxlength="128"{% if error %} aria-invalid="true" aria-describedby="delete-password-error"{% endif %}>{% endcall %}
+      <div class="pf-actions"><button type="submit" class="primary">Delete my account</button></div>
     </form>
     <p class="hint">No password? Use the app: Settings → Delete account, and confirm with a code.</p>
     <p class="hint">Questions: <a href="mailto:{{ support_email }}">{{ support_email }}</a></p>
   {% endif %}
 </section>
-<script src="{{ url_for('static', filename='password-eye.js') }}" nonce="{{ csp_nonce() }}" defer></script>
 {% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='password-eye.js') }}" nonce="{{ csp_nonce() }}" defer></script>{% endblock %}
