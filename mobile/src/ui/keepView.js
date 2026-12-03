@@ -35,13 +35,25 @@ function keyed(root, selector) {
   });
 }
 
+// The anchor's place without its own CSS transform: an entrance animation (translateY) in progress is
+// not the element moving, so it must never scroll the page (dec3 scroll-jump root cause).
+export function layoutTop(el, win = globalThis) {
+  const box = el.getBoundingClientRect?.();
+  if (!box) return null;
+  const t = win.getComputedStyle?.(el)?.transform;
+  const m = t && t !== 'none' ? /matrix(?:3d)?\(([^)]+)\)/.exec(t) : null;
+  if (!m) return box.top;
+  const v = m[1].split(',').map(Number);
+  return box.top - (v.length === 16 ? v[13] : v[5]);
+}
+
 export function snapshot(root, win = globalThis) {
   if (!root?.querySelectorAll) return null;
   const open = new Map(keyed(root, 'details').map(([key, el]) => [key, !!el.open]));
   let anchor = null;
   for (const [key, el] of keyed(root, ANCHORS)) {
     const box = el.getBoundingClientRect?.();
-    if (box && box.bottom > 0 && box.height > 0) { anchor = {key, top: box.top}; break; }
+    if (box && box.bottom > 0 && box.height > 0) { anchor = {key, top: layoutTop(el, win)}; break; }
   }
   return {y: win.scrollY || 0, open, anchor};
 }
@@ -53,9 +65,9 @@ export function restore(root, snap, win = globalThis) {
   }
   if (snap.anchor) {
     const match = keyed(root, ANCHORS).find(([key]) => key === snap.anchor.key);
-    const box = match?.[1].getBoundingClientRect?.();
-    if (box) {
-      const delta = box.top - snap.anchor.top;
+    const top = match ? layoutTop(match[1], win) : null;
+    if (top !== null && top !== undefined) {
+      const delta = top - snap.anchor.top;
       if (Math.abs(delta) >= 1) win.scrollTo?.(0, (win.scrollY || 0) + delta);
       return true;
     }

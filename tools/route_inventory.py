@@ -20,6 +20,7 @@ DOC = ROOT / 'docs' / 'ROUTE_INVENTORY.md'
 
 # Member app: reachable without a member session, each for a stated reason.
 PUBLIC = {
+    'digilocker_return': 'return-to-app page after DigiLocker (dec3; SIGNZY_DIGILOCKER_RETURN_URL; fixed page, reads and stores nothing)',
     'api_v1.health': 'liveness, no data',
     'api_v1.ready': 'readiness, no data',
     'api_v1.invite_check': 'invite code check (rate limited; says nothing about any contact)',

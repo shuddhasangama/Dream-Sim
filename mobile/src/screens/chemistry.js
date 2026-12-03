@@ -22,6 +22,7 @@
 // response is logged (console.info/console.error) so a real device
 // session can be inspected afterwards, not just this build's own preview.
 
+import {pageExplainer} from '../explainers.js';   // dec3 item 1a
 import * as leaveGuard from '../leaveGuard.js';
 import {icon} from '../icons.js';
 import {summaryChevron, section, bindCollapsibles} from '../ui/collapsible.js';
@@ -105,6 +106,7 @@ export function render(ctx) {
     <section class="intro chem-head"><div class="chem-head-copy"><h1 class="chem-title">Chemistry</h1>
       <p class="lede">Sort at least ${safe(minimum)} activities: choose how each one fits you. Separately, tell us when your partner’s answer doesn’t matter to you.</p></div>
       <div class="chem-progress">${ring(count, minimum)}<span class="chem-ring-text" data-chem-ring-text aria-hidden="true">${safe(ringText(count, minimum))}</span></div></section>
+    ${pageExplainer('chemistry', safe, {data})}
 
     <form id="activities-form" class="chem-form">
       <section class="card chem-card">

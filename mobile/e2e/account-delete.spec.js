@@ -27,7 +27,7 @@ test('delete account from Settings, then cancel within the grace period',async({
  await expect(page.getByText(/scheduled for deletion on \d{1,2} \w+ \d{4}/)).toBeVisible();
  await expect(page.locator('.p-tabbar')).toHaveCount(0);                     // nothing else is reachable
  await page.getByRole('button',{name:'Cancel deletion'}).click();
- await expect(page.getByRole('heading',{name:'Hi, Preview'})).toBeVisible();
+ await expect(page.getByRole('heading',{name:/^Preview, your profile is/})).toBeVisible();
 });
 for(const width of [320,390])test(`delete screens fit ${width}px`,async({page})=>{
  await page.setViewportSize({width,height:780});await page.goto('/');await signInMember(page);

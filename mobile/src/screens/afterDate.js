@@ -1,6 +1,7 @@
+import {skeleton} from '../ui/skeleton.js';   // dec3 item 4: skeletons, never a bare "Loading…"
 import { pairContext } from './pairContext.js';
 export function render(ctx){
- const {data:d,safe:s}=ctx;if(!d)return '<h1>After your date</h1><p>Loading…</p>';
+ const {data:d,safe:s}=ctx;if(!d)return skeleton('default');
  const agreement=(kind,title)=>`<button class="secondary" data-agreement="${kind}">${d.agreements?.[kind]?.mine?'<i class="icon-slot" data-icon="check" aria-hidden="true"></i> Your agreement completed — review':title}</button><p class="hint">Partner agreement: ${d.agreements?.[kind]?.partner?'completed':'not yet completed'}</p>`;
  return `<h1>After your date</h1><button class="secondary" id="after-refresh">Refresh partner progress</button>${pairContext(ctx)}<p>Every request is optional. Declining is free and is not shown as a rejection to the requester. No details are shared automatically.</p>
  <section class="card"><h2>Contact sharing</h2>${agreement('contact_share','Review contact-sharing agreement')}<form id="contact-request"><label>Request a channel<select name="channel">${(d.contact_channels||[]).map(c=>`<option>${s(c)}</option>`).join('')}</select></label><button class="secondary">Send request</button></form>

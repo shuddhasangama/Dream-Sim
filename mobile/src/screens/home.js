@@ -1,9 +1,14 @@
+import {skeleton} from '../ui/skeleton.js';   // dec3 item 4: skeletons, never a bare "Loading…"
+import {pageExplainer} from '../explainers.js';   // dec3 item 1a
 import {dayMonth, formatWeek} from '../dates.js';  // bgv-results: one date format everywhere (en-IN, IST)
 import { heightLabel } from '../heightUnits.js';
 import * as leaveGuard from '../leaveGuard.js';
 import { optionLabel } from '../choiceLabels.js';   // next-fixes item 8
 import { avatarMarkup, uploadPrompt } from '../ui/avatar.js';
 import * as personal from './personal.js';
+import { minimumFor } from './chemistry.js';
+import { arrivalText, waitingCountdown, countdownText } from './week.js';
+import { statusChip } from '../ui/chip.js';
 let personalData=null, personalOwner=null;
 // Home (design_handoff_app_ui_pulse/README.md, option "1a Pulse"): replaces
 // the old Dashboard screen's presentation. Same data, same edit flows —
@@ -103,6 +108,91 @@ export function nextUpcoming(weekSummary) {
   return flat.find((m) => !m.past) || null;
 }
 
+// ── dec3 Option A: one completeness rule per part, from the real saved data ──
+// Used by Home's rings, the greeting ("X of 3 complete"), the Next step card and each part's own
+// panel, so every place counts the same way. state: done | progress | todo | loading | unavailable.
+export const PARTS = [
+  { key: 'vision', label: 'Vision', icon: 'vision' },
+  { key: 'stats', label: 'Stats', icon: 'stats' },
+  { key: 'chemistry', label: 'Chemistry', icon: 'chemistry' },
+];
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+// Vision (vision.validate_pillars): Emotional intimacy plus at least one more pillar.
+export function visionCompletion(data) {
+  const goals = data?.goals || [];
+  const intimacy = stanceOf(goals.find((g) => g.key === 'Intimacy'));
+  const intimacyOk = intimacy.includes('Emotional');
+  const others = goals.filter((g) => g.key !== 'Intimacy' && (g.key === 'Travel together' || ['Kids', 'Cohabitate'].includes(g.key) || stanceOf(g).length > 0)).length;
+  const answered = (intimacyOk ? 1 : 0) + (others > 0 ? 1 : 0);
+  const state = answered === 2 ? 'done' : (goals.length ? 'progress' : 'todo');
+  const next = !intimacyOk ? (goals.length ? 'Choose Emotional intimacy in Vision' : 'Answer the Vision questions') : 'Add one more pillar to Vision';
+  return { state, answered, total: 2, pct: answered * 50,
+    line: state === 'done' ? `${data?.template_label || 'Your plan'} · done` : state === 'progress' ? `${answered} of 2 · finish` : 'Start', next };
+}
+// Stats: every row the Stats panel shows (DASHBOARD_STAT_ROWS) that the server sends. "Number of
+// children" only counts when "Already has children" is Yes. Same count as the Stats panel's own line.
+export function statsCompletion(summary) {
+  const rows = new Map((summary?.rows || []).map((r) => [r.key, r]));
+  const keys = DASHBOARD_STAT_ROWS.map(([k]) => k).filter((k) => rows.has(k))
+    .filter((k) => k !== 'children_count' || rows.get('has_children')?.value === 'Yes');
+  const filled = (v) => v !== null && v !== undefined && v !== '' && !(Array.isArray(v) && !v.length);
+  const answered = keys.filter((k) => filled(rows.get(k).value)).length, total = keys.length;
+  const missing = total - answered;
+  const state = !total ? 'todo' : missing === 0 ? 'done' : answered ? 'progress' : 'todo';
+  return { state, answered, total, pct: total ? Math.round((answered / total) * 100) : 0,
+    line: state === 'done' ? `${answered} of ${total} · done` : state === 'progress' ? `${answered} of ${total} · finish` : 'Start',
+    next: `Add ${plural(missing, 'more detail', 'more details')} to Stats` };
+}
+// Chemistry (chemistry_choices.validate): at least min_activities sorted, catalogue or own.
+export function chemistryCompletion(data) {
+  const minimum = minimumFor(data);
+  const answered = Object.keys(data?.activities || {}).length;
+  const state = answered >= minimum ? 'done' : answered ? 'progress' : 'todo';
+  return { state, answered, total: minimum, pct: Math.min(100, Math.round((answered / minimum) * 100)),
+    line: state === 'done' ? `${plural(answered, 'activity', 'activities')} · done` : state === 'progress' ? `${answered} of ${minimum} · finish` : 'Start',
+    next: state === 'todo' ? 'Sort your Chemistry activities' : `Add ${plural(minimum - answered, 'more activity', 'more activities')} to Chemistry` };
+}
+export function partCompletion(key, ctx) {
+  if (key === 'stats') return ctx.statsSummary ? statsCompletion(ctx.statsSummary) : { state: ctx.statsSummary === null ? 'unavailable' : 'loading', pct: 0, line: '' };
+  const f = ctx.folds?.[key];
+  if (f?.error) return { state: 'unavailable', pct: 0, line: 'Not available right now' };
+  if (!f?.data) return { state: 'loading', pct: 0, line: '' };
+  return key === 'vision' ? visionCompletion(f.data) : chemistryCompletion(f.data);
+}
+// The single most important next action (dark card). null: everything is done (the card hides).
+export function nextStep(ctx) {
+  const parts = PARTS.map((p) => ({ ...p, ...partCompletion(p.key, ctx) }));
+  const gap = parts.find((p) => p.state === 'progress' || p.state === 'todo');
+  const verified = ctx.journey?.user?.bgv_status === 'verified';
+  if (!gap && !verified && parts.every((p) => p.state === 'done')) return { key: 'verify', title: 'Finish verification', body: 'Your profile is complete. Verify once to start receiving matches.' };
+  if (gap) return { key: gap.key, title: gap.next, body: `${gap.label}: ${gap.line}.` };
+  return null;
+}
+export function greeting(date = new Date()) {
+  const h = date.getHours();
+  return h < 12 ? 'GOOD MORNING' : h < 17 ? 'GOOD AFTERNOON' : 'GOOD EVENING';
+}
+// 92 px ring: terracotta when done, coral while in progress, clay when not started.
+const RING_R = 40, RING_C = +(2 * Math.PI * RING_R).toFixed(2);
+let ringsPlayed = false;   // the 0 → value fill plays once per app session, never on a re-render
+// dec3 (scroll jump): the Next step card rises in once, like the rings. Replayed on every background refresh,
+// its 8 px rise moved the card under the scroll keeper's anchor and the page slid by 8 px on resume.
+let nextRisen = false;
+function ringColumn(part, c, selected, animate, safe) {
+  if (c.state === 'loading') return `<div class="h-col is-loading" aria-hidden="true"><span class="h-ring-sk"></span><span class="sk sk-line" style="width:60%"></span><span class="sk sk-line" style="width:80%"></span></div>`;
+  const pct = c.state === 'done' ? 100 : c.pct || 0;
+  const off = +(RING_C * (1 - pct / 100)).toFixed(2);
+  const tone = c.state === 'done' ? 'is-done' : c.state === 'progress' ? 'is-progress' : c.state === 'unavailable' ? 'is-unavailable' : 'is-todo';
+  const label = `${part.label}: ${c.line || (c.state === 'todo' ? 'Start' : 'Not available right now')}`;
+  return `<button type="button" class="h-col ${tone} ${selected ? 'is-selected' : ''}" data-ring="${part.key}" aria-pressed="${selected}" aria-label="${safe(label)}">
+      <span class="h-ring"><svg viewBox="0 0 92 92" aria-hidden="true"><circle class="h-ring-track" cx="46" cy="46" r="${RING_R}"/>
+        <circle class="h-ring-value ${animate ? 'is-animated' : ''}" cx="46" cy="46" r="${RING_R}" style="--c:${RING_C};--off:${pct > 0 ? off : RING_C}"/></svg>
+        <span class="h-ring-icon"><i class="icon-slot" data-icon="${part.icon}" aria-hidden="true"></i></span></span>
+      <span class="h-col-name">${safe(part.label)}</span>
+      <span class="h-col-status">${c.state === 'done' ? '<i class="icon-slot" data-icon="check" aria-hidden="true"></i>' : ''}${safe(c.line || 'Start')}</span>
+    </button>`;
+}
+
 // ── rendering ──────────────────────────────────────────────────────────
 
 const RING_DEFS = [
@@ -115,6 +205,7 @@ const RING_DEFS = [
 // `moreFiltersOpen`, since every mutation re-renders the whole app and this
 // is purely a client-side selection, not server state.
 let selectedRing = 'vision';
+let revealPart = false;   // dec3: bring the opened part into view after the next render (a member's tap only)
 // Called by main.js's openHomeRing() when a link elsewhere (a Guru tile, a
 // stale next-action) points at 'vision'/'stats'/'chemistry' — Home is where
 // all three actually live now, so the ring just gets pre-selected.
@@ -197,36 +288,63 @@ export function render(ctx) {
   if(personalOwner!==ctx.journey?.user?.user_id){personalData=null;personalOwner=ctx.journey?.user?.user_id;}
   const { journey, folds, dashboardStats, statsSummary, weekSummary, safe, busy } = ctx;
   const user = journey.user;
-  const firstName = safe((user.display_name || 'there').trim().split(/\s+/)[0]);
-  const indicator = journey.stage_indicator;
   const nextUp = nextUpCard(journey, weekSummary);
 
   const detail = ringTiles(selectedRing, ctx);
   const ringDef = RING_DEFS.find((r) => r.key === selectedRing);
   const editorOpen = selectedRing === 'stats' ? !!dashboardStats : !!folds[selectedRing]?.open;
 
-  return `<section class="p-home-header">
-      <div>
-        ${journey.clock ? `<div class="p-eyebrow">${safe(formatWeek(journey.clock.week, {current: journey.clock.week}))} · ${safe(String(journey.clock.day || '').toUpperCase())}</div>` : ''}
-        <h1 class="p-hi">Hi, ${firstName}</h1>
+  const parts = PARTS.map((p) => ({ part: p, c: partCompletion(p.key, ctx) }));
+  const complete = parts.filter((x) => x.c.state === 'done').length;
+  const loading = parts.some((x) => x.c.state === 'loading');
+  const animate = !ringsPlayed && !loading;
+  if (animate) ringsPlayed = true;
+  const nextRise = !nextRisen && !loading;
+  if (nextRise) nextRisen = true;
+  const step = nextStep(ctx);
+  const w = weekSummary?.waiting, arrive = arrivalText(w);
+  const left = w ? waitingCountdown(weekSummary.clock).replace(/ to go$/, '') : '';
+  const weekLine = arrive ? `Your matches arrive ${arrive}${left ? ` · in ${left}` : ''}` : (weekSummary?.clock ? countdownText(weekSummary.clock) : '');
+  const firstPlain = (user.display_name || 'there').trim().split(/\s+/)[0];
+
+  // dec3 Option A ("Progress rings"), the same before and after verification. The header (DhaShu mark,
+  // Verified / Not verified chip) is the app's brand bar above this screen.
+  return `<section class="h-greet">
+      <div class="h-greet-copy">
+        <p class="h-eyebrow">${greeting()}</p>
+        <h1 class="h-title">${complete === 3 ? `${safe(firstPlain)}, your profile is complete` : `${safe(firstPlain)}, your profile is ${complete} of 3 complete`}</h1>
+        ${journey.clock ? `<p class="h-week-label">${safe(formatWeek(journey.clock.week, {current: journey.clock.week}))}</p>` : ''}
       </div>
       <button type="button" id="p-avatar" class="p-avatar" aria-label="Choose your avatar" ${busy ? 'disabled' : ''}>${avatarMarkup({photo: journey.own_avatar?.photo, name: user.display_name, size: 'sm', alt: 'Your avatar'}, safe)}</button>
     </section>
     ${uploadPrompt(!!journey.own_avatar?.photo, safe, 'home-avatar-prompt')}
 
-    ${indicator?.show ? `<div class="p-stage-stepper" role="list" aria-label="${safe(indicator.label)}">
-      ${(indicator.stages || []).map((s) => `<div role="listitem" class="p-stage-col">
-        <div class="p-stage-bar ${s.state === 'current' ? 'is-current' : ''}"></div>
-        <span class="p-stage-label ${s.state === 'current' ? 'is-current' : ''}">${safe(s.label)}</span>
+    <section class="h-rings" aria-label="Your profile" ${loading ? 'data-skeleton="rings" aria-busy="true"' : ''}>
+      ${parts.map(({part, c}) => ringColumn(part, c, selectedRing === part.key, animate, safe)).join('')}
+    </section>
+
+    ${step ? `<section class="h-next${nextRise ? ' is-entering' : ''}" aria-labelledby="h-next-title">
+      <p class="h-next-eyebrow">NEXT STEP</p>
+      <h2 class="h-next-title" id="h-next-title">${safe(step.title)}</h2>
+      <p class="h-next-body">${safe(step.body)}</p>
+      <button type="button" class="primary h-next-go" id="home-next-step" data-step="${safe(step.key)}">Continue <i class="icon-slot" data-icon="forward" aria-hidden="true"></i></button>
+    </section>` : ''}
+
+    ${nextUp ? (nextUp.actionable ? `<button type="button" id="p-next-up" class="p-next-up h-week" data-destination="${safe(nextUp.destinationKey || '')}">
+        <span class="h-week-icon" aria-hidden="true"><i class="icon-slot" data-icon="calendar" aria-hidden="true"></i></span>
+        <div><div class="p-next-up-eyebrow">THIS WEEK</div><div class="p-next-up-title">${safe(nextUp.title)}</div>${weekLine ? `<p class="h-week-when">${safe(weekLine)}</p>` : ''}${nextUp.body ? `<p>${safe(nextUp.body)}</p>` : ''}</div>
+        <span aria-hidden="true" class="p-next-up-arrow"><i class="icon-slot" data-icon="chevron" aria-hidden="true"></i></span>
+      </button>` : `<div class="p-next-up p-next-up-static h-week">
+        <span class="h-week-icon" aria-hidden="true"><i class="icon-slot" data-icon="calendar" aria-hidden="true"></i></span>
+        <div><div class="p-next-up-eyebrow">THIS WEEK</div><div class="p-next-up-title">${safe(nextUp.title)}</div>${weekLine ? `<p class="h-week-when">${safe(weekLine)}</p>` : ''}${nextUp.body ? `<p>${safe(nextUp.body)}</p>` : ''}</div>
+      </div>`) : `<div class="p-card p-next-up-empty h-week"><span class="h-week-icon" aria-hidden="true"><i class="icon-slot" data-icon="calendar" aria-hidden="true"></i></span><div><div class="p-next-up-eyebrow">THIS WEEK</div><div class="p-next-up-title">Nothing due — enjoy your week</div>${weekLine ? `<p class="h-week-when">${safe(weekLine)}</p>` : ''}</div></div>`}
+
+    ${journey.stage_indicator?.show ? `<div class="p-stage-stepper" role="list" aria-label="${safe(journey.stage_indicator.label)}">
+      ${(journey.stage_indicator.stages || []).map((st) => `<div role="listitem" class="p-stage-col">
+        <div class="p-stage-bar ${st.state === 'current' ? 'is-current' : ''}"></div>
+        <span class="p-stage-label ${st.state === 'current' ? 'is-current' : ''}">${safe(st.label)}</span>
       </div>`).join('')}
     </div>` : ''}
-
-    ${nextUp ? (nextUp.actionable ? `<button type="button" id="p-next-up" class="p-next-up" data-destination="${safe(nextUp.destinationKey || '')}">
-        <div><div class="p-next-up-eyebrow">YOUR STATUS${nextUp.eyebrowTime ? ` · ${safe(nextUp.eyebrowTime)}` : ''}</div><div class="p-next-up-title">${safe(nextUp.title)}</div><p>${safe(nextUp.body)}</p></div>
-        <span aria-hidden="true" class="p-next-up-arrow"><i class="icon-slot" data-icon="forward" aria-hidden="true"></i></span>
-      </button>` : `<div class="p-next-up p-next-up-static">
-        <div><div class="p-next-up-eyebrow">YOUR STATUS${nextUp.eyebrowTime ? ` · ${safe(nextUp.eyebrowTime)}` : ''}</div><div class="p-next-up-title">${safe(nextUp.title)}</div><p>${safe(nextUp.body)}</p></div>
-      </div>`) : '<div class="p-card p-next-up-empty">Nothing due — enjoy your week</div>'}
 
     ${testModeNote(journey)}
     ${exitCard(journey, safe)}
@@ -240,18 +358,9 @@ export function render(ctx) {
 
     ${laterCard(journey, safe)}
 
-    <button type="button" class="secondary" id="home-guru">Explore with Guru</button>
-    <div class="p-rings-row">
-      ${RING_DEFS.map((r) => `<button type="button" class="p-ring-btn ${selectedRing === r.key ? 'is-selected' : ''}" data-ring="${r.key}" aria-pressed="${selectedRing === r.key}">
-        <div class="p-ring" style="background:${r.color}">
-          <div class="p-ring-inner">${r.label[0]}</div>
-        </div>
-        <span class="p-ring-label">${r.label}</span>
-      </button>`).join('')}
-    </div>
-
-    <div class="p-detail-card">
+    <div class="p-detail-card" id="home-part">
       <div class="p-detail-head"><span class="p-detail-title">${ringDef.label}</span><span class="p-detail-summary">${safe(detail.summary || '')}</span></div>
+      ${(() => { const c = partCompletion(selectedRing, ctx); return c.line && c.state !== 'loading' ? statusChip(c.state === 'done' ? 'done' : c.state === 'progress' ? 'progress' : 'todo', c.line, safe, {className: 'h-part-chip'}) : ''; })()}
       ${detail.blocked ? `<p class="hint">${safe(detail.blocked)}</p>` : `<div class="p-fact-grid">${(detail.tiles || []).map((t) => `<div class="p-fact-tile"><div class="p-fact-key">${safe(t.key)}</div><div class="p-fact-value">${t.verified ? '<i class="icon-slot" data-icon="verified" aria-hidden="true"></i> ' : ''}${safe(t.value)}</div></div>`).join('')}</div>`}
       ${!detail.blocked ? (editorOpen ? '' : `<button type="button" class="p-outline-cta" data-open-editor="${selectedRing}">${ringDef.cta} <i class="icon-slot" data-icon="forward" aria-hidden="true"></i></button>`) : ''}
     </div>
@@ -265,7 +374,9 @@ export function render(ctx) {
 function renderStatsEditor(ctx) {
   const { dashboardStats, safe } = ctx;
   const { editableFieldsForm } = ctx.statsFields;
-  return `${editableFieldsForm({...dashboardStats,rows:(dashboardStats.rows||[]).filter(r=>r.key!=='ethnicity')}, safe, 'dashboard-stats-form')}
+  const done = statsCompletion(dashboardStats);   // dec3: the same count Home's Stats ring shows
+  return `${pageExplainer('stats', safe)}<p class="h-part-progress" role="status">${safe(`${done.answered} of ${done.total} answered`)}${done.state === 'done' ? ' · complete' : ''}</p>
+    ${editableFieldsForm({...dashboardStats,rows:(dashboardStats.rows||[]).filter(r=>r.key!=='ethnicity')}, safe, 'dashboard-stats-form')}
     ${personalData?personal.render({...ctx,data:personalData,statsOnly:true}):''}
     ${dashboardStats._error && !(dashboardStats.rows || []).some((r) => r.editable) ? `<p class="warn">${safe(dashboardStats._error)}</p>` : ''}`;
 }
@@ -273,7 +384,7 @@ function renderStatsEditor(ctx) {
 function renderFoldBody(key, ctx) {
   const f = ctx.folds[key];
   if (f.error) return `<p class="warn">${ctx.safe(f.error)}</p>`;
-  if (!f.data) return '<p class="hint">Loading…</p>';
+  if (!f.data) return skeleton('default');
   return ctx.screens[key].render({ ...ctx, data: f.data, patch: (next) => { f.data = next; } });
 }
 
@@ -295,7 +406,6 @@ function laterCard(journey, safe) {
 export function bind(root, ctx) {
   const { run, session, navigateTo, folds, dashboardStats } = ctx;
 
-  root.querySelector('#home-guru')?.addEventListener('click', () => navigateTo('guru'));
   root.querySelector('#exit-home-open')?.addEventListener('click', (e) => { const d = e.currentTarget.dataset; navigateTo('exit', {coupleId: d.couple, exitId: d.exit, stage: d.stage}); });
   if(personalData&&selectedRing==='stats'&&dashboardStats) personal.bind(root,{...ctx,data:personalData,patch:next=>{personalData=next;}});
   root.querySelector('#p-avatar')?.addEventListener('click', () => navigateTo('avatar'));
@@ -306,8 +416,28 @@ export function bind(root, ctx) {
   // ui-ux 8: the question comes from the shared confirm sheet, so it is awaited.
   root.querySelectorAll('[data-ring]').forEach((btn) => btn.addEventListener('click', async () => {
     if (btn.dataset.ring !== selectedRing && !(await leaveGuard.confirmLeave())) return;
+    revealPart = true;   // dec3: tapping a column opens that part (its panel comes into view)
     run(async () => { leaveGuard.disarm(); selectedRing = btn.dataset.ring; });
   }));
+  // dec3 Option A: the dark Next step card. Verification, or the part that is not finished yet (opened
+  // straight into its editor).
+  root.querySelector('#home-next-step')?.addEventListener('click', async (e) => {
+    const key = e.currentTarget.dataset.step;
+    if (key === 'verify') { navigateTo('verify'); return; }
+    if (key !== selectedRing && !(await leaveGuard.confirmLeave())) return;
+    revealPart = true;
+    run(async () => {
+      leaveGuard.disarm(); selectedRing = key;
+      if (key === 'stats') { const [stats, details] = await Promise.all([session.get('/api/v1/profile/stats'), session.get('/api/v1/profile/personal')]); personalData = details; ctx.setDashboardStats(stats); return; }
+      ctx.toggleFold(key, true);
+    });
+  });
+  if (revealPart && !ctx.busy) {   // the settled render (run() paints once while busy, then again)
+    revealPart = false;
+    const part = root.querySelector('#home-part');
+    const still = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+    globalThis.requestAnimationFrame?.(() => part?.scrollIntoView?.({behavior: still ? 'auto' : 'smooth', block: 'start'}));
+  }
 
   // One-time background prompt (DHASHU_ETHNICITY_PROMPT): Review opens the Stats
   // editor where Background & health lives; "Not now" dismisses it for good.

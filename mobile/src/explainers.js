@@ -1,0 +1,65 @@
+// dec3 batch item 1a: the "How it works" text for each page, in ONE place, written from each page's real rules
+// (sources noted per entry). Rendered with the shared ui/explainer.js component.
+import {explainer} from './ui/explainer.js';
+import {minimumFor} from './screens/chemistry.js';
+
+const PAGES = {
+  // week.js nextStepText + howItWorks.js TEST_TIMETABLE (Mon–Wed 12:00 reveals, Wed 18:00 slots, Thu plan & sign).
+  week: () => ({title: 'How your week works', chip: 'Weekly', steps: [
+    ['Matches arrive', 'One match opens at 12:00 on Monday, Tuesday and Wednesday.'],
+    ['Your choice', 'Interested or Pass for each. Nothing is chosen for you.'],
+    ['Both interested', 'You become a pair and share the weekend times that suit you.'],
+    ['Thursday', 'You agree a time and place from your shared slots, then both sign the plan.'],
+    ['Your date and Debrief', 'Meet at the weekend, then share how it went in the Debrief.'],
+  ]}),
+  // reach.js + app.reach_pool: counts are reciprocal, Stats-only filters, verified-only once you are verified.
+  reach: ({unverified}) => ({title: 'How REACH counts', chip: 'Live', steps: [
+    ['Your filters', 'REACH uses your Stats filters only.'],
+    ['Both ways', 'Someone is counted only when you fit what they are looking for too.'],
+    ['Who is counted', unverified ? 'Before you are verified, unverified members are included so you can see who is around.' : 'Only verified members are counted.'],
+    ['Not a booking', 'It shows potential matches, not a reserved date. People who join Wednesday to Sunday join matching the next week.'],
+  ]}),
+  // chemistry.js minimumFor / chemistry_choices.validate.
+  chemistry: ({data}) => ({title: 'How Chemistry works', steps: [
+    ['Sort activities', `Sort at least ${minimumFor(data)} activities, from the list or your own.`],
+    ['Your partner', 'Mark the ones where your partner’s answer does not matter to you.'],
+    ['Saved for matching', 'Your answers are one of the three parts used to choose your weekly matches.'],
+  ]}),
+  // vision.validate_pillars + vision.js (changes only during Reality Check, disclosed).
+  vision: () => ({title: 'How Vision works', steps: [
+    ['Your plan', 'A starting point sets your pillars. You review them before saving.'],
+    ['What is needed', 'Emotional intimacy plus at least one more pillar.'],
+    ['Changing it later', 'Declare a change during Reality Check (Sunday 9pm to Monday 11am) and tell your match.'],
+  ]}),
+  // home.js statsCompletion, stats_edit.VERIFIED (the checked group) + REACH (filters use Stats).
+  stats: () => ({title: 'How Stats work', steps: [
+    ['Checked details', 'Age, education, nationality, profession and income band are checked during verification.'],
+    ['Your details', 'Everything else is self-declared. The count shows how many are answered.'],
+    ['Used by REACH', 'REACH filters use your Stats only.'],
+  ]}),
+  // verification.js steps(): payment → DigiLocker → live face → avatar → background checks.
+  verify: () => ({title: 'How verification works', chip: 'Once', steps: [
+    ['Payment', 'One verification payment, with a receipt.'],
+    ['DigiLocker', 'Share Aadhaar and PAN on DigiLocker. You come back to the app on your own.'],
+    ['Live face check', 'A short live selfie, compared with your DigiLocker photo.'],
+    ['Avatar', 'Choose the avatar shown on your profile.'],
+    ['Background checks', 'These run on their own. You can use the app while they finish.'],
+  ]}),
+  // guru.js (private chat; subscription monthly, cancel anytime).
+  guru: () => ({title: 'How Guru works', steps: [
+    ['Ask anything', 'Guru answers privately about your matches, dates and week.'],
+    ['Private to you', 'Your chat and notes are never shown to a match. Delete them anytime in Settings.'],
+    ['Subscription', 'Monthly. Cancel anytime; Guru stays open until the end of the month you paid for.'],
+  ]}),
+  // payments.js.
+  payments: () => ({title: 'How payments work', steps: [
+    ['Pay in the app', 'Verification, a date plan and Guru are paid through Razorpay.'],
+    ['Receipts', 'Every payment appears in History with a receipt you can open or share.'],
+    ['Refunds', 'See the refund and cancellation policy below.'],
+  ]}),
+};
+export function pageExplainer(key, safe, ctx = {}) {
+  const make = PAGES[key];
+  return make ? explainer({id: `how-${key}`, ...make(ctx)}, safe) : '';
+}
+export const EXPLAINER_PAGES = Object.keys(PAGES);

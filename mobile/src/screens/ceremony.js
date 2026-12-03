@@ -1,3 +1,4 @@
+import {skeleton} from '../ui/skeleton.js';   // dec3 item 4: skeletons, never a bare "Loading…"
 import { pairContext } from './pairContext.js';
 import { panel as identityPanel, bindPanel as bindIdentity } from './identity.js';
 // Agreement ceremony (§2.4): playbook → sign → face, order-enforced. No
@@ -31,7 +32,7 @@ export async function load(session, params) {
 
 export function render(ctx) {
   const { data, safe } = ctx;
-  if (!data) return '<section class="intro"><h1>Agreement</h1></section><section class="card"><p>Loading…</p></section>';
+  if (!data) return skeleton('default');
   const stepIndex = STEP_ORDER.indexOf(data.step);
   const track = `<div class="step-track">${STEP_ORDER.map((s, i) => `<div class="step-node ${i < stepIndex || data.complete ? 'done' : i === stepIndex ? 'current' : ''}">${safe(s)}</div>`).join('')}</div>`;
 

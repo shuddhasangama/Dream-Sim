@@ -26,15 +26,46 @@ def require_available(conn,cfg,operation):
  r=blocked(conn,cfg,operation)
  if r:raise ApiError('provider_paused',action(r['error_code'])['user_message'],503)
 
+# dec3 (P0): calls made with ONE member's own provider request (a DigiLocker requestId, a liveness
+# token). A 401/403 on these usually means that member's session was not finished, was cancelled,
+# expired or is unknown to Signzy: it is never a reason to stop every member.
+REQUEST_SCOPED={'digilocker_eaadhaar','liveness_secure_data'}
+
 def record(conn,cfg,operation,summary):
+ """Record a pause for this credential when the result proves one is needed, and return the
+ summary the caller should act on (possibly re-classified, never with provider text).
+
+ dec3 (P0, 3 Dec): an authentication_failed answer pauses EVERY member only when the guard's
+ own probe confirms that Signzy refuses the credentials (PROBE returns 'auth'). An unconfirmed
+ 401/403 on a request-scoped call becomes 'session_incomplete' for that member alone (calm
+ "Try again", no pause, no admin reset); on any other call it is a temporary
+ 'provider_unavailable' for that request (no pause)."""
  kind=summary.get('error_code')
- if kind not in GLOBAL|{'access_denied'}|set(TIMED):return
+ if kind in ('authentication_failed','access_denied'):
+  confirmed=kind=='authentication_failed' and _credentials_refused(cfg)
+  if confirmed:
+   pass                                   # a real key/credential failure: global pause below
+  elif operation in REQUEST_SCOPED:
+   log.info('Signzy %s refused one member request (%s): member-scoped, no pause',operation,kind)
+   out={**summary,**action('session_incomplete'),'scope':'request','provider_code':kind}
+   if operation.startswith('liveness'):out['user_message']="The face check wasn't finished. Try again."
+   return out
+  elif kind=='authentication_failed':
+   log.warning('Signzy %s answered authentication_failed but the probe accepted the key: no pause',operation)
+   return {**summary,**action('provider_unavailable'),'scope':'request','provider_code':kind}
+ if kind not in GLOBAL|{'access_denied'}|set(TIMED):return summary
  scope='*' if kind in GLOBAL else operation;now=int(time.time())
  with auth_sessions.transaction(conn):
   auth_sessions.sql(conn,'INSERT INTO "SignzyGuard" (id,environment,operation,error_code,paused_until,active,updated_at) VALUES (?,?,?,?,?,1,?) ON CONFLICT (id) DO UPDATE SET error_code=excluded.error_code,paused_until=excluded.paused_until,active=1,updated_at=excluded.updated_at,resume_reason=NULL,recheck_count=0,last_recheck_at=NULL',
     (prefix(cfg)+scope,cfg.environment,scope,kind,now+TIMED[kind] if kind in TIMED else 0,now))
 
   _report(kind,'paused')
+ return summary
+
+def _credentials_refused(cfg):
+ """True only when the guard's own non-billable probe gets 401 for this credential."""
+ try:return PROBE(cfg)=='auth'
+ except Exception:return False
 
 def _report(code,event):
  # Code only: no token, no provider body, no member or request identifiers.
@@ -83,6 +114,16 @@ def recheck_due(conn,cfg,now=None):
   log.warning('Signzy guard re-check: still paused (%s)',r['error_code'])
  return result
 
+# dec3 (P0): the admin pause card names the real cause in plain words (never provider text).
+REASONS={
+ 'authentication_failed':"Signzy refused DhaShu's API key, confirmed by the guard's own probe. A member leaving DigiLocker or the face check unfinished never causes this pause. Check the key and environment; the pause re-checks itself.",
+ 'credits_unavailable':'The Signzy wallet has no credit left. Top it up, then resume.',
+ 'payment_required':'Signzy reports a billing or entitlement problem on the account. Confirm it with Signzy, then resume.',
+ 'access_denied':'Signzy has not enabled this product for the configured environment. Ask Signzy to enable it, then resume.',
+ 'rate_limited':'Signzy asked us to slow down. This pause ends by itself after its cooldown.',
+ 'provider_unavailable':'Signzy was unavailable. This pause ends by itself after its cooldown.',
+}
+
 def status(conn):
  """Owner view: every pause with code, timing and re-check state. No tokens (ids are hashed)."""
  rows=auth_sessions.sql(conn,'SELECT * FROM "SignzyGuard" ORDER BY updated_at DESC').fetchall()
@@ -91,7 +132,8 @@ def status(conn):
   r=dict(r);due=next_recheck_at(r)
   out.append({'environment':r['environment'],'operation':r['operation'],'error_code':r['error_code'],'active':bool(r['active']) and (r['paused_until']==0 or r['paused_until']>int(time.time())),
    'paused_at':r['updated_at'],'paused_until':r['paused_until'] or None,'resume':'automatic' if r['error_code'] in AUTO_RECHECK else 'timed' if r['error_code'] in TIMED else 'manual',
-   'recheck_count':int(r.get('recheck_count') or 0),'last_recheck_at':r.get('last_recheck_at'),'next_recheck_at':due,'resume_reason':r.get('resume_reason')})
+   'recheck_count':int(r.get('recheck_count') or 0),'last_recheck_at':r.get('last_recheck_at'),'next_recheck_at':due,'resume_reason':r.get('resume_reason'),
+   'reason':REASONS.get(r['error_code'],action(r['error_code'])['next_action'])})
  return out
 
 def execute(conn,cfg,client,operation,values,**kwargs):
@@ -104,8 +146,7 @@ def execute(conn,cfg,client,operation,values,**kwargs):
   if sink:sink({'receipt_id':uuid.uuid4().hex,'operation':operation,'environment':cfg.environment,'provider_response':None,'wrapper_summary':summary,'provider_request_sent':False})
   return summary
  result=client.execute(operation,values,**kwargs)
- record(conn,cfg,operation,result)
- return result
+ return record(conn,cfg,operation,result)
 
 def resume(conn,cfg,operation,reason):
  if not isinstance(reason,str) or not 1<=len(reason.strip())<=200:raise ValueError('Provide a short non-personal recovery reason.')

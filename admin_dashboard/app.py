@@ -119,8 +119,16 @@ def create_app():
         if request.method not in ('GET','HEAD','OPTIONS') and request.headers.get('Origin')!=origin:
             return jsonify(error='Request origin rejected.'),403
         if not request.path.startswith('/api/') or request.path=='/api/login': return None
-        actor=security.resolve(get_db(),request.cookies.get(cookie))
-        if not actor:return jsonify(error='Sign in with your admin account.',code='authentication_required'),401
+        token=request.cookies.get(cookie)
+        actor=security.resolve(get_db(),token)
+        if not actor:
+            # dec3: a session that timed out (30 min idle / 8 h absolute) or was ended says so in its own code; the
+            # page maps it to "Session ended, please sign in again". Its cookies are cleared in the same answer.
+            if security.ended(get_db(),token):
+                response=jsonify(error='Session ended, please sign in again.',code='session_expired')
+                for name in (cookie,csrf_cookie):response.delete_cookie(name,path='/',secure=not local,httponly=name==cookie,samesite='Strict')
+                return response,401
+            return jsonify(error='Sign in with your admin account.',code='authentication_required'),401
         g.admin=actor
         if request.method not in ('GET','HEAD','OPTIONS'):
             value=request.headers.get('X-CSRF-Token','')
@@ -159,15 +167,18 @@ def create_app():
         if issue=='throttled':
             # admin-fixes item 10: the real wait time (same lockout rule; nothing about the account is revealed).
             minutes=max(1,-(-security.throttle_wait(get_db(),data.get('email',''),client_ip.client_ip(request))//60))
-            return jsonify(error=f'Too many tries. Try again in {minutes} minute{"s" if minutes!=1 else ""}.',code='throttled',retry_after_minutes=minutes),429
-        if issue:return jsonify(error='Sign-in details or authenticator code were not accepted.'),401
+            return jsonify(error=f'Too many attempts. Try again in {minutes} minute{"s" if minutes!=1 else ""}.',code='throttled',retry_after_minutes=minutes),429
+        # dec3 (owner, 3 Dec): one message for any wrong part (never says which); the page shows its own copy.
+        if issue:return jsonify(error='Email, password or code is incorrect.',code='invalid_credentials'),401
         response=jsonify(ok=True)
-        response.set_cookie(cookie,values['token'],max_age=8*3600,secure=not local,httponly=True,samesite='Strict',path='/')
-        response.set_cookie(csrf_cookie,values['csrf'],max_age=8*3600,secure=not local,httponly=False,samesite='Strict',path='/')
+        # dec3: session cookies (no Max-Age / Expires): they end with the browser. The server still ends the
+        # session after 30 minutes idle and 8 hours in all (security.IDLE_SECONDS / ABSOLUTE_SECONDS).
+        response.set_cookie(cookie,values['token'],secure=not local,httponly=True,samesite='Strict',path='/')
+        response.set_cookie(csrf_cookie,values['csrf'],secure=not local,httponly=False,samesite='Strict',path='/')
         return response
 
     @app.get('/api/session')
-    def session():return jsonify(email=g.admin['email'],role=g.admin['role'],sections=sorted(PERMISSIONS.get(g.admin['role'],set())),csrf=request.cookies.get(csrf_cookie,''),expires_at=g.admin['expires_at'],demo=local and os.getenv('ADMIN_LOCAL_DEMO')=='1',payment_bypass=billing_catalog.payment_bypass(),payment_mode=payment_mode_label())
+    def session():return jsonify(email=g.admin['email'],role=g.admin['role'],sections=sorted(PERMISSIONS.get(g.admin['role'],set())),csrf=request.cookies.get(csrf_cookie,''),expires_at=g.admin['expires_at'],idle_seconds=security.IDLE_SECONDS,demo=local and os.getenv('ADMIN_LOCAL_DEMO')=='1',payment_bypass=billing_catalog.payment_bypass(),payment_mode=payment_mode_label())
 
     @app.post('/api/logout')
     def logout():

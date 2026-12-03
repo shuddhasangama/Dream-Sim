@@ -1,11 +1,14 @@
 import {ftInInputs, readHeight} from './heightUnits.js';
 import {optionLabel} from './choiceLabels.js';   // next-fixes item 8
+import {limitGroup, bindLimits} from './ui/limitChoice.js';   // dec3: count, gentle 4th tap, wraps
 const LABELS={nationality:'Nationality',education:'Education',employment_category:'Employment category',profession:'Profession',employer:'Employer / business',income_band:'Income band',marital_history:'Marital history',has_children:'Already have children?',ethnicity:'Ethnicity',religion:'Religion',languages:'Languages',height_cm:'Height (cm, or feet and inches)',weight_kg:'Weight (kg)',waist_in:'Waist (in)',diet:'Diet',smoking:'Smoking',drinking:'Drinking',fitness_routine:'Fitness routine',cuisine:'Cuisine',budget:'Food budget per person',neighbourhoods:'Neighbourhoods',food_needs:'Dietary needs / food allergies',venue_accessibility:'Venue accessibility',share_verification_summary:'Share check summaries and dates with matches'};
 const MULTI=['neighbourhoods','religion','ethnicity','languages','cuisine','budget'];
 const GROUPS={work:['education','employment_category','profession','employer','income_band'],background:['nationality','marital_history','has_children','ethnicity','religion','languages','share_verification_summary'],lifestyle:['height_cm','weight_kg','waist_in','smoking','drinking','fitness_routine'],date:['neighbourhoods','diet','budget','cuisine','food_needs','venue_accessibility']};
 export function neighbourhoodFields(city, selected, options, safe){
  const places=options.neighbourhoods_by_city?.[city]||[];
- return `<fieldset><legend>Where would you like to meet? · up to three</legend>${places.length?places.map(p=>`<label class="checkbox-row"><input type="checkbox" name="s__neighbourhoods" value="${safe(p.id)}" ${Array.isArray(selected)&&selected.includes(p.id)?'checked':''}> ${safe(p.name)}</label>`).join(''):'<p class="hint">Choose your city in Basics to see neighbourhoods.</p>'}</fieldset>`;
+ return limitGroup({name:'s__neighbourhoods',legend:'Where would you like to meet? <span class="legend-hint">(up to three)</span>',max:3,safe,id:'signup-meet',
+  items:places.map(p=>({value:p.id,label:p.name})),chosen:Array.isArray(selected)?selected:[],
+  empty:city?'No neighbourhoods are listed for your city yet. You can leave this for now.':'Choose your city in Basics to see neighbourhoods.'});
 }
 export function render({data,safe}){
  const values=data.values||{},opts=data.options||{},health=values.health||{};
@@ -30,8 +33,17 @@ export function render({data,safe}){
 export function bind(root,{session,run,patch,data,safe=String,onSaved}){
  const form=root.querySelector('#signup-stats-modern');if(!form)return;
  root.querySelector('#date-preferences-later')?.addEventListener('click',()=>{const panel=root.querySelector('#signup-date-preferences');panel.open=false;panel.querySelector('summary').focus();});
- form.elements.city.addEventListener('change',()=>{root.querySelector('#signup-neighbourhoods').innerHTML=neighbourhoodFields(form.elements.city.value,[],data.options,safe);root.querySelector('#signup-selection-note').textContent='City changed. Choose your date neighbourhoods again, or leave them for later.';});
- form.addEventListener('change',event=>{if(event.target.name==='s__neighbourhoods'&&form.querySelectorAll('[name="s__neighbourhoods"]:checked').length>3){event.target.checked=false;root.querySelector('#signup-selection-note').textContent='Choose up to three neighbourhoods.';}});
+ // dec3 root cause ("the answer field sometimes did not show"): the neighbourhood list was built only from the SAVED
+ // city. A city chosen on the form but not saved yet (or restored from a draft after the render) left the old
+ // "Choose your city" line in place. The list now follows the city on the form, at bind and on every change.
+ const meetFor=(city,keep)=>{const box=root.querySelector('#signup-neighbourhoods');if(!box)return;box.innerHTML=neighbourhoodFields(city,keep,data.options,safe);bindLimits(box);box.dataset.city=city||'';};
+ const shownCity=()=>root.querySelector('#signup-neighbourhoods')?.dataset.city;
+ root.querySelector('#signup-neighbourhoods')?.setAttribute('data-city',(data.values||{}).city||'');
+ form.elements.city.addEventListener('change',()=>{meetFor(form.elements.city.value,[]);root.querySelector('#signup-selection-note').textContent='City changed. Choose your date neighbourhoods again, or leave them for later.';});
+ const resync=()=>{const c=form.elements.city.value;if(c&&c!==shownCity())meetFor(c,c===(data.values||{}).city?(data.values||{}).neighbourhoods||[]:[]);};
+ resync();queueMicrotask(resync);setTimeout(resync,0);   // a draft restored right after bind
+ bindLimits(root.querySelector('#signup-neighbourhoods')||form);
+ 
  for(const key of ['religion','ethnicity'])form.querySelectorAll(`[name="s__${key}"]`).forEach(input=>input.addEventListener('change',()=>{if(form.querySelectorAll(`[name="s__${key}"]:checked`).length>2){input.checked=false;root.querySelector('#signup-selection-note').textContent=`Choose up to two ${key} options.`;}}));
 
  form.elements.health_disclosure.addEventListener('change',()=>{root.querySelector('#signup-health-details').hidden=form.elements.health_disclosure.value!=='shared';});

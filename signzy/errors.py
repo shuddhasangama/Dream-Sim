@@ -11,6 +11,7 @@ ACTIONS={
  'network_error_outcome_unknown':('operator','Reconcile the request with Signzy logs and billing before any approved retry.','The result could not be confirmed. Please contact support before starting another check.'),
  'invalid_provider_response':('operator','Inspect encrypted evidence and confirm the response contract; do not replay automatically.','The result could not be interpreted. Please contact support before starting another check.'),
  'uidai_unavailable':('operator','UIDAI did not complete the Aadhaar transaction (often temporary, and common in sandbox). The member may start a new link after the cooldown; no automatic retry.','Aadhaar could not be verified right now. This can happen in test mode or when UIDAI is busy. Please try again later.'),
+ 'session_incomplete':('user','The member did not finish this provider session (left, cancelled, expired or unknown to the provider). Member-scoped: no pause; the member starts a fresh session.',"DigiLocker wasn't finished. Try again."),
  'provider_error':('operator','Inspect the encrypted provider response and request reference; do not automatically resubmit.','The verification could not be completed. Please contact support.')
 }
 def action(kind):

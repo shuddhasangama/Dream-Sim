@@ -12,13 +12,19 @@ def https_url(value):
         raise ValueError('Use an actual HTTPS callback URL, not the example placeholder')
     return value
 
+LOGO_PATH = '/static/dhashu-logo-on-white.png'   # dark ink on white, served by Dream-Sim
+
+def logo_on_host(url):
+    """Our dark-on-white logo on the same https host as the given (callback) URL."""
+    return https_url(f'https://{urlsplit(https_url(url)).netloc}{LOGO_PATH}')
+
 def identifier(value):
     if not isinstance(value,str) or not re.fullmatch(r'[A-Za-z0-9_-]{8,120}',value):
         raise ValueError('Invalid DigiLocker request identifier')
     return value
 
 def payload(values):
-    if not isinstance(values,dict) or not {'callbackUrl','internalId','serviceName'} <= values.keys() or set(values)-{'callbackUrl','internalId','serviceName','includePhoto','includePan'}:
+    if not isinstance(values,dict) or not {'callbackUrl','internalId','serviceName'} <= values.keys() or set(values)-{'callbackUrl','internalId','serviceName','includePhoto','includePan','returnUrl','logoUrl'}:
         raise ValueError('callbackUrl, internalId and serviceName are required')
     if type(values.get('includePhoto',False)) is not bool:
         raise ValueError('includePhoto must be a boolean')
@@ -27,10 +33,19 @@ def payload(values):
     service=values['serviceName']
     if not isinstance(service,str) or not service.strip() or len(service)>120 or any(ord(c)<32 for c in service):
         raise ValueError('Use the service name registered with Signzy')
+    # dec3 (P0): after Allow or Cancel Signzy sends the member's browser to successRedirectUrl /
+    # failureRedirectUrl. These were the marketing site (https://dhashu.com/), so members landed on
+    # the website instead of the app. They are now OUR return page (the callback URL's GET page),
+    # which opens the installed app (intent:// on Android, dhashu:// elsewhere) and only shows a web
+    # fallback when the app is not installed. The logo is our own dark-on-white file on the API host
+    # (the old dhashu.com logo is white and vanished on Signzy's white "Thank you" page).
+    back=https_url(values.get('returnUrl') or values['callbackUrl'])
+    # No hard-coded website logo any more: without logoUrl, our own logo on the callback's (API) host.
+    logo=https_url(values['logoUrl']) if values.get('logoUrl') else logo_on_host(values['callbackUrl'])
     return {'signup':True,'callbackUrl':https_url(values['callbackUrl']),
-            'successRedirectUrl':'https://dhashu.com/','successRedirectTime':'5',
-            'failureRedirectUrl':'https://dhashu.com/','failureRedirectTime':'5',
-            'logoVisible':'true','logo':'https://dhashu.com/media/dhashu-logo.png','docType':['ADHAR','PANCR'] if values.get('includePan',False) else ['ADHAR'],'purpose':'kyc',
+            'successRedirectUrl':back,'successRedirectTime':'2',
+            'failureRedirectUrl':back,'failureRedirectTime':'2',
+            'logoVisible':'true','logo':logo,'docType':['ADHAR','PANCR'] if values.get('includePan',False) else ['ADHAR'],'purpose':'kyc',
             'serviceName':service.strip(),'getScope':True,'internalId':identifier(values['internalId']),
             'getBase64Files':False,'getEAadhaarPdf':False,'getEAadhaarJpeg':values.get('includePhoto',False)}
 

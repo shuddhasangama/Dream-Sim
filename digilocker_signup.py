@@ -93,6 +93,10 @@ def operator_refusal_cleared(conn, cfg, row):
     # (access_denied / rate_limited on digilocker_eaadhaar) would only fail later, so both must be clear.
     return not any(signzy_guard.blocked(conn, cfg, op) for op in ('digilocker_create_url', 'digilocker_eaadhaar'))
 
+def abandoned_link(row):
+    """dec3 (P0): a consent link that was opened but never finished (no retrieval was attempted)."""
+    return row['state'] in ('awaiting_consent', 'pending') and not row.get('attempts')
+
 def retry_after_cooldown(row, conn=None, cfg=None):
     if row['state'] == 'reset':
         return True          # payments-verify B6: the owner reset a stuck step
@@ -129,6 +133,13 @@ def view(conn, uid):
     result = {'enabled':True, 'environment':cfg.environment, 'consent_version':BUNDLE_VERSION, 'consent_text':BUNDLE_CONSENT,
               'cooldown_minutes':cooldown_minutes(),
               'session':None, 'overall_approval':False}
+    # dec3 (P0): an authentication pause re-checks itself from here too (atomic claim, one probe
+    # per back-off step), so a wrong pause clears even when the worker is not running.
+    try:
+        signzy_guard.recheck_due(conn, cfg)
+    except Exception as error:
+        import logging
+        logging.getLogger('dhashu.digilocker').warning('Signzy re-check skipped: %s', type(error).__name__)
     result['provider_issue']=signzy_guard.public_pause(conn,cfg,'digilocker_create_url')
     latest = [r for r in rows(conn, uid) if r['environment'] == cfg.environment]
     result['daily_link_limit']=DAILY_LINK_LIMIT
@@ -154,7 +165,16 @@ def view(conn, uid):
         item['portrait_download_state']=photo.get('download_state','not_started')
         item['cooldown_until']=row.get('cooldown_until')
         item['cooling_down']=cooling(row)
-        item['can_restart']=retry_after_cooldown(row, conn, cfg)
+        # dec3 (P0): one rule for every restart reason (cancelled, abandoned, expired, refused then
+        # resolved, owner reset): offered only when a new link could really start, i.e. tries left
+        # today, payment in place and no Signzy pause on the link call. create() enforces the same.
+        can=retry_after_cooldown(row, conn, cfg) or abandoned_link(row)
+        if can and not (result['attempts_left']>0 and _paid(conn,uid) and not signzy_guard.blocked(conn,cfg,'digilocker_create_url')):
+            can=False
+        item['can_restart']=can
+        # dec3 (P0): the member came back without finishing DigiLocker (left, cancelled, expired).
+        # The app offers "Try again" (a fresh link) instead of a step stuck "in progress".
+        item['unfinished']=state in ('not_confirmed','expired') or (state=='awaiting_consent' and abandoned_link(row))
         # digilocker-stuck: an operator-side refusal whose pause is resolved is offered again only
         # when a new link could really start (tries left today and the payment still in place).
         restored=item['can_restart'] and issue_code(row) in OPERATOR_REFUSALS
@@ -205,8 +225,13 @@ def create(conn, uid, body):
             last = previous[0]
             old_completed=last['state']=='complete' and (last['consent_version']!=BUNDLE_VERSION or not last.get('protected_photo'))
             may_retry=retry_after_cooldown(last, conn, cfg)
-            if not old_completed and not may_retry and (last['state'] in ('creating','retrieving','outcome_unknown','complete') or now() < datetime.fromisoformat(last['expires_at'])):
+            # dec3 (P0): a link the member opened and left (still awaiting consent, nothing retrieved)
+            # never blocks a fresh start: the old link is closed as not finished and a new one is made.
+            abandoned=abandoned_link(last)
+            if not old_completed and not may_retry and not abandoned and (last['state'] in ('creating','retrieving','outcome_unknown','complete') or now() < datetime.fromisoformat(last['expires_at'])):
                 raise ApiError('session_exists', 'Resume your existing DigiLocker session or contact support.', 409)
+            if abandoned:
+                update(conn, last['id'], state='not_confirmed', cooldown_until=None)
         signzy_guard.require_available(conn,cfg,'digilocker_create_url')
         stamp = now()
         auth_sessions.sql(conn, 'INSERT INTO "DigiLockerSession" (id,user_id,environment,state,protected_session,protected_result,consent_version,created_at,updated_at,expires_at,attempts,case_check_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
@@ -227,13 +252,41 @@ def async_enabled():
     return os.getenv('DHASHU_ASYNC_DIGILOCKER', '0') == '1'
 
 
+RETURN_PATH = '/public/digilocker/return'
+
+def return_url():
+    """dec3 (P0): where Signzy sends the member after Allow or Cancel (successRedirectUrl /
+    failureRedirectUrl). It was hard-coded to https://dhashu.com/ (the website). Now:
+      SIGNZY_DIGILOCKER_RETURN_URL (optional, https): a page that opens the DhaShu app on the verification
+        step, normally Dream-Sim's own https://<api host>/public/digilocker/return (opens
+        dhashu://verify/digilocker, with the "Open DhaShu app" web fallback when the app is not installed);
+      unset: the same kind of page under the callback base (GET /public/signzy/digilocker/callback/<nonce>).
+    Both are validated as real https URLs before use."""
+    from signzy.digilocker_create_url import https_url
+    custom = os.getenv('SIGNZY_DIGILOCKER_RETURN_URL', '').strip()
+    if custom:
+        return https_url(custom)
+    return https_url(os.environ['SIGNZY_DIGILOCKER_CALLBACK_BASE'].rstrip('/')+'/'+secrets.token_hex(16))
+
+def logo_url():
+    """Our dark-on-white logo on the same host as the return page (readable on Signzy's pages).
+    SIGNZY_DIGILOCKER_LOGO_URL (optional, https) overrides it."""
+    from signzy.digilocker_create_url import https_url, logo_on_host
+    custom = os.getenv('SIGNZY_DIGILOCKER_LOGO_URL', '').strip()
+    if custom:
+        return https_url(custom)
+    return logo_on_host(os.environ['SIGNZY_DIGILOCKER_CALLBACK_BASE'])
+
 def request_link(conn, cfg, sid, consent_version, timeout):
     """The DigiLocker consent-link provider call for session sid (state 'creating')."""
     protection = Protection()
     evidence = []; summary={}
     try:
+        from signzy.digilocker_create_url import https_url
+        callback = https_url(os.environ['SIGNZY_DIGILOCKER_CALLBACK_BASE'].rstrip('/')+'/'+secrets.token_hex(16))
+        back = return_url() if os.getenv('SIGNZY_DIGILOCKER_RETURN_URL', '').strip() else callback   # one page when unset
         summary = signzy_guard.execute(conn, cfg, Client(cfg, timeout=timeout), 'digilocker_create_url', {
-            'callbackUrl':os.environ['SIGNZY_DIGILOCKER_CALLBACK_BASE'].rstrip('/')+'/'+secrets.token_hex(16),
+            'callbackUrl':callback, 'returnUrl':back, 'logoUrl':logo_url(),
             'internalId':'dhashu_'+secrets.token_hex(16), 'serviceName':'DhaShu','includePhoto':True,'includePan':consent_version==BUNDLE_VERSION}, consent_confirmed=True, evidence_sink=evidence.append)
         response = evidence[0].get('provider_response') or {}
         if summary.get('http_status') == 200 and not summary.get('error_code'):
@@ -316,7 +369,12 @@ def complete(conn, uid, sid, body):
         import provider_failure   # bgv-results: never silent
         provider_failure.step_failed('digilocker', 'digilocker_eaadhaar', exc, sid)
         state = 'outcome_unknown'
-    if summary.get('error_code'):
+    if summary.get('error_code') == 'session_incomplete':
+        # dec3 (P0): the member left DigiLocker before finishing (Signzy refused THIS request, the
+        # key itself is fine). Member-scoped: no pause, no cooldown, a fresh link at once.
+        protected=protection.seal({'provider_issue':{k:summary.get(k) for k in ('error_code','user_message','action_owner','scope')}})
+        state='not_confirmed'
+    elif summary.get('error_code'):
         protected=protection.seal({'provider_issue':summary})
         state='outcome_unknown' if summary.get('http_status') is None else 'unavailable'
     photo=None

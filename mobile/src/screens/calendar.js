@@ -1,3 +1,4 @@
+import {skeleton} from '../ui/skeleton.js';   // dec3 item 4: skeletons, never a bare "Loading…"
 import { slotPicker } from './slotPicker.js';
 import * as payCard from '../ui/payCard.js';
 import {dietLabel} from '../choiceLabels.js';   // next-fixes item 8
@@ -10,7 +11,7 @@ const MEAL_LABELS = { breakfast: 'Breakfast', lunch: 'Lunch', coffee: 'Coffee', 
 
 export function render(ctx) {
   const { data, safe } = ctx;
-  if (!data) return '<section class="intro"><h1>Calendar</h1></section><section class="card"><p>Loading…</p></section>';
+  if (!data) return skeleton('default');
   const { alignment, overlap = [], valid_slots = [], my_slots = [], payment } = data;
   const booking = data.booking;
 

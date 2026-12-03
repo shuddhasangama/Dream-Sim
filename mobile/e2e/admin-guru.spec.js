@@ -58,6 +58,8 @@ async function open(page, width) {
     if (u.pathname === '/api/guru/grants/revoke') { state.gifts = state.gifts.filter((x) => x.user_id !== body.user_id); return r.fulfill({json: {user_id: body.user_id}}); }
     return r.fulfill({json: {...g, rows: [], has_more: false, metrics: [], groups: [], funnel: [], health: []}});
   });
+  // dec3 (deliberately changed): the admin session is tab-scoped; this page is the tab that signed in.
+  await page.addInitScript(() => { try { sessionStorage.setItem('dhashu-admin.tab', '1'); } catch { /* storage off */ } });
   await page.goto('/admin-preview');
   await expect(page.locator('#report[aria-busy="false"]')).toBeVisible();
   if (width < 1024) await page.getByRole('button', {name: 'Menu'}).click();

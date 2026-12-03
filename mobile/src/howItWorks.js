@@ -20,28 +20,16 @@ export function timetable(safe) {
     <p class="hint">The timetable runs only when your test administrator enables it. It stops at the next Monday. Your choices, consent and signatures are never automated.</p>`;
 }
 
+import {videoPlayer, bindVideoPlayers} from './ui/videoPlayer.js';
+// dec3 items 1a/2: the shared fold look (explainer-fold) and the one themed player. The source is attached only
+// when the fold is opened (in view); the poster image is the bundled frame.
 export function howItWorks(safe) {
-  return `<details class="card how-it-works"><summary><strong>How it works · watch the walkthrough</strong></summary>
+  return `<details class="card how-it-works explainer-fold"><summary><span class="explainer-icon" aria-hidden="true"><i class="icon-slot" data-icon="play" aria-hidden="true"></i></span><strong>How it works · watch the walkthrough</strong><span class="explainer-chevron" aria-hidden="true"><i class="icon-slot" data-icon="expand" aria-hidden="true"></i></span></summary>
     <p>Sign up with your invited number, review your profile, then follow REACH → Week → Calendar → Agreement → Debrief.</p>
-    <video controls playsinline preload="none" aria-label="DhaShu how it works walkthrough">
-      <source data-src="/media/how-it-works.mp4" type="video/mp4">
-      <track kind="captions" data-src="/media/how-it-works.vtt" srclang="en" label="English">
-      Your device cannot play this video.</video>
-    <p class="hint video-error" hidden>Video unavailable. The timetable below is still available.</p>
+    ${videoPlayer({id: 'walkthrough', src: '/media/how-it-works.mp4', poster: '/media/how-it-works-poster.jpg', captions: '/media/how-it-works.vtt', title: 'How DhaShu works', label: 'DhaShu how it works walkthrough'}, safe)}
     ${timetable(safe)}</details>`;
 }
 
 export function bindHowItWorks(root) {
-  root.querySelectorAll('.how-it-works video').forEach(video=>{
-    video.closest('details').addEventListener('toggle',event=>{
-      if(!event.target.open) { video.pause(); return; }
-      if(video.querySelector('source').hasAttribute('src')) return;
-      video.poster='/media/how-it-works-poster.jpg';
-      video.querySelectorAll('[data-src]').forEach(node=>{node.src=node.dataset.src;});
-      video.load();
-    });
-    const failed = ()=>{ video.parentElement.querySelector('.video-error').hidden = false; };
-    video.addEventListener('error', failed);
-    video.querySelector('source')?.addEventListener('error', failed);
-  });
+  root.querySelectorAll('.how-it-works').forEach((fold) => bindVideoPlayers(fold));
 }

@@ -1,3 +1,4 @@
+import {skeleton} from '../ui/skeleton.js';   // dec3 item 4: skeletons, never a bare "Loading…"
 import {expectExternal} from '../appLock.js';   // quick-fixes item 14: hand-offs that must not re-lock
 import { Camera, CameraDirection, CameraResultType, CameraSource } from '@capacitor/camera';
 import { Capacitor, registerPlugin } from '@capacitor/core';
@@ -46,7 +47,7 @@ export function panel(data, safe) {
 }
 
 export function render({data,safe}) {
-  return '<section class="intro"><h1>Identity check</h1></section>' + (data ? panel(data,safe) : '<p>Loading…</p>');
+  return '<section class="intro"><h1>Identity check</h1></section>' + (data ? panel(data,safe) : skeleton('default'));
 }
 
 export function bindPanel(root, {session, run}, data, reload, takePhoto = () => (expectExternal('picker'), Camera.getPhoto(captureOptions)), permit = cameraPermission) {

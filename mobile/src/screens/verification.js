@@ -1,3 +1,4 @@
+import {pageExplainer} from '../explainers.js';   // dec3 item 1a
 import * as faceMatch from '../faceMatch.js';
 import * as digilocker from '../digilocker.js';
 import * as avatarScreen from './avatar.js';
@@ -10,6 +11,7 @@ import {createHaptics} from '../ui/haptics.js';
 // evidence of anything; the server's retrieval decides (a cancel comes back as not_confirmed).
 export async function retrieveOnReturn(session, identity) {
   const s = identity?.session;
+  digilocker.clearOpened();                                       // dec3: handled once, whatever happens next
   if (!s?.id || s.state !== 'awaiting_consent' || !s.consent_url) return false;
   await session.post(`/api/v1/verification/digilocker/sessions/${encodeURIComponent(s.id)}/complete`, {consent_completed: true});
   return true;
@@ -29,10 +31,19 @@ function shape(checks,identity,plan,liveness,face,avatar,payment,status=null){
   return {...checks,digilocker:identity,plan,liveness,face,payment,...(status&&!status.error?{status,verified:!!status.verified,verified_at:status.verified_at||null}:{}),avatar:avatar?{...avatar,...(avatar.verified_selfie_preview&&avatar.can_capture?{_stagedSelfie:avatar.verified_selfie_preview}:{}),face}:null};
 }
 export async function load(session, params) {
-  if (params?.digilockerReturn) { try { await retrieveOnReturn(session, await digilocker.load(session)); } catch (e) { if (e?.status === 401) throw e; } }
+  // dec3 (P0): back in the app without the return link (app switcher, or the app was closed while the
+  // member was in DigiLocker): the link they opened is fetched once, exactly like a return link. If
+  // they did not finish, the server answers "not finished" and the step offers Try again.
+  const opened = !params?.digilockerReturn ? digilocker.openedSession() : null;
+  if (params?.digilockerReturn || opened) {
+    try {
+      const identity = await digilocker.load(session);
+      if (!opened || identity?.session?.id === opened) await retrieveOnReturn(session, identity); else digilocker.clearOpened();
+    } catch (e) { if (e?.status === 401) throw e; }
+  }
   // bgv-results 6c: back from the live face check (return link or browser closed): fetch the result once.
   if (params?.faceReturn) { try { await faceMatch.completeOnReturn(session, await faceMatch.load(session)); } catch (e) { if (e?.status === 401) throw e; } }
-  const returned = params?.digilockerReturn ? 'digilocker' : params?.faceReturn ? 'face' : undefined;
+  const returned = params?.digilockerReturn || opened ? 'digilocker' : params?.faceReturn ? 'face' : undefined;
   const mark = (data) => (returned ? {...data, _returnedFrom: returned} : data);
   try { return mark(fromSummary(await session.get('/api/v1/verification/summary'))); }
   catch (e) { if (e?.status !== 404) throw e; }
@@ -43,6 +54,20 @@ const FACE_WORK=['queued_create','creating','queued_get','retrieving'];
 const DOCUMENT_WORK=['creating','retrieving'];
 const CHECK_WORK=['queued','processing','result_available'];
 export function processing(data){return (DOCUMENT_WORK.includes(data?.digilocker?.session?.state)&&!data?.digilocker?.session?.recovery_required)||FACE_WORK.includes(data?.face?.state)||['queued','submitting'].includes(data?.avatar?.state)||(data?.results||[]).some(r=>CHECK_WORK.includes(r.state)&&!r.recovery_required);}
+// dec3 (P0): "Verified" too early. The server may approve the member while the avatar is still being
+// made (or waiting for the member's pick); the app said "You are verified" and jumped Home, interrupting
+// the avatar step. While this is true nothing claims Verified and nothing leaves for Home.
+// Background checks are not part of it (they never hold the member back).
+export const AVATAR_HOLD=['queued','submitting','ready'];
+export function holdsHome(data){
+  const a=data?.avatar;
+  // A NEW avatar being made from Settings (a.regenerating) never holds Home: the member already has one.
+  return !!a&&!a.regenerating&&(AVATAR_HOLD.includes(a.state)||!!a._stagedSelfie)
+    ||FACE_WORK.includes(data?.face?.state)
+    ||(DOCUMENT_WORK.includes(data?.digilocker?.session?.state)&&!data?.digilocker?.session?.recovery_required);
+}
+// Verified on the server AND nothing the member is part of is still running.
+export const settledVerified=data=>!!data?.verified&&!holdsHome(data);
 export function canAutoRefresh(data){return !data?.avatar?._stagedSelfie&&!data?._verificationEditing;}
 // bgv-results 6b (owner, 2 Dec redesign; deliberately changed from Done / In progress / Needs
 // attention / Locked / To do): six plain states, each the word + our own icon (never colour alone).
@@ -181,7 +206,7 @@ export function render({data,safe,busy=false}) {
     ${identity&&s.can_request_photo?`<details class="bgv-details has-chevron"><summary class="verify-fold-summary"><span class="verify-fold-title">Share a fresh DigiLocker session including PAN</span><span class="verify-chevron" aria-hidden="true">${ICON_SLOT('expand')}</span></summary>${demote(digilocker.render(data.digilocker,safe,true))}</details>`:''}
     ${!processing(data)||data._statusError?`<button type="button" id="bgv-refresh" class="secondary" ${busy?'disabled':''}>Check for updates</button>`:''}
     <p class="hint">Each check has its own result. A completed search with no records means that search returned nothing; it is not a full criminal clearance.</p>
-    <section class="card verify-final ${data.verified?'is-done':''}" data-step-card="verified"><div class="verify-card-head"><h2>Final approval</h2>${data.verified?`<span class="bgv-badge good">${ICON_SLOT('check')}Approved</span>`:badge('team',safe)}</div><p>${data.verified?`Approved${data.verified_at?` on ${safe(dateTime(data.verified_at))}`:''}. You are verified: your matches can see that you are a real, checked member.`:finalRule.enabled?"Final approval: our team reviews within 24 h. You don't need to do anything; we will let you know.":"When every check is done, our team gives final approval. You don't need to do anything; we will let you know."}</p>${data.verified?'<button type="button" class="primary" id="verify-go-home">Go to Home</button>':''}</section>
+    <section class="card verify-final ${data.verified?'is-done':''}" data-step-card="verified"><div class="verify-card-head"><h2>Final approval</h2>${data.verified?`<span class="bgv-badge good">${ICON_SLOT('check')}Approved</span>`:badge('team',safe)}</div><p>${data.verified?`Approved${data.verified_at?` on ${safe(dateTime(data.verified_at))}`:''}.${settledVerified(data)?' You are verified: your matches can see that you are a real, checked member.':''}`:finalRule.enabled?"Final approval: our team reviews within 24 h. You don't need to do anything; we will let you know.":"When every check is done, our team gives final approval. You don't need to do anything; we will let you know."}</p>${settledVerified(data)?'<button type="button" class="primary" id="verify-go-home">Go to Home</button>':data.verified?'<p class="hint">Finish your avatar first; Home opens right after.</p>':''}</section>
     ${!data.enabled?'<p>Verification checks are not enabled yet.</p>':''}</div>`;
 }
 // bgv-results 6b: the "You are here" header: the current step, what happens now and what to do,
@@ -198,16 +223,17 @@ function header(data,list,here,safe){
   const done=list.filter(x=>x.status==='done').length;
   const number=here?list.indexOf(here)+1:list.length;
   const live=liveLine(data);
-  const title=data.verified?'Verified':here?here.name:'Final approval';
-  const text=data.verified?'You are verified.':here?(here.status==='turn'?NEXT_TEXT[here.key]:here.text):"Every step is done. Our team gives final approval next; we will notify you.";
+  const done_=settledVerified(data);
+  const title=done_?'Verified':here?here.name:'Final approval';
+  const text=done_?'You are verified.':here?(here.status==='turn'?NEXT_TEXT[here.key]:here.text):"Every step is done. Our team gives final approval next; we will notify you.";
   return `<header class="verify-here" data-keep="here" aria-labelledby="verify-title">
-    <p class="verify-eyebrow">STAGE 1 · BEFORE YOU MEET · ${data.verified||!here?'All steps done':`Step ${number} of ${list.length}`}</p>
+    <p class="verify-eyebrow">STAGE 1 · BEFORE YOU MEET · ${done_||!here?'All steps done':`Step ${number} of ${list.length}`}</p>
     <h1 id="verify-title">Your verification</h1>
     <p class="verify-here-step">${here?`${badge(here.status,safe)}<span class="visually-hidden">: </span>`:''}<span>${safe(title)}</span></p>
     <p class="verify-here-text">${safe(text)}</p>
     ${(()=>{const note=here?.status==='working'?WORKING_NOTE:here?.status==='team'?TEAM_NOTE:'';return note&&note!==text?`<p class="verify-here-note">${safe(note)}</p>`:'';})()}
     <p class="verify-live" id="verify-live" role="status" aria-live="polite">${live?`<span class="verify-shimmer" aria-hidden="true"></span><span class="verify-live-list">${live.split(' · ').map(t=>{const [label,state]=t.includes(': ')?t.split(': '):[t,''];return `<span class="verify-live-item"><span>${safe(label)}${state?':':''}</span>${state?`<span class="verify-live-state"> ${safe(state)}</span>`:''}</span>`;}).join('<span class="visually-hidden"> · </span>')}</span>`:''}</p>
-  </header>`;
+  </header>${pageExplainer('verify', safe)}`;
 }
 export function skeleton(){
   return `<div class="bgv-compact verify-flow" data-skeleton aria-busy="true"><span class="visually-hidden" role="status">Loading your verification…</span>
@@ -239,6 +265,16 @@ export function celebrate(root,data){
   // item 7 extra: a step that turns Done during a background refresh is not the member's own action: no haptic
   // (the check still draws in).
   return fresh;
+}
+export function advanceTo(root,key){
+  const card=root.querySelector?.(`[data-step-card="${key}"]`);
+  if(!card)return false;
+  if(card.tagName==='DETAILS')card.open=true;
+  card.classList?.add('just-arrived');
+  const still=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+  card.scrollIntoView?.({behavior:still?'auto':'smooth',block:'start'});
+  card.setAttribute?.('tabindex','-1');card.focus?.({preventScroll:true});
+  return true;
 }
 export function bind(root,ctx) {
   const {session,run,patch}=ctx;
@@ -288,7 +324,13 @@ export function bind(root,ctx) {
     const body={session_id:ctx.data.bundle.session_id,consent:form.elements.consent.checked,consent_version:ctx.data.bundle.consent_version};
     run(async()=>{await session.post('/api/v1/verification/bundle',body);await refresh();});
   });
-  if(ctx.data&&!ctx.busy){celebrate(root,ctx.data);schedulePoll(ctx.data);}
+  if(ctx.data&&!ctx.busy){
+    const fresh=celebrate(root,ctx.data);
+    // dec3 (P0): DigiLocker details arrived because the member came back from DigiLocker: move on to
+    // the live face check by itself (open it, bring it into view, focus it). Never on a background poll.
+    if(fresh.includes('digilocker')&&ctx.data._returnedFrom==='digilocker')advanceTo(root,'face');
+    schedulePoll(ctx.data);
+  }
 }
 
 // payments-verify B1 + bgv-results 6b: one clear stepper, in this order, each step with ONE status
@@ -320,7 +362,8 @@ export function steps(data){
    text:!(identity&&data.bundle?.consented)?'Employment, court and FIR checks start automatically after DigiLocker and your consent.':checksDone?'All checks are complete.':checkAttention?'One check needs you. See it below.':checkRunning?"Employment, court and FIR checks are running. You don't need to do anything.":TEAM_STEP},
  ];
  // quick-fixes bug 5: a verified member is approved: every step is Done, whatever an old row still says.
- if(data.verified)for(const x of list){x.status='done';x.text={payment:'Your verification payment is confirmed.',digilocker:'Aadhaar details received.',face:'Your live face check passed.',avatar:'Your avatar is ready.',checks:'All checks are complete.'}[x.key];}
+ // dec3 (P0): except a step the member is still part of (the avatar being made or waiting for a pick).
+ if(data.verified)for(const x of list){if(x.key==='avatar'&&(AVATAR_HOLD.includes(avatar)||data.avatar?._stagedSelfie))continue;x.status='done';x.text={payment:'Your verification payment is confirmed.',digilocker:'Aadhaar details received.',face:'Your live face check passed.',avatar:'Your avatar is ready.',checks:'All checks are complete.'}[x.key];}
  return list;
 }
 export function sequence(data,safe){

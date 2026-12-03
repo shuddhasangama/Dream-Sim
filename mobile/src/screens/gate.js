@@ -1,3 +1,4 @@
+import {skeleton} from '../ui/skeleton.js';   // dec3 item 4: skeletons, never a bare "Loading…"
 import * as payCard from '../ui/payCard.js';
 import { pairContext } from './pairContext.js';
 const preferred=['relationship_meaning','exclusivity_check','timeline_expectation','open_question','disagreement_handling','money_talk'];
@@ -19,7 +20,7 @@ export function nextStep(d) {
 }
 export function render(ctx) {
  const {data:d,safe:s}=ctx;
- if(!d)return '<h1>Relationship conversation</h1><p>Loading…</p>';
+ if(!d)return skeleton('default');
  const button=(action,label,disabled=false)=>`<button class="secondary" type="button" data-gate="${action}" ${disabled?'disabled':''}>${label}</button>`;
  let html=`<h1>Relationship conversation</h1>${pairContext(ctx)}<section class="card guidance"><h2>Next step</h2><p role="status">${s(nextStep(d))}</p><button class="secondary" id="gate-refresh">Refresh progress</button></section>`;
  if(!d.gate)return html+button('raise','Start the conversation');

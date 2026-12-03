@@ -113,7 +113,12 @@ class DigiLockerStuckTests(_Base):
     def test_a_retrieval_api_pause_also_blocks_the_restart(self):
         self.refused_link('authentication_failed')
         self.resolve_pause()
+        # dec3 (P0, owner rule): a 403 on the member's own retrieval request is member-scoped and
+        # pauses nobody; a real per-API retrieval pause (here: rate limited) still blocks the restart.
         signzy_guard.record(self.conn, self.cfg(), 'digilocker_eaadhaar', {'error_code': 'access_denied'})
+        self.assertIsNone(signzy_guard.blocked(self.conn, self.cfg(), 'digilocker_eaadhaar'))
+        signzy_guard.record(self.conn, self.cfg(), 'digilocker_eaadhaar', {'error_code': 'rate_limited'})
+        self.assertTrue(signzy_guard.blocked(self.conn, self.cfg(), 'digilocker_eaadhaar'))
         self.assertFalse(service.view(self.conn, 'u1')['session']['can_restart'])
 
     def test_outcome_unknown_is_never_restartable(self):

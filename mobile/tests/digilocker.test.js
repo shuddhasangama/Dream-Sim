@@ -9,17 +9,22 @@ test('DigiLocker requires explicit consent and shows no developer text',()=>{
   // speed-verify Part B (behaviour replaced): a disabled service explains itself instead of leaving the step blank.
   const off=render({enabled:false},safe); assert.match(off,/not open yet/); assert.doesNotMatch(off,/digilocker-start|digilocker-complete/);
 });
-test('consent completion triggers retrieval, pending never displays identity approval',async()=>{
-  const handlers={}; const calls=[];
-  const form={elements:{completed:{checked:true}},addEventListener:(name,fn)=>handlers[name]=fn};
-  const root={querySelector:id=>id==='#digilocker-complete'?form:null};
+// dec3 (owner, 3 Dec; behaviour deliberately changed): the manual "I completed DigiLocker… / Retrieve my
+// details" box is gone. Coming back from DigiLocker triggers the same retrieval by itself (once), so the
+// same request is asserted here through the automatic path, and the box is asserted absent.
+test('consent completion triggers retrieval automatically, pending never displays identity approval',async()=>{
+  const {retrieveOnReturn}=await import('../src/screens/verification.js');
+  const calls=[];
   const data={enabled:true,session:{id:'local-session',state:'pending',consent_url:'https://api.digitallocker.gov.in/'}};
   const html=render(data,safe); assert.match(html,/still processing/); assert.doesNotMatch(html,/<dl>/);
-  bind(root,{data,session:{post:async(...args)=>{calls.push(args);return data;}},run:fn=>fn(),patch:()=>{}});
-  await handlers.submit({preventDefault(){}});
-  // Listener runs the supplied task; flush its microtask.
-  await Promise.resolve();
+  assert.doesNotMatch(html,/digilocker-complete|Retrieve my details|I completed DigiLocker/);
+  const session={post:async(...args)=>{calls.push(args);return data;}};
+  const awaiting={enabled:true,session:{id:'local-session',state:'awaiting_consent',consent_url:'https://api.digitallocker.gov.in/'}};
+  assert.equal(await retrieveOnReturn(session,awaiting),true);
   assert.deepEqual(calls,[['/api/v1/verification/digilocker/sessions/local-session/complete',{consent_completed:true}]]);
+  // Pending (already retrieving) is never asked twice.
+  assert.equal(await retrieveOnReturn(session,data),false);
+  assert.equal(calls.length,1);
 });
 test('identity is escaped and document address is distinguished from current residence',()=>{
   const html=render({enabled:true,session:{state:'complete',identity:{name:'<img>',dob:'1990-01-01',age:36,age_as_of:'2026-11-02',document_address:'<address>'}}},safe);

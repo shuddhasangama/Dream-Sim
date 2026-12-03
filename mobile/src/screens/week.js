@@ -1,3 +1,6 @@
+import {pageExplainer} from '../explainers.js';   // dec3 item 1a
+import {videoPlayer, bindVideoPlayers} from '../ui/videoPlayer.js';
+import {hydrateIcons} from '../icons.js';
 import {dateTime, formatWeek, weekMoment} from '../dates.js';  // bgv-results: one date format everywhere (en-IN, IST)
 import { avatarMarkup } from '../ui/avatar.js';
 import { heightLabel } from '../heightUnits.js';
@@ -367,7 +370,7 @@ function weekHeader(ctx) {
   const states = dayStates(grid);
   const stage = stageLabel(data);
 
-  return `<section class="card"><h2>Next step</h2><p>${safe(nextStepText(ctx))}</p><details><summary>How decisions are made</summary><ul><li><strong>Suggestions:</strong> REACH and Vision must work both ways.</li><li><strong>Your choice:</strong> Interested or Pass; nothing is chosen for you.</li><li><strong>Both interested:</strong> you become a pair.</li><li><strong>Your date:</strong> choose a shared time and both sign.</li></ul>${data.fixed_test_pair?'<p><strong>Test mode:</strong> you have an assigned partner.</p>':''}</details></section>${simClock}${rehearsalCopy}
+  return `<section class="card"><h2>Next step</h2><p>${safe(nextStepText(ctx))}</p>${data.fixed_test_pair?'<p><strong>Test mode:</strong> you have an assigned partner.</p>':''}</section>${pageExplainer('week', safe)}${simClock}${rehearsalCopy}
     <div class="p-week-header wk-head">
       <span class="p-week-title">This week</span>
       <span class="wk-range">${safe(rangeOnly(data.clock?.week, data.clock?.week))}</span>
@@ -485,9 +488,9 @@ function matchSlot(m, safe, rehearsal = false, myActivities = {}) {
 // header), plays inline rather than forcing full screen on iOS. The source
 // comes from config.js; until the file exists, the element's `error` event
 // (bind() below) swaps it for a placeholder.
+// dec3 item 2: the one themed player (ui/videoPlayer.js); the <video> keeps its tw-video-player class.
 export function videoPlayerHtml(video, safe) {
-  return `<video class="tw-video-player" controls preload="metadata" playsinline src="${safe(video.src)}"${video.poster ? ` poster="${safe(video.poster)}"` : ''}>
-    <p class="hint">Your device can't play this video.</p></video>`;
+  return videoPlayer({id: 'week-explainer', src: video.src, poster: video.poster, title: 'How the week works', label: 'How the week works, short video', videoClass: 'tw-video-player'}, safe);
 }
 const VIDEO_PLACEHOLDER = '<p class="hint tw-video-placeholder">The explainer video is on its way — it is not available yet.</p>';
 
@@ -559,10 +562,11 @@ export function bind(root, ctx) {
     player?.addEventListener('error', () => { videoBody.innerHTML = VIDEO_PLACEHOLDER; }, { once: true });
   };
   watchForMissingFile();
+  if (videoBody) bindVideoPlayers(videoBody);
   root.querySelector('details.tw-video')?.addEventListener('toggle', (e) => {
     videoOpen = e.target.open;
     if (!videoBody) return;
-    if (videoOpen && !videoBody.querySelector('video, .tw-video-placeholder')) { videoBody.innerHTML = videoPlayerHtml(CALENDAR_VIDEO, ctx.safe); watchForMissingFile(); }
+    if (videoOpen && !videoBody.querySelector('video, .tw-video-placeholder')) { videoBody.innerHTML = videoPlayerHtml(CALENDAR_VIDEO, ctx.safe); hydrateIcons(videoBody); watchForMissingFile(); bindVideoPlayers(videoBody); }
     else if (!videoOpen) { videoBody.querySelector('video')?.pause(); videoBody.innerHTML = ''; }
   });
 

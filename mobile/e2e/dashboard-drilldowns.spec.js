@@ -3,6 +3,8 @@ import {readFileSync} from 'node:fs';
 const base=new URL('../../admin_dashboard/',import.meta.url);
 test('metric list, account detail, refresh and back',async({page})=>{
  const requests=[];
+ // dec3 (admin session per tab): this page is the signed-in tab (same mark the other admin specs set).
+ await page.addInitScript(()=>{try{sessionStorage.setItem('dhashu-admin.tab','1');}catch{/* storage off */}});
  await page.route('**/admin-preview',r=>r.fulfill({contentType:'text/html',body:readFileSync(new URL('templates/dashboard.html',base),'utf8')}));
  await page.route('**/static/*',r=>{const name=r.request().url().split('/').pop();return r.fulfill({contentType:name.endsWith('.js')?'text/javascript':name.endsWith('.svg')?'image/svg+xml':'text/css',body:readFileSync(new URL('static/'+name,base),'utf8')});});
  await page.route('**/api/**',r=>{

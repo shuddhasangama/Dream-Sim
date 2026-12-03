@@ -20,4 +20,17 @@ a{color:var(--brand-terracotta)}
 .pay-links a,.policy a{display:inline-block;min-height:44px;line-height:44px}
 .policy section{margin:20px 0}.policy li{margin:6px 0}
 @keyframes pay-in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
-@media (prefers-reduced-motion:reduce){.pay-card{animation:none}}
+/* dec3 (P0): the return-to-app moment: logo, a tick that draws once, charcoal text on white. */
+.app-return-page .pay-brand{display:flex;align-items:center;gap:8px;color:var(--brand-charcoal)}
+.app-return-glyph{width:28px;height:28px;color:var(--brand-terracotta)}
+.app-return{text-align:center}
+.app-return h1{color:var(--brand-charcoal)}
+.app-return .pay-status{color:var(--brand-charcoal)}
+.app-return .pay-hint{text-align:left}
+.app-return-tick{width:64px;height:64px;margin:4px auto 12px}
+.app-return-tick svg{width:100%;height:100%}
+.app-return-ring{fill:#E6F4EC;stroke:#1F6B45;stroke-width:2.5}
+.app-return-check{fill:none;stroke:#1F6B45;stroke-width:4;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:40;stroke-dashoffset:40;animation:app-return-draw .5s .15s ease-out forwards}
+@keyframes app-return-draw{to{stroke-dashoffset:0}}
+.app-return-button{min-height:52px;font-size:18px}
+@media (prefers-reduced-motion:reduce){.pay-card{animation:none}.app-return-check{animation:none;stroke-dashoffset:0}}

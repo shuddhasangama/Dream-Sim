@@ -43,7 +43,7 @@ def register(app):
         if request.method == 'GET':
             if not re.fullmatch(r'[a-f0-9]{32}', nonce):
                 return jsonify(error='Not found'), 404
-            return return_page(app, APP_LINK, 'Back to DhaShu', 'Taking you back to the app to receive your DigiLocker details…')
+            return return_page(app, APP_LINK, 'DigiLocker step finished', 'Taking you back to the DhaShu app. Your details arrive there on their own.')
         if (os.getenv('SIGNZY_DIGILOCKER_SANDBOX_CALLBACK_ENABLED') != '1'
                 or os.getenv('SIGNZY_ENV', 'preproduction') != 'preproduction'
                 or not re.fullmatch(r'[a-f0-9]{32}', nonce)):
@@ -55,10 +55,16 @@ def register(app):
         response.headers['Cache-Control'] = 'no-store'
         return response
 
+    # dec3 (P0): the stable return page for SIGNZY_DIGILOCKER_RETURN_URL (https://<api host>/public/digilocker/return).
+    # Same page as the callback GET: opens dhashu://verify/digilocker, "Open DhaShu app" fallback; nothing read or stored.
+    @app.get('/public/digilocker/return')
+    def digilocker_return():
+        return return_page(app, APP_LINK, 'DigiLocker step finished', 'Taking you back to the DhaShu app. Your details arrive there on their own.')
+
     # bgv-results 6c: where Signzy's live face check sends the member at the end (redirectUrl).
     # Same rules as the DigiLocker page: fixed app link, nothing read or stored, no personal data.
     @app.get(LIVENESS_RETURN + '<nonce>')
     def signzy_liveness_return(nonce):
         if not re.fullmatch(r'[a-f0-9]{32}', nonce):
             return jsonify(error='Not found'), 404
-        return return_page(app, FACE_LINK, 'Back to DhaShu', 'Taking you back to the app to check your live face result…')
+        return return_page(app, FACE_LINK, 'Face check finished', 'Taking you back to the app to check your live face result…')

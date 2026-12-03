@@ -4,6 +4,8 @@
 // sheet with the server's own message; saving it returns the member to what they were
 // doing to try again. GET/PUT /api/v1/profile/date-preferences.
 import {dietLabel} from './choiceLabels.js';   // next-fixes item 8: Everything reads Non-vegetarian
+import {limitGroup, bindLimits} from './ui/limitChoice.js';
+export {bindLimits};
 export const CODE = 'date_preferences_required';
 
 export function isPrompt(error) { return error?.code === CODE; }
@@ -19,8 +21,9 @@ export function render(state, safe) {
     <p class="hint">Optional at sign-up. Needed before you accept a match or plan a date, so a venue suits you both.</p>
     ${state._error ? `<p role="alert" class="warn">${safe(state._error)}</p>` : ''}
     <form id="date-prefs-form" data-autofocus>
-      ${(options.neighbourhoods || []).length ? `<fieldset><legend>Neighbourhood · up to three${needed('neighbourhoods')}</legend>
-        ${ticks('neighbourhoods', options.neighbourhoods, values.neighbourhoods, (p) => p.name, (p) => p.id)}</fieldset>` : ''}
+      ${limitGroup({name: 'neighbourhoods', legend: `Where would you like to meet? <span class="legend-hint">(up to three)</span>${needed('neighbourhoods')}`, max: 3, safe, id: 'date-prefs-meet',
+        items: (options.neighbourhoods || []).map((p) => ({value: p.id, label: p.name})), chosen: values.neighbourhoods || [],
+        empty: state.city ? 'No neighbourhoods are listed for your city yet, so this is not needed.' : 'Add your city in Stats to choose where you would like to meet.'})}
       <label>Diet${needed('diet')}<select name="diet" ${state.diet_locked ? 'disabled' : ''}><option value="">Choose…</option>
         ${(options.diet || []).map((d) => `<option value="${safe(d)}" ${values.diet === d ? 'selected' : ''}>${safe(dietLabel(d))}</option>`).join('')}</select></label>
       ${state.diet_locked ? '<p class="hint">Change your diet in Stats.</p>' : ''}

@@ -17,6 +17,7 @@
 //     Kids-style paired choice only — the two kinds that ever had a real
 //     picker) opens a bottom sheet with that SAME picker markup, just
 //     moved off the main screen per the spec's own instruction.
+import {pageExplainer} from '../explainers.js';   // dec3 item 1a
 import { skeleton } from '../ui/skeleton.js';
 import { editableFieldsForm, changedFields, fieldErrorsFromServer, fieldsEqual, withSubmittedValues, bindStatsForm } from '../statsFields.js';
 import { QUICK_PICKS, fmt, readout, chipValue, valueText, quickRange, nextStop, impactLine, debounce, previewCache, bindRangeSlider, toPct, scaleFor } from '../ui/rangeSlider.js';
@@ -103,6 +104,9 @@ function primaryAction(data, mutual, safe) {
   if (state.kind === 'waiting') return `<div class="reach-primary"><button type="button" class="primary" data-reach-primary="waiting" disabled aria-describedby="reach-primary-why">${safe(state.label)}</button><p class="hint" id="reach-primary-why">${safe(state.reason)}</p></div>`;
   return `<div class="reach-primary"><button type="button" class="primary" data-reach-primary="${state.kind}">${safe(state.label)}</button></div>`;
 }
+// dec3 (REACH count rule kept): one plain line says whose profiles the number counts.
+export const VERIFIED_LINE = 'Only verified members are shown to you.';
+export const UNVERIFIED_LINE = 'Unverified members are included while you explore. Once you are verified, only verified members are shown.';
 // The count moves to its new value (150–250 ms); instant with reduced motion.
 let shownCount = null;
 
@@ -117,11 +121,13 @@ export function render(ctx) {
   const zero=data.zero_reason;   // bug-zero: the server's own reason for a zero, with one-tap fixes
   const status=ctx.onboarding ? (ctx.signupStep<3?'Setup incomplete':'Verification not complete') : data.counting_unverified?'Explore before verification':mutual===0?'No matches with current filters':'Potential matches right now';
   const guidance=ctx.onboarding ? (ctx.signupStep<3?'Finish your profile to continue. You can explore potential compatibility here first.':'Complete any outstanding verification steps. If a check is pending, your progress is saved while it finishes.') : mutual===0?'Review your filters or return as more people join. A zero here does not mean your signup failed.':'These profiles fit your preferences. A date requires mutual interest and confirmation.';
-  return `<section class="reach-review-heading"><span class="p-eyebrow">REACH</span><p class="reach-status">${safe(status)}</p><div class="reach-count" data-count="${safe(mutual)}" aria-hidden="true">${safe(mutual)}</div><h1 class="reach-headline" data-reach-headline>${safe(headline(data, mutual, ctx))}</h1><p>${safe(fit)} fit your filters · ${data.counting_unverified?'Includes unverified profiles':'Verified profiles only'}</p></section>
+  return `<section class="reach-review-heading"><span class="p-eyebrow">REACH</span><p class="reach-status">${safe(status)}</p><div class="reach-count" data-count="${safe(mutual)}" aria-hidden="true">${safe(mutual)}</div><h1 class="reach-headline" data-reach-headline>${safe(headline(data, mutual, ctx))}</h1><p>${safe(fit)} fit your filters · ${data.counting_unverified?'Includes unverified profiles':'Verified profiles only'}</p><p class="reach-verified-line" id="reach-verified-line">${data.counting_unverified?
+      '<i class="icon-slot" data-icon="unverified" aria-hidden="true"></i>'+safe(UNVERIFIED_LINE):'<i class="icon-slot" data-icon="verified" aria-hidden="true"></i>'+safe(VERIFIED_LINE)}</p></section>
     ${widenShown()}${zero&&!ctx.onboarding?zeroCard(zero, safe):`<p class="reach-guidance" role="status">${safe(guidance)}</p>`}
     ${ctx.onboarding || (zero && primaryState(data, mutual).kind === 'fix') ? '' : primaryAction(data, mutual, safe)}
     <p class="hint">REACH shows potential compatibility, not a reserved date. New Wednesday–Sunday entrants join matching next week.</p>
     <p class="hint reach-stats-only">REACH filters use your Stats only.</p>
+    ${pageExplainer('reach', safe, {unverified: !!data.counting_unverified})}
     ${data.discovery?`<section class="card"><h2>Available to explore</h2><p>${safe(data.discovery.message)}</p>${data.discovery.profiles.map(p=>`<div class="stat-row"><strong>${safe(p.age)} years · ${safe(p.city)}</strong><span>${safe(p.verification)}</span><p>${p.pillars.map(safe).join(' · ')}</p></div>`).join('')||`<p>${safe(data.discovery.empty_message)}</p>`}<p class="hint">Private preview only. No identity documents or background-check details are shared. After verification, use Week to express interest.</p></section>`:''}
     <div class="p-reach-hint"><span>Tap a filter to loosen it</span>
       <button type="button" class="p-text-link" id="show-all" data-ignore="${all_ignored ? 'false' : 'true'}">${all_ignored ? 'Put them back' : 'Any for everything'}</button>

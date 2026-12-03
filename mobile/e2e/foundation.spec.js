@@ -8,7 +8,7 @@ import {signInMember, openCodeSignIn} from './fixtures/auth.js';
 async function signIn(page) {
   await page.goto('/');
   await signInMember(page);
-  await expect(page.getByRole('heading',{name:'Hi, Preview'})).toBeVisible();
+  await expect(page.getByRole('heading',{name:/^Preview, your profile is/})).toBeVisible();
 }
 // The floating tab bar (replaces the old top text nav — see the README's
 // "Global changes" table) and the avatar's profile/settings sheet.
@@ -47,7 +47,7 @@ test('phone layout, wrong code, dashboard, and sign out without external calls',
   await page.getByLabel('Verification code').fill('000000');   // forms A2: a complete code submits itself
   await expect(page.locator('#notice')).toContainText('Preview code');
   await page.getByLabel('Verification code').fill('123456');
-  await expect(page.getByRole('heading',{name:'Hi, Preview'})).toBeVisible();
+  await expect(page.getByRole('heading',{name:/^Preview, your profile is/})).toBeVisible();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
   await page.screenshot({path:'test-results/dashboard.png',fullPage:true});
   // Tab switching is instant and never grows a back-stack (README: "Tab
@@ -57,7 +57,7 @@ test('phone layout, wrong code, dashboard, and sign out without external calls',
   await tabbar(page).getByRole('button',{name:'Week'}).click();
   await expect(page.getByRole('button',{name:'Back to the previous screen'})).toHaveCount(0);
   await tabbar(page).getByRole('button',{name:'Home'}).click();
-  await expect(page.getByRole('heading',{name:'Hi, Preview'})).toBeVisible();
+  await expect(page.getByRole('heading',{name:/^Preview, your profile is/})).toBeVisible();
 
   await openAvatarSheet(page);
   await expect(page.getByRole('button',{name:'Sign out'})).toBeEnabled();
@@ -66,7 +66,9 @@ test('phone layout, wrong code, dashboard, and sign out without external calls',
   await expect(page.getByLabel('Phone number')).toBeVisible();
   // Nothing about the member on the device: only non-personal UI flags (welcome slides seen,
   // Guru intro seen, Guru tip hidden today). The Guru badge fingerprint is cleared at sign-out.
-  expect(await page.evaluate(()=>Object.keys(localStorage).filter(k=>!['dhashu.welcomeSeen','dhashu.guruIntroSeen','dhashu.guruTipHidden'].includes(k)))).toEqual([]);
+  // dec3 (addendum 1a): plus which "How it works" folds were already seen (fold ids mapped to true, nothing else).
+  expect(await page.evaluate(()=>Object.keys(localStorage).filter(k=>!['dhashu.welcomeSeen','dhashu.guruIntroSeen','dhashu.guruTipHidden','dhashu.explainersSeen'].includes(k)))).toEqual([]);
+  expect(await page.evaluate(()=>Object.entries(JSON.parse(localStorage.getItem('dhashu.explainersSeen')||'{}')).every(([k,v])=>/^[a-z-]+$/.test(k)&&v===true))).toBe(true);
   expect(errors).toEqual([]);expect(external).toEqual([]);
 });
 
@@ -93,7 +95,7 @@ test('navigation: the floating tab bar, no back button between primary tabs, and
   await expect(tabbar(page).getByRole('button',{name:'Week'})).toHaveClass(/is-active/);
 
   await tabbar(page).getByRole('button',{name:'Home'}).click();
-  await expect(page.getByRole('heading',{name:'Hi, Preview'})).toBeVisible();
+  await expect(page.getByRole('heading',{name:/^Preview, your profile is/})).toBeVisible();
 
   // Home's own "Next up" card is a second way into Week, not a separate
   // mechanism — it should land on the same screen.
@@ -112,7 +114,7 @@ test('the avatar sheet holds Sign out plus any stage-gated surface the tab bar h
   // Dismissing it (backdrop) leaves Home exactly as it was.
   await page.locator('[data-close-avatar]').click();
   await expect(page.locator('.p-sheet')).toHaveCount(0);
-  await expect(page.getByRole('heading',{name:'Hi, Preview'})).toBeVisible();
+  await expect(page.getByRole('heading',{name:/^Preview, your profile is/})).toBeVisible();
 });
 
 test('mutual interest locks in and REACH disappears from the tab bar live, not just on the next full load',async({page})=>{
@@ -301,19 +303,22 @@ test('Home: three rings reflect real Vision/Stats/Chemistry progress, and each o
   // A fraction, not a percentage — Vision has no "100%" target (Intimacy
   // plus any ONE more already satisfies every rule), so a smaller valid
   // choice must never read as an unfinished profile.
-  await expect(page.locator('[data-ring="vision"] .p-ring-inner')).toHaveText('V');
+  await expect(page.locator('[data-ring="vision"] .h-ring-icon svg.icon-vision')).toHaveCount(1);
   await expect(page.locator('.p-detail-summary')).toContainText('Custom');
   await expect(page.locator('.p-detail-title')).toHaveText('Vision');
   await expect(page.locator('.p-fact-tile',{hasText:'Intimacy'})).toContainText('Emotional');
   await page.locator('[data-open-editor]').click(); // "Finish vision →"
-  await expect(page.locator('.vision-editor')).toHaveCount(2); // Add detail + Declare a change
+  // dec3 (owner, 3 Dec: no dead buttons; behaviour replaced): outside Reality Check, with nothing left to add,
+  // neither panel is shown; one line says when a change can be declared.
+  await expect(page.locator('.vision-editor')).toHaveCount(0);
+  await expect(page.locator('#vision-change-later')).toBeVisible();
   await page.locator('#p-close-editor').click();
   await expect(page.locator('.vision-editor')).toHaveCount(0);
 
   // Stats ring: the same inline stats editor as before, just reached here.
   await page.locator('[data-ring="stats"]').click();
   await expect(page.locator('.p-detail-title')).toHaveText('Stats');
-  await expect(page.locator('[data-ring="stats"] .p-ring-inner')).toHaveText('S');
+  await expect(page.locator('[data-ring="stats"] .h-ring-icon svg.icon-stats')).toHaveCount(1);
   // owner icon rule (1 Dec; deliberately changed): our SVG icon + the word, never emoji.
   await expect(page.locator('.p-fact-tile',{hasText:'Age'}).locator('svg.icon-verified')).toHaveCount(1);
   await page.locator('[data-open-editor]').click(); // "Edit stats →"
@@ -327,7 +332,7 @@ test('Home: three rings reflect real Vision/Stats/Chemistry progress, and each o
   // Chemistry ring.
   await page.locator('[data-ring="chemistry"]').click();
   await expect(page.locator('.p-detail-title')).toHaveText('Chemistry');
-  await expect(page.locator('[data-ring="chemistry"] .p-ring-inner')).toHaveText('C');
+  await expect(page.locator('[data-ring="chemistry"] .h-ring-icon svg.icon-chemistry')).toHaveCount(1);
   await page.locator('[data-open-editor]').click(); // "Answer next →"
   await expect(page.getByRole('button',{name:'Save chemistry'})).toBeVisible();
   // "Board games" has no pick yet in the fixture — answering it is a NEW
@@ -346,7 +351,7 @@ test('Home: three rings reflect real Vision/Stats/Chemistry progress, and each o
   await tabbar(page).getByRole('button',{name:'Week'}).click();
   await tabbar(page).getByRole('button',{name:'Home'}).click();
   await page.locator('[data-ring="chemistry"]').click();
-  await expect(page.locator('[data-ring="chemistry"] .p-ring-inner')).toHaveText('C');
+  await expect(page.locator('[data-ring="chemistry"] .h-ring-icon svg.icon-chemistry')).toHaveCount(1);
 });
 
 test('REACH: hero ring, filter chips, and the picker sheet for a slider (road-fixes-clock-spec.md §3, §5; round4-fixes-spec.md §3)',async({page})=>{
@@ -702,21 +707,13 @@ test('Vision: four pillars only, additive Add Detail, and Declare a Change gated
   // Owner decision (2026-11-25): Add detail / Declare a change only for items that
   // have detail (pillar_options; today Intimacy). Kids, Cohabitate and Travel
   // together get neither, even though they are part of this Vision.
-  await page.locator('[data-vision-panel=add] summary').click();
+  // dec3 (behaviour replaced): Intimacy already holds both of its details, so there is nothing to add and the
+  // Add detail panel is not shown at all; outside Reality Check there is no locked change form or disabled button.
   const choice = page.locator('#detail-choice');
-  for (const pillar of ['Kids','Cohabitate','Travel together']) {
-    await expect(page.locator(`#detail-choice option[value^="${pillar}|"]`)).toHaveCount(0);
-  }
-  // Intimacy already holds both of its details, so there is nothing to add yet.
-  await expect(page.locator('[data-vision-panel=add]')).toContainText('Everything on offer is already part of your Vision.');
-
-  // §7.3: outside Reality Check the change form is locked, with the reason; and it
-  // lists only the item with detail.
-  await page.locator('[data-vision-panel=change] summary').click();
-  await expect(page.getByText(/Locked right now/)).toBeVisible();
-  await expect(page.getByRole('button',{name:'Declare change'})).toBeDisabled();
-  await expect(page.locator('#change-pillar option')).toHaveText(['Intimacy']);
-  await expect(page.locator('.change-options[data-pillar="Kids"], .change-options[data-pillar="Cohabitate"]')).toHaveCount(0);
+  await expect(page.locator('[data-vision-panel=add]')).toHaveCount(0);
+  await expect(page.locator('[data-vision-panel=change]')).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'Declare change'})).toHaveCount(0);
+  await expect(page.locator('#vision-change-later')).toContainText('Sunday 9pm to Monday 11am');
 
   // Step the simulated clock to Sunday 22:00 (RC open) and declare one.
   await tabbar(page).getByRole('button',{name:'Week'}).click();
@@ -726,8 +723,13 @@ test('Vision: four pillars only, additive Add Detail, and Declare a Change gated
   await tabbar(page).getByRole('button',{name:'Home'}).click();
   // Vision stays selected and its editor stays open across the round trip.
   await expect(page.getByText(/Locked right now/)).toHaveCount(0);
+  await expect(page.locator('#vision-change-later')).toHaveCount(0);
 
   await page.locator('[data-vision-panel=change]').evaluate(el=>el.open=true);
+  // It lists only the item with detail (moved here from the locked state, which no longer shows a form).
+  await expect(page.locator('#change-pillar option')).toHaveText(['Intimacy']);
+  await expect(page.locator('.change-options[data-pillar="Kids"], .change-options[data-pillar="Cohabitate"]')).toHaveCount(0);
+  await expect(page.locator('[data-vision-panel=add]')).toHaveCount(0);
   await page.getByLabel('Remove Physical').check();
   await page.getByLabel("I've disclosed this to my match").check();
   await page.getByRole('button',{name:'Declare change'}).click();
@@ -736,6 +738,9 @@ test('Vision: four pillars only, additive Add Detail, and Declare a Change gated
   // Additive: what was removed can be added back through Add detail (Intimacy only).
   await page.locator('[data-vision-panel=add]').evaluate(el=>el.open=true);
   await expect(choice.locator('option')).toHaveText(['Intimacy — Physical']);
+  for (const pillar of ['Kids','Cohabitate','Travel together']) {
+    await expect(page.locator(`#detail-choice option[value^="${pillar}|"]`)).toHaveCount(0);
+  }
   await page.getByRole('button',{name:'Add',exact:true}).click();
   await expect(page.getByText('Saved.')).toBeVisible();
   await expect(page.locator('.chips').getByText('Intimacy · Emotional, Physical')).toBeVisible();

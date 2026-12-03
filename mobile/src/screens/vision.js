@@ -1,3 +1,7 @@
+import {visionCompletion} from './home.js';   // dec3: the same rule as Home's Vision ring
+import {statusChip} from '../ui/chip.js';
+import {skeleton} from '../ui/skeleton.js';   // dec3 item 4: skeletons, never a bare "Loading…"
+import {pageExplainer} from '../explainers.js';   // dec3 item 1a
 import * as planRows from '../ui/planRows.js';   // vis-vision: same plan rows as signup
 // Vision & Evolution (§2.6, round3-fixes-spec.md §7). `goals` are the real,
 // current pillars (Intimacy / Travel together / Kids / Cohabitate) and their
@@ -19,7 +23,7 @@ const stanceOf = (goal) => (Array.isArray(goal?.stance) ? goal.stance : goal?.st
 
 export function render(ctx) {
   const { data, safe } = ctx;
-  if (!data) return '<section class="intro"><h1>Vision</h1></section><section class="card"><p>Loading…</p></section>';
+  if (!data) return skeleton('default');
   const { goals = [], element_keys = [], pillar_options = {}, detail_explanation = '', rc_open = false, changes = [] } = data;
   const byKey = new Map(goals.map((g) => [g.key, g]));
   const error = data._error ? `<p class="warn">${safe(data._error)}</p>` : '';
@@ -37,8 +41,15 @@ export function render(ctx) {
     return pillar_options[k].filter((o) => !held.includes(o)).map((o) => ({ pillar: k, sub: o }));
   });
   const changeable = goals.filter((g) => hasDetail(g.key));
+  // dec3 (owner, 3 Dec: no dead buttons): an action is shown only when it can be used. "Add detail" only
+  // when there is something to add; "Declare a change" only while Reality Check is open. Outside it, one
+  // plain line says when changes open (no locked form, no disabled button).
+  const showAdd = addable.length > 0, showChange = changeable.length > 0 && !!rc_open;
+  const changeLater = changeable.length > 0 && !rc_open;
 
   return `<section class="intro"><span class="eyebrow">VISION</span><h1>Where you're headed</h1></section>
+    ${(() => { const c = visionCompletion(data); return `<p class="vision-progress" role="status">${statusChip(c.state === 'done' ? 'done' : c.state === 'progress' ? 'progress' : 'todo', c.state === 'done' ? 'Done' : `${c.answered} of 2 needed`, safe)}<span>${c.state === 'done' ? 'Emotional intimacy and at least one more pillar are set.' : safe(c.next) + '.'}</span></p>`; })()}
+    ${pageExplainer('vision', safe)}
 
     <section class="card"><h2>Your Vision</h2>
     <div class="chips">${goals.map((g) => `<span>${safe(g.key)}${g.key==='Intimacy'&&stanceOf(g).length ? ' · ' + safe(stanceOf(g).join(', ')) : ''}</span>`).join('') || '<p class="hint">Nothing chosen yet.</p>'}</div>
@@ -53,9 +64,9 @@ export function render(ctx) {
       ${element_keys.map(k=>`<fieldset><legend><label><input type="checkbox" name="pillar" value="${safe(k)}" ${byKey.has(k)?'checked':''}> ${safe(k)}</label></legend>${(pillar_options[k]||[]).map(o=>`<label class="checkbox-row"><input type="checkbox" data-pillar-choice="${safe(k)}" value="${safe(o)}" ${stanceOf(byKey.get(k)||{}).includes(o)?'checked':''}> ${safe(o)}</label>`).join('')}</fieldset>`).join('')}
       <label>Future children<select name="kids_intent">${[['undecided','Undecided'],['open','Open to children'],['want','Want children'],['no','Do not want additional children']].map(([k,l])=>`<option value="${k}" ${data.kids_intent===k?'selected':''}>${l}</option>`).join('')}</select></label></div>
       <button class="primary" type="submit">Save Vision</button></form>
-    </section>` : `<section class="card"><h2>${safe(data.template_label || 'Your current Vision')}</h2>${data.template_key ? planRows.render({selected: data.template_key, safe, attr: 'data-vision-plan', readOnly: true, label: 'Your plan'}) : ''}<p>Current choices.${detailKeys.length ? ' Use Add detail or Declare a change below.' : ''}</p><fieldset disabled>${element_keys.map(k=>`<label class="checkbox-row"><input type="checkbox" ${byKey.has(k)?'checked':''}>${safe(k)}${k==='Intimacy'&&byKey.has(k)?' · '+safe(stanceOf(byKey.get(k)).join(', ')):''}</label>`).join('')}</fieldset></section>`}
+    </section>` : `<section class="card"><h2>${safe(data.template_label || 'Your current Vision')}</h2>${data.template_key ? planRows.render({selected: data.template_key, safe, attr: 'data-vision-plan', readOnly: true, label: 'Your plan'}) : ''}<p>Current choices.${showAdd && showChange ? ' Use Add detail or Declare a change below.' : showAdd ? ' Use Add detail below.' : showChange ? ' Use Declare a change below.' : ''}</p><fieldset disabled>${element_keys.map(k=>`<label class="checkbox-row"><input type="checkbox" ${byKey.has(k)?'checked':''}>${safe(k)}${k==='Intimacy'&&byKey.has(k)?' · '+safe(stanceOf(byKey.get(k)).join(', ')):''}</label>`).join('')}</fieldset></section>`}
 
-    ${detailKeys.length ? `<details class="card vision-editor" data-vision-panel="add" ${ctx.onboarding || data._panels?.add ? 'open' : ''}><summary><strong>Add detail</strong></summary>
+    ${showAdd ? `<details class="card vision-editor" data-vision-panel="add" ${ctx.onboarding || data._panels?.add ? 'open' : ''}><summary><strong>Add detail</strong></summary>
     <p class="hint">A pillar or choice you haven't set yet. This only ever adds — it never removes anything.</p>
     ${addable.length ? `<form id="detail-form">
       <div class="field"><label for="detail-choice">What to add</label>
@@ -63,7 +74,8 @@ export function render(ctx) {
       <button class="primary" type="submit">Add</button>
     </form>` : '<p class="hint">Everything on offer is already part of your Vision.</p>'}</details>` : ''}
 
-    ${changeable.length ? `<details class="card vision-editor" data-vision-panel="change" ${ctx.onboarding || data._panels?.change ? 'open' : ''}><summary><strong>Declare a change</strong></summary>
+    ${changeLater ? `<p class="hint vision-change-later" id="vision-change-later"><i class="icon-slot" data-icon="clock" aria-hidden="true"></i> You can declare a change to your Vision during Reality Check, Sunday 9pm to Monday 11am.</p>` : ''}
+    ${showChange ? `<details class="card vision-editor" data-vision-panel="change" ${ctx.onboarding || data._panels?.change ? 'open' : ''}><summary><strong>Declare a change</strong></summary>
     <p class="hint">A genuine change of mind within a pillar — adding or removing a choice. It must be disclosed to your partner and can't be made silently.</p>
     ${rc_open ? '' : '<p class="warn">Locked right now: changes can only be declared while Reality Check is open (Sunday 9pm to Monday 11am).</p>'}
     ${changeable.length ? `<form id="change-form">

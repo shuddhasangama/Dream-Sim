@@ -111,6 +111,8 @@ export async function openAdmin(page, {role = 'owner', sections, path = '/admin-
     if (value === '__csv__') return r.fulfill({contentType: 'text/csv', headers: {'Content-Disposition': 'attachment; filename="x.csv"'}, body: 'a,b\n'});
     return r.fulfill({json: value});
   });
+  // dec3 (deliberately changed): the admin session is tab-scoped; this page is the tab that signed in.
+  await page.addInitScript(() => { try { sessionStorage.setItem('dhashu-admin.tab', '1'); } catch { /* storage off */ } });
   await page.goto(path);
   return state;
 }

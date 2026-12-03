@@ -57,7 +57,7 @@ test('walkthrough is available before login; login goes directly to dashboard',a
   await expect.poll(()=>video.evaluate(v=>v.currentTime)).toBeGreaterThan(0);
   await video.evaluate(v=>v.pause());
   await enter(page,false);
-  await expect(page.getByRole('heading',{name:'Hi, Preview'})).toBeVisible();
+  await expect(page.getByRole('heading',{name:/^Preview, your profile is/})).toBeVisible();
   await expect(page.locator('.signup-intro')).toHaveCount(0);
 });
 

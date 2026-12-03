@@ -74,6 +74,8 @@ async function open(page, state = {}) {
     try { body = r.request().postDataJSON() || {}; } catch { body = {}; }
     return r.fulfill({json: api(u.pathname, u.search, state, body, r.request().method())});
   });
+  // dec3 (deliberately changed): the admin session is tab-scoped; this page is the tab that signed in.
+  await page.addInitScript(() => { try { sessionStorage.setItem('dhashu-admin.tab', '1'); } catch { /* storage off */ } });
   await page.goto('/admin-preview');
   await expect(page.locator('#report[aria-busy="false"]')).toBeVisible();
   return {state, errors};

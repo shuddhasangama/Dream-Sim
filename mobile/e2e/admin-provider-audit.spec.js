@@ -74,6 +74,8 @@ async function open(page, {path = '/admin-preview'} = {}) {
     if (u.pathname === '/api/audit-export') { state.exports += 1; return r.fulfill({status: 200, headers: {'Content-Type': 'text/csv', 'Content-Disposition': 'attachment; filename="dhashu-audit-2026-12-02.csv"'}, body: '﻿When (IST),Admin\r\n'}); }
     return r.fulfill({json: api(u.pathname, u.search, state)});
   });
+  // dec3 (deliberately changed): the admin session is tab-scoped; this page is the tab that signed in.
+  await page.addInitScript(() => { try { sessionStorage.setItem('dhashu-admin.tab', '1'); } catch { /* storage off */ } });
   await page.goto(path);
   await expect(page.locator('#workspace')).toBeVisible();
   return {errors, state};
