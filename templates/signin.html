@@ -1,30 +1,35 @@
-{% extends "base.html" %}
+{% extends "public_base.html" %}
+{# dec3 phone fixes O: the shared public base and stylesheet (visual only; fields and routes unchanged). #}
+{% block demo %}{% if secure_auth_enabled is defined and not secure_auth_enabled %}{% include "_demo_bar.html" %}{% endif %}{% endblock %}
+
 {% block title %}Sign in — {{ brand_name }}{% endblock %}
+{% from "_public_form.html" import field, form_error %}
 {% block content %}
+<p class="site-eyebrow">Sign in</p>
 <h1>Welcome back</h1>
-<p>Sign in with your phone number and your password.</p>
-<form method="post" action="{{ url_for('signin') }}" class="card">
-<input type="hidden" name="action" value="password">
-<label>Phone number <input name="destination" autocomplete="username" required maxlength="254"></label>
-<label>Password <input name="password" type="password" autocomplete="current-password" required maxlength="128"></label>
-<button type="submit" class="btn-primary">Sign in</button></form>
-<p>First password or forgot password? Use a code below. Set your password in the latest phone app after code verification.</p>
-{% if error %}<p role="alert">{{ error }}</p>{% endif %}
-{% if message %}<p role="status">{{ message }}</p>{% endif %}
+<p class="lede">Sign in with your phone number and your password.</p>
+{% if error %}{{ form_error(error) }}{% endif %}
+{% if message %}<p class="pf-status" role="status">{{ message }}</p>{% endif %}
+<form method="post" action="{{ url_for('signin') }}" class="card pf-form">
+  <input type="hidden" name="action" value="password">
+  {% call field('signin-phone', 'Phone number') %}<input class="pf-input" id="signin-phone" name="destination" autocomplete="username" required maxlength="254">{% endcall %}
+  {% call field('signin-password', 'Password') %}<input class="pf-input" id="signin-password" name="password" type="password" autocomplete="current-password" required maxlength="128">{% endcall %}
+  <div class="pf-actions"><button type="submit" class="btn-primary">Sign in</button></div>
+</form>
+<p class="hint">First password or forgot password? Use a code below. Set your password in the latest phone app after code verification.</p>
 {% if challenge %}
-<form method="post" action="{{ url_for('signin') }}" class="card">
+<form method="post" action="{{ url_for('signin') }}" class="card pf-form">
   <input type="hidden" name="action" value="verify">
-  <label>Verification code <input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{4,10}" minlength="4" maxlength="10" required></label>
-  <button type="submit" class="btn-primary">Sign in</button>
+  {% call field('signin-code', 'Verification code') %}<input class="pf-input pf-code" id="signin-code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{4,10}" minlength="4" maxlength="10" required>{% endcall %}
+  <div class="pf-actions"><button type="submit" class="btn-primary">Sign in</button></div>
 </form>
 {% endif %}
-<form method="post" action="{{ url_for('signin') }}" class="card">
+<form method="post" action="{{ url_for('signin') }}" class="card pf-form">
   <input type="hidden" name="action" value="request">
   <input type="hidden" name="channel" value="phone">
-  <label>Phone number <input name="destination" autocomplete="username" maxlength="254" required></label>
-  <p>For SMS, include your country code, for example +91 followed by your number.</p>
-  <button type="submit" class="btn-primary">Send code</button>
+  {% call field('signin-code-phone', 'Phone number', help='For SMS, include your country code, for example +91 followed by your number.') %}<input class="pf-input" id="signin-code-phone" aria-describedby="signin-code-phone-help" name="destination" autocomplete="username" maxlength="254" required>{% endcall %}
+  <div class="pf-actions"><button type="submit" class="btn-primary">Send code</button></div>
 </form>
-<p>Beta access is by invitation. Contact the beta organiser if your contact details need updating.</p>
-<script src="{{ url_for('static', filename='password-eye.js') }}" nonce="{{ csp_nonce() }}" defer></script>
+<p class="hint">Beta access is by invitation. Contact the beta organiser if your contact details need updating.</p>
 {% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='password-eye.js') }}" nonce="{{ csp_nonce() }}" defer></script>{% endblock %}

@@ -60,6 +60,8 @@ const PAGES = {
 };
 export function pageExplainer(key, safe, ctx = {}) {
   const make = PAGES[key];
-  return make ? explainer({id: `how-${key}`, ...make(ctx)}, safe) : '';
+  // dec3 phone fixes C: on Verification the explainer's numbered steps are the same five steps as "Your steps"
+  // right below, so it starts closed there (one step list on screen); everywhere else the first sight opens it.
+  return make ? explainer({id: `how-${key}`, startClosed: key === 'verify', ...make(ctx)}, safe) : '';
 }
 export const EXPLAINER_PAGES = Object.keys(PAGES);

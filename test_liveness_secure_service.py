@@ -80,7 +80,9 @@ class HostedLivenessTests(RouteTestCase):
             if i<2:
                 with self.assertRaises(ApiError):service.queue_get(self.conn,'owner',flow)
                 with auth_sessions.transaction(self.conn):auth_sessions.sql(self.conn,'UPDATE "LivenessSession" SET next_fetch_at=? WHERE id=?',('2000','owner'))
-        self.assertEqual(service.view(self.conn,'owner')['state'],'unknown')
+        # dec3 phone fixes (owner, 3 Dec; deliberately changed): a capture never completed is the member's own
+        # unfinished session ('abandoned', Try again), not 'unknown' (our team / "stuck: can be reset").
+        self.assertEqual(service.view(self.conn,'owner')['state'],'abandoned')
         self.assertFalse(service.work_one(self.conn,FakeClient))
         self.assertEqual(FakeClient.calls.count('liveness_secure_data'),3)
     def test_mismatched_session_and_failed_match_do_not_pass_or_download(self):

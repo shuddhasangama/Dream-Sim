@@ -17,10 +17,32 @@ async function settings(page, flag = '1') {
 test('a verified member sees a green Verified badge on Verification, and it still opens verification', async ({page}) => {
   await settings(page);
   const row = page.locator('#settings-verification');
-  await expect(row.locator('.status-chip.is-done')).toHaveText('Verified');
-  await expect(row.locator('.status-chip svg.icon-check')).toHaveCount(1);
-  expect(await row.locator('.status-chip').evaluate((e) => getComputedStyle(e).color)).toBe('rgb(31, 107, 69)');
-  await row.click();
+  // dec3 phone fixes L2 (owner, 3 Dec; deliberately changed): the badge has the Home header chip's look (verify-pill).
+  await expect(row.locator('.verify-pill.is-verified')).toHaveText('Verified');
+  await expect(row.locator('.verify-pill svg.icon-check')).toHaveCount(1);
+  expect(await row.locator('.verify-pill').evaluate((e) => getComputedStyle(e).color)).toBe('rgb(31, 107, 69)');
+  await row.locator('.verify-pill').click();                       // tapping the badge itself
+  await expect(page.getByRole('heading', {level: 1, name: 'Your verification'})).toBeVisible();
+  await expect(page.locator('[role="dialog"], [role="alertdialog"], dialog[open], .p-sheet')).toHaveCount(0);   // no popup on the way
+});
+
+// dec3 phone fixes L/L2: in the Settings sheet the Verified badge is there the moment it opens (from the journey in
+// memory, no flash of a Verify button); tapping it closes the sheet and opens Verification directly.
+test('Settings sheet: Verified badge shows at once and goes straight to Verification, closing the sheet', async ({page}) => {
+  await page.addInitScript(() => { window.__previewAvatarAccepted = '1'; });
+  await page.goto('/');
+  await signInMember(page);
+  await page.locator('#profile-settings').click();
+  const badge = page.locator('.p-sheet #sheet-verify');
+  await expect(badge).toHaveText('Verified');                       // first frame of the sheet: no Verify flash
+  await expect(page.locator('.p-sheet #sheet-verify.is-pending')).toHaveCount(0);
+  expect((await badge.boundingBox()).height).toBeGreaterThanOrEqual(24);
+  await badge.click();
+  await expect(page.getByRole('heading', {level: 1, name: 'Your verification'})).toBeVisible();
+  await expect(page.locator('.p-sheet, [role="dialog"], [role="alertdialog"]')).toHaveCount(0);
+  // the top bar chip goes the same way
+  await page.locator('#back').click().catch(() => {});
+  await page.locator('#brand-verify').click();
   await expect(page.getByRole('heading', {level: 1, name: 'Your verification'})).toBeVisible();
 });
 

@@ -155,7 +155,8 @@ def funnel(c, city='', days=None, include_tests=False, now=None):
 
 PLAIN = {'complete': 'complete', 'outcome_unknown': 'outcome unknown', 'needs_review': 'needs review', 'not_confirmed': 'cancelled at DigiLocker',
          'awaiting_consent': 'link sent', 'unavailable': 'refused by the provider', 'matched': 'passed', 'not_matched': 'did not pass',
-         'creating': 'starting', 'retrieving': 'retrieving', 'reset': 'reset by an admin', 'expired': 'expired', 'queued': 'queued', 'unknown': 'outcome unknown'}
+         'creating': 'starting', 'retrieving': 'retrieving', 'reset': 'reset by an admin', 'expired': 'expired', 'queued': 'queued', 'unknown': 'outcome unknown',
+         'abandoned': 'not finished by the member', 'failed': 'could not finish (member can try again)'}
 PRODUCTS = {'verification': 'Verification', 'guru': 'Guru', 'date_mechanics': 'Date mechanics', 'relationship_entry': 'Relationship entry',
             'engagement_marriage': 'Engagement and marriage'}
 

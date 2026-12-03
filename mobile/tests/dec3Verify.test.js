@@ -46,7 +46,12 @@ test('after the avatar is accepted: Verified once, with one Go to Home', () => {
   assert.equal(holdsHome(data), false);
   assert.equal(settledVerified(data), true);
   const html = render({data, safe});
-  assert.match(html, /You are verified/);
+  // dec3 phone fixes (owner, 3 Dec; deliberately changed): "Verified" + "You are verified" was a duplicate. Verified
+  // shows ONCE as the header's green chip, with what it means; no "You are verified" sentence anywhere.
+  assert.equal(html.split('verify-verified-chip').length - 1, 1);
+  assert.match(html, /Your matches can see that you are a real, checked member\./);
+  assert.doesNotMatch(html, /You are verified/);
+  assert.equal(html.split('real, checked member').length - 1, 1);
   assert.equal(html.split('id="verify-go-home"').length - 1, 1);
   assert.ok(steps(data).every((x) => x.status === 'done'));
 });

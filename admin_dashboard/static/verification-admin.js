@@ -110,6 +110,8 @@
       row.append(title);
       if (r.reason) row.append(el('p', r.reason, 'note'));
       if (r.next_action) row.append(el('p', r.next_action, 'note'));
+      // dec3 phone fixes (A3): the last provider attempt (status, code, provider line, trace id; nothing personal).
+      if (r.last_attempt) row.append(el('p', 'Last attempt: ' + attemptLine(r.last_attempt), 'note last-attempt'));
       const acts = el('div', undefined, 'vactions'); const b = el('button', 'Reset this step', 'danger'); b.type = 'button';
       b.addEventListener('click', () => { const check = el('input'); check.type = 'checkbox';
         confirmBox(row, `Reset ${r.label} for this member. Nothing is sent to the provider; the member can start this step again.`, check, async (reason) => {
@@ -119,6 +121,13 @@
       acts.append(b); row.append(acts); box.append(row);
     }
     return box;
+  }
+
+  function attemptLine(a) {
+    const parts = [a.http_status ? 'HTTP ' + a.http_status : 'no HTTP answer', a.error_code || 'no error code'];
+    if (a.provider_message) parts.push('“' + a.provider_message + '”');
+    if (a.trace_id) parts.push('trace ' + a.trace_id);
+    return parts.join(' · ');
   }
 
   function progressRow(card) {
@@ -212,7 +221,7 @@
       summary.querySelector('h2').textContent = `Recent resets (${F.num(history.length)})`;
       if (!history.length) { body.append(el('p', 'No steps have been reset.', 'empty')); return; }
       const report = document.getElementById('report'); const before = report.children.length;
-      table('', history.map((h) => ({member: h.user_id, step: h.step, previous_state: h.previous_state, reason: h.reason, by: h.actor, created_at: h.created_at})));
+      table('', history.map((h) => ({member: h.user_id, step: h.step, previous_state: h.previous_state, reason: h.reason, last_attempt: h.last_attempt || '—', by: h.actor, created_at: h.created_at})));
       body.append(...[...report.children].slice(before));
     } catch (error) { body.append(el('p', error.message, 'muted')); }
   }

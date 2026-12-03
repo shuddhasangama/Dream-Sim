@@ -10,7 +10,7 @@ All are optional. Every default is safe: the feature is off or falls back quietl
 | `DHASHU_LATEST_APP_VERSION` | unset | Published only, for a future gentle "update available" hint. Nothing uses it yet. |
 | `DHASHU_STORE_URL_ANDROID` | Play Store page for `com.dhashu.app` | Where **Update now** goes on Android. Must be https. |
 | `DHASHU_STORE_URL_IOS` | unset | Where **Update now** goes on iPhone, once the App Store listing exists. |
-| `DHASHU_PRIVACY_URL`, `DHASHU_TERMS_URL` | unset | Linked from Settings › Privacy. Until they are set, the app says the policy will be linked there and gives the support address. **Needs the client's published policy and terms.** |
+| `DHASHU_PRIVACY_URL`, `DHASHU_TERMS_URL` | unset | Optional. Privacy: `DHASHU_PRIVACY_URL` when set (https), otherwise our own `<AUTH_PUBLIC_ORIGIN>/privacy` (the approved policy from `docs/privacy-source.html`, served by `public_pages.py`). Terms only when `DHASHU_TERMS_URL` is set. One source (`public_pages.privacy_url()` / `terms_url()`) for the app config (`GET /api/v1/catalog/app-config`), the web footer and the pay screens. In the app: Settings › Legal & privacy (always shown; Privacy policy, Refund & cancellation policy, How account deletion works, Terms of use only when set) and the sign-in / sign-up line (`mobile/src/ui/policyLinks.js`); all open in the in-app browser. Nothing new is required on Railway. |
 | `AUTH_PUBLIC_ORIGIN` | (already set) | When it is an https origin, Settings › About links to `<origin>/delete-account` (the existing public page). |
 | `DHASHU_PUSH_ENABLED` | off | Reported to the app as `push_enabled`. Turn on only when push sending exists (docs/PUSH_NOTIFICATIONS.md). |
 

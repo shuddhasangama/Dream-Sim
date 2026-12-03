@@ -11,6 +11,7 @@
 //   home-tab         another primary tab            -> Home
 //   exit             Home / sign-in                 -> "Exit DhaShu?"
 export function decideBack(s) {
+  if (s.fullscreen) return 'exit-fullscreen';    // dec3 phone fixes E4: Back leaves a full-screen video, back to inline
   if (s.confirmOpen) return 'close-confirm';
   if (s.cropperOpen) return 'close-cropper';
   if (s.successOpen) return 'close-success';

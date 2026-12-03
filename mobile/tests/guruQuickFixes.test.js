@@ -158,25 +158,28 @@ test('bug 4: mic permissions and usage strings are declared for Android and iOS'
   assert.match(ios, /'NSSpeechRecognitionUsageDescription':/);
 });
 
-// quick-fixes item 7 extra (owner, 2 Dec): a failing action shows the calm error message and calls NO haptic.
-test('a failing action shows the calm error and never vibrates; Send / Saved give one light tap', async () => {
+// quick-fixes item 7 extra (owner, 2 Dec) → dec3 phone fixes (owner, 3 Dec; deliberately changed): a failing action
+// shows the calm error message AND gives one short error haptic; Send / Saved still give one light tap.
+test('a failing action shows the calm error with one short error haptic; Send / Saved give one light tap', async () => {
   const {createHaptics, forOutcome} = await import('../src/ui/haptics.js');
   const {readFileSync} = await import('node:fs');
   const calls = [];
   const mod = {Haptics: {impact: async (o) => calls.push(['impact', o.style]), notification: async (o) => calls.push(['notify', o.type])},
     ImpactStyle: {Light: 'LIGHT', Medium: 'MEDIUM'}, NotificationType: {Warning: 'WARNING', Error: 'ERROR'}};
   const h = createHaptics({native: true, load: async () => mod, win: {}});
-  // The shared action wrapper's rule: an error picks no haptic, and warning() does nothing.
+  // The shared action wrapper's rule: an error picks the error haptic (the platform's own short error pattern).
   const outcome = forOutcome({error: new Error('offline'), message: 'You seem to be offline. Check your connection and try again.'});
-  assert.equal(outcome, null);
-  await h.warning();
-  assert.deepEqual(calls, []);
+  assert.equal(outcome, 'error');
+  await h.error();
+  assert.deepEqual(calls, [['notify', 'ERROR']]);
   await h.tap();                                                     // a deliberate success (Send / Saved): one light tap
-  assert.deepEqual(calls, [['impact', 'LIGHT']]);
-  // No error path in the app shell calls a haptic: the action wrapper's catch, a failed tap, the payment helper.
+  assert.deepEqual(calls, [['notify', 'ERROR'], ['impact', 'LIGHT']]);
+  // Every error path in the app shell gives it: the action wrapper's catch, a failed tap, the payment helper, and a
+  // form that fails validation.
   const main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
-  assert.doesNotMatch(main, /haptics\.warning\(/);
-  assert.doesNotMatch(main, /kind === 'error' \? haptics/);
   const catchBlock = main.slice(main.indexOf('  catch(e) {'), main.indexOf('  catch(e) {') + 900);
-  assert.doesNotMatch(catchBlock, /haptics\.(tap|medium|warning)\(/);
+  assert.match(catchBlock, /haptics\.error\(\)/);
+  assert.match(main.slice(main.indexOf('function tapFailed'), main.indexOf('function tapFailed') + 600), /haptics\.error\(\)/);
+  assert.match(main, /kind === 'error' \? haptics\.error\(\)/);
+  assert.match(main, /forms\.onInvalid\(\(\) => haptics\.error\(\)\)/);
 });

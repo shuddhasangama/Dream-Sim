@@ -41,8 +41,10 @@ const P = {
   // places and topics (Dec: the tab bar's and Guru's own drawings joined this one set)
   home: '<path class="f" d="M3 11l9-8 9 8v9h-5v-6h-8v6H3z"/>',
   reach: '<circle class="f" cx="12" cy="12" r="9"/><path class="cut" d="m16 8-2 6-6 2 2-6z"/>',
-  vision: '<circle class="f" cx="12" cy="12" r="8"/><circle class="cut" cx="12" cy="12" r="3"/>',
-  stats: '<path d="M5 19V11M12 19V5M19 19v-6"/>',
+  // dec3 phone fixes K (owner, 3 Dec): the three parts' approved drawings (Home rings, part panel, Next step,
+  // Guru): Vision = eye, Stats = person, Chemistry = star. Line art only (Home draws them at 32 px, 1.7 stroke).
+  vision: '<path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  stats: '<circle cx="12" cy="8" r="3.5"/><path d="M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5"/>',
   heart: '<path class="f" d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>',
   edit: '<path class="f" d="M4 20h4l10-10-4-4L4 16z"/>',
   phone: '<path class="f" d="M7 4h4l1 5-2.5 1.5a11 11 0 0 0 4 4L15 12l5 1v4a2 2 0 0 1-2 2A15 15 0 0 1 5 6a2 2 0 0 1 2-2z"/>',
@@ -82,9 +84,11 @@ const P = {
   share: '<circle class="f" cx="17.5" cy="5.5" r="2.5"/><circle class="f" cx="6.5" cy="12" r="2.5"/><circle class="f" cx="17.5" cy="18.5" r="2.5"/><path d="M8.7 10.8l6.6-3.9M8.7 13.2l6.6 3.9"/>',
   // quick-fixes item 13: the Unlock button (fingerprint, face or phone PIN). Line-only: concentric ridges.
   fingerprint: '<path d="M6.3 9.2a6.3 6.3 0 0 1 11.4 0"/><path d="M8 18.6c.9-1.6 1.2-3.3 1.2-5.1a2.8 2.8 0 0 1 5.6 0c0 2.4-.4 4.6-1.4 6.6"/><path d="M12 13.4c0 2.6-.6 5-1.9 7.1"/><path d="M5.2 15.6c.6-1.2.9-2.6.9-4.1"/><path d="M17.8 11.6c.1 2.3-.2 4.6-.9 6.7"/>',
-  // dec3 batch: Chemistry (two overlapping circles: one per person), How it works (info, lightbulb),
+  // dec3 batch: Chemistry (now the star, see above), How it works (info, lightbulb),
   // the video player (play, pause-bar, replay, volume, mute, fullscreen, captions) and Not verified.
-  chemistry: '<circle class="f" cx="9" cy="12" r="5.5"/><circle cx="15" cy="12" r="5.5"/>',
+  // a bar chart (admin Marketing): the drawing Stats used before dec3 phone fixes K
+  chart: '<path d="M5 19V11M12 19V5M19 19v-6"/>',
+  chemistry: '<path d="M12 3l2.2 5.3L20 9l-4.4 3.8L17 19l-5-3-5 3 1.4-6.2L4 9l5.8-.7z"/>',
   sliders: '<path d="M5 7h8M17 7h2M5 17h2M11 17h8"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
   info: '<circle class="f" cx="12" cy="12" r="8.5"/><path class="cut" d="M12 11v5.2"/><circle class="cut dot" cx="12" cy="7.9" r=".6"/>',
   bulb: '<path class="f" d="M8.6 14.6A5.6 5.6 0 1 1 15.4 14.6c-.8.7-1.2 1.4-1.2 2.4H9.8c0-1-.4-1.7-1.2-2.4z"/><path d="M9.8 19.6h4.4"/>',

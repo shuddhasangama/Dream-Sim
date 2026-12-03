@@ -4,19 +4,14 @@
    context processor that runs a database query. If that is what failed,
    extending it would raise inside the error handler and hand the person
    a Werkzeug page — which is the exact thing this template exists to
-   stop. Standalone, same stylesheet, no context needed. #}
-<!doctype html>
-<html lang="en">
-<head><link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}" type="image/svg+xml"><link rel="icon" href="{{ url_for('static', filename='favicon-32.png') }}" sizes="32x32" type="image/png"><link rel="apple-touch-icon" href="{{ url_for('static', filename='apple-touch-icon.png') }}">
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{{ copy.title }} — DhaShu</title>
-  <link rel="preload" href="{{ url_for('static', filename='fonts/dmsans-variable.ttf') }}" as="font" type="font/ttf" crossorigin>
-  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
-</head>
-<body>
-  <div class="page">
-    <main class="container error-page">
+   stop. dec3 phone fixes O: it extends public_base.html instead, which
+   needs no context (the shared public look and stylesheet). #}
+{% extends "public_base.html" %}
+{% block title %}{{ copy.title }} — DhaShu{% endblock %}
+{% block body_class %}error-page-body{% endblock %}
+{% block remembered %}{% endblock %}
+{% block content %}
+<div class="error-page">
       <div class="eyebrow">{{ status }}</div>
       <h1>{{ copy.title }}</h1>
       <div class="lede">{{ copy.body }}</div>
@@ -36,7 +31,5 @@
         <a class="btn-primary" href="{{ url_for('dashboard') }}">Back to your dashboard</a>
         <a class="btn-secondary" href="{{ url_for('guru_view') }}">Ask Guru</a>
       </div>
-    </main>
-  </div>
-</body>
-</html>
+</div>
+{% endblock %}

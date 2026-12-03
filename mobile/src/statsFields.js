@@ -12,6 +12,8 @@
 
 import { ftInInputs, readHeight, cmToFtIn, rangeText } from './heightUnits.js';
 import { optionLabel } from './choiceLabels.js';   // next-fixes item 8: Everything reads Non-vegetarian
+import { chipGroup, stepper, sectionCard, progressBar, errorHtml, bindFormKit, refreshCounts, CHIPS_UP_TO } from './ui/limitChoice.js';   // dec3 phone fixes D
+import { statsCompletion } from './screens/home.js';   // dec3 phone fixes D: the overall bar = Home's Stats ring count
 
 export const STAT_LABELS = {
   employment_category:'Employment category (self-declared)',
@@ -32,59 +34,109 @@ const MULTI_CAPS = { ethnicity: 2, religion: 2 };
 
 export function label(key) { return STAT_LABELS[key] || key.replace(/_/g, ' '); }
 
+// dec3 phone fixes D (owner, 3 Dec): the answer rules every Stats form shares.
+//   one choice from ≤ 5 options -> chips (tap again to clear); a longer list -> a select;
+//   several choices -> chips (a filter box over long lists); numbers -> − / + stepper with the unit.
+// Food budget per person is ONE choice (still sent as a one-item list, the shape the server stores).
+// Religion and ethnicity: one or two. "Never married" answers "Already have children?" with No.
+export const SINGLE_LISTS = ['budget'];
+export const NEVER_MARRIED = 'Never married';
+export const STAT_SECTIONS = [
+  {id: 'about', title: 'About you', helper: 'Work, family and beliefs, in your own words.', keys: ['employment_category', 'marital_history', 'has_children', 'children_count', 'religion', 'ethnicity']},
+  {id: 'lifestyle', title: 'Lifestyle', helper: 'Body and habits. Numbers can be typed or set with − and +.', keys: ['height_cm', 'weight_kg', 'waist_in', 'diet', 'smoking', 'drinking', 'fitness_routine']},
+  {id: 'food', title: 'Languages and food', helper: 'Used to pick a venue and a language you share.', keys: ['languages', 'cuisine', 'budget']},
+  {id: 'privacy', title: 'Sharing', helper: 'What a match may see about your checks.', keys: ['share_verification_summary']},
+];
+const HELP = {
+  budget: 'Choose one: what you usually spend on one meal out.',
+  religion: 'Choose one or two.', ethnicity: 'Choose one or two. Never used as a filter.',
+  has_children: 'Children you already have (your Vision covers wanting them).',
+  languages: 'Choose every language you speak comfortably.',
+};
+export const neverMarriedNote = 'Not asked: with "Never married", children is answered No. Change your marital history to answer it.';
+const chosenOf = (value) => (Array.isArray(value) ? value : (value === null || value === undefined || value === '' ? [] : [value]));
+
+// One Stats question as HTML (shared by Home's editor and sign-up). `name` is the input name.
+export function statQuestion({key, name = key, value, options, range, safe, error = '', id = '', hidden = false, disabled = false, wrapAttrs = '', labelText = label(key), extra = ''}) {
+  const err = error || '';
+  if (options && (MULTI_STATS.includes(key) || SINGLE_LISTS.includes(key))) {
+    const single = SINGLE_LISTS.includes(key);
+    return chipGroup({name, legend: safe(labelText), items: options.map((o) => ({value: o, label: optionLabel(key, o)})), chosen: chosenOf(value).slice(0, single ? 1 : undefined),
+      type: single ? 'radio' : 'checkbox', max: MULTI_CAPS[key] || 0, safe, id: id || `q-${name}`, helper: HELP[key] || '', error: err, errorFor: key,
+      attrs: `${wrapAttrs}${hidden ? ' hidden' : ''}${disabled ? ' disabled' : ''}`});
+  }
+  if (options && options.length <= CHIPS_UP_TO) {
+    return chipGroup({name, legend: safe(labelText), items: options.map((o) => ({value: o, label: optionLabel(key, o)})), chosen: chosenOf(value).map(String), type: 'radio', safe,
+      id: id || `q-${name}`, helper: HELP[key] || '', error: err, errorFor: key, attrs: `${wrapAttrs}${hidden ? ' hidden' : ''}${disabled ? ' disabled' : ''}`});
+  }
+  if (options) {
+    const fid = id || `q-${name}`;
+    return `<label class="field-cell" data-question ${wrapAttrs} ${hidden ? 'hidden' : ''}>
+      <span class="field-label q-label">${safe(labelText)}</span>
+      <select name="${safe(name)}" id="${safe(fid)}" ${disabled ? 'disabled' : ''}${err ? ' aria-invalid="true"' : ''} aria-describedby="${safe(fid)}-err"><option value="">Not set</option>${options.map((o) => `<option value="${safe(o)}" ${String(value) === o ? 'selected' : ''}>${safe(optionLabel(key, o))}</option>`).join('')}</select>
+      <span class="q-error" id="${safe(fid)}-err" aria-live="polite"${err ? ` data-error-for="${safe(key)}" role="alert"` : ''}>${errorHtml(err, safe)}</span>
+    </label>`;
+  }
+  if (!range && !STAT_UNITS[key]) {   // free text (no list, no range)
+    const fid = id || `q-${name}`;
+    return `<label class="field-cell" data-question ${wrapAttrs} ${hidden ? 'hidden' : ''}><span class="field-label q-label">${safe(labelText)}</span><input name="${safe(name)}" id="${safe(fid)}" maxlength="200" value="${safe(value ?? '')}" placeholder="Optional" ${disabled ? 'disabled' : ''} aria-describedby="${safe(fid)}-err"><span class="q-error" id="${safe(fid)}-err" aria-live="polite"${err ? ` data-error-for="${safe(key)}" role="alert"` : ''}>${errorHtml(err, safe)}</span></label>`;
+  }
+  const hint = range ? (key === 'height_cm' ? safe(rangeText(range[0], range[1])) : `${range[0]}–${range[1]} ${safe(STAT_UNITS[key] || '')}`.trim()) : '';
+  return stepper({name, label: labelText, value, min: range?.[0] ?? '', max: range?.[1] ?? '', unit: STAT_UNITS[key] || '', safe, id: id || `q-${name}`, error: err,
+    attrs: `${disabled ? 'disabled' : ''}${err ? ' aria-invalid="true"' : ''}`, helper: hint, extra,
+    wrapAttrs: `${wrapAttrs}${hidden ? ' hidden' : ''}`, errorFor: key});
+}
+
 // The "yours to change" editor alone — reused by both entry points, which
 // only ever need the open fields, never the held/verified section.
 // round3-fixes-spec.md §3: a field can now be editable AND carry a
 // `warning` (a previously-verified field — editing it re-opens
 // verification) — shown right under the input, before the person saves.
+// dec3 phone fixes D: grouped section cards ("3 of 5 answered" each), the overall bar (the same count as
+// Home's Stats ring), chips / steppers, the error under each field and a sticky Save bar.
 export function editableFieldsForm(data, safe, formId) {
   const { rows = [], options = {}, ranges = {} } = data;
   const open = rows.filter((r) => r.editable);
-  const multiOpen = open.filter((r) => MULTI_STATS.includes(r.key));
   // round4-fixes-spec.md §4: the BGV-verified fields (the server's own
   // `group`, not a list kept here) sit together under one "Verified"
   // treatment, apart from self-declared ones, and share ONE short
   // re-verification line instead of a warning under each field.
   const verified = open.filter((r) => r.group === 'verified' && !MULTI_STATS.includes(r.key));
-  const declared = open.filter((r) => r.group !== 'verified' && !MULTI_STATS.includes(r.key));
+  const declared = open.filter((r) => !verified.includes(r));
   if (!open.length) return '<div class="hint">Nothing is editable right now. These open again after the date.</div>';
-  // vis-reached: a field in error is outlined (aria-invalid) and its message sits right next to it.
-  const invalid = (key) => (data._fieldErrors?.[key] ? ` aria-invalid="true" aria-describedby="err-${safe(key)}"` : '');
-  const err = (key) => (data._fieldErrors?.[key] ? `<span class="warn field-error" role="alert" id="err-${safe(key)}" data-error-for="${safe(key)}">${safe(data._fieldErrors[key])}</span>` : '');
+  const value = (key) => rows.find((x) => x.key === key)?.value;
+  const neverMarried = value('marital_history') === NEVER_MARRIED && !data._fieldErrors?.has_children;
   // bug-children: "Number of children" only after "Yes". Hidden AND disabled otherwise, so
   // it is never submitted; a field with an error is never hidden.
-  const childrenHidden = rows.find((x) => x.key === 'has_children')?.value !== 'Yes' && !data._fieldErrors?.children_count;
-  const off = (r) => (r.key === 'children_count' && childrenHidden ? 'disabled' : '');
-  const cell = (r) => `<label class="field-cell" ${r.key==='children_count'?'data-children-count':''} ${r.key==='children_count'&&childrenHidden?'hidden':''}>
-      <span class="field-label">${safe(label(r.key))}</span>
-      ${options[r.key] ? `<select name="${safe(r.key)}" ${off(r)}${invalid(r.key)}><option value="">Not set</option>${options[r.key].map((o) => `<option value="${safe(o)}" ${String(r.value) === o ? 'selected' : ''}>${safe(optionLabel(r.key, o))}</option>`).join('')}</select>`
-        : `<input type="number" inputmode="numeric" name="${safe(r.key)}" ${off(r)}${invalid(r.key)} value="${r.value ?? ''}" min="${ranges[r.key]?.[0] ?? ''}" max="${ranges[r.key]?.[1] ?? ''}" placeholder="${safe(STAT_UNITS[r.key] || '')}">${r.key === 'height_cm' ? ftInInputs(r.value, safe) : ''}`}
-      ${ranges[r.key]?`<small class="hint">${r.key === 'height_cm' ? safe(rangeText(ranges[r.key][0], ranges[r.key][1])) : `${ranges[r.key][0]}–${ranges[r.key][1]} ${safe(STAT_UNITS[r.key]||'')}`}</small>`:''}
-      ${err(r.key)}
-    </label>`;
+  const childrenHidden = (neverMarried || value('has_children') !== 'Yes') && !data._fieldErrors?.children_count;
+  const question = (r) => {
+    const kids = r.key === 'children_count', has = r.key === 'has_children';
+    const html = statQuestion({key: r.key, value: r.value, options: options[r.key], range: ranges[r.key], safe, error: data._fieldErrors?.[r.key],
+      id: `${formId}-${r.key}`, hidden: (kids && childrenHidden) || (has && neverMarried), disabled: (kids && childrenHidden) || (has && neverMarried),
+      wrapAttrs: kids ? 'data-children-count' : has ? 'data-has-children' : '', extra: r.key === 'height_cm' ? ftInInputs(r.value, safe) : ''});
+    return has ? `${html}<p class="q-note" data-never-married-note ${neverMarried ? '' : 'hidden'}>${safe(neverMarriedNote)}</p>` : html;
+  };
+  const answered = (list) => list.filter((r) => !((r.key === 'children_count' && childrenHidden) || (r.key === 'has_children' && neverMarried)))
+    .reduce((acc, r) => [acc[0] + (chosenOf(r.value).length ? 1 : 0), acc[1] + 1], [0, 0]);
+  const card = (id, title, helper, list, attrs = '') => {
+    if (!list.length) return '';
+    const [n, total] = answered(list);
+    return sectionCard({id: `${formId}-${id}`, title: safe(title), helper, body: list.map(question).join(''), answered: n, total, safe, attrs});
+  };
   const reverifyNote = verified.map((r) => r.warning).find(Boolean);
-  return `<form id="${formId}" novalidate>
-    ${verified.length ? `<fieldset class="stats-group is-verified" data-group="verified">
-      <legend><span class="verified-mark"><i class="icon-slot" data-icon="verified" aria-hidden="true"></i></span> Verified</legend>
-      ${reverifyNote ? `<p class="group-note">${safe(reverifyNote)}</p>` : ''}
-      <div class="field-grid">${verified.map(cell).join('')}</div>
-    </fieldset>` : ''}
-    ${declared.length ? `<fieldset class="stats-group" data-group="declared">
-      <legend>Self-declared</legend>
-      <div class="field-grid">${declared.map(cell).join('')}</div>
-    </fieldset>` : ''}
-
-    ${multiOpen.map((r) => {
-      const chosen = Array.isArray(r.value) ? r.value : (r.value ? [r.value] : []);
-      const cap = MULTI_CAPS[r.key];
-      return `<div class="multi-field">
-        <div class="field-label">${safe(label(r.key))}${cap ? ` <span class="field-unit">pick up to ${cap}</span>` : ''}</div>
-        <div class="chip-row" ${cap ? `data-cap="${cap}"` : ''}>${(options[r.key] || []).map((o) => `<label class="checkbox-row"><input type="checkbox" name="${safe(r.key)}" value="${safe(o)}" ${chosen.includes(o) ? 'checked' : ''}> ${safe(o)}</label>`).join('')}</div>
-        ${err(r.key)}
-      </div>`;
-    }).join('')}
-    ${formStatus(data, safe)}
-    <button class="btn-save" type="submit">Save changes</button>
+  const placed = new Set(STAT_SECTIONS.flatMap((s) => s.keys));
+  const done = statsCompletion(data);   // the same count Home's Stats ring shows
+  return `<form id="${formId}" class="stats-form" novalidate>
+    ${done.total ? progressBar({answered: done.answered, total: done.total, safe, label: 'Stats answered'}) : ''}
+    ${verified.length ? `<div class="stats-group is-verified" data-group="verified">${card('verified', 'Verified', `${reverifyNote ? `<span class="verified-mark"><i class="icon-slot" data-icon="verified" aria-hidden="true"></i></span> ${safe(reverifyNote)}` : 'Checked during verification.'}`, verified)}</div>` : ''}
+    ${declared.length ? `<div class="stats-group" data-group="declared">
+      ${STAT_SECTIONS.map((s) => card(s.id, s.title, s.helper, declared.filter((r) => s.keys.includes(r.key)).sort((a, b) => s.keys.indexOf(a.key) - s.keys.indexOf(b.key)))).join('')}
+      ${card('more', 'More about you', 'Anything else you can change.', declared.filter((r) => !placed.has(r.key)))}
+    </div>` : ''}
+    <div class="form-savebar" data-savebar>
+      ${formStatus(data, safe)}
+      <button class="btn-save primary" type="submit">Save changes</button>
+    </div>
   </form>`;
 }
 
@@ -93,29 +145,42 @@ export function editableFieldsForm(data, safe, formId) {
 export function formStatus(data, safe) {
   if (data._fieldErrors) return `<p role="alert" class="warn form-status" data-form-status>Please correct ${Object.keys(data._fieldErrors).map((k) => safe(label(k))).join(', ')}: see the message next to each field.</p>`;
   if (data._error) return `<p role="alert" class="warn form-status" data-form-status>${safe(data._error)}</p>`;
-  if (data._saved) return '<p role="status" class="save-note form-status" data-form-status>Saved.</p>';
+  if (data._saved) return '<p role="status" class="save-note form-status is-saved" data-form-status>Saved.</p>';   // dec3 D: a tick shows before it (forms.css)
   // vis-reached: the area is reserved even when empty, so Save does not jump when a message appears.
   return '<p class="form-status form-status-empty" data-form-status aria-live="polite"></p>';
 }
 
 // Wires one rendered stats form: the "Number of children" switch follows "Already has
 // children" live, and after a failed save the first error is scrolled to and focused.
+// dec3 phone fixes D: also the form kit (filters, steppers, tap-to-clear chips, live counts), and
+// "Never married" hides "Already have children?" (answered No by the server) with a short note.
 export function bindStatsForm(form) {
   if (!form) return;
+  bindFormKit(form);
   const children = form.querySelector('[data-children-count]');
-  const answer = form.querySelector('[name="has_children"]');
-  answer?.addEventListener('change', () => {
-    const yes = answer.value === 'Yes';
-    if (!children) return;
-    children.hidden = !yes;
-    const input = children.querySelector('input,select');
-    if (input) { input.disabled = !yes; if (!yes) input.value = ''; }
-  });
+  const hasWrap = form.querySelector('[data-has-children]');
+  const note = form.querySelector('[data-never-married-note]');
+  const pick = (name) => { const els = [...form.querySelectorAll(`[name="${name}"]`)]; const el = els.find((e) => (e.type === 'radio' ? e.checked : true)); return el && el.type !== 'radio' ? el.value : el?.value ?? ''; };
+  const toggle = (wrap, on, clear) => {
+    if (!wrap) return;
+    wrap.hidden = !on;
+    if (wrap.tagName === 'FIELDSET') wrap.disabled = !on;
+    wrap.querySelectorAll('input,select').forEach((input) => { input.disabled = !on; if (!on && clear) { if (input.type === 'radio' || input.type === 'checkbox') input.checked = false; else input.value = ''; } });
+    wrap.querySelectorAll('[data-stepper] input').forEach((input) => input.dispatchEvent(new Event('input')));   // − / + keys follow (not bubbling: no "edited" mark)
+  };
+  const sync = (clearCount) => {
+    const never = pick('marital_history') === NEVER_MARRIED;
+    if (hasWrap) { toggle(hasWrap, !never, false); if (note) note.hidden = !never; }
+    toggle(children, !never && pick('has_children') === 'Yes', clearCount);
+    refreshCounts(form);
+  };
+  form.addEventListener('change', (e) => { if (['has_children', 'marital_history'].includes(e.target?.name)) sync(true); });
+  if (hasWrap) sync(false);
   const firstField = form.querySelector('[data-error-for]');
-  const target = firstField ? firstField.closest('label,.multi-field') : form.querySelector('[data-form-status][role="alert"]');
+  const target = firstField ? firstField.closest('label,.multi-field,fieldset') : form.querySelector('[data-form-status][role="alert"]');
   if (target) {
     target.scrollIntoView?.({block: 'center'});
-    const control = firstField ? target.querySelector('input:not([type=hidden]),select') : form.querySelector('.btn-save');
+    const control = firstField ? target.querySelector('input:not([type=hidden]):not([type=search]),select') : form.querySelector('.btn-save');
     control?.focus?.({preventScroll: true});
   }
 }

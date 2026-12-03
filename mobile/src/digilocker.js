@@ -20,7 +20,8 @@ export async function load(session) {
 }
 // dec3 (P0): the member already agreed to this consent version for the link they left unfinished:
 // one tap starts a fresh link (the agreement text stays one tap away). A first link keeps the checkbox.
-const retryOnly = (s) => !!s && !!s.can_restart && !s.can_request_photo && (!!s.unfinished || s.state === 'not_confirmed');
+// dec3 phone fixes A4: the server's member_state 'retry' + can_restart (a member-scoped failure) is also one tap.
+const retryOnly = (s, data = {}) => !!s && !!s.can_restart && !s.can_request_photo && (!!s.unfinished || s.state === 'not_confirmed' || (data.member_state === 'retry' && !!data.can_restart));
 export function render(data, safe, compact=false) {
   // speed-verify Part B: never a blank step (the sequence still says "connect DigiLocker").
   if (!data?.enabled) return '<section class="card"><h2>Connect DigiLocker</h2><p>Aadhaar verification is not open yet. We will show it here as soon as it is available.</p></section>';
@@ -43,14 +44,18 @@ export function render(data, safe, compact=false) {
   // block now: each distinct sentence once, then when the member can try again and how many tries are left.
   const stateLine = label && s.state !== 'complete' ? label : '';
   const issue = data.provider_issue?.user_message || '';
-  const lines = [...new Set([stateLine, issue].filter(Boolean))];
+  // dec3 phone fixes A4 (owner, 3 Dec): when the server gives the member's one line (user_message with member_state),
+  // that line is the whole status: a member-scoped failure is calm with Try again, a real pause says it continues by
+  // itself, and "not available" / "waiting for our team" never shows for an ordinary failure.
+  const own = data.member_state && data.user_message && !['done', 'start', 'action'].includes(data.member_state) && s?.state !== 'complete' ? data.user_message : '';
+  const lines = own ? [own] : [...new Set([stateLine, issue].filter(Boolean))];
   const tries = Number.isInteger(data.attempts_left) && s && s.state !== 'complete' ? `${data.attempts_left} of ${data.daily_link_limit || 5} DigiLocker tries left today.` : '';
   const calm = lines.length ? `<div class="dl-status is-${restored ? 'restored' : safe(s?.state || 'paused')}" role="status">${lines.map((t) => `<p class="dl-status-text">${safe(t)}</p>`).join('')}${retryAt ? `<p class="dl-status-when">Cooldown ends: ${safe(retryAt)}. You can start again after that time.</p>` : ''}${tries ? `<p class="hint">${safe(tries)}</p>` : ''}</div>`
     : `${retryAt ? `<p role="status">Cooldown ends: ${safe(retryAt)}. You can start again after that time.</p>` : ''}${tries ? `<p class="hint">${safe(tries)}</p>` : ''}`;
   return `<section class="card"><h2>Connect DigiLocker</h2>
     ${calm}
     ${compact?'<p>Aadhaar is required. PAN is required for employment screening; salaried employment checks use PAN.</p><p class="hint">Enter Aadhaar and OTP only on DigiLocker.</p>':'<p>Share Aadhaar details and available PAN records. Enter Aadhaar and OTP only on DigiLocker. If you have Aadhaar but no DigiLocker account, set one up in DigiLocker first. If you do not have Aadhaar, contact support; installing DigiLocker does not issue Aadhaar.</p>'}
-    ${retryOnly(s) ? `<form id="digilocker-start" data-retry="1"><button class="${s.consent_url?'secondary':'primary'}" type="submit">${s.consent_url?'Start again with a new link':'Try again'}</button>
+    ${retryOnly(s, data) ? `<form id="digilocker-start" data-retry="1"><button class="${s.consent_url?'secondary':'primary'}" type="submit">${s.consent_url?'Start again with a new link':'Try again'}</button>
       <details class="dl-consent-again"><summary>Tapping ${s.consent_url?'Start again':'Try again'} repeats your agreement</summary><p>${safe(data.consent_text)}</p></details></form>`
     : !s || s.state==='expired' || s.can_request_photo || s.can_restart ? `<form id="digilocker-start"><label><input type="checkbox" name="consent" required> ${compact?'I agree to share Aadhaar details and available PAN records.':safe(data.consent_text)}</label>${compact?`<details><summary>Sharing details</summary><p>${safe(data.consent_text)}</p></details>`:''}<button class="primary" type="submit">${s?.can_request_photo?'Create a new document-sharing link':s?.can_restart?'Try again':'Create DigiLocker link'}</button></form>` : s.recovery_required ? `<p role="status">This check was interrupted. Your progress is saved. Contact support before starting another request.</p>` : ''}
     ${s?.consent_url?`<button type="button" id="digilocker-open" class="primary">Continue in DigiLocker</button>

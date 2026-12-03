@@ -122,14 +122,16 @@ def _https(name: str, default=None):
 
 def app_config() -> dict:
     import brand
+    import public_pages
     origin = os.getenv('AUTH_PUBLIC_ORIGIN', '').rstrip('/')
     return {
         'min_version': _version('DHASHU_MIN_APP_VERSION'),         # unset = no update screen
         'latest_version': _version('DHASHU_LATEST_APP_VERSION'),
         'store_url_android': _https('DHASHU_STORE_URL_ANDROID', 'https://play.google.com/store/apps/details?id=com.dhashu.app'),
         'store_url_ios': _https('DHASHU_STORE_URL_IOS'),
-        'privacy_url': _https('DHASHU_PRIVACY_URL'),
-        'terms_url': _https('DHASHU_TERMS_URL'),
+        # dec3 phone fixes O2: DHASHU_PRIVACY_URL, else <AUTH_PUBLIC_ORIGIN>/privacy (https only); Terms only when set.
+        'privacy_url': public_pages.privacy_url(),
+        'terms_url': public_pages.terms_url(),
         'support_email': brand.SUPPORT_EMAIL,
         'delete_account_url': (origin + '/delete-account') if origin.startswith('https://') else None,
     }

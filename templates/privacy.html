@@ -1,0 +1,13 @@
+{% extends "public_base.html" %}
+{# dec3 phone fixes O2 (owner, 3 Dec): the DhaShu privacy policy. The text is the owner's approved page
+   docs/privacy-source.html, its <main> content kept word for word (public_pages.privacy_body): no script,
+   no inline style, no outside fonts or images; its layout classes are styled in static/public.css. #}
+{% block meta %}<meta name="description" content="How DhaShu collects, uses and protects your data. Start with truth. Build with trust.">{% endblock %}
+{% block title %}Privacy Policy | DhaShu{% endblock %}
+{% block body_class %}privacy-page{% endblock %}
+{% block tagline %}<small>Opening in India's metro cities</small>{% endblock %}
+{% block content %}
+<article class="privacy-doc" id="privacy-policy">
+{{ body|safe }}{# public_pages.clean(): allow-listed tags and attributes, no script/style/handlers #}
+</article>
+{% endblock %}

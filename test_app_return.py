@@ -71,6 +71,32 @@ class ReturnPageTests(unittest.TestCase):
         self.assertEqual(script.count('window.location.href'), 1)
 
 
+class AndroidRedirectTests(unittest.TestCase):
+    """dec3 phone fixes B: Android Custom Tabs block the page's scripted jump (no user tap), so Android gets a
+    server 302 straight to the intent:// link; ?app=missing (the intent's fallback) never redirects (no loop)."""
+    UA = {'User-Agent': 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36'}
+
+    def test_android_digilocker_and_face_returns_redirect_to_the_app(self):
+        c = client()
+        for path, target in (('/public/signzy/digilocker/callback/' + NONCE + '?name=PRIVATE', 'intent://verify/digilocker#Intent;scheme=dhashu;package=com.dhashu.app;'),
+                             ('/public/digilocker/return', 'intent://verify/digilocker#Intent;scheme=dhashu;package=com.dhashu.app;'),
+                             ('/public/signzy/liveness/return/' + NONCE + '?token=PRIVATE', 'intent://verify/face#Intent;scheme=dhashu;package=com.dhashu.app;')):
+            r = c.get(path, headers=self.UA)
+            self.assertEqual(r.status_code, 302, path)
+            self.assertTrue(r.headers['Location'].startswith(target), r.headers['Location'])
+            self.assertIn('app%3Dmissing', r.headers['Location'])
+            self.assertNotIn('PRIVATE', r.headers['Location'])
+            self.assertEqual(r.headers['Cache-Control'], 'no-store')
+
+    def test_android_fallback_page_never_redirects_again(self):
+        r = client().get('/public/signzy/digilocker/callback/' + NONCE + '?app=missing', headers=self.UA)
+        self.assertEqual(r.status_code, 200)
+        self.assertIn('You can close this page', r.get_data(as_text=True))
+
+    def test_bad_nonce_still_404_on_android(self):
+        self.assertEqual(client().get('/public/signzy/liveness/return/nope', headers=self.UA).status_code, 404)
+
+
 class LivenessRedirectTests(unittest.TestCase):
     def test_redirect_url_is_our_https_return_page(self):
         with patch('face_match_service.face_image_origin', return_value='https://api.example.test'):

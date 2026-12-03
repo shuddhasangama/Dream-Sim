@@ -253,10 +253,10 @@ body:has(#login:not([hidden])){background:#25211F}
 .thread .login-card input[aria-invalid="true"]:focus{border-color:#9F2F1E;box-shadow:0 0 0 4px #9F2F1E2e}
 .thread #login-error:empty{display:none}
 .login-notice{margin:12px 0 0;padding:10px 12px;border-radius:10px;background:#F3DFD5;color:#6E2E16;font-weight:600}
-.login-submit{position:relative;width:100%;margin-top:20px;background:#ed7658!important;border-color:#ed7658!important;color:#25211F!important;font-weight:700;display:inline-flex;align-items:center;justify-content:center;gap:10px}
-.login-submit:hover:not(:disabled){background:#e0603f!important;border-color:#e0603f!important}
+.login-submit{position:relative;width:100%;min-height:48px;margin-top:20px;border-radius:999px;background:#25211F!important;border-color:#25211F!important;color:#FFFFFF!important;font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:10px}
+.login-submit:hover:not(:disabled),.login-submit:active:not(:disabled){background:#3A332F!important;border-color:#3A332F!important}
 .login-submit:active:not(:disabled){transform:scale(.98)}
-.login-submit .spinner{display:none;width:18px;height:18px;border-radius:50%;border:2px solid #25211F55;border-top-color:#25211F;animation:spin .8s linear infinite}
+.login-submit .spinner{display:none;width:18px;height:18px;border-radius:50%;border:2px solid #FFFFFF55;border-top-color:#FFFFFF;animation:spin .8s linear infinite}
 .login-submit[aria-busy="true"] .spinner{display:inline-block}
 @keyframes spin{to{transform:rotate(360deg)}}
 .thread .fine{color:#6B605B;margin-top:18px}
@@ -627,8 +627,8 @@ button.danger.outline{background:transparent;color:var(--bad);border:1px solid c
    button.quiet is ink text on a transparent background, so on #25211F it was an empty outlined box. */
 .on-dark button.quiet,#report .on-dark button.quiet{background:transparent;color:#FCFBF9;border:1.5px solid #FCFBF9B3;min-height:44px}
 .on-dark button.quiet:hover:not(:disabled),#report .on-dark button.quiet:hover:not(:disabled){background:#FFFFFF1F;color:#FFFFFF;border-color:#FFFFFF}
-.on-dark button.primary,#report .on-dark button.primary{background:#9E4F35;border:1.5px solid #9E4F35;color:#FFFFFF;min-height:44px}
-.on-dark button.primary:hover:not(:disabled),#report .on-dark button.primary:hover:not(:disabled){background:#B25C3F;border-color:#B25C3F}
+.on-dark button.primary,#report .on-dark button.primary{background:#FCFBF9;border:1px solid #FCFBF9;color:#25211F;min-height:44px}
+.on-dark button.primary:hover:not(:disabled),#report .on-dark button.primary:hover:not(:disabled),.on-dark button.primary:active:not(:disabled),#report .on-dark button.primary:active:not(:disabled){background:#F7F3EC;border-color:#F7F3EC;color:#25211F}
 .on-dark button:focus-visible{outline:3px solid #ed7658;outline-offset:2px}
 .on-dark button:disabled{opacity:.6}
 #report .rules-sheet{border:2px solid #9E4F35;display:grid;gap:8px;margin-top:14px}
@@ -651,30 +651,37 @@ button.danger.outline{background:transparent;color:var(--bad);border:1px solid c
  --chev-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
  --empty-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 13.5l2.6-7.1A2 2 0 0 1 8 5h8a2 2 0 0 1 1.9 1.4l2.6 7.1V18a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 18z'/%3E%3Cpath d='M3.5 13.5h4.8l1.4 2.2h4.6l1.4-2.2h4.8'/%3E%3C/svg%3E")}
 
-/* Buttons (item 2). primary = terracotta + white; secondary (.quiet / .secondary: Close, Cancel, Back) = charcoal
-   outline on transparent, clay tint on hover; success = #287A4C; destructive = red (solid or outline, always behind a
-   confirm); link = terracotta text. Hover / pressed / focus keep the text readable; disabled is lighter. */
-button{background:var(--terracotta);border:1.5px solid var(--terracotta);color:#FFFFFF;font-family:inherit}
-button:where(:hover:not(:disabled)){background:var(--terracotta-hover);border-color:var(--terracotta-hover)}
-button:where(:active:not(:disabled)){background:var(--terracotta-press);border-color:var(--terracotta-press)}
-button:focus-visible{outline:3px solid var(--terracotta);outline-offset:2px}
-button:disabled{opacity:.5;cursor:not-allowed}
-button.primary{background:var(--terracotta);border-color:var(--terracotta);color:#FFFFFF}
-button.primary:hover:not(:disabled){background:var(--terracotta-hover);border-color:var(--terracotta-hover)}
-button.quiet,button.secondary{background:transparent;color:var(--charcoal);border:1.5px solid var(--charcoal)}
-button.quiet:hover:not(:disabled),button.secondary:hover:not(:disabled){background:var(--clay);color:var(--charcoal);border-color:var(--charcoal)}
-button.quiet:active:not(:disabled),button.secondary:active:not(:disabled){background:var(--clay-press);color:var(--charcoal)}
-button.success{background:var(--success-solid);border-color:var(--success-solid);color:#FFFFFF;font-weight:700}
-button.success:hover:not(:disabled){background:#257347;border-color:#257347;color:#FFFFFF}
-button.success:active:not(:disabled){background:var(--success-ink);border-color:var(--success-ink)}
-button.danger{background:var(--danger);border-color:var(--danger);color:#FFFFFF}
-button.danger:hover:not(:disabled){background:var(--danger-hover);border-color:var(--danger-hover);color:#FFFFFF}
-button.danger-outline,button.danger.outline,button.danger-text{background:#FFFFFF;color:var(--danger);border:1.5px solid var(--danger)}
-button.danger-outline:hover:not(:disabled),button.danger.outline:hover:not(:disabled),button.danger-text:hover:not(:disabled){background:var(--danger-soft);color:var(--danger-hover);border-color:var(--danger-hover)}
+/* dec3 phone fixes (owner, 3 Dec): ONE button system, all pills. primary = charcoal #25211F + white (hover / pressed
+   #3A332F, white on both is 15.9:1 and 12.6:1); secondary = white with a #E8DED6 border and charcoal text (hover
+   #F7F3EC); success = #287A4C + white (5.4:1); destructive = red outline, red fill only inside a confirm sheet;
+   disabled = #D8CFC8 + #8A7F79 (never invisible); link = terracotta text. Terracotta is an accent only (links,
+   focus ring, eyebrows, icons), never a button background. Focus ring 2px terracotta, offset 3px. */
+button{background:#25211F;border:1px solid #25211F;color:#FFFFFF;font-family:'DM Sans',Arial,sans-serif;font-weight:600;font-size:15px;border-radius:999px;min-height:44px;padding:0 18px;transition:background .15s ease,border-color .15s ease,transform .15s ease}
+button:where(:hover:not(:disabled)){background:#3A332F;border-color:#3A332F}
+button:where(:active:not(:disabled)){background:#3A332F;border-color:#3A332F;transform:scale(.98)}
+button:focus-visible{outline:2px solid #9E4F35;outline-offset:3px}
+button:disabled{opacity:1;cursor:not-allowed;background:#D8CFC8;border-color:#D8CFC8;color:#8A7F79}
+button.primary{background:#25211F;border-color:#25211F;color:#FFFFFF}
+button.primary:hover:not(:disabled),button.primary:active:not(:disabled){background:#3A332F;border-color:#3A332F}
+button.quiet,button.secondary{background:#FFFFFF;color:#25211F;border:1px solid #E8DED6}
+button.quiet:hover:not(:disabled),button.secondary:hover:not(:disabled),button.quiet:active:not(:disabled),button.secondary:active:not(:disabled){background:#F7F3EC;color:#25211F;border-color:#E8DED6}
+button.success{background:#287A4C;border-color:#287A4C;color:#FFFFFF}
+button.success:hover:not(:disabled),button.success:active:not(:disabled){background:#226A42;border-color:#226A42;color:#FFFFFF}
+button.danger,button.danger-outline,button.danger.outline,button.danger-text{background:#FFFFFF;color:var(--danger);border:1px solid var(--danger)}
+button.danger:hover:not(:disabled),button.danger-outline:hover:not(:disabled),button.danger.outline:hover:not(:disabled),button.danger-text:hover:not(:disabled){background:var(--danger-soft);color:var(--danger-hover);border-color:var(--danger-hover)}
+.reason-confirm button.danger,.refund-confirm button.danger,.confirm-sheet button.danger{background:var(--danger);border-color:var(--danger);color:#FFFFFF}
+.reason-confirm button.danger:hover:not(:disabled),.refund-confirm button.danger:hover:not(:disabled),.confirm-sheet button.danger:hover:not(:disabled){background:var(--danger-hover);border-color:var(--danger-hover);color:#FFFFFF}
 button.danger-outline:focus-visible,button.danger:focus-visible,button.danger-text:focus-visible{outline-color:var(--danger)}
-button.link{background:none;border:0;color:var(--terracotta)}
-button.link:hover:not(:disabled){background:none;color:#7A3A26;text-decoration-thickness:2px}
+button:disabled.quiet,button:disabled.secondary,button:disabled.success,button:disabled.danger,button:disabled.danger-outline,button:disabled.primary{background:#D8CFC8;border-color:#D8CFC8;color:#8A7F79}
+button.link{background:none;border:0;color:#9E4F35;text-decoration:underline;text-underline-offset:3px;border-radius:6px;padding:0 2px}
+button.link:hover:not(:disabled){background:none;color:#7d3d29;text-decoration-thickness:2px}
 button.link:active:not(:disabled){transform:none}
+button.link:disabled{background:none;color:#8A7F79}
+button[aria-busy="true"]{position:relative;color:transparent!important;pointer-events:none}
+button[aria-busy="true"]::after{content:'';position:absolute;left:50%;top:50%;width:16px;height:16px;margin:-8px 0 0 -8px;border-radius:50%;border:2px solid #FFFFFF66;border-top-color:#FFFFFF;animation:spin .8s linear infinite}
+button.quiet[aria-busy="true"]::after,button.secondary[aria-busy="true"]::after,button.link[aria-busy="true"]::after,button.danger-outline[aria-busy="true"]::after{border-color:#25211F33;border-top-color:#25211F}
+.login-submit[aria-busy="true"]{color:#FFFFFF!important}
+.login-submit[aria-busy="true"]::after{display:none}
 
 /* Back (item 1): the shared secondary style; on the dark compact bar it turns light. */
 .back-control{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:6px 14px 6px 10px;border:1.5px solid var(--charcoal);border-radius:999px;background:transparent;color:var(--charcoal);font-weight:700;max-width:100%}
@@ -783,12 +790,12 @@ body.nav-rail .side-icon .icon{transform:rotate(180deg)}
 #navigation .nav-label{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #navigation button:hover:not(:disabled):not(.active){background:#FFFFFF14;color:#FFFFFF}
 #navigation button:active:not(:disabled):not(.active){background:#FFFFFF24}
-#navigation button.active,#navigation button.active:hover:not(:disabled){background:var(--terracotta);color:#FFFFFF}
+#navigation button.active,#navigation button.active:hover:not(:disabled){background:#FCFBF9;color:#25211F}
 #navigation button.active::before{content:'';position:absolute;left:-10px;top:9px;bottom:9px;width:4px;border-radius:0 4px 4px 0;background:#ed7658}
 #navigation button:focus-visible{outline:2px solid #ed7658;outline-offset:2px}
 .nav-badge{flex:none;margin-left:auto;min-width:22px;height:22px;padding:0 7px;border-radius:999px;background:#ed7658;color:var(--charcoal);font-size:12px;font-weight:700;display:inline-grid;place-items:center;font-variant-numeric:tabular-nums;line-height:1}
 .nav-badge::after{content:attr(data-count)}
-#navigation button.active .nav-badge{background:var(--warm);color:#7A3A26}
+#navigation button.active .nav-badge{background:#25211F;color:#FFFFFF}
 #sidebar .sidebar-footer{flex:none;position:static;margin:0;padding:12px 14px 14px;border-top:1px solid #FFFFFF1F;background:var(--charcoal);display:grid;gap:10px;font-size:13px;color:#E9DFD9}
 .signed-in{margin:0;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:2px 8px}
 .signed-label{grid-column:1 / -1;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#BFB2AA;font-weight:700}
@@ -836,4 +843,67 @@ body.nav-rail .side-icon .icon{transform:rotate(180deg)}
  .workspace,#sidebar .side-panel,.nav-backdrop,#sidebar.menu-open .side-panel,#sidebar.menu-open .nav-backdrop,#navigation button,.side-icon .icon,#navigation .nav-group>summary::after,
  .explainer-panel,.explainer-body,.explainer.is-open .explainer-body,.explainer-chev{transition:none}
  details:not(.nav-group)::details-content{transition:none}
+}
+
+/* ===== dec3 phone fixes (owner, 3 Dec): the shared theme for chips, cards, eyebrows and info notes ===== */
+/* Chips / tags / status: pill, warm white, #E8DED6 border, 14px muted text with a bold value. A selected choice chip is
+   charcoal with white text and a tick. Status chips keep their colours (green done, coral in progress, amber attention,
+   red error) in the same pill shape. */
+.chip,.vchip,.wait-chip,.market-chip{border-radius:999px}
+.chip{background:#FCFBF9;border:1px solid #E8DED6;color:#6B605B;font-size:14px;font-weight:700;line-height:20px;padding:1px 12px}
+.chip strong,.chip b{color:#25211F;font-weight:700}
+.wait-chip,.market-chip,.vchip{background:#FCFBF9;border:1px solid #E8DED6;color:#25211F;font-size:14px;min-height:44px}
+.wait-chip[aria-pressed=true],.market-chip[aria-pressed=true],button.vchip.is-on{background:#25211F;border-color:#25211F;color:#FFFFFF}
+.wait-chip[aria-pressed=true]::before,.market-chip[aria-pressed=true]::before,button.vchip.is-on::before{content:'';display:inline-block;width:14px;height:14px;margin-right:6px;background:currentColor;-webkit-mask:var(--tick-mask) center/contain no-repeat;mask:var(--tick-mask) center/contain no-repeat}
+.wait-chip[aria-pressed=true]:hover,.market-chip[aria-pressed=true]:hover,button.vchip.is-on:hover{background:#3A332F;color:#FFFFFF}
+.chip.ok,.chip.tone-done,.chip.turn-done{background:#E6F4EC;border-color:#BFE0CC;color:#1F6B45}
+.chip.tone-working,.chip.turn-working{background:#FDEBE5;border-color:#F6C7B8;color:#8A3A22}
+.chip.warn,.chip.tone-action{background:#FBEBD3;border-color:#F0D3A6;color:#6B4200}
+.chip.bad,.chip.test,.chip.tone-failed{background:#FBEDEA;border-color:#F0C5BD;color:#9F2F1E}
+/* Section eyebrow: small uppercase terracotta label after a short coral line. */
+.eyebrow{color:#9E4F35;text-transform:uppercase;font-size:11px;letter-spacing:.12em;font-weight:700}
+.eyebrow::before{content:'';display:inline-block;width:18px;height:2px;margin:0 8px 3px 0;vertical-align:middle;background:#ed7658;border-radius:2px}
+.on-dark .eyebrow,aside .eyebrow,header .eyebrow{color:inherit}
+/* Cards: white, #E8DED6, radius 20 px, a soft lift on hover (not under reduced motion). Info notes: clay, radius 16 px. */
+.card{background:#FFFFFF;border:1px solid #E8DED6;border-radius:20px;transition:box-shadow .2s ease}
+/* hover deepens the shadow only: a moving card shifted the buttons and fields inside it under the pointer */
+.card:hover{box-shadow:0 8px 24px #25211F14}
+.explainer,.info-note,.state-banner.is-info{background:#F3DFD5;border-radius:16px}
+.explainer-head>.icon:first-child,.info-note .icon{color:#9E4F35}
+main h1,main h2,.login-card h1{font-family:'Newsreader',Georgia,serif;font-weight:600}
+body{font-family:'DM Sans',Arial,sans-serif}
+/* Signzy section (A1/A2): pause cards with Resume now, and today's calls. */
+.pause-card .pause-actions{margin-top:10px}
+.signzy-call-list{margin:8px 0 0;padding-left:18px}
+.last-attempt{overflow-wrap:anywhere}
+@media (prefers-reduced-motion:reduce){
+ button,button:where(:active:not(:disabled)),.card,.card:hover{transition:none;transform:none}
+ button[aria-busy="true"]::after{animation-duration:2.4s}
+}
+
+/* ===== dec3 phone fixes (owner, 3 Dec, item P): ONE admin form system (sign-in first) ===== */
+/* Label above its field, same left edge, DM Sans 600 14px charcoal; label->field 6px, field->next label 16px,
+   section->section 24px. Fields: full width of the card, 48px, radius 12px, padding 0 14px, 1px #E8DED6, a charcoal
+   focus ring; the placeholder is a muted hint (#6B605B), never the label. Helper 13px muted under the field; an
+   error replaces it (red, with its icon). The password eye sits inside the field, centred, with a 44px tap area. */
+.thread .login-card form{display:block;text-align:left}
+.thread .login-card label,#report label.form-label,#search-area label,.reason-label{display:block;margin:16px 0 0;padding:0;font-family:'DM Sans',Arial,sans-serif;font-weight:600;font-size:14px;line-height:1.4;color:#25211F;text-align:left}
+.thread .login-card label:first-child{margin-top:0}
+.thread .login-card input,.thread .login-card .password-row{display:block;width:100%;max-width:100%;margin:6px 0 0}
+.thread .login-card .password-row input{margin:0}
+.thread .login-card input,#report input:is([type=text],[type=search],[type=email],[type=number],[type=date],[type=password],:not([type])),#report select,#search-area input[type=search],.header-search input{box-sizing:border-box;min-height:48px;height:48px;border-radius:12px;padding:0 14px;border:1px solid #E8DED6;background-color:#FFFFFF;color:#25211F;font-family:'DM Sans',Arial,sans-serif;font-size:15px;font-weight:400}
+.thread .login-card .password-row input{padding-right:52px}
+#report textarea{box-sizing:border-box;min-height:48px;border-radius:12px;padding:12px 14px;border:1px solid #E8DED6;background:#FFFFFF;color:#25211F;font-family:'DM Sans',Arial,sans-serif;font-size:15px}
+.thread .login-card input:focus,.thread .login-card input:focus-visible,#report input:focus-visible,#report select:focus-visible,#report textarea:focus-visible,#search-area input:focus-visible,.header-search input:focus-visible{outline:none;border-color:#25211F;box-shadow:0 0 0 3px #25211F33}
+.thread .login-card input::placeholder,#report input::placeholder,#report textarea::placeholder,#search-area input::placeholder{color:#6B605B;opacity:1}
+.thread .login-card input[aria-invalid="true"],#report [aria-invalid="true"]{border-color:#9F2F1E}
+.thread .login-card .eye{top:2px;right:2px;width:44px;height:44px;min-height:44px;border-radius:10px}
+.thread .login-card .field-error,.form-helper,.reason-error{font-size:13px;margin:6px 0 0}
+.form-helper{color:#6B605B}
+.thread .login-card .login-submit{display:flex;width:100%;min-height:48px;margin:24px 0 0}
+.thread .login-card .fine{margin-top:16px;text-align:left}
+#report form+form,#report .form-section+.form-section{margin-top:24px}
+@media (max-width:420px){
+ .thread .login-card{margin:16px 12px 0;padding:24px 18px}
+ .login-shell.thread{padding-left:0;padding-right:0}
 }

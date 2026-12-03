@@ -1,0 +1,168 @@
+/* dec3 phone fixes D (owner, 3 Dec): Stats (sign-up and Home's editor), date preferences and Vision.
+   Section cards, chips, steppers, inline errors, progress and a sticky Save bar. Loaded after dec3.css.
+   Buttons are NOT restyled here (dec3.css owns primary / secondary); only the small − / + stepper keys are sized.
+   Chips carry their own classes and these selectors outrank the page-level label rules that broke
+   "Where would you like to meet?" on the phone (.date-preferences label {display:block; margin:14px 0},
+   .signup-stats-modern label input {margin-top:7px}, an ID rule painting checked chips with :has()). */
+:root{--f-charcoal:#25211F;--f-warm:#FCFBF9;--f-clay:#F3DFD5;--f-terra:#9E4F35;--f-coral:#ed7658;--f-line:#E8DED6;
+  --f-muted:#5E5550;--f-error:#9F2F1E;--f-ok-text:#1F6B45;--f-ok-bg:#E6F4EC;--f-ease:cubic-bezier(.2,.7,.2,1)}
+
+[data-question][hidden],.chip-wrap[hidden],.chip-option[hidden],.chip-wrap > label.chip-option[hidden],.q-note[hidden],.chip-none[hidden],.form-section[hidden]{display:none!important}
+
+/* ── overall progress ─────────────────────────────────────────────────────────────── */
+.form-progress{margin:4px 0 16px}
+.form-progress-text{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin:0 0 6px;font:500 13px/1.4 'DM Sans',system-ui,sans-serif;color:var(--f-muted)}
+.form-progress-text strong{color:var(--f-charcoal);font-weight:700;font-variant-numeric:tabular-nums}
+.form-progress-track{position:relative;height:8px;border-radius:999px;background:var(--f-clay);overflow:hidden}
+.form-progress-fill{position:absolute;inset:0;transform-origin:left center;transform:scaleX(var(--p,0));background:var(--f-terra);border-radius:inherit;transition:transform .5s var(--f-ease)}
+
+/* ── section cards ────────────────────────────────────────────────────────────────── */
+.signup-stats-modern.form-card{overflow:visible}               /* overflow:hidden stopped the sticky Save bar */
+form.stats-form .form-section,section.form-section,details.form-section,fieldset.form-section{
+  display:block;background:#fff;border:1px solid var(--f-line);border-radius:22px;padding:18px 16px;margin:24px 0;min-width:0;box-sizing:border-box;
+  animation:f-in .28s var(--f-ease) both}
+details.form-section > summary.form-section-head{list-style:none;cursor:pointer;min-height:44px;padding:0;margin:0}
+details.form-section > summary::-webkit-details-marker{display:none}
+.form-section-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;margin:0 0 4px}
+details.form-section > summary.form-section-head{position:relative;padding-right:28px}
+details.form-section > summary.form-section-head::after{content:'';position:absolute;right:6px;top:12px;width:9px;height:9px;border-right:2px solid var(--f-charcoal);border-bottom:2px solid var(--f-charcoal);transform:rotate(45deg);transition:transform .2s var(--f-ease)}
+details.form-section[open] > summary.form-section-head::after{transform:rotate(-135deg);top:16px}
+details.form-section[open] > .form-section-body{animation:f-in .25s var(--f-ease) both}
+.form-section-title,fieldset.form-section > legend{flex:1 1 auto;min-width:0;margin:0;font:600 19px/1.3 'Newsreader',Georgia,serif;color:var(--f-charcoal);overflow-wrap:anywhere}
+h2.form-section-title{font-size:21px}
+fieldset.form-section > legend{float:left;width:100%;padding:0;margin:0 0 2px}
+fieldset.form-section > legend + *{clear:both}
+.form-section-helper{margin:2px 0 14px;font:400 14px/1.45 'DM Sans',system-ui,sans-serif;color:var(--f-muted)}
+.form-section-head .form-section-helper{margin:0;flex:1 1 100%}
+.form-section-count{flex:none;font:600 12.5px/1.3 'DM Sans',system-ui,sans-serif;color:var(--f-muted);font-variant-numeric:tabular-nums;padding:3px 10px;border-radius:999px;background:var(--f-warm);border:1px solid var(--f-line)}
+.form-section-count:empty{display:none}
+.form-section.is-complete .form-section-count{color:var(--f-ok-text);background:var(--f-ok-bg);border-color:var(--f-ok-bg)}
+.form-section .form-section-body > * + *{margin-top:20px!important}
+.form-section-body > .hint{margin-top:6px}
+.form-eyebrow{flex:1 1 100%;display:flex;align-items:center;gap:8px;font:700 11.5px/1.3 'DM Sans',system-ui,sans-serif;letter-spacing:.09em;text-transform:uppercase;color:var(--f-terra)}
+.form-eyebrow::before{content:'';width:18px;height:2px;border-radius:2px;background:var(--f-coral)}
+.form-info{display:flex;gap:10px;margin:12px 0 0;padding:12px 14px;border-radius:16px;background:var(--f-clay);color:var(--f-charcoal);font-size:14px;line-height:1.45}
+.form-info::before{content:'i';flex:none;display:grid;place-items:center;width:20px;height:20px;border-radius:50%;border:1.5px solid var(--f-terra);color:var(--f-terra);font:700 12px/1 Georgia,serif}
+/* sign-up: the Optional wrapper is a plain heading over its cards */
+.signup-stats-modern #signup-optional{border-top:0;padding:0}
+.signup-stats-modern #signup-optional > summary{min-height:48px;display:flex;align-items:center;font:600 16px/1.3 'DM Sans',system-ui,sans-serif;color:var(--f-charcoal)}
+.signup-stats-modern .optional-section > .form-section{margin:12px 0}
+
+/* ── questions ────────────────────────────────────────────────────────────────────── */
+form.stats-form fieldset.chip-group,#date-prefs-form fieldset.chip-group,.signup-stats-modern fieldset.chip-group{border:0;padding:0;margin:0;min-width:0;max-width:100%}
+fieldset.chip-group > legend.q-label{display:block;float:none;width:auto;max-width:100%;padding:0;margin:0 0 4px;white-space:normal;overflow-wrap:anywhere;font:600 .9375rem/1.35 'DM Sans',system-ui,sans-serif;color:var(--f-charcoal)}
+fieldset.chip-group > legend .legend-hint{font-weight:400;color:var(--f-muted)}
+.q-label{font:600 15px/1.35 'DM Sans',system-ui,sans-serif;color:var(--f-charcoal)}
+.q-help{display:block;margin:0 0 8px;font-size:13.5px;line-height:1.4;color:var(--f-muted)}
+.q-note{margin:6px 0 0;padding:10px 12px;border-radius:16px;background:var(--f-clay);font-size:13.5px;line-height:1.4;color:var(--f-charcoal)}
+fieldset.chip-group .limit-count{margin:0 0 8px;font:600 13px/1.3 'DM Sans',system-ui,sans-serif;color:var(--f-terra)}
+.chip-search{margin:0 0 8px}
+.chip-search input[type=search]{width:100%;min-height:44px;box-sizing:border-box;margin:0;padding:10px 14px;border:1px solid var(--f-line);border-radius:999px;background:#fff;font-size:15px}
+.chip-none{margin:6px 0 0}
+
+/* chips: wrap with margins (no flex gap: older Android WebViews), grow in height with a large font */
+.chip-wrap,.chip-wrap.limit-chips{display:flex;flex-direction:row;flex-wrap:wrap;align-items:flex-start;gap:0;margin:-4px;padding:0;border:0;min-width:0}
+.chip-wrap > label.chip-option,fieldset.chip-wrap > label.chip-option{
+  display:inline-flex!important;align-items:center;gap:0;flex:0 1 auto;width:auto;max-width:calc(100% - 8px);min-height:46px!important;box-sizing:border-box;
+  margin:4px!important;padding:9px 16px 9px 12px;border:1px solid var(--f-line);border-radius:999px;background:var(--f-warm);
+  font:500 .875rem/1.3 'DM Sans',system-ui,sans-serif;color:#4A423E;white-space:normal;overflow-wrap:normal;word-break:normal;text-align:left;cursor:pointer;
+  transition:background-color .15s var(--f-ease),border-color .15s var(--f-ease),color .15s var(--f-ease),transform .15s var(--f-ease);-webkit-tap-highlight-color:transparent}
+.chip-wrap > label.chip-option > .chip-text{min-width:0}
+.chip-wrap > label.chip-option > input{
+  -webkit-appearance:none;appearance:none;flex:0 0 20px;width:20px!important;height:20px!important;min-height:0!important;margin:0 8px 0 0!important;padding:0;
+  border:1.5px solid #8A7F79;border-radius:6px;background:#fff center/14px 14px no-repeat;box-sizing:border-box;cursor:pointer;accent-color:auto}
+.chip-wrap > label.chip-option > input[type=radio]{border-radius:50%}
+.chip-wrap > label.chip-option > input:checked{border-color:#fff;background-color:#fff;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2325211F' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E")}
+.chip-wrap > label.chip-option.is-selected,.chip-wrap > label.chip-option.is-selected.limit-chip{background:var(--f-charcoal);border-color:var(--f-charcoal);color:#fff;font-weight:600}
+.chip-wrap > label.chip-option:focus-within{outline:2px solid var(--f-terra);outline-offset:3px}
+.chip-wrap > label.chip-option:active{transform:scale(.98)}
+fieldset[disabled] .chip-wrap > label.chip-option{opacity:.55;cursor:not-allowed}
+.chip-wrap > label.chip-option:has(input:disabled){opacity:.55;cursor:not-allowed}
+fieldset.limit-group.is-full .chip-wrap > label.chip-option:not(.is-selected){border-style:dashed;color:var(--f-muted)}
+@media (hover:hover){.chip-wrap > label.chip-option:not(.is-selected):hover{border-color:#CDBFB6;background:#F7F3EC}}
+
+/* numbers: − value unit + */
+.stepper{display:flex;align-items:center;gap:0;width:100%;max-width:100%;min-height:48px;border:1px solid var(--f-line);border-radius:999px;background:#fff;box-sizing:border-box;overflow:hidden}
+.stepper > input[type=number]{flex:1 1 auto;width:auto!important;min-width:0;min-height:46px;margin:0!important;border:0!important;border-radius:0;background:transparent;text-align:center;font:600 17px/1.2 'DM Sans',system-ui,sans-serif;color:var(--f-charcoal);-moz-appearance:textfield}
+.stepper > input[type=number]::-webkit-outer-spin-button,.stepper > input[type=number]::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+.stepper > input[type=number]:focus-visible{outline:none}
+.stepper:focus-within{outline:2px solid var(--f-terra);outline-offset:3px}
+.stepper-unit{flex:none;padding:0 4px 0 0;font-size:14px;color:var(--f-muted)}
+.stepper > button.stepper-btn{flex:0 0 48px;width:48px;min-width:48px;height:46px;min-height:46px;margin:0;padding:0;border:0;border-radius:0;background:var(--f-warm);color:var(--f-charcoal);font:600 22px/1 'DM Sans',system-ui,sans-serif;cursor:pointer;box-shadow:none}
+.stepper > button.stepper-btn:active{background:var(--f-clay)}
+.stepper-field .height-ftin{display:flex;gap:8px;margin-top:8px}
+.stepper-field .height-ftin input{flex:1 1 0;width:auto!important;min-width:0}
+form.stats-form .field-cell,#date-prefs-form .field-cell{display:flex;flex-direction:column;gap:6px;margin:0}
+form.stats-form .field-cell > select,form.stats-form .field-cell > input:not([type=checkbox]):not([type=radio]),#date-prefs-form .field-cell > select{margin:0!important;min-height:48px;border-radius:14px}
+
+/* inline errors (under the field; icon + text, never colour alone) */
+.q-error{display:flex;align-items:flex-start;gap:6px;margin:6px 0 0;font:500 13.5px/1.4 'DM Sans',system-ui,sans-serif;color:var(--f-error)}
+.q-error:empty{display:none}
+.q-error-icon{flex:none;margin-top:1px}
+[aria-invalid=true]{border-color:var(--f-error)!important}
+
+/* ── sticky Save bar ──────────────────────────────────────────────────────────────── */
+.form-savebar{position:sticky;bottom:calc(92px + env(safe-area-inset-bottom));z-index:6;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;
+  margin:16px -4px 0;padding:12px;background:rgba(252,251,249,.97);border:1px solid var(--f-line);border-radius:20px;box-shadow:0 6px 18px rgba(37,33,31,.08)}
+.signup-stats-modern .form-savebar,.date-preferences .form-savebar{bottom:calc(8px + env(safe-area-inset-bottom))}
+.form-savebar > button{flex:1 1 150px;margin:0!important}
+.form-savebar > .form-status,.form-savebar > .form-message-area{flex:1 1 100%;margin:0}
+.form-savebar .form-status-empty,.form-savebar .form-message-area:empty{display:none}
+.form-savebar .form-error-summary{margin:0}
+.form-savebar button.is-saving{position:relative;pointer-events:none}
+.form-savebar button.is-saving::after{content:'';position:absolute;left:18%;right:18%;bottom:7px;height:3px;border-radius:3px;background:rgba(255,255,255,.75);transform-origin:left center;animation:f-saving 1s var(--f-ease) infinite}
+.save-note.is-saved,.form-status.is-saved{display:flex;align-items:center;gap:8px;color:var(--f-ok-text);font-weight:600}
+.save-note.is-saved::before,.form-status.is-saved::before{content:'';flex:none;width:18px;height:18px;border-radius:50%;background:var(--f-ok-bg) center/12px 12px no-repeat;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231F6B45' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E");animation:f-pop .3s var(--f-ease) both}
+
+/* ── Vision ───────────────────────────────────────────────────────────────────────── */
+.vision-section .vision-chips{display:flex;flex-wrap:wrap;margin:4px -4px 0}
+.vision-section .vision-chips > .vision-chip{display:inline-flex;align-items:center;min-height:36px;margin:4px;padding:6px 14px;border-radius:999px;background:var(--f-charcoal);color:#fff;font:600 14px/1.3 'DM Sans',system-ui,sans-serif}
+.vision-held{margin-top:12px}
+.vision-editor .change-options{margin-top:12px}
+.vision-disclosed{margin-top:14px}
+
+/* ── motion ───────────────────────────────────────────────────────────────────────── */
+@keyframes f-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@keyframes f-pop{from{opacity:0;transform:scale(.6)}to{opacity:1;transform:none}}
+@keyframes f-saving{0%{transform:scaleX(.1);opacity:.4}60%{transform:scaleX(1);opacity:1}100%{transform:scaleX(1);opacity:0}}
+@media (prefers-reduced-motion:reduce){
+  .form-section,details.form-section[open] > .form-section-body,.save-note.is-saved::before,.form-status.is-saved::before{animation:none}
+  .form-progress-fill,.chip-wrap > label.chip-option,details.form-section > summary.form-section-head::after{transition:none}
+  .chip-wrap > label.chip-option:active{transform:none}
+  .form-savebar button.is-saving::after{animation:none;transform:none;opacity:1}
+}
+/* The sticky Save bar never hides the field being answered (focus / scrollIntoView keep clear of it). */
+html:has(.form-savebar){scroll-padding-bottom:calc(190px + env(safe-area-inset-bottom))}
+
+/* ── P (owner, 3 Dec): one field rhythm on every form here ─────────────────────────────────
+   Label above its field on the same left edge (DM Sans 600 14px charcoal); fields full card width,
+   48 px, radius 12, padding 0 14px, 1px #E8DED6, charcoal focus ring; helper 13px muted under the
+   field (an error replaces it); label→field 6px, field→next label 16px, section→section 24px. */
+form.stats-form .field-cell,#date-prefs-form .field-cell{display:flex;flex-direction:column;align-items:stretch;gap:6px;margin:0;padding:0;text-align:left}
+form.stats-form .field-cell > .q-label,form.stats-form .field-cell > .field-label,#date-prefs-form .field-cell > .q-label,
+fieldset.chip-group > legend.q-label{margin:0;padding:0;font:600 .875rem/1.35 'DM Sans',system-ui,sans-serif;color:var(--f-charcoal);text-align:left}
+form.stats-form .field-cell > select,form.stats-form .field-cell > input:not([type=checkbox]):not([type=radio]),form.stats-form .field-cell > textarea,
+#date-prefs-form .field-cell > select,.signup-stats-modern .field-cell > input,.signup-stats-modern .field-cell > select{
+  display:block;width:100%!important;max-width:100%;min-height:48px;height:48px;box-sizing:border-box;margin:0!important;padding:0 14px;
+  border:1px solid var(--f-line);border-radius:12px;background:#fff;font:400 1rem/1.3 'DM Sans',system-ui,sans-serif;color:var(--f-charcoal)}
+form.stats-form .field-cell > textarea{height:auto;min-height:96px;padding:12px 14px}
+form.stats-form .field-cell > select:focus-visible,form.stats-form .field-cell > input:focus-visible,form.stats-form .field-cell > textarea:focus-visible,#date-prefs-form .field-cell > select:focus-visible{outline:2px solid var(--f-charcoal);outline-offset:2px;border-color:var(--f-charcoal)}
+form.stats-form ::placeholder,#date-prefs-form ::placeholder{color:#6B605B;opacity:1}
+form.stats-form .field-cell > .hint,form.stats-form .field-cell > .q-help,form.stats-form .field-cell + .hint{margin:0;font-size:.8125rem;line-height:1.4;color:var(--f-muted)}
+form.stats-form .field-cell:has(.q-error:not(:empty)) > .q-help{display:none}   /* the error replaces the helper */
+.stepper{min-height:48px;height:auto;border-radius:12px}
+.stepper > input[type=number]{min-height:46px;height:46px}
+.stepper > button.stepper-btn{height:46px;min-height:46px}
+.stepper-field .height-ftin input{min-height:48px;height:48px;border:1px solid var(--f-line);border-radius:12px;padding:0 14px;box-sizing:border-box;margin:0}
+@media (max-width:360px){.stepper-field .height-ftin{flex-direction:column}}
+.form-section-body > [data-question] + [data-question],.form-section-body > * + [data-question]{margin-top:16px!important}
+form.stats-form .form-section + .form-section,form.stats-form .stats-group + .stats-group{margin-top:24px}
+.form-savebar{flex-direction:column;align-items:stretch;gap:16px}
+.form-savebar > button{flex:0 0 auto;width:100%}
+.optional-mark{font-weight:400;color:var(--f-muted)}
+/* P: chips start on the label's left edge (gap, not a negative-margin gutter). */
+.chip-wrap,.chip-wrap.limit-chips{gap:8px!important;margin:0!important}
+.chip-wrap > label.chip-option,fieldset.chip-wrap > label.chip-option{margin:0!important;max-width:100%}
+fieldset.chip-group > legend.q-label{font-size:.875rem;margin:0 0 6px}

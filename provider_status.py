@@ -135,10 +135,13 @@ def signzy(conn):
     except ValueError as error:
         items.append(_item('API key', False, str(error), prefix + 'API_KEY' + (' and SIGNZY_PRODUCTION_ENABLED=1' if cfg.environment == 'production' else '')))
         return _result('signzy', items, started, configured=False)
-    probe = signzy_guard.PROBE(cfg)                 # one lightweight request that runs no check and costs nothing
+    probe = signzy_guard.PROBE(cfg)                 # one request that runs no check and uses no credit (empty body)
+    if conn is not None:
+        signzy_guard.count_call(conn, cfg, 'probe')   # dec3 (A2): every request that left for Signzy is counted
     items.append(_item('API key accepted', probe == 'ok', {'ok': 'Signzy accepted the key.', 'auth': 'Signzy refused the key (401).',
-                                                          'unreachable': 'Signzy could not be reached.'}[probe],
-                       prefix + 'API_KEY' if probe == 'auth' else 'Check the server network, then try again'))
+                                                          'unreachable': 'Signzy could not be reached.',
+                                                          'credits': 'Signzy credits are used up (no check ran).'}.get(probe, 'Signzy could not be reached.'),
+                       prefix + 'API_KEY' if probe == 'auth' else 'Ask Signzy to add credits' if probe == 'credits' else 'Check the server network, then try again'))
     pause = signzy_guard.blocked(conn, cfg, 'digilocker_create_url') if conn is not None else None
     items.append(_item('Pause', not pause, 'No active pause.' if not pause else f"Paused: {pause['error_code']}",
                        'Resolve the cause, then resume on the Signzy pauses page'))

@@ -56,8 +56,10 @@ for (const width of [1280, 1024]) {
         expect((await button.boundingBox()).height, name).toBeGreaterThanOrEqual(44);
         expect(await contrastOf(button), `${name} contrast`).toBeGreaterThanOrEqual(4.5);
       }
-      // Review changes is the terracotta primary; Discard is a light outline on the dark bar.
-      await expect(footer.getByRole('button', {name: 'Review changes'})).toHaveCSS('background-color', 'rgb(158, 79, 53)');
+      // Review changes is the primary; Discard is a light outline on the dark bar.
+      // dec3 phone fixes (owner, 3 Dec; deliberately changed): no terracotta button backgrounds: on the charcoal bar the
+      // primary is a warm-white pill with charcoal text.
+      await expect(footer.getByRole('button', {name: 'Review changes'})).toHaveCSS('background-color', 'rgb(252, 251, 249)');
       const discard = footer.getByRole('button', {name: 'Discard'});
       expect(await discard.evaluate((e) => getComputedStyle(e).borderTopStyle)).not.toBe('none');
       const before = await discard.evaluate((e) => getComputedStyle(e).backgroundColor);

@@ -1,5 +1,10 @@
-{% extends "base.html" %}
+{% extends "public_base.html" %}
+{# dec3 phone fixes O: the shared public base and stylesheet (visual only; fields and routes unchanged). #}
+{% block demo %}{% if secure_auth_enabled is defined and not secure_auth_enabled %}{% include "_demo_bar.html" %}{% endif %}{% endblock %}
+{% block remembered %}{% endblock %}
+
 {% block title %}Confirm your contact — DhaShu{% endblock %}
+{% from "_public_form.html" import field, form_error %}
 {% block content %}
 <div class="eyebrow">Sign-up</div>
 <h1>Confirm how we reach you</h1>
@@ -21,7 +26,7 @@
   only thing standing between you and locking one in.
 </div>
 
-{% if remembered.error %}<div class="card form-error">{{ remembered.error }}</div>{% endif %}
+{% if remembered.error %}{{ form_error(remembered.error) }}{% endif %}
 
 {% if not state.can_deliver %}
 <div class="card guru-card">
@@ -56,21 +61,15 @@
   </div>
 
   {% if not done %}
-  <form method="post" action="{{ url_for('verify_contact_send') }}" style="margin-top:10px;">
+  <form method="post" action="{{ url_for('verify_contact_send') }}" class="pf-form form-gap">
     <input type="hidden" name="channel" value="{{ channel }}">
-    <button type="submit" class="btn-secondary">Send me a code</button>
+    <div class="pf-actions"><button type="submit" class="btn-secondary">Send me a code</button></div>
   </form>
 
-  <form method="post" action="{{ url_for('verify_contact_check') }}" style="margin-top:10px;">
+  <form method="post" action="{{ url_for('verify_contact_check') }}" class="pf-form form-gap">
     <input type="hidden" name="channel" value="{{ channel }}">
-    <div class="field-grid">
-      <label class="field-cell">
-        <span class="field-label">The six digits</span>
-        <input class="field-input" type="text" name="code" inputmode="numeric"
-               autocomplete="one-time-code" maxlength="6" placeholder="000000">
-      </label>
-    </div>
-    <button type="submit" class="btn-primary">Confirm this {{ channel }}</button>
+    {% call field('verify-code-' ~ channel, 'The six digits') %}<input class="pf-input pf-code field-input" id="verify-code-{{ channel }}" type="text" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000">{% endcall %}
+    <div class="pf-actions"><button type="submit" class="btn-primary">Confirm this {{ channel }}</button></div>
   </form>
   {% endif %}
 </div>

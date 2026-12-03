@@ -3,7 +3,7 @@ import {test, expect} from '@playwright/test';
 
 test.use({viewport: {width: 390, height: 844}});
 
-test('nothing downloads until the fold opens; poster with a terracotta play button; tap plays with custom controls', async ({page}) => {
+test('nothing downloads until the fold opens; poster with a charcoal play button; tap plays with custom controls', async ({page}) => {
   const media = [];
   page.on('request', (r) => { if (r.url().includes('/media/')) media.push(r.url()); });
   await page.goto('/');
@@ -13,7 +13,8 @@ test('nothing downloads until the fold opens; poster with a terracotta play butt
   const fig = page.locator('.how-it-works [data-vp]');
   const play = fig.getByRole('button', {name: /^Play video/});
   await expect(play).toBeVisible();
-  expect(await play.evaluate((b) => getComputedStyle(b).backgroundColor)).toBe('rgb(158, 79, 53)');
+  // dec3 phone fixes (owner, 3 Dec; deliberately changed): the big play button is charcoal, not terracotta.
+  expect(await play.evaluate((b) => getComputedStyle(b).backgroundColor)).toBe('rgb(37, 33, 31)');
   const box = await play.boundingBox(); expect(box.width).toBeGreaterThanOrEqual(44);
   await expect(fig.locator('video')).not.toHaveAttribute('controls', '');   // our controls, not the platform's
   await play.click();

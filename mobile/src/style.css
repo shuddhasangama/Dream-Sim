@@ -373,7 +373,7 @@ fieldset.stats-group{min-width:0}
 .tw-video>summary{cursor:pointer;font-size:13px;color:var(--muted);list-style:none;padding:3px 0}
 .tw-video>summary::-webkit-details-marker{display:none}
 .tw-video>summary::before{content:"+ ";color:var(--coral-1);font-weight:700}
-.tw-video[open]>summary::before{content:"2 "}
+.tw-video[open]>summary::before{content:"\2212 "}   /* dec3 phone fixes: was a stray control character + "2" */
 .tw-video-body{margin-top:10px}
 .tw-video-player{display:block;width:100%;max-height:60vh;border-radius:10px;background:#000}
 .tw-video-placeholder{padding:18px;border:1px dashed var(--border);border-radius:10px;text-align:center;margin:0}

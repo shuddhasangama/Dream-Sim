@@ -1,12 +1,11 @@
-<!doctype html>
-<html lang="en"><head><link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}" type="image/svg+xml"><link rel="icon" href="{{ url_for('static', filename='favicon-32.png') }}" sizes="32x32" type="image/png"><link rel="apple-touch-icon" href="{{ url_for('static', filename='apple-touch-icon.png') }}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer">
-<title>DhaShu · Secure payment</title>
-<link rel="stylesheet" href="/static/pay.css">
-</head>
-<body class="pay-page">
+{% extends "public_base.html" %}
+{# payments-verify: the hosted secure payment page (Razorpay checkout). Shared base and stylesheet (dec3 phone
+   fixes O); the Razorpay script, its CSP entry, the data attributes and the options JSON are unchanged. #}
+{% block meta %}<meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer">{% endblock %}
+{% block title %}DhaShu · Secure payment{% endblock %}
+{% block body_class %}pay-page{% endblock %}
+{% block main %}
 <main class="pay-shell" id="pay" data-token="{{ token }}"{% if offer %} data-purchase="{{ offer.purchase_id or '' }}" data-already="{{ '1' if already else '' }}"{% endif %}>
-  <p class="pay-brand">DhaShu</p>
   {% if error %}
     <section class="pay-card" role="alert"><h1>Payment link expired</h1><p>{{ error }}</p>
       <a class="pay-button" href="dhashu://home">Back to DhaShu</a></section>
@@ -26,8 +25,10 @@
   {% endif %}
   <p class="pay-links"><a href="{{ links.refund_policy }}">Refund &amp; cancellation policy</a>{% if links.terms %} · <a href="{{ links.terms }}">Terms</a>{% endif %}{% if links.privacy %} · <a href="{{ links.privacy }}">Privacy</a>{% endif %}</p>
 </main>
+{% endblock %}
+{% block scripts %}
 {% if not error %}
 <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
 <script src="/static/pay-checkout.js" nonce="{{ csp_nonce() }}"></script>
 {% endif %}
-</body></html>
+{% endblock %}

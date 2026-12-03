@@ -16,7 +16,7 @@ export function renderConfirm(state, safe) {
        permanently: profile, photos, avatars, Guru notes, files and sign-in details. Payment records the law requires are kept
        without your personal details. To recognise a returning member we keep only a one-way scrambled copy of your phone
        number (or email) and whether you left in good standing, for 2 years, then delete it.</p>
-    <p>You can cancel by signing in within ${safe(days)} days.</p>
+    <p>To cancel, sign in within ${safe(days)} days and tap Cancel deletion. Signing in alone does not cancel it.</p>
     ${state?._error ? `<p role="alert" class="warn" id="delete-error">${safe(state._error)}</p>` : ''}
     ${state?.challenge_id
       ? `<form id="delete-code-form" data-autofocus><label for="delete-code">Code sent to your phone</label>${otpInput.render({id: 'delete-code', describedBy: state?._error ? 'delete-error' : '', error: !!state?._error, enterkeyhint: 'done'})}

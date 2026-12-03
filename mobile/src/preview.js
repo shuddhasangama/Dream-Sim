@@ -629,6 +629,9 @@ export function previewTransport() {
       }
       // Mirror save_stats' children rule: a count only alongside "Yes".
       const f = body.fields || {};
+      // dec3 phone fixes: mirror stats_edit (one food budget; religion/ethnicity up to two).
+      if (Array.isArray(f.budget) && f.budget.length > 1) return err('Food budget per person: choose one.', 400);
+      for (const k of ['religion', 'ethnicity']) if (Array.isArray(f[k]) && f[k].length > 2) return err(`${k === 'religion' ? 'Religion' : 'Ethnicity'}: choose up to two.`, 400);
       const finalHas = 'has_children' in f ? f.has_children : statsData.has_children;
       if (finalHas !== 'Yes' && f.children_count != null) return err('Number of children only applies if you already have children.', 400);
       if ('has_children' in f && f.has_children !== 'Yes') delete statsData.children_count;
@@ -642,6 +645,7 @@ export function previewTransport() {
         }
         statsData[key] = after;
       }
+      if (statsData.marital_history === 'Never married') { statsData.has_children = 'No'; delete statsData.children_count; }   // dec3: as the server
       return ok({ saved: Object.keys(body.fields || {}), reopened });
     }
     if (path.endsWith('/profile/stats/reverification')) return ok({ status: 'in_review', provider_mode: 'manual_review_required', verification_granted: false });

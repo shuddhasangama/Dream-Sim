@@ -606,7 +606,12 @@ def normalise_stats(stats: dict[str, Any]) -> dict[str, Any]:
         if isinstance(value, str):
             # A bare string is one choice. A comma-joined one is several,
             # which is how an older single-select rendered a list back.
-            out[key] = [part.strip() for part in value.split(",") if part.strip()]
+            # dec3 phone fixes: unless the whole string IS a listed option —
+            # "₹₹ · 800 – 2,000" is one budget band, not "₹₹ · 800 – 2" and "000".
+            if value.strip() in STAT_OPTIONS.get(key, ()):
+                out[key] = [value.strip()]
+            else:
+                out[key] = [part.strip() for part in value.split(",") if part.strip()]
         elif not isinstance(value, list):
             out[key] = [value]
         limit = MULTI_VALUE_LIMIT.get(key)

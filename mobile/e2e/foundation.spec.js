@@ -434,19 +434,26 @@ test('Stats: verified group and self-declared fields, existing children, editabl
 
   const form = page.locator('#dashboard-stats-form');
   const verifiedGroup = form.locator('[data-group="verified"]');
-  await expect(verifiedGroup.locator('[name]')).toHaveCount(5);
-  for (const k of ['age','education','nationality','profession','income_band']) await expect(verifiedGroup.locator(`[name="${k}"]`)).toHaveCount(1);
+  // dec3 phone fixes (owner, 3 Dec; deliberately changed): short single-choice lists are radio chips, so count the
+  // distinct field names (still the five verified fields), not the inputs.
+  expect(new Set(await verifiedGroup.locator('[name]').evaluateAll((els) => els.map((e) => e.name))).size).toBe(5);
+  for (const k of ['age','education','nationality','profession','income_band']) expect(await verifiedGroup.locator(`[name="${k}"]`).count()).toBeGreaterThanOrEqual(1);   // dec3 phone fixes (owner, 3 Dec; deliberately changed): a chip group has one radio per option
   await expect(form.locator('[data-group="declared"] [name="age"]')).toHaveCount(0);
   await expect(page.getByText('Editing a verified field re-opens its BGV check.')).toHaveCount(1);
 
   // Existing children: options from the API, self-declared, distinct from
   // the Kids pillar in Vision.
-  const sel = form.locator('[data-group="declared"] select[name="has_children"]');
-  await expect(sel.locator('option')).toHaveText(['Not set','No','Yes']);
+  // dec3 phone fixes (owner, 3 Dec; deliberately changed): "Already has children" is a two-chip choice (tap the
+  // chosen one again to clear it, so no "Not set" option), and with "Never married" it is not asked at all (No).
+  const chip = (name, value) => form.locator('label.chip-option', {has: page.locator(`input[name="${name}"][value="${value}"]`)});
+  await chip('marital_history', 'Divorced').click();
+  const sel = form.locator('[data-group="declared"] input[name="has_children"]');
+  await expect(sel).toHaveCount(2);
+  await expect(form.locator('[data-has-children] .chip-text')).toHaveText(['No','Yes']);
   // bug-children (Ramya tasks): the count only appears after "Yes"; before that it is
   // hidden and cannot be filled (the server still refuses a count without "Yes").
   await expect(form.locator('input[name="children_count"]')).toBeHidden();
-  await sel.selectOption('Yes');
+  await chip('has_children', 'Yes').click();
   await form.locator('input[name="children_count"]').fill('2');
   await form.getByRole('button',{name:'Save changes'}).click();
   await expect(page.getByText('Saved.')).toBeVisible();

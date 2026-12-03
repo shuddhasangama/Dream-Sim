@@ -50,7 +50,9 @@ def save_stats(conn, uid, submitted, situation, clock, strict=False):
         row = db.fetch_one(conn, 'User', id=uid)
         state = situation()
         stored = db.load_json_field(row['stats_json'], {})
-        stats = onboarding.normalise_stats(stored)
+        # dec3 phone fixes: one budget, up to two religions/ethnicities, never married = no
+        # children, applied to what is stored as well (repaired on this save, no migration).
+        stats = stats_edit.tidy(onboarding.normalise_stats(stored), onboarding.STAT_OPTIONS)
         ver_rows = db.fetch_all(conn, 'Verification', user_id=uid)
         verified_fields = stats_edit.verified_field_set(ver_rows)
         changes, refused, errors, reopened = [], [], [], []
@@ -74,6 +76,13 @@ def save_stats(conn, uid, submitted, situation, clock, strict=False):
                 if isinstance(raw,str) and len(raw)>500:
                     raise ApiError('validation_error', field+' is too long.')
                 raw = str(raw) if type(raw) in (int,float) else raw
+            if field in stats_edit.CHOICE_LIMITS and isinstance(raw, list):
+                # Only a CHANGED answer is checked; an unchanged one is never refused.
+                if stats_edit.same_answer(raw, stats.get(field)):
+                    continue
+                problem = stats_edit.check_choice(field, raw, onboarding.STAT_OPTIONS[field])
+                if problem:
+                    errors.append(problem); continue
             got = stats_edit.coerce(field, raw, onboarding.STAT_RANGES, onboarding.MULTI_VALUE_LIMIT)
             if field in ('employment_category','share_verification_summary') and got['value'] is not None and got['value'] not in onboarding.STAT_OPTIONS[field]:
                 errors.append(field+' must be one of the listed choices.');continue
@@ -91,6 +100,10 @@ def save_stats(conn, uid, submitted, situation, clock, strict=False):
                 stats.pop(field,None)
             else:
                 stats[field]=after
+        # dec3 phone fixes: "Never married" answers "Already have children?" with No.
+        if stats.get('marital_history') == stats_edit.NEVER_MARRIED and stats.get('has_children') != 'No'                 and stats_edit.editable('has_children', state, verified_now=False)['editable']:
+            changes.append(('has_children', stats.get('has_children'), 'No'))
+            stats['has_children'] = 'No'
         # round4-fixes-spec.md §5: a count only means something alongside
         # "Yes". Saying "No" clears a stale count; naming a count while
         # the answer is not "Yes" is refused, not silently dropped.

@@ -1,4 +1,7 @@
-{% extends "base.html" %}
+{% extends "public_base.html" %}
+{# dec3 phone fixes O: the shared public base and stylesheet (visual only; fields and routes unchanged). #}
+{% block demo %}{% if secure_auth_enabled is defined and not secure_auth_enabled %}{% include "_demo_bar.html" %}{% endif %}{% endblock %}
+
 {% block title %}{{ label }} — not yet{% endblock %}
 {% block content %}
 <div class="eyebrow">Not yet</div>

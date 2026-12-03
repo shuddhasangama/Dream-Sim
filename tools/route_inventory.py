@@ -40,6 +40,7 @@ PUBLIC = {
     'pay_outcome': 'closed / failed attempt for the token purchase only; never grants',
     'refund_policy': 'public Refund & cancellation policy page, no data',
     'favicon': 'browser tab icon (a static image), no data',
+    'privacy_policy': 'public privacy policy page (docs/privacy-source.html), cacheable, no data',
 }
 SERVER_TO_SERVER = {
     '/billing/webhooks/razorpay': 'Razorpay webhook, raw-body HMAC',
@@ -56,7 +57,7 @@ RETIRED = {
 ADMIN_PUBLIC = {'/healthz', '/', '/robots.txt', '/favicon.ico', '/api/login', '/static/<path:filename>'}
 ADMIN_OWNER = {'/api/reports/markets', '/api/markets/readiness', '/api/reports/activities', '/api/activities/review',
                '/api/members/lock', '/api/members/unlock', '/api/reports/deletions', '/api/reports/problems',
-               '/api/reports/guru', '/api/reports/signzy', '/api/guru/test-ai',
+               '/api/reports/guru', '/api/reports/signzy', '/api/signzy/resume', '/api/guru/test-ai',
                '/api/reports/payments', '/api/payments/refund', '/api/reports/resets', '/api/verification/reset'}
 
 

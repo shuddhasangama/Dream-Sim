@@ -75,7 +75,7 @@ RETRY_AFTER_COOLDOWN = {'uidai_unavailable', 'provider_unavailable', 'provider_e
 # keeps today's message; once the pause is resolved (and the cooldown has passed) the member
 # may start a new link. The daily link limit, payment and consent version still apply in
 # create(). outcome_unknown / creating / retrieving are never made restartable here.
-OPERATOR_REFUSALS = {'authentication_failed', 'credits_unavailable', 'payment_required', 'access_denied', 'rate_limited'}
+OPERATOR_REFUSALS = {'authentication_failed', 'credits_exhausted', 'credits_unavailable', 'payment_required', 'access_denied', 'rate_limited'}
 SERVICE_RESTORED_MESSAGE = 'The service is available again. You can start a new DigiLocker link.'
 
 def issue_code(row):
@@ -188,7 +188,53 @@ def view(conn, uid):
             issue=Protection().open(row['protected_result']).get('provider_issue',{})
             if issue: item.update(message=issue.get('user_message'),error_code=issue.get('error_code'))
         result['session'] = item
+    result.update(member_view(result))
     return result
+
+# dec3 phone fixes (owner, 3 Dec, A4): ONE member-facing state the app can rely on, so an ordinary failure
+# (cancelled, abandoned, expired, refused then cleared, owner reset) is never shown as "the service is not
+# available" or "waiting for our team", and a real global pause is never shown as the member's fault.
+#   member_state: 'start' | 'action' (open DigiLocker) | 'working' | 'retry' | 'paused' | 'team' | 'done'
+#   user_message: the one line to show; can_restart: Try again creates a FRESH Signzy session (new request id);
+#   provider_paused: True only while a real Signzy pause blocks DigiLocker (it ends by itself);
+#   retry_after: ISO time when Try again opens (cooldown), else None.
+RETRY_MESSAGE = "DigiLocker wasn't finished. Try again."
+TEAM_STATES = {'outcome_unknown', 'needs_review'}
+
+def member_view(result):
+    from signzy.errors import PAUSE_MESSAGE
+    s = result.get('session') or {}
+    paused = bool((result.get('provider_issue') or {}).get('provider_paused'))
+    state = s.get('state')
+    can = bool(s.get('can_restart'))
+    retry_after = s.get('cooldown_until') if s.get('cooling_down') else None
+    if state == 'complete':
+        kind, message = 'done', 'DigiLocker details received.'
+    elif paused and state not in TEAM_STATES:
+        kind, message, can = 'paused', PAUSE_MESSAGE, False
+    elif state in ('creating', 'retrieving'):
+        kind, message = 'working', 'Working on it…'
+    elif state in TEAM_STATES:
+        kind, message = 'team', s.get('message') or 'We are checking this step. You do not need to do anything.'
+    elif state == 'awaiting_consent' and s.get('consent_url'):
+        kind, message = 'action', 'Open DigiLocker to share your documents.'
+    elif state is None:
+        kind, message, can = 'start', 'Share your Aadhaar through DigiLocker.', True
+    else:
+        # not_confirmed / expired / reset / unavailable / an abandoned link: member-scoped, never a pause.
+        kind = 'retry'
+        if s.get('service_restored'):
+            message = SERVICE_RESTORED_MESSAGE
+        elif s.get('error_code') and s.get('error_code') not in OPERATOR_REFUSALS and s.get('message'):
+            message = s['message']
+        else:
+            message = RETRY_MESSAGE
+        if not can and retry_after:
+            message += ' You can start again in a few minutes.'
+        elif not can and result.get('attempts_left') == 0:
+            message = "You have used today's DigiLocker tries. Please try again tomorrow."
+    return {'member_state': kind, 'user_message': message, 'can_restart': can and kind in ('retry', 'action', 'start'),
+            'provider_paused': paused, 'retry_after': retry_after}
 
 def create(conn, uid, body):
     import verification_payment
@@ -210,7 +256,14 @@ def create(conn, uid, body):
         existing = db.fetch_one(conn, 'DigiLockerSession', id=sid)
         if existing:
             owned(conn, uid, sid)
-            return
+            # dec3 phone fixes (A4): "Try again" must never reuse an ended session (not finished, expired,
+            # refused, owner reset): a fresh id, so a fresh Signzy session. A live or finished one stays
+            # idempotent (a lost response retried returns the same session).
+            ended = existing['state'] in ('not_confirmed', 'reset', 'unavailable') or (
+                existing['state'] in ('awaiting_consent', 'pending') and now() >= datetime.fromisoformat(existing['expires_at']))
+            if not ended:
+                return
+            sid = str(uuid.uuid4())
         # signup-pay (owner, 1 Dec): every NEW session asks for Aadhaar + PAN + the Aadhaar photo
         # (consent digilocker-screening-v3). Older consent versions only describe sessions that
         # already exist; they are never used to start a new one.
@@ -234,6 +287,10 @@ def create(conn, uid, body):
                 update(conn, last['id'], state='not_confirmed', cooldown_until=None)
         signzy_guard.require_available(conn,cfg,'digilocker_create_url')
         stamp = now()
+        # dec3: "latest session" is ordered by created_at; on a coarse clock a Try again within the same tick
+        # tied with the old row and the old one could be shown. A new session is always strictly newer.
+        if previous and stamp <= datetime.fromisoformat(previous[0]['created_at']):
+            stamp = datetime.fromisoformat(previous[0]['created_at']) + timedelta(microseconds=1)
         auth_sessions.sql(conn, 'INSERT INTO "DigiLockerSession" (id,user_id,environment,state,protected_session,protected_result,consent_version,created_at,updated_at,expires_at,attempts,case_check_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
             (sid,uid,cfg.environment,'creating',None,None,body['consent_version'],stamp.isoformat(),stamp.isoformat(),(stamp+timedelta(minutes=30)).isoformat(),0,case_check_id))
         if async_enabled():
@@ -302,7 +359,17 @@ def request_link(conn, cfg, sid, consent_version, timeout):
         provider_failure.step_failed('digilocker', 'digilocker_create_url', exc, sid)
         state, protected = 'outcome_unknown', None
     with auth_sessions.transaction(conn):
-        update(conn, sid, state=state, protected_session=protected, protected_result=protection.seal({'provider_issue':summary}) if summary.get('error_code') else None)
+        update(conn, sid, state=state, protected_session=protected, protected_result=protection.seal({'provider_issue':summary,**provider_detail(evidence)}) if summary.get('error_code') else None)
+
+def provider_detail(evidence):
+    """dec3 (A3): the provider's own error line for the owner's card, redacted (signzy.errors.provider_message:
+    no digit runs, e-mails or links; <=160 chars). Sealed with the session; never shown to the member."""
+    try:
+        from signzy.errors import provider_message
+        line = provider_message(((evidence or [{}])[0].get('provider_response') or {}).get('json'))
+    except Exception:   # noqa: BLE001
+        line = None
+    return {'provider_detail': {'message': line}} if line else {}
 
 def projection(body, today=None):
     fields = identity_fields(body)
@@ -372,10 +439,10 @@ def complete(conn, uid, sid, body):
     if summary.get('error_code') == 'session_incomplete':
         # dec3 (P0): the member left DigiLocker before finishing (Signzy refused THIS request, the
         # key itself is fine). Member-scoped: no pause, no cooldown, a fresh link at once.
-        protected=protection.seal({'provider_issue':{k:summary.get(k) for k in ('error_code','user_message','action_owner','scope')}})
+        protected=protection.seal({'provider_issue':{k:summary.get(k) for k in ('error_code','user_message','action_owner','scope','http_status','trace_id')},**provider_detail(evidence)})
         state='not_confirmed'
     elif summary.get('error_code'):
-        protected=protection.seal({'provider_issue':summary})
+        protected=protection.seal({'provider_issue':summary,**provider_detail(evidence)})
         state='outcome_unknown' if summary.get('http_status') is None else 'unavailable'
     photo=None
     if state=='complete' and row['consent_version'] in PHOTO_VERSIONS:

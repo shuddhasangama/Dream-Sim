@@ -230,11 +230,13 @@ test.describe('sidebar (1280 px)', () => {
     expect(Math.abs(aside.y)).toBeLessThanOrEqual(1);                               // the page scrolls, the sidebar does not
   });
 
-  test('active item is a terracotta pill, hover stays readable, keyboard focus is visible', async ({page}) => {
+  test('active item is a warm-white pill, hover stays readable, keyboard focus is visible', async ({page}) => {
     await openMock(page);
     await expect(page.locator('#workspace')).toBeVisible();
-    await expect(adminNav(page, 'overview')).toHaveCSS('background-color', 'rgb(158, 79, 53)');
-    await expect(adminNav(page, 'overview')).toHaveCSS('color', 'rgb(255, 255, 255)');
+    // dec3 phone fixes (owner, 3 Dec; deliberately changed): no terracotta button backgrounds anywhere: the active
+    // nav pill is warm white with charcoal text (the coral bar on its left stays the accent).
+    await expect(adminNav(page, 'overview')).toHaveCSS('background-color', 'rgb(252, 251, 249)');
+    await expect(adminNav(page, 'overview')).toHaveCSS('color', 'rgb(37, 33, 31)');
     const users = adminNav(page, 'users');
     await users.hover();
     expect(await contrastOf(users)).toBeGreaterThanOrEqual(4.5);
@@ -358,21 +360,24 @@ for (const width of [1280, 768]) {
 }
 
 test.describe('buttons, skeletons, empty states, explainer (1280 px)', () => {
-  test('primary is terracotta, secondary is a charcoal outline, Save is the success green', async ({page}) => {
+  test('primary is a charcoal pill, secondary is a light outline pill, Save is the success green', async ({page}) => {
     await openMock(page);
     await expect(page.locator('#workspace')).toBeVisible();
     await adminNav(page, 'users').click();
     const search = page.locator('#search-form button[type="submit"]');
-    await expect(search).toHaveCSS('background-color', 'rgb(158, 79, 53)');
+    // dec3 phone fixes (owner, 3 Dec; deliberately changed): primary = charcoal #25211F pill, white text.
+    await expect(search).toHaveCSS('background-color', 'rgb(37, 33, 31)');
     await expect(search).toHaveCSS('color', 'rgb(255, 255, 255)');
+    expect(parseFloat(await search.evaluate((e) => getComputedStyle(e).borderTopLeftRadius))).toBeGreaterThanOrEqual(22);
     await search.hover();
     expect(await contrastOf(search)).toBeGreaterThanOrEqual(4.5);
     const clear = page.locator('#clear-search');
-    await expect(clear).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-    await expect(clear).toHaveCSS('border-top-color', 'rgb(37, 33, 31)');
+    // dec3 phone fixes (owner, 3 Dec; deliberately changed): secondary = white pill, #E8DED6 border, charcoal text; hover #F7F3EC.
+    await expect(clear).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+    await expect(clear).toHaveCSS('border-top-color', 'rgb(232, 222, 214)');
     await expect(clear).toHaveCSS('color', 'rgb(37, 33, 31)');
     await clear.hover();
-    await expect(clear).toHaveCSS('background-color', 'rgb(243, 223, 213)');
+    await expect(clear).toHaveCSS('background-color', 'rgb(247, 243, 236)');
     await adminNav(page, 'problems').click();
     const save = page.locator('.triage-row[data-report="r1"]').getByRole('button', {name: 'Save'});
     // Owner (3 Dec, deliberately changed): success green #2E8B57 → #287A4C so white text passes AA (5.28:1).
@@ -385,7 +390,8 @@ test.describe('buttons, skeletons, empty states, explainer (1280 px)', () => {
       return ['ok', 'warn', 'bad'].map((tone) => { const c = document.createElement('span'); c.className = 'chip ' + tone; c.textContent = tone; r.append(c);
         const cs = getComputedStyle(c); const out = {h: Math.round(c.getBoundingClientRect().height), size: cs.fontSize, weight: cs.fontWeight, radius: parseFloat(cs.borderTopLeftRadius), bg: cs.backgroundColor}; c.remove(); return out; });
     });
-    for (const c of chips) { expect(c.h).toBe(24); expect(c.size).toBe('12px'); expect(Number(c.weight)).toBeGreaterThanOrEqual(700); expect(c.radius).toBeGreaterThanOrEqual(12); }
+    // dec3 phone fixes (owner, 3 Dec; deliberately changed): chips are 14 px (bold value) in the same 24 px pill.
+    for (const c of chips) { expect(c.h).toBe(24); expect(c.size).toBe('14px'); expect(Number(c.weight)).toBeGreaterThanOrEqual(700); expect(c.radius).toBeGreaterThanOrEqual(12); }
     expect(new Set(chips.map((c) => c.bg)).size).toBe(3);                         // three distinct tones
   });
 
@@ -434,7 +440,8 @@ test.describe('buttons, skeletons, empty states, explainer (1280 px)', () => {
     await head.click();
     await expect(head).toHaveAttribute('aria-expanded', 'true');
     await expect(panel.locator('p')).toBeVisible();
-    await expect(panel).toContainText('Authentication pauses re-check themselves after 5, 15, 60 minutes');
+    // dec3 phone fixes (owner, 3 Dec; deliberately changed): every pause re-checks itself now, not only authentication.
+    await expect(panel).toContainText('Every pause re-checks itself after 5, 15, 60 minutes');
     await expect.poll(() => head.locator('.explainer-chev').evaluate((e) => getComputedStyle(e).transform)).not.toBe('none');
     await head.press('Enter');
     await expect(head).toHaveAttribute('aria-expanded', 'false');

@@ -70,7 +70,8 @@ def require(conn, uid, before):
 
 
 def view(conn, uid):
-    stats = _stats(conn, uid)
+    import stats_edit   # dec3 phone fixes: budget is one choice (a saved multi-budget shows its first band)
+    stats = stats_edit.tidy(_stats(conn, uid), onboarding.STAT_OPTIONS)
     return {'values': {f: stats.get(f) for f in FIELDS}, 'options': options(stats.get('city')),
             'missing': missing(stats), 'labels': LABELS, 'city': stats.get('city'),
             'diet_locked': bool(isinstance(stats.get('diet'), str) and stats['diet'].strip())}
@@ -101,6 +102,8 @@ def save(conn, uid, body):
                 values = body[field] if body[field] is not None else []
                 if type(values) is not list or any(v not in opts[field] for v in values) or len(set(values)) != len(values):
                     raise ApiError('validation_error', f'Choose listed {field} options.')
+                if field == 'budget' and len(values) > 1:   # dec3 phone fixes: one budget per person
+                    raise ApiError('validation_error', 'Food budget per person: choose one.')
                 if values:
                     stats[field] = values
                 else:

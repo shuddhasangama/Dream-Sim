@@ -1,16 +1,16 @@
-<!doctype html>
-<html lang="en"><head><link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}" type="image/svg+xml"><link rel="icon" href="{{ url_for('static', filename='favicon-32.png') }}" sizes="32x32" type="image/png"><link rel="apple-touch-icon" href="{{ url_for('static', filename='apple-touch-icon.png') }}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>DhaShu · Refund &amp; cancellation policy</title>
-<link rel="stylesheet" href="/static/pay.css">
-</head>
-<body class="pay-page">
-<main class="pay-shell policy">
-  <p class="pay-brand">DhaShu</p>
+{% extends "public_base.html" %}
+{# payments-verify: the refund & cancellation policy (draft for approval). Shared base and stylesheet (dec3 phone fixes O). #}
+{% block title %}DhaShu · Refund &amp; cancellation policy{% endblock %}
+{% block body_class %}pay-page refund-page{% endblock %}
+{% block tagline %}<small>Opening in India's metro cities</small>{% endblock %}
+{% block main %}
+<main class="pay-shell policy site-main">
+  <p class="site-eyebrow">Payments</p>
   <h1>Refund &amp; cancellation policy</h1>
   <p class="pay-test" role="note">Draft for approval</p>
   <p class="pay-hint">This policy covers payments made in the DhaShu app. Prices are shown in Indian rupees and include all charges shown on the pay screen.</p>
 
-  <section><h2>What you pay for</h2>
+  <section class="site-card"><h2>What you pay for</h2>
     <ul>
       <li><strong>Verification</strong>: a one-time payment before your identity and background checks begin.</li>
       <li><strong>Date mechanics</strong>: each member pays their own share for each date. Date planning opens when you have both paid.</li>
@@ -19,7 +19,7 @@
     </ul>
   </section>
 
-  <section><h2>Refunds</h2>
+  <section class="site-card"><h2>Refunds</h2>
     <ul>
       <li>If you were charged twice for the same step, we refund the extra payment in full.</li>
       <li>If a paid step could not be provided because of a fault on our side, we refund that payment in full.</li>
@@ -30,7 +30,7 @@
     </ul>
   </section>
 
-  <section><h2>Cancelling Guru</h2>
+  <section class="site-card"><h2>Cancelling Guru</h2>
     <ul>
       <li>You can cancel anytime in the app: Settings › Payments › Cancel Guru.</li>
       <li>You keep Guru until the end of the month you have paid for. No further payments are taken.</li>
@@ -39,10 +39,10 @@
     </ul>
   </section>
 
-  <section><h2>How to ask for a refund</h2>
-    <p>Write to <a href="mailto:{{ support }}">{{ support }}</a> from the email linked to your account, with the receipt number from Settings › Payments. We reply within 3 working days.</p>
+  <section class="site-card"><h2>How to ask for a refund</h2>
+    <p>Write to <a href="mailto:{{ support }}">{{ support }}</a> with the phone number or email you signed up with and the receipt number from Settings › Payments. We reply within 3 working days.</p>
   </section>
 
   <p class="pay-links">{% if links.terms %}<a href="{{ links.terms }}">Terms</a>{% endif %}{% if links.terms and links.privacy %} · {% endif %}{% if links.privacy %}<a href="{{ links.privacy }}">Privacy</a>{% endif %}</p>
 </main>
-</body></html>
+{% endblock %}

@@ -56,7 +56,8 @@ for (const width of [320, 375, 414]) {
       await inSignup(page);
       await expect(page.locator('.verify-step[data-step="payment"]')).toContainText('Done');
       await expect(page.locator('.verify-step[data-step="digilocker"]')).toContainText('Your turn');
-      await expect(page.locator('.verify-next')).toContainText('Share Aadhaar and your PAN from DigiLocker.');
+      // dec3 phone fixes C (deliberately changed): the duplicate "Next:" line is gone; the step's own row says it.
+      await expect(page.locator('.verify-step[data-step="digilocker"]')).toContainText('Share Aadhaar and your PAN from DigiLocker.');
       await expect(page.locator('#verification-pay')).toHaveCount(0);
       await page.screenshot({path: `${SHOTS}signup-paid-step4-${width}.png`, fullPage: true});
     });

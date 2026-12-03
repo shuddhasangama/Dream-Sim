@@ -22,16 +22,18 @@ export function createHaptics({native, load = () => import('@capacitor/haptics')
     last[kind] = t; return true;
   };
   const safely = (kind, fn) => async () => { if (!allowed(kind)) return; try { const m = await get(); if (m) await fn(m); } catch { /* no haptics on this device */ } };
-  // quick-fixes item 7 extra (owner, 2 Dec): errors and failures NEVER vibrate. Only deliberate successful actions
-  // (Send, Saved, an unlock, a member's own success moment) get ONE light tap. `medium` is the same light tap;
-  // `warning` stays as a name for older callers but does nothing.
+  // Deliberate successful actions (Send, Saved, an unlock, a success moment) get ONE light tap; `medium` is the same.
+  // dec3 phone fixes (owner, 3 Dec; deliberately changed from the 2 Dec "errors never vibrate"): a form that fails
+  // validation or an action that fails gets ONE short error haptic (the platform's own error pattern). Same guards:
+  // never while typing, once per action, off under reduced motion, and the phone's own vibration setting decides.
   const light = safely('tap', ({Haptics, ImpactStyle}) => Haptics.impact({style: ImpactStyle.Light}));
-  return {tap: light, medium: light, warning: async () => {}};
+  const error = safely('error', ({Haptics, NotificationType}) => Haptics.notification({type: NotificationType.Error}));
+  return {tap: light, medium: light, error, warning: error};
 }
 
 // Which haptic (if any) a finished action earns. message: what the screen will show.
 export function forOutcome({error, message}) {
-  if (error) return null;                                // item 7 extra: a failure never vibrates
+  if (error) return 'error';                             // dec3 phone fixes: a failure gets one short error haptic
   if (/\b(saved|updated|confirmed|linked)\b/i.test(String(message || ''))) return 'tap';
   return null;
 }

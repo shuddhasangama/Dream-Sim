@@ -11,6 +11,8 @@ import { installHeightSync } from './heightUnits.js';
 import * as datePrefs from './datePreferences.js';
 import {captureControls, restoreControls} from './ui/keepControls.js';
 import {bindExplainers} from './ui/explainer.js';   // dec3 item 1a: How it works dropdowns   // dec3: busy frames keep the member's ticks
+import {bindOneOpen} from './ui/oneOpen.js';
+import {policyLinks, bindPolicyLinks} from './ui/policyLinks.js';   // dec3 phone fixes I4: Privacy / Terms on sign-up   // dec3 phone fixes E1: one dropdown open at a time, on every page
 import { createNav, primaryTabs, secondaryTabs, labelFor, wireKeyboardScroll, PRIMARY_TAB_KEYS } from './nav.js';
 import * as homeScreen from './screens/home.js';
 import * as boundariesScreen from './screens/boundaries.js';
@@ -41,6 +43,8 @@ import './brand-review.css';
 import './ui.css';
 import './verify.css';   // bgv-results 6b: Verification flow
 import './dec3.css';     // dec3 batch: Home rings, chips, buttons, How it works, video, motion (loaded last)
+import './home.css';     // dec3 phone fixes K: Home "design A, progress rings" (overrides dec3.css's Home rules)
+import './forms.css';
 import {renderSplash, renderBootOffline, bootView, hideNativeSplash} from './ui/splash.js';
 import * as welcome from './ui/welcome.js';
 import {createToast} from './ui/toast.js';
@@ -221,6 +225,8 @@ for (const verb of ['post', 'put', 'patch', 'delete']) {
 }
 const toast=createToast(document);
 const haptics=createHaptics({native});
+forms.onInvalid(() => haptics.error());   // dec3 phone fixes: a form that fails validation gets one short error haptic
+bindOneOpen(document);   // dec3 phone fixes E1
 const reducedMotion=()=>!!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 press.trackPresses(document,sig=>{lastPress=sig;lastPressAt=Date.now();});
 bindChoices(document, () => {});   // item 7 extra: choosing a row is not a finished action, so no haptic
@@ -231,7 +237,8 @@ function tapFailed(error) {
   if (!journey || busy || Date.now() - lastPressAt > 1500) return;
   errors.report(error); lastError = error; message = errors.sentence(error); messageKind = 'error';
   const again = lastPress; retryAction = again ? () => { press.find(root, again)?.click?.(); } : null;
-  render();   // item 7 extra: a failure shows the calm message; it never vibrates
+  haptics.error();   // dec3 phone fixes (owner, 3 Dec): a failed tap gets one short error haptic
+  render();
 }
 globalThis.addEventListener?.('error', (e) => tapFailed(e.error || new Error('tap failed')));
 globalThis.addEventListener?.('unhandledrejection', (e) => tapFailed(e.reason || new Error('tap failed')));
@@ -439,7 +446,7 @@ function render() {
   const tabs = signedIn ? primaryTabs(journey.surfaces) : [];
   const shellHtml = `<header class="brandbar">
       ${signedIn&&!signupActive&&!passwordSetup?'<button type="button" id="profile-settings" class="text-button" aria-label="Profile and settings">Settings</button>':''}<span class="brandmark"><span class="brand-glyph" aria-hidden="true"><svg viewBox="22 22 56 56"><path d="M34 28h14a22 22 0 0 1 0 44H34z" fill="none" stroke="currentColor" stroke-width="8"/><circle cx="46" cy="50" r="5" fill="#E8735A"/></svg></span><span class="brand-name">DhaShu</span></span>
-      ${signedIn&&!signupActive&&!passwordSetup ? `<span class="verify-pill ${journey.user.bgv_status==='verified'?'is-verified':'is-pending'}"><i class="icon-slot" data-icon="${journey.user.bgv_status==='verified'?'check':'unverified'}" aria-hidden="true"></i>${journey.user.bgv_status==='verified'?'Verified':'Not verified'}</span>` : ''}
+      ${signedIn&&!signupActive&&!passwordSetup ? verifyBadge('brand-verify', 'Not verified') : ''}
     </header>
     ${connection==='reconnecting'&&signedIn?'<p class="reconnecting" role="status" aria-live="polite">Reconnecting… You are still signed in.</p>':''}
     ${message&&messageKind==='error'?(lastError?errors.render(lastError,safe,{retry:!!retryAction,hide:signedIn?[]:['signin']}):`<div id="notice" role="alert" class="notice is-error" tabindex="-1"><span class="error-message">${safe(message)}</span></div>`):''}
@@ -516,6 +523,7 @@ function render() {
   }));
   root.querySelector('#profile-settings')?.addEventListener('click',()=>{avatarSheetOpen=true;render();});
   bindHowItWorks(root);
+  if (!signedIn) bindPolicyLinks(root, (url) => paymentHelpers.openLink(url));   // dec3 phone fixes I4
   if (signedIn && signupActive && signupPaused) {
     root.querySelector('#signup-resume')?.addEventListener('click', () => { signupPaused=''; render(); });
     root.querySelector('#signup-paused-signout')?.addEventListener('click', async () => {
@@ -640,6 +648,14 @@ function renderTabBar(current, tabs) {
   return `<nav class="p-tabbar" aria-label="Sections">${tabs.map(t=>`<button type="button" class="p-tab ${t.key===current.key?'is-active':''}" data-nav="${safe(t.key)}" ${t.key===current.key?'aria-current="page"':''}>${TAB_ICON[t.key]?icon(TAB_ICON[t.key],{size:22,className:'p-nav-icon',filled:t.key===current.key}):''}${safe(t.label)}${t.key==='guru'&&guruBadge?'<span class="p-tab-badge" aria-hidden="true"></span><span class="sr-only"> (new)</span>':''}</button>`).join('')}</nav>`;
 }
 
+// dec3 phone fixes L/L2 (owner, 3 Dec): ONE Verified badge / Verify button (the Home header chip's look) in the top
+// bar, the Settings sheet and the Settings page. Its status comes from the journey already in memory, so it is right
+// the moment the sheet opens (no flash of the old button). A tap closes the sheet and opens Verification directly
+// (its steps and the receipt); there is no popup in between.
+function verifyBadge(id, pending = 'Verify') {
+  const verified = journey?.user?.bgv_status === 'verified';
+  return `<button type="button" id="${id}" class="verify-pill ${verified ? 'is-verified' : 'is-pending'}" data-go-verify aria-label="${verified ? 'Verified. Open your verification and receipt' : `${pending}. Open verification`}"><i class="icon-slot" data-icon="${verified ? 'check' : 'unverified'}" aria-hidden="true"></i>${verified ? 'Verified' : pending}</button>`;
+}
 function renderAvatarSheet() {
   if (!avatarSheetOpen) return '';
   const extra = secondaryTabs(journey.surfaces);
@@ -647,7 +663,7 @@ function renderAvatarSheet() {
     <div class="p-sheet" role="dialog" aria-modal="true" aria-label="Profile and settings">
       <div class="p-sheet-handle" aria-hidden="true"></div>
       <button type="button" class="p-sheet-close" id="sheet-close" aria-label="Close settings"><i class="icon-slot" data-icon="close" aria-hidden="true"></i></button>
-      <div class="p-sheet-name">${safe(journey.user.display_name || 'Your profile')}</div>
+      <div class="p-sheet-name-row"><div class="p-sheet-name">${safe(journey.user.display_name || 'Your profile')}</div>${verifyBadge('sheet-verify')}</div>
       <div class="p-sheet-head"><span class="p-sheet-stage">${safe(String(journey.user.journey_state||'').replaceAll('_',' '))}${journey.clock?.week!=null?` · ${safe(formatWeek(journey.clock.week,{current:journey.clock.week}))}`:''}</span><button type="button" id="open-settings" class="text-button">All settings <i class="icon-slot" data-icon="chevron" aria-hidden="true"></i></button></div>
       ${extra.length ? `<div class="p-sheet-links">${extra.map(t=>`<button type="button" class="p-sheet-link" data-nav="${safe(t.key)}">${safe(t.label)}</button>`).join('')}</div>` : ''}
       ${lockAvailable&&appLock?`<label class="check-row"><input type="checkbox" id="app-lock" ${appLock.isEnabled()?'checked':''}> Lock DhaShu with fingerprint, face or device PIN</label>`:''}
@@ -682,6 +698,7 @@ function bindChrome(current) {
   root.querySelectorAll('[data-close-avatar], #sheet-close').forEach(el=>el.addEventListener('click', () => { avatarSheetOpen=false; render(); }));
   root.querySelector('#app-lock')?.addEventListener('change', (e) => setAppLock(e.target.checked));
   root.querySelector('#open-settings')?.addEventListener('click', () => navigateTo('settings'));
+  root.querySelectorAll('[data-go-verify]').forEach((b) => b.addEventListener('click', () => { avatarSheetOpen = false; navigateTo('verify'); }));   // dec3 phone fixes L
   root.querySelector('#set-member-password')?.addEventListener('click', () => changePassword());
   // feat-delete
   root.querySelector('#delete-account')?.addEventListener('click', () => startDeletion());
@@ -700,7 +717,7 @@ function bindChrome(current) {
     deleteFlow=null;journey=null;profile=null;avatarSheetOpen=false;nav.resetTo('dashboard');lastGood.clear();offlineKey=null;clearLocalReminders();signupDraft.clearAll();
     try { localStorage.removeItem(guruScreen.BADGE_FLAG); } catch { /* storage blocked */ }
     await session.logout();
-    message='Deletion requested. You have been signed out everywhere. Sign in within the grace period to cancel.';
+    message='Deletion requested. You have been signed out everywhere. To cancel, sign in within the grace period and tap Cancel deletion.';
   };
   root.querySelector('#delete-password-form')?.addEventListener('submit',e=>{e.preventDefault();const f=new FormData(e.target);run(()=>deleted({password:String(f.get('password')||'')}));});
   root.querySelector('#delete-code-form')?.addEventListener('submit',e=>{e.preventDefault();const f=new FormData(e.target);run(()=>deleted({challenge_id:deleteFlow.challenge_id,code:String(f.get('code')||'')}));});
@@ -807,7 +824,7 @@ const paymentHelpers = {
     close: async () => { try { await (await loadBrowser()).plugin.close(); } catch { /* already closed */ } },
     addListener: async (name, fn) => (await loadBrowser()).plugin.addListener(name, fn),
   },
-  haptic: (kind) => (kind === 'success' ? haptics.tap() : undefined),   // item 7 extra: success only, one light tap; errors never vibrate
+  haptic: (kind) => (kind === 'success' ? haptics.tap() : kind === 'error' ? haptics.error() : undefined),   // dec3 phone fixes: error haptic too
   toast: (text) => { message = text; messageKind = 'info'; render(); },
   openPolicy: () => paymentHelpers.browser.open({url: apiOrigin() + '/refund-policy'}).catch(() => { location.href = apiOrigin() + '/refund-policy'; }),
   // signup-pay: Terms / Privacy in the in-app browser. Relative links resolve on our server.
@@ -834,14 +851,18 @@ function renderSignupPaused() {
 }
 function signin() {
   const passwordLogin=authIntent==='login'&&!codeLogin&&!challenge;
-  return `${howItWorks(safe)}<section class="intro"><span class="eyebrow">A LITTLE CLOSER</span><h1>${challenge?'Check your messages':'Welcome to<br>DhaShu.'}</h1><p>${challenge?'Enter your verification code.':authIntent==='signup'?'Start with your own phone number.':'Sign in with your password.'}</p></section>
+  // dec3 phone fixes E3 (owner, 3 Dec): the welcome screen breathes: heading first, the Log in / Sign up switch, the
+  // form card with its one primary button, then the ONE "How it works" fold below (it used to sit on top).
+  return `<section class="intro auth-hero"><span class="eyebrow">A LITTLE CLOSER</span><h1>${challenge?'Check your messages':'Welcome to<br>DhaShu.'}</h1><p>${challenge?'Enter your verification code.':authIntent==='signup'?'Start with your own phone number.':'Sign in with your password.'}</p></section>
     ${!challenge?`<div class="auth-options" role="group" aria-label="Choose how to enter"><button type="button" class="${authIntent==='login'?'primary':'secondary'}" data-auth-intent="login">Log in</button><button type="button" class="${authIntent==='signup'?'primary':'secondary'}" data-auth-intent="signup">Sign up</button></div>`:''}
     <form id="signin-form" class="card">${!challenge?`<label for="phone-country">Country code</label><select id="phone-country" name="country">${countryOptions()}</select>`:''}<label for="credential">${challenge?'Verification code':authIntent==='signup'?'Phone number':'Phone number'}</label>
     ${challenge?otpInput.render({id:'credential',describedBy:'otp-hint',error:!!(message&&messageKind==='error')})+'<p class="hint" id="otp-hint">Enter the 6-digit code from the SMS. It fills in by itself when your phone offers it.</p>':`<input id="credential" name="phone" type="tel" autocomplete="username" maxlength="32" inputmode="tel" required placeholder="10-digit mobile number" value="${safe(phone.startsWith('+91')?phone.slice(3):phone)}">`}
     ${passwordLogin?'<label>Password<input name="password" type="password" autocomplete="current-password" maxlength="128" required></label>':''}
     ${!challenge&&authIntent==='signup'?`<label for="invite-code">Invite code (optional)</label><input id="invite-code" name="invite" type="text" autocomplete="off" autocapitalize="characters" maxlength="20" placeholder="ABCDE-23456" value="${safe(inviteCode)}"><p class="hint">From your waitlist invite. Leave it empty if you don’t have one.</p>`:''}
     <button class="primary" ${busy?'disabled':''}>${challenge||passwordLogin?'Sign in':authIntent==='signup'?'Send SMS code':'Send recovery code'} <i class="icon-slot" data-icon="forward" aria-hidden="true"></i></button>
-    ${challenge?'<button type="button" id="change" class="secondary">Change contact / request a new code</button>':passwordLogin?'<button type="button" id="use-code" class="text-button">First password / forgot password? Use a code</button>':'<p class="hint">India (+91) is currently supported. Enter your 10-digit mobile number.</p>'}</form>`;
+    ${challenge?'<button type="button" id="change" class="secondary">Change contact / request a new code</button>':passwordLogin?'<button type="button" id="use-code" class="text-button">First password / forgot password? Use a code</button>':'<p class="hint">India (+91) is currently supported. Enter your 10-digit mobile number.</p>'}</form>
+    ${!challenge?policyLinks(appConfig,safe,{mode:authIntent==='signup'?'signup':'login'}):''}
+    <div class="auth-explainer">${howItWorks(safe)}</div>`;
 }
 
 // ── generic fallback (§1: never a blank screen) ───────────────────────────
@@ -1137,7 +1158,7 @@ async function run(action, {retry=false}={}) {
     lastError = e; errors.report(e);                       // e2e-flow 4/5: catalogue words; code-only to Sentry
     message = errors.sentence(e); messageKind = 'error';
     if (retry && c.kind === 'network') retryAction = () => run(action, {retry:true});   // loads only, never a mutation
-    // item 7 extra (owner, 2 Dec): the calm error message is shown; a failure never vibrates the phone.
+    haptics.error();   // dec3 phone fixes (owner, 3 Dec; deliberately changed): one short error haptic with the calm message
     if (datePrefs.isPrompt(e)) {          // client answer 3: ask for them right here, then retry
       try { prefsFlow = {...await session.get('/api/v1/profile/date-preferences'), _prompt: e.message}; message = ''; }
       catch { /* keep the server's message on screen */ }
@@ -1255,6 +1276,7 @@ if(native) import('@capacitor/app').then(({App})=>App.addListener('appStateChang
 // Closes whatever is on top first; on Home (or sign-in) it asks before exiting.
 async function handleBack() {
   const action = decideBack({
+    fullscreen: !!document.fullscreenElement,
     confirmOpen: confirmOpen(), cropperOpen: cropper.isOpen(), successOpen: !!(journey && successKey),
     sheetOpen: avatarSheetOpen, flowOpen: !!(journey && (deleteFlow || prefsFlow)),
     editorOpen: !!(journey && !signupActive && root.querySelector('#p-close-editor')),
@@ -1264,6 +1286,7 @@ async function handleBack() {
     depth: nav.depth, signedIn: !!journey && !signupActive, currentKey: nav.current.key,
   });
   switch (action) {
+    case 'exit-fullscreen': document.exitFullscreen?.().catch?.(() => {}); return action;   // the player stays inline
     case 'close-confirm': closeConfirm(); return action;
     case 'close-cropper': cropper.cancel(); return action;
     case 'close-success': successKey = null; render(); return action;

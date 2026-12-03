@@ -6,7 +6,7 @@ import * as signupStats from './signupStats.js';
 import * as payScreen from './screens/pay.js';
 import {skeleton} from './ui/skeleton.js';
 import {confirmAction, PRESETS} from './ui/confirmSheet.js';
-import { editableFieldsForm, changedFields, fieldErrorsFromServer, fieldsEqual, withSubmittedValues } from './statsFields.js';
+import { editableFieldsForm, changedFields, fieldErrorsFromServer, fieldsEqual, withSubmittedValues, bindStatsForm } from './statsFields.js';
 import { optionLabel } from './choiceLabels.js';   // next-fixes item 8
 
 export const needsSignup = user => !!user && ['onboarding','dating'].includes(user.journey_state) && user.bgv_status !== 'verified';
@@ -33,8 +33,24 @@ const PAY_RESULTS = ['paid', 'already_paid', 'failed', 'cancelled'];
 // Initial persistence still uses the existing protected profile APIs.
 import * as signupDraft from './ui/signupDraft.js';
 
+// dec3 phone fixes C3: the unsaved answers of a step, by field NAME (boxes by name + value).
+export function snapshotDraft(inputs) {
+  return inputs.filter((el) => el.name).map((el) => ({name: el.name, type: el.type, value: el.value, checked: !!el.checked}));
+}
+export function restoreDraft(inputs, draft) {
+  const used = new Map();
+  for (const el of inputs) {
+    if (!el.name) continue;
+    const same = draft.filter((d) => d.name === el.name);
+    if (!same.length) continue;
+    if (el.type === 'checkbox' || el.type === 'radio') { el.checked = same.some((d) => d.value === el.value && d.checked); continue; }
+    const i = used.get(el.name) || 0; used.set(el.name, i + 1);
+    if (same[i] && !el.readOnly && !el.disabled) el.value = same[i].value;
+  }
+}
+
 export function createSignup({session, run, safe, finish, getBusy=()=>false, later=()=>{}, helpers=()=>({})}) {
-  let step = 0, data = null, dirty = false, error = '', draft = [];
+  let step = 0, data = null, dirty = false, error = '', draft = [], goTurn = false;
   let visionDraft = null, modern=false, reachData=null, showingReach=false, pausedNote='', submitRetryAt=0;
   // signup-pay: the pay screen runs INSIDE sign-up (the member never sees Home or the tab bar).
   // reached = the furthest step opened, for the tappable progress numbers.
@@ -191,7 +207,13 @@ export function createSignup({session, run, safe, finish, getBusy=()=>false, lat
     },
     render() {
       if(paying)return `${header()}<button id="signup-pay-back" class="secondary" type="button"><i class="icon-slot" data-icon="back" aria-hidden="true"></i> Back to verification</button>${payScreen.render({data:paying.data,safe,busy:getBusy()})}`;
-      if(showingReach)return `<button id="signup-reach-back" class="primary" type="button">Continue setup</button>${reach.render({data:reachData,safe,onboarding:true,signupStep:step})}`;
+      // dec3 phone fixes F (owner, 3 Dec): the bare "Continue setup" button gave no idea where it went. One next-step
+      // card: what Continue does, then the charcoal button that names the destination (the sign-up step the member
+      // opened REACH from; their saved answers are there).
+      if(showingReach)return `<section class="card next-step-card" aria-labelledby="reach-next-title"><p class="eyebrow">Next step</p>
+        <h2 id="reach-next-title">${safe(SIGNUP_STEPS[step])}</h2>
+        <p class="next-step-text">Continue takes you back to your ${safe(SIGNUP_STEPS[step])} step, where you left off. Your saved answers are kept. REACH stays here to explore again any time.</p>
+        <button id="signup-reach-back" class="primary" type="button">Continue to ${safe(SIGNUP_STEPS[step])} <i class="icon-slot" data-icon="forward" aria-hidden="true"></i></button></section>${reach.render({data:reachData,safe,onboarding:true,signupStep:step})}`;
       const body = !data ? (step === 3 ? skeleton('verify') : step === 2 ? skeleton('chemistry') : '<p>Loading your profile…</p>')
         : step === 0 ? vision.render(ctx())
         : step === 2 ? chemistry.render(ctx())
@@ -238,9 +260,13 @@ export function createSignup({session, run, safe, finish, getBusy=()=>false, lat
         reachData=await session.get('/api/v1/reach');if(reachData.discovery?.prepare_request)reachData={...reachData,discovery:await session.post('/api/v1/discovery/prepare',{})};showingReach=true;
       }));
       const inputs = ()=>[...root.querySelectorAll('form input, form select, form textarea')];
-      if (dirty && draft.length) inputs().forEach((input,i)=>{
-        if(draft[i]) { input.value=draft[i].value; input.checked=draft[i].checked; }
-      });
+      // dec3 phone fixes C3 (owner, 3 Dec): "Previous step" > Save showed "Choose listed budget options;
+      // religion and ethnicity allow up to two". Root cause: unsaved answers were put back after a re-render
+      // BY POSITION (the n-th input got the n-th saved value), and a checkbox's VALUE was overwritten too.
+      // The neighbourhood list is rebuilt for the city on the form, so its length differs between renders;
+      // every later input shifted, budget boxes took other fields' values and religion boxes got extra ticks.
+      // Now answers are captured and put back BY NAME (boxes by name + value; a box's value is never changed).
+      if (dirty && draft.length) restoreDraft(inputs(), draft);
       // bug-setup: unsaved answers also go to a device-only draft, so an app close, a crash or a
       // network drop never loses them; they come back on this step and leave when it saves.
       const draftForm = ()=>root.querySelector('form:not(#digilocker-start):not(#digilocker-complete):not(#signup-vision-form)');
@@ -248,14 +274,14 @@ export function createSignup({session, run, safe, finish, getBusy=()=>false, lat
         const kept = signupDraft.load(member(), step);
         if (kept && signupDraft.apply(draftForm(), kept)) {
           dirty = true;
-          draft = inputs().map(input=>({value:input.value,checked:input.checked}));
+          draft = snapshotDraft(inputs());
           draftForm().insertAdjacentHTML('afterbegin', '<p class="hint draft-note" role="status">Restored the answers you had not saved yet.</p>');
           draftForm().dispatchEvent(new Event('change', {bubbles: true}));
         }
       }
       const remember = ()=>{
         dirty = true;
-        draft = inputs().map(input=>({value:input.value,checked:input.checked}));
+        draft = snapshotDraft(inputs());
         if (draftForm()) signupDraft.save(member(), step, signupDraft.capture(draftForm()));
       };
       if(step===1||step===2)root.querySelectorAll('form:not(#digilocker-start):not(#digilocker-complete):not(#signup-vision-form)').forEach(form=>{
@@ -265,9 +291,11 @@ export function createSignup({session, run, safe, finish, getBusy=()=>false, lat
       if (step === 0) {
         vision.bind(root, ctx());
       }
-      if(step===1&&modern)signupStats.bind(root,ctx());
+      if(step===1&&modern){signupStats.bind(root,ctx());if(dirty&&draft.length){restoreDraft(inputs(),draft);signupStats.refresh?.(root);}}   // C3: the meet list was rebuilt
       if (step === 2) chemistry.bind(root, ctx());
       if (step === 3) verification.bind(root, ctx());
+      if (step === 3 && goTurn && data) { goTurn = false; verification.goToTurn(root, ctx().data); }   // dec3 phone fixes C
+      bindStatsForm(root.querySelector('#signup-stats'));   // dec3 phone fixes D: chips, steppers, never married, counts
       root.querySelector('#signup-stats')?.addEventListener('submit', e=>{
         e.preventDefault();
         const form = e.target;
@@ -297,10 +325,18 @@ export function createSignup({session, run, safe, finish, getBusy=()=>false, lat
         step += delta;
         try { await load(); } catch (e) { step = previous; throw e; }
       }
-      root.querySelector('#signup-verification')?.addEventListener('click', ()=>run(async()=>{
-        if(dirty){error='Save your edits before opening verification.';return;}
-        const previous=step;step=3;try{await load();}catch(e){step=previous;throw e;}
-      }));
+      // dec3 phone fixes C (owner, 3 Dec): "Go to identity & background checks" looked dead. Root cause: with any unsaved
+      // answer (including answers restored from the phone's draft, which mark the step edited on render) it only set an
+      // error line at the bottom of the screen, out of view, and stayed. Now it asks once (the edits stay on this phone
+      // and come back), then opens Verification at the step that is the member's turn.
+      root.querySelector('#signup-verification')?.addEventListener('click', async ()=>{
+        if(dirty&&step!==0&&!(await confirmAction({title:'Open verification now?',body:'Edits on this step that you have not saved stay on this phone and come back when you return here.',confirm:'Open verification',cancel:'Keep editing'})))return;
+        run(async()=>{
+          dirty=false;draft=[];error='';
+          const previous=step;step=3;try{await load();}catch(e){step=previous;throw e;}
+          goTurn=true;
+        });
+      });
       root.querySelector('#signup-next')?.addEventListener('click', ()=>run(()=>move(1)));
       root.querySelector('#signup-back')?.addEventListener('click', ()=>run(()=>move(-1)));
       // dead-button audit: with nothing to discard the reload looked like nothing happened; say so.

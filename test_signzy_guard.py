@@ -12,8 +12,9 @@ class GuardTests(unittest.TestCase):
   schema=Path('schema.sql').read_text(encoding='utf-8');self.conn.executescript(schema[schema.index('CREATE TABLE IF NOT EXISTS "SignzyGuard"'):]);self.cfg=Config(token='synthetic')
  def tearDown(self): self.conn.close()
  def test_wallet_reason_embedded_and_paused_without_network(self):
+  # dec3 phone fixes (owner, 3 Dec; deliberately changed): all credit wording is now credits_exhausted
   summary=classify(200,{'error':{'status':'400','reason':'Insufficient wallet balance','message':'ERROR'}})
-  self.assertEqual(summary['error_code'],'credits_unavailable');guard.record(self.conn,self.cfg,'fir_search',summary)
+  self.assertEqual(summary['error_code'],'credits_exhausted');guard.record(self.conn,self.cfg,'fir_search',summary)
   client=Mock();evidence=[]
   result=guard.execute(self.conn,self.cfg,client,'employment_history',{},evidence_sink=evidence.append)
   client.execute.assert_not_called();self.assertFalse(result['provider_request_sent']);self.assertFalse(evidence[0]['provider_request_sent'])
@@ -29,7 +30,7 @@ class GuardTests(unittest.TestCase):
     factory.return_value.open.return_value=response
     result=guard.execute(self.conn,self.cfg,Client(self.cfg),'face_match',{'firstImage':'https://example.com/a.jpg','secondImage':'https://example.com/b.jpg','threshold':0.5},consent_confirmed=True,evidence_sink=evidence.append)
    self.assertNotEqual(result.get('face_match_passed'),True)
-   self.assertEqual(result['error_code'],'credits_unavailable' if status==200 else 'authentication_failed')
+   self.assertEqual(result['error_code'],'credits_exhausted' if status==200 else 'authentication_failed')  # dec3 phone fixes (owner, 3 Dec; deliberately changed): all credit wording is now credits_exhausted
    self.assertTrue(guard.blocked(self.conn,self.cfg,'employment_history'))
    self.assertEqual(len(evidence),1)
    guard.resume(self.conn,self.cfg,'*','Synthetic recovery')

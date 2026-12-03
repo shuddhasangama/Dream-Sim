@@ -61,7 +61,8 @@ class VerificationTests(unittest.TestCase):
                  (401, {'message': 'No API key found in request'}, 'authentication_failed'),
                  (409, {'error': {'statusCode': 409, 'message': 'Upstream Down'}}, 'provider_unavailable'),
                  (403, {}, 'access_denied'), (429, {}, 'rate_limited'),
-                 (402, {'message': 'Insufficient credits'}, 'credits_unavailable'),
+                 (402, {'message': 'Insufficient credits'}, 'credits_exhausted'),  # dec3 phone fixes (owner, 3 Dec; deliberately changed): all credit wording is now credits_exhausted
+                 (403, {'message': 'No remaining API credits. Contact support for assistance.'}, 'credits_exhausted'),
                  (503, {}, 'provider_unavailable')]
         for status, body, expected in cases:
             result = classify(status, body)

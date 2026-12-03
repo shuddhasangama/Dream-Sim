@@ -58,7 +58,7 @@ class OutcomeTests(_Base):
 
     def test_billing_trouble_is_never_member_retryable(self):
         _, _, s = self.retrieve({'error': {'status': 402, 'reason': 'Insufficient wallet balance'}}, 200)
-        self.assertEqual(s['error_code'], 'credits_unavailable')
+        self.assertEqual(s['error_code'], 'credits_exhausted')  # dec3 phone fixes (owner, 3 Dec; deliberately changed): all credit wording is now credits_exhausted
         with patch.object(service, 'now', return_value=service.now() + timedelta(minutes=31)):
             self.assertFalse(service.view(self.conn, 'u1')['session']['can_restart'])
 

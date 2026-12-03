@@ -6,9 +6,10 @@
 const SESSION = 'dhashu.explainers', SEEN = 'dhashu.explainersSeen';
 const read = (store, k) => { try { return JSON.parse(globalThis[store]?.getItem(k) || '{}'); } catch { return {}; } };
 const write = (store, k, v) => { try { globalThis[store]?.setItem(k, JSON.stringify(v)); } catch { /* storage blocked */ } };
-export function isOpen(id) {
+export function isOpen(id, startClosed = false) {
   const session = read('sessionStorage', SESSION);
   if (id in session) return !!session[id];
+  if (startClosed) return false;                   // dec3 phone fixes C: a page whose own content already says it
   return !read('localStorage', SEEN)[id];          // first sight: open; once seen: closed by default
 }
 export function remember(id, open) {
@@ -16,8 +17,8 @@ export function remember(id, open) {
   write('localStorage', SEEN, {...read('localStorage', SEEN), [id]: true});
 }
 // steps: [[title, text], ...] (numbered timeline); body: extra HTML (already escaped) after the steps.
-export function explainer({id, title, chip = '', steps = [], body = '', icon = 'info'}, safe) {
-  const open = isOpen(id);
+export function explainer({id, title, chip = '', steps = [], body = '', icon = 'info', startClosed = false}, safe) {
+  const open = isOpen(id, startClosed);
   return `<section class="explainer ${open ? 'is-open' : ''}" data-explainer="${safe(id)}">
     <button type="button" class="explainer-head" id="${safe(id)}-head" aria-expanded="${open}" aria-controls="${safe(id)}-body">
       <span class="explainer-icon" aria-hidden="true"><i class="icon-slot" data-icon="${safe(icon)}" aria-hidden="true"></i></span>

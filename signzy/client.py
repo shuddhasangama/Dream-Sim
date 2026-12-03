@@ -114,7 +114,11 @@ class Client:
                 elif response.code == 401:
                     receipt['diagnostic'] = 'authentication_rejected_check_environment_credentials'
                 raw = response.read(2_000_001)
-                headers = getattr(response, 'headers', {})
+                headers = getattr(response, 'headers', {}) or {}
+                # dec3 phone fixes (A3): the provider's request/trace id (no member data) for the owner's card.
+                trace = next((headers.get(k) for k in ('x-request-id', 'x-trace-id', 'trace-id') if headers.get(k)), None)
+                if trace:
+                    receipt['trace_id'] = str(trace)[:120]
                 evidence['provider_response'] = {
                     'http_status': response.code,
                     'headers': {k: headers.get(k) for k in ('Content-Type', 'Date', 'x-request-id', 'x-trace-id', 'trace-id') if headers.get(k)},
@@ -154,6 +158,8 @@ class Client:
             receipt['outcome'] = 'invalid_provider_response'
         receipt.update(error)
         if receipt.get('error_code'):
+            if receipt['error_code'] == 'credits_exhausted':
+                receipt.pop('diagnostic', None)   # a credits answer is not "access denied, reason unconfirmed"
             # Contradictory success fields never survive an error envelope.
             for key in ('face_match_passed','liveness_passed','combined_passed','additional_checks_passed','capture_link_received','processing_complete','is_employed'):
                 if key in receipt: receipt[key] = None

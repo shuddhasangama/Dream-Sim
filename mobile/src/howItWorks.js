@@ -24,7 +24,7 @@ import {videoPlayer, bindVideoPlayers} from './ui/videoPlayer.js';
 // dec3 items 1a/2: the shared fold look (explainer-fold) and the one themed player. The source is attached only
 // when the fold is opened (in view); the poster image is the bundled frame.
 export function howItWorks(safe) {
-  return `<details class="card how-it-works explainer-fold"><summary><span class="explainer-icon" aria-hidden="true"><i class="icon-slot" data-icon="play" aria-hidden="true"></i></span><strong>How it works · watch the walkthrough</strong><span class="explainer-chevron" aria-hidden="true"><i class="icon-slot" data-icon="expand" aria-hidden="true"></i></span></summary>
+  return `<details class="card how-it-works explainer-fold has-chevron"><summary><span class="explainer-icon" aria-hidden="true"><i class="icon-slot" data-icon="play" aria-hidden="true"></i></span><strong>How it works · watch the walkthrough</strong><span class="explainer-chevron" aria-hidden="true"><i class="icon-slot" data-icon="expand" aria-hidden="true"></i></span></summary>
     <p>Sign up with your invited number, review your profile, then follow REACH → Week → Calendar → Agreement → Debrief.</p>
     ${videoPlayer({id: 'walkthrough', src: '/media/how-it-works.mp4', poster: '/media/how-it-works-poster.jpg', captions: '/media/how-it-works.vtt', title: 'How DhaShu works', label: 'DhaShu how it works walkthrough'}, safe)}
     ${timetable(safe)}</details>`;
