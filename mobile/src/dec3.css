@@ -280,12 +280,12 @@ label.choice-row.is-selected *{color:inherit}
 .verify-pill.is-verified{background:var(--d3-green-bg)!important;color:var(--d3-green)!important}
 .verify-pill.is-pending{background:var(--brand-clay)!important;color:var(--brand-charcoal)!important}
 .verify-pill .icon-slot,.verify-pill svg{width:16px;height:16px;flex:none}
-button.verify-pill{position:relative;cursor:pointer}
-button.verify-pill::after{content:'';position:absolute;inset:-8px -4px}       /* 44 px target around a 28 px chip */
-button.verify-pill:focus-visible{outline:2px solid var(--brand-terracotta);outline-offset:3px}
-button.verify-pill:active{transform:scale(.97)}
+/* the Verified chip as a button: a transparent 44 px hit box around the 28 px pill (CI #106: the box itself is 44) */
+button.verify-hit{display:inline-flex;align-items:center;justify-content:center;width:auto;min-height:44px;min-width:44px;margin:0;padding:0;border:0;border-radius:999px;background:transparent;box-shadow:none;cursor:pointer;flex:none}
+button.verify-hit:focus-visible{outline:2px solid var(--brand-terracotta);outline-offset:1px}
+button.verify-hit:active .verify-pill{transform:scale(.97)}
 .p-sheet-name-row{display:flex;align-items:center;justify-content:space-between;gap:12px}.p-sheet-name-row .p-sheet-name{min-width:0;overflow-wrap:anywhere}
-@media (prefers-reduced-motion:reduce){button.verify-pill:active{transform:none}}
+@media (prefers-reduced-motion:reduce){button.verify-hit:active .verify-pill{transform:none}}
 
 /* dec3 phone fixes M (owner, 3 Dec): ONE checkbox row for every popup, sheet and form. Root cause: labels are
    display:block app-wide (style.css), and rows without the .checkbox-row class (the Settings sheet's .check-row,
@@ -323,3 +323,7 @@ form .hint{font-size:13px;line-height:1.45;color:#6B605B}
 #signin-form .hint{margin:6px 0 0}
 #signin-form > button.primary{margin-top:20px}
 #signin-form > .secondary,#signin-form > .text-button{display:block;margin:16px auto 0;text-align:center}
+
+/* dec3 phone fixes (CI, 3 Dec): Week's revealed-match decision (Interested / Pass) is a main action: 48 px pills.
+   The J pill floor is 44 px at zero weight, so these two keep their own 48 px here. */
+.action-row button.act.wk-pass,.action-row button.act.wk-interest{min-height:48px}

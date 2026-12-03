@@ -42,7 +42,12 @@ export function liveMessage(field) {
   if (!value) return field.required ? 'This is required.' : '';
   if (field.type === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(value)) return 'Enter an email like name@example.com.';
   if (field.type === 'tel' || check === 'phone') return phoneDigits(value).length === 10 && /^[6-9]/.test(phoneDigits(value)) ? '' : 'Enter a 10-digit mobile number.';
-  if (check === 'age' || field.name === 'age') { const n = Number(value); return n >= 18 && n <= 100 ? '' : 'You must be 18 or older.'; }
+  if (check === 'age' || field.name === 'age') {
+    // CI (3 Dec): use the field's own range (Stats: 21–75). "You must be 18 or older" was shown for 200.
+    const n = Number(value), lo = field.min !== '' && field.min != null ? Number(field.min) : 18, hi = field.max !== '' && field.max != null ? Number(field.max) : 100;
+    if (n >= lo && n <= hi) return '';
+    return n < lo && lo === 18 ? 'You must be 18 or older.' : `Enter an age between ${lo} and ${hi}.`;
+  }
   if (check === 'height' || field.name === 'height_cm') { const n = Number(value); return n >= 140 && n <= 210 ? '' : 'Enter a height between 140 and 210 cm.'; }
   if (check === 'name' && !/^[\p{L} .'-]{1,80}$/u.test(value)) return 'Use letters, spaces, dots, hyphens or apostrophes.';
   if (field.type === 'number') {
@@ -95,12 +100,18 @@ export function friendlyError(field) {
 }
 function setFieldError(field, message) {
   const id = (field.id || field.name || 'field') + '-live-error';
-  let note = field.parentElement?.querySelector(`[data-live-for="${CSS.escape(field.name || field.id || '')}"]`);
+  const host = field.closest?.('[data-stepper]')?.parentElement || field.parentElement;
+  let note = host?.querySelector(`[data-live-for="${CSS.escape(field.name || field.id || '')}"]`);
   if (!message) { note?.remove(); field.removeAttribute('aria-invalid'); return; }
+  // CI (3 Dec): one error per field. When the form already shows this field's error (data-error-for, from Save),
+  // a second live line is not added: it stacked two errors and, inserted on blur, pushed the buttons below down
+  // mid-tap, so "Discard unsaved edits" missed its tap. A stepper keeps its row: the line goes after the stepper.
+  const shown = field.name && field.form?.querySelector(`[data-error-for="${CSS.escape(field.name)}"]`);
+  if (shown && !note) { field.setAttribute('aria-invalid', 'true'); return; }
   if (!note) {
     note = field.ownerDocument.createElement('p');
     note.className = 'field-error live-error'; note.id = id; note.dataset.liveFor = field.name || field.id || '';
-    field.insertAdjacentElement(field.type === 'checkbox' ? 'afterend' : 'afterend', note);
+    (field.closest?.('[data-stepper]') || field).insertAdjacentElement('afterend', note);
   }
   note.textContent = message;
   field.setAttribute('aria-invalid', 'true');

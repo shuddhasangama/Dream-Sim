@@ -174,3 +174,25 @@ test('A4: the DigiLocker step follows member_state: retry is Needs attention wit
   assert.equal(steps(dl({member_state: 'paused', user_message: 'Paused.'})).find((x) => x.key === 'digilocker').status, 'working');
   assert.equal(steps(dl({member_state: 'team', user_message: 'Our team is checking.'})).find((x) => x.key === 'digilocker').status, 'team');
 });
+
+test('C3 follow-up: "Discard unsaved edits" drops the in-memory draft, so a discarded value never comes back', async () => {
+  const src = (await import('node:fs')).readFileSync(new URL('../src/signup.js', import.meta.url), 'utf8');
+  const handler = src.slice(src.indexOf("'#signup-reload'"), src.indexOf("'#signup-reload'") + 300);
+  assert.match(handler, /draft=\[\];dirty=false;/);
+  assert.ok(handler.indexOf('draft=[]') < handler.indexOf('await load()'), 'the draft is dropped before the step reloads');
+});
+
+test('CI: the age check uses the field\'s own range (Stats 21–75), never "18 or older" for 200', async () => {
+  const forms = await import('../src/ui/forms.js');
+  const age = (value) => forms.liveMessage({value, name: 'age', type: 'number', min: '21', max: '75', dataset: {}});
+  assert.equal(age('200'), 'Enter an age between 21 and 75.');
+  assert.equal(age('19'), 'Enter an age between 21 and 75.');
+  assert.equal(age('30'), '');
+  assert.match(forms.liveMessage({value: '17', name: 'age', dataset: {}}), /18 or older/);   // no range given: the legal minimum
+});
+test('CI: one error per field; a live error never stacks on a shown one, and goes after a stepper', async () => {
+  const src = (await import('node:fs')).readFileSync(new URL('../src/ui/forms.js', import.meta.url), 'utf8');
+  assert.match(src, /data-error-for="\$\{CSS\.escape\(field\.name\)\}"/);
+  assert.match(src, /if \(shown && !note\) \{ field\.setAttribute\('aria-invalid', 'true'\); return; \}/);
+  assert.match(src, /\(field\.closest\?\.\('\[data-stepper\]'\) \|\| field\)\.insertAdjacentElement\('afterend', note\)/);
+});

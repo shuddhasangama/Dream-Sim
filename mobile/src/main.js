@@ -654,7 +654,10 @@ function renderTabBar(current, tabs) {
 // (its steps and the receipt); there is no popup in between.
 function verifyBadge(id, pending = 'Verify') {
   const verified = journey?.user?.bgv_status === 'verified';
-  return `<button type="button" id="${id}" class="verify-pill ${verified ? 'is-verified' : 'is-pending'}" data-go-verify aria-label="${verified ? 'Verified. Open your verification and receipt' : `${pending}. Open verification`}"><i class="icon-slot" data-icon="${verified ? 'check' : 'unverified'}" aria-hidden="true"></i>${verified ? 'Verified' : pending}</button>`;
+  // dec3 phone fixes (CI #106): the button is the 44 px tap target itself (a transparent hit box); the 28 px pill
+  // is drawn by the span inside it, so the header keeps its small chip and every visible button is >= 44 px tall.
+  const state = verified ? 'is-verified' : 'is-pending';
+  return `<button type="button" id="${id}" class="verify-hit ${state}" data-go-verify aria-label="${verified ? 'Verified. Open your verification and receipt' : `${pending}. Open verification`}"><span class="verify-pill ${state}"><i class="icon-slot" data-icon="${verified ? 'check' : 'unverified'}" aria-hidden="true"></i>${verified ? 'Verified' : pending}</span></button>`;
 }
 function renderAvatarSheet() {
   if (!avatarSheetOpen) return '';
