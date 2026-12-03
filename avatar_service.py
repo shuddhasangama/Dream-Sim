@@ -74,8 +74,8 @@ def regenerate(conn,uid,body):
     with auth_sessions.transaction(conn):
         db.lock_user_rows(conn,uid)
         r=row(conn,uid)
-        if not r or not r.get('protected_selected') or r['state']!='accepted':raise ApiError('avatar_not_ready','Choose your first avatar before making a new one.',409)
-        if not r.get('protected_selfie') or r.get('expires_at','')<=stamp():raise ApiError('selfie_expired','Your stored selfie has expired, so a new avatar cannot be made from it.',409)
+        if not r or not r.get('protected_selected') or r['state']!='accepted':raise ApiError('avatar_not_ready','Your avatar is still being made. Try again in a moment.',409)
+        if not r.get('protected_selfie') or r.get('expires_at','')<=stamp():raise ApiError('selfie_expired','Your photo has expired. Take a new live face check to make a new avatar.',409)
         after=regen_after(r)
         if after and after>stamp():raise ApiError('avatar_regen_limit','You can make a new avatar once a day. Try again tomorrow.',429)
         changed=auth_sessions.sql(conn,'UPDATE "AvatarJob" SET state=?, protected_options=NULL, consent_version=?, consent_at=?, updated_at=? WHERE id=? AND state=?',

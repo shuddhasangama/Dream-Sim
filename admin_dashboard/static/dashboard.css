@@ -463,8 +463,10 @@ button.danger-outline{background:#fff;color:var(--bad);border:1.5px solid var(--
 button.danger-outline:hover{background:#FBEFEC}
 .receipt-toggle .chev{display:inline-block;width:16px;height:16px;background:var(--chevron) no-repeat center/16px 16px;transition:transform .2s ease}
 .receipt-toggle[aria-expanded="true"] .chev{transform:rotate(180deg)}
-.receipt-panel{transition:opacity .2s ease,transform .2s ease}
-.receipt-panel.is-opening{opacity:0;transform:translateY(-4px)}
+/* CI #97: fade only. The 4 px slide put a transform on the panel while it opened, and a transformed 44 px button
+   measures 43.9999 px (float rounding) on slower machines; with no transform it is always exactly 44 px. */
+.receipt-panel{transition:opacity .2s ease}
+.receipt-panel.is-opening{opacity:0}
 @media (prefers-reduced-motion:reduce){.receipt-toggle .chev,.receipt-panel{transition:none}}
 @media print{body.printing-receipt *{visibility:hidden}body.printing-receipt .print-target,body.printing-receipt .print-target *{visibility:visible}body.printing-receipt .print-target{position:absolute;left:0;top:0;width:100%}body.printing-receipt .print-target button{display:none}}
 
@@ -588,7 +590,7 @@ button.danger.outline{background:transparent;color:var(--bad);border:1px solid c
 
 /* quick-fixes bug 2: the receipt's own actions in one clean row (no overlap), wrapping on narrow widths */
 .receipt-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
-.receipt-actions>button{position:static;float:none;margin:0;min-height:44px;display:inline-flex;align-items:center;gap:8px}
+.receipt-actions>button{position:static;float:none;margin:0;min-height:44px;display:inline-flex;align-items:center;gap:8px;max-width:100%;white-space:normal}
 @media print{.receipt-actions{display:none}}
 /* quick-fixes bug 3: the shared reason box: label, textarea, live counter, inline error, action row */
 .reason-field{display:grid;gap:4px;flex:1 1 100%;margin:6px 0}

@@ -33,10 +33,11 @@ const ICON_PATHS={check:'<path d="M5 12.5l4.2 4.2L19 7"/>',success:'<circle clas
  audit:'<rect class="f" x="5" y="3.5" width="14" height="17" rx="2.2"/><path class="cut" d="M8.5 8h7M8.5 12h7M8.5 16h4"/>',
  receipt:'<path class="f" d="M6 3.5h12v17l-2-1.4-2 1.4-2-1.4-2 1.4-2-1.4-2 1.4z"/><path class="cut" d="M9 8h6M9 11.5h6M9 15h3.5"/>',
  search:'<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>',
- // dec3: Verification rules (sliders), the "How it works" info mark and the explainer chevron, same drawing rules.
+ // dec3: Verification rules (sliders), the "How it works" info mark and the explainer's down chevron. Exact copies of
+ // the app set (mobile/src/icons.js is the one source; test_icons.py checks every name and drawing).
  sliders:'<path d="M5 7h8M17 7h2M5 17h2M11 17h8"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
- info:'<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.2"/><circle cx="12" cy="7.9" r=".7" class="dot"/>',
- chevron:'<path d="M6 9l6 6 6-6"/>'};
+ info:'<circle class="f" cx="12" cy="12" r="8.5"/><path class="cut" d="M12 11v5.2"/><circle class="cut dot" cx="12" cy="7.9" r=".6"/>',
+ expand:'<path d="M6 9.5l6 6 6-6"/>'};
 function icon(name){const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');for(const [k,v] of Object.entries({class:'icon icon-'+name,viewBox:'0 0 24 24',width:'18',height:'18',fill:'none',stroke:'currentColor','stroke-width':'1.8','stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true',focusable:'false'}))svg.setAttribute(k,v);svg.innerHTML=ICON_PATHS[name];return svg;}
 function iel(tag,name,text,cls){const node=el(tag,undefined,cls);node.append(icon(name),document.createTextNode(' '+text));return node;}
 function el(tag,text,cls){const node=document.createElement(tag);if(text!==undefined)node.textContent=text;if(cls)node.className=cls;return node;}
@@ -50,7 +51,7 @@ function emptyState(text,action){const line=el('p',text,'empty');if(!action)retu
 let explainerSeq=0;
 function explainer(title,body,chip){const id='explainer-'+(++explainerSeq);const wrap=el('section',undefined,'explainer');
  const head=el('button',undefined,'explainer-head');head.type='button';head.id=id+'-head';head.setAttribute('aria-expanded','false');head.setAttribute('aria-controls',id);
- head.append(icon('info'),el('span',title,'explainer-title'));if(chip)head.append(el('span',chip,'chip explainer-chip'));const chev=icon('chevron');chev.classList.add('explainer-chev');head.append(chev);
+ head.append(icon('info'),el('span',title,'explainer-title'));if(chip)head.append(el('span',chip,'chip explainer-chip'));const chev=icon('expand');chev.classList.add('explainer-chev');head.append(chev);
  const panel=el('div',undefined,'explainer-panel');panel.id=id;panel.setAttribute('role','region');panel.setAttribute('aria-labelledby',head.id);const inner=el('div',undefined,'explainer-body');inner.append(...[].concat(body));panel.append(inner);
  head.addEventListener('click',()=>{const open=head.getAttribute('aria-expanded')!=='true';head.setAttribute('aria-expanded',String(open));wrap.classList.toggle('is-open',open);});
  wrap.append(head,panel);return wrap;}

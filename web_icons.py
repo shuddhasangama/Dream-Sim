@@ -67,6 +67,17 @@ PATHS = {
     'travel': '<path class="f" d="M10.5 13.5L4 11l1.5-1.5 7 .5 4-4.4c.8-.8 2.2-.8 2.5 0 .3.8-.2 1.7-1 2.5l-4 4 .5 7L13 20.5z"/>',
     'share': '<circle class="f" cx="17.5" cy="5.5" r="2.5"/><circle class="f" cx="6.5" cy="12" r="2.5"/><circle class="f" cx="17.5" cy="18.5" r="2.5"/><path d="M8.7 10.8l6.6-3.9M8.7 13.2l6.6 3.9"/>',
     'fingerprint': '<path d="M6.3 9.2a6.3 6.3 0 0 1 11.4 0"/><path d="M8 18.6c.9-1.6 1.2-3.3 1.2-5.1a2.8 2.8 0 0 1 5.6 0c0 2.4-.4 4.6-1.4 6.6"/><path d="M12 13.4c0 2.6-.6 5-1.9 7.1"/><path d="M5.2 15.6c.6-1.2.9-2.6.9-4.1"/><path d="M17.8 11.6c.1 2.3-.2 4.6-.9 6.7"/>',
+    'chemistry': '<circle class="f" cx="9" cy="12" r="5.5"/><circle cx="15" cy="12" r="5.5"/>',
+    'sliders': '<path d="M5 7h8M17 7h2M5 17h2M11 17h8"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
+    'info': '<circle class="f" cx="12" cy="12" r="8.5"/><path class="cut" d="M12 11v5.2"/><circle class="cut dot" cx="12" cy="7.9" r=".6"/>',
+    'bulb': '<path class="f" d="M8.6 14.6A5.6 5.6 0 1 1 15.4 14.6c-.8.7-1.2 1.4-1.2 2.4H9.8c0-1-.4-1.7-1.2-2.4z"/><path d="M9.8 19.6h4.4"/>',
+    'play': '<path class="f" d="M8 5.5v13l10.5-6.5z"/>',
+    'replay': '<path d="M5.5 12a6.5 6.5 0 1 0 2-4.7"/><path d="M5 4.5v3.6h3.6"/>',
+    'volume': '<path class="f" d="M4.5 9.5h3l4.5-3.8v12.6L7.5 14.5h-3z"/><path d="M15.5 9a4.2 4.2 0 0 1 0 6"/><path d="M18 6.6a7.6 7.6 0 0 1 0 10.8"/>',
+    'mute': '<path class="f" d="M4.5 9.5h3l4.5-3.8v12.6L7.5 14.5h-3z"/><path d="M15.5 9.5l5 5M20.5 9.5l-5 5"/>',
+    'fullscreen': '<path d="M4.5 9V4.5H9M15 4.5h4.5V9M19.5 15v4.5H15M9 19.5H4.5V15"/>',
+    'captions': '<rect class="f" x="3.5" y="6" width="17" height="12" rx="2.2"/><path class="cut" d="M10.4 10.4a2 2 0 1 0 0 3.2M16.4 10.4a2 2 0 1 0 0 3.2"/>',
+    'unverified': '<path class="f" d="M12 3.5l6.8 2.6v5.2c0 4.4-2.9 7.6-6.8 9.2-3.9-1.6-6.8-4.8-6.8-9.2V6.1z"/><path class="cut" d="M9.5 12h5"/>',
 }
 
 

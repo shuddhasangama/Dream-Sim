@@ -85,6 +85,7 @@ const P = {
   // dec3 batch: Chemistry (two overlapping circles: one per person), How it works (info, lightbulb),
   // the video player (play, pause-bar, replay, volume, mute, fullscreen, captions) and Not verified.
   chemistry: '<circle class="f" cx="9" cy="12" r="5.5"/><circle cx="15" cy="12" r="5.5"/>',
+  sliders: '<path d="M5 7h8M17 7h2M5 17h2M11 17h8"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
   info: '<circle class="f" cx="12" cy="12" r="8.5"/><path class="cut" d="M12 11v5.2"/><circle class="cut dot" cx="12" cy="7.9" r=".6"/>',
   bulb: '<path class="f" d="M8.6 14.6A5.6 5.6 0 1 1 15.4 14.6c-.8.7-1.2 1.4-1.2 2.4H9.8c0-1-.4-1.7-1.2-2.4z"/><path d="M9.8 19.6h4.4"/>',
   play: '<path class="f" d="M8 5.5v13l10.5-6.5z"/>',

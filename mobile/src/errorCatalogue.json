@@ -1190,6 +1190,21 @@
    "title": "Week not open yet",
    "message": "The matching week has not started. We will let you know when it opens.",
    "action": "wait"
+  },
+  "avatar_not_ready": {
+   "title": "Your avatar is on its way",
+   "message": "Your avatar is still being made. Try again in a moment.",
+   "action": "wait"
+  },
+  "avatar_regen_limit": {
+   "title": "One new avatar a day",
+   "message": "You can make a new avatar once a day. Try again tomorrow.",
+   "action": "back"
+  },
+  "selfie_expired": {
+   "title": "Your photo has expired",
+   "message": "Your photo has expired. Take a new live face check to make a new avatar.",
+   "action": "go:verify"
   }
  }
 }
