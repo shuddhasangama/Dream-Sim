@@ -1,3 +1,5 @@
+import {skeleton} from '../ui/skeleton.js';   // dec3 item 4: skeletons, never a bare "Loading…"
+import {pageExplainer} from '../explainers.js';   // dec3 item 1a
 import {dayMonth, date as istDate} from '../dates.js';  // bgv-results: one date format everywhere (en-IN, IST)
 import { renderChat, renderMemories, renderTogether, bindNavigator, resendQueued, sendMessage } from './guruNavigator.js';
 import { renderSlides, bindSlides } from '../ui/welcome.js';
@@ -197,7 +199,7 @@ export function markSeen(journey, navigator, store = globalThis.localStorage) {
 // ── render ──────────────────────────────────────────────────────────────
 export function render(ctx) {
   const { data, safe, journey } = ctx;
-  if (!data) return '<section class="intro"><h1>Guru</h1></section><section class="card"><p>Loading…</p></section>';
+  if (!data) return skeleton('guru');
   if (!introSeen()) return renderSlides({slides: INTRO_SLIDES, index: introIndex, safe, label: 'Meet Guru', eyebrow: 'MEET GURU', prefix: 'guru-intro', tag: 'section', extraClass: 'is-embedded', doneLabel: 'Start'});
   const nextKey = JSON.stringify([journey?.user?.user_id, journey?.clock, data.headline, data.topic_stage]);
   if (nextKey !== contextKey) { qa = null; reachCache = null; contextKey = nextKey; }
@@ -235,6 +237,7 @@ export function render(ctx) {
         <span class="guru-stage-pill">${safe(STAGE_LABELS[stage] || 'Dating')}</span>${accessPill}</div>
       <button type="button" class="text-button guru-help-link" data-quick="help" aria-controls="guru-support" aria-expanded="${supportOpen}">Need help?</button>
     </section>${supportOpen ? supportCard(safe) : ''}
+    ${pageExplainer('guru', safe)}
     <section class="card guru-next" aria-labelledby="guru-next-title">
       <span class="eyebrow">YOUR NEXT STEP</span>
       <h2 id="guru-next-title">${safe(data.headline || 'Your next step')}</h2>

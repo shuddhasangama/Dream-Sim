@@ -55,6 +55,8 @@ async function open(page, api) {
     const out = api.handle(u.pathname, r.request().method(), r.request().postDataJSON?.() ?? null);
     return out && out.status ? r.fulfill({status: out.status, json: out.json}) : r.fulfill({json: out});
   });
+  // dec3 (deliberately changed): the admin session is tab-scoped; this page is the tab that signed in.
+  await page.addInitScript(() => { try { sessionStorage.setItem('dhashu-admin.tab', '1'); } catch { /* storage off */ } });
   await page.goto('/admin-preview?s=markets');
   await expect(page.locator('.market-table')).toBeVisible();
 }

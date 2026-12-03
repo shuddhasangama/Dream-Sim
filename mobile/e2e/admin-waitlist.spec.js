@@ -70,6 +70,8 @@ async function open(page, path = '/admin-preview?s=waitlist') {
     try { body = r.request().postDataJSON() || {}; } catch { body = {}; }
     return r.fulfill({json: answer(new URL(r.request().url()).pathname, state, body)});
   });
+  // dec3 (deliberately changed): the admin session is tab-scoped; this page is the tab that signed in.
+  await page.addInitScript(() => { try { sessionStorage.setItem('dhashu-admin.tab', '1'); } catch { /* storage off */ } });
   await page.goto(path);
   await expect(page.locator('#workspace')).toBeVisible();
   await expect(page.locator('.wait-card').first()).toBeVisible();

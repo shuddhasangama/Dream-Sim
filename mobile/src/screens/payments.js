@@ -1,6 +1,7 @@
 // payments-verify A4: Settings › Payments. History (product, amount, date, status, Test
 // label), one receipt at a time with Share (no GST invoice), and the Guru subscription:
 // active / renews on / grace until / cancelled, with Cancel (confirm sheet) and Renew.
+import {pageExplainer} from '../explainers.js';   // dec3 item 1a
 import {date as istDate, dateTime, time as istTime} from '../dates.js';  // bgv-results: one date format everywhere (en-IN, IST)
 import {money, receiptText} from '../payments.js';
 import {policyLinks} from '../ui/payCard.js';
@@ -59,6 +60,7 @@ export function render({data, safe, busy = false}) {
         <span class="pay-history-amount">${safe(money(p.amount, p.currency))}</span></button></li>`).join('');
   return `<section class="intro"><span class="eyebrow">SETTINGS</span><h1 id="payments-title" tabindex="-1">Payments</h1></section>
     ${receipt}
+    ${pageExplainer('payments', safe)}
     ${g ? `<section class="card" aria-labelledby="guru-sub-title"><h2 id="guru-sub-title">Guru subscription</h2>
       <p class="pay-state is-${g.tone}" role="status">${safe(g.text)}</p>
       ${g.renew ? `<button type="button" class="primary" id="guru-renew" ${busy ? 'disabled' : ''}>${data.guru.state === 'not_subscribed' ? 'Subscribe to Guru' : 'Renew Guru'}</button>` : ''}

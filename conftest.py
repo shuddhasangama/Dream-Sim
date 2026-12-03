@@ -119,3 +119,18 @@ def _fresh_read_budgets():
     except Exception:   # noqa: BLE001 - a test that never imports the app
         pass
     yield
+
+
+@pytest.fixture(autouse=True)
+def _signzy_probe_never_calls_signzy(monkeypatch):
+    """dec3 (P0): signzy_guard.record() now confirms an authentication failure with the guard's own
+    probe before it pauses every member. Tests never reach Signzy: by default the stub answers 'auth'
+    (Signzy refuses the key), so a 401 still pauses as before. Tests about request-scoped refusals
+    patch PROBE to 'ok' / 'unreachable' themselves."""
+    try:
+        import signzy_guard
+    except Exception:   # noqa: BLE001 - a test that never imports the app
+        yield
+        return
+    monkeypatch.setattr(signzy_guard, 'PROBE', lambda cfg: 'auth')
+    yield

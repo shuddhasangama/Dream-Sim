@@ -9,6 +9,8 @@ import { startMonitoring } from './monitoring.js';
 import { supportLine } from './config.js';
 import { installHeightSync } from './heightUnits.js';
 import * as datePrefs from './datePreferences.js';
+import {captureControls, restoreControls} from './ui/keepControls.js';
+import {bindExplainers} from './ui/explainer.js';   // dec3 item 1a: How it works dropdowns   // dec3: busy frames keep the member's ticks
 import { createNav, primaryTabs, secondaryTabs, labelFor, wireKeyboardScroll, PRIMARY_TAB_KEYS } from './nav.js';
 import * as homeScreen from './screens/home.js';
 import * as boundariesScreen from './screens/boundaries.js';
@@ -38,6 +40,7 @@ import './bone.css';
 import './brand-review.css';
 import './ui.css';
 import './verify.css';   // bgv-results 6b: Verification flow
+import './dec3.css';     // dec3 batch: Home rings, chips, buttons, How it works, video, motion (loaded last)
 import {renderSplash, renderBootOffline, bootView, hideNativeSplash} from './ui/splash.js';
 import * as welcome from './ui/welcome.js';
 import {createToast} from './ui/toast.js';
@@ -195,6 +198,7 @@ let appConfig=null, updateRequired=false;  // 11: public app config; "Update Dha
 let accountBlock=null;                     // 12: 'account_locked' | 'session_revoked' -> a clear screen with support
 
 let offlineKey=null;                       // 13: screen showing its last good copy, read-only
+let verifiedMomentDue=false;              // dec3 (P0): the "You are verified" moment waits for the avatar step
 let pendingLink=null;                      // 6: a deep link waiting for sign-in (memory only)
 let formDirty=false;                       // 10: typed edits not yet saved (asks before leaving)
 let navDirection='fade', lastScreenKey=null, focusAfterRender=null, contentFadePending=false, autofocusPending=false, revealPending=false;   // 15: transitions, focus
@@ -312,6 +316,7 @@ function buildCtx() {
     settings: {
       version: appInfo.version, build: appInfo.build, config: appConfig, support: errors.SUPPORT_EMAIL,
       avatarPhoto: journey?.own_avatar?.photo || null, displayName: journey?.user?.display_name || '',
+      verified: journey?.user?.bgv_status === 'verified',   // dec3: Settings shows the Verified badge
       lockAvailable: !!(lockAvailable && appLock), lockEnabled: !!appLock?.isEnabled?.(), lockAfter: appLock?.lockAfter?.() || 'immediately',
       setLockAfter: (choice) => { if (appLock?.setLockAfter(choice)) { message = 'Lock DhaShu: ' + (LOCK_CHOICE_LABELS[choice] || '').toLowerCase() + '.'; messageKind = 'info'; render(); } },   // quick-fixes item 14
       pushAvailable: pushOs === 'granted' && !!pushServer.enabled,
@@ -434,7 +439,7 @@ function render() {
   const tabs = signedIn ? primaryTabs(journey.surfaces) : [];
   const shellHtml = `<header class="brandbar">
       ${signedIn&&!signupActive&&!passwordSetup?'<button type="button" id="profile-settings" class="text-button" aria-label="Profile and settings">Settings</button>':''}<span class="brandmark"><span class="brand-glyph" aria-hidden="true"><svg viewBox="22 22 56 56"><path d="M34 28h14a22 22 0 0 1 0 44H34z" fill="none" stroke="currentColor" stroke-width="8"/><circle cx="46" cy="50" r="5" fill="#E8735A"/></svg></span><span class="brand-name">DhaShu</span></span>
-      ${signedIn&&!signupActive&&!passwordSetup ? `<span class="verify-pill ${journey.user.bgv_status==='verified'?'is-verified':'is-pending'}"><span class="verify-dot" aria-hidden="true"></span>${journey.user.bgv_status==='verified'?'Verified':'Not verified'}</span>` : ''}
+      ${signedIn&&!signupActive&&!passwordSetup ? `<span class="verify-pill ${journey.user.bgv_status==='verified'?'is-verified':'is-pending'}"><i class="icon-slot" data-icon="${journey.user.bgv_status==='verified'?'check':'unverified'}" aria-hidden="true"></i>${journey.user.bgv_status==='verified'?'Verified':'Not verified'}</span>` : ''}
     </header>
     ${connection==='reconnecting'&&signedIn?'<p class="reconnecting" role="status" aria-live="polite">Reconnecting… You are still signed in.</p>':''}
     ${message&&messageKind==='error'?(lastError?errors.render(lastError,safe,{retry:!!retryAction,hide:signedIn?[]:['signin']}):`<div id="notice" role="alert" class="notice is-error" tabindex="-1"><span class="error-message">${safe(message)}</span></div>`):''}
@@ -449,12 +454,15 @@ function render() {
     const result = quietPaint(root, shellHtml, lastPaint.html, {reducedMotion: reducedMotion()});
     if (result !== 'full') {
       lastPaint.html = shellHtml;
-      if (result === 'patched') { paintCount += 1; applyInlineStyles(root); hydrateIcons(root); }
+      if (result === 'patched') { paintCount += 1; applyInlineStyles(root); hydrateIcons(root); bindExplainers(root); }
       afterQuietPaint(current);
       return;
     }
   }
+  // dec3: a busy frame of the same screen keeps what the member just ticked/typed (see ui/keepControls.js).
+  const keptControls = busy && lastPaint.key === paintKey ? captureControls(root) : null;
   root.innerHTML = shellHtml;
+  if (keptControls) restoreControls(root, keptControls);
   lastPaint = {key: paintKey, html: shellHtml};
   paintCount += 1;
   root.querySelector('#password-form')?.addEventListener('submit',e=>{
@@ -525,6 +533,7 @@ function render() {
   syncChoices(root);
   otpInput.bind(root);   // quick-fixes item 12: paint the code cells, keep digits only
   hydrateIcons(root);
+  bindExplainers(root);
   afterRender(signedIn, !!keep);
   if (keep && lastScreenKey === keepFrom) keepView.restore(root, keep);
 }
@@ -678,6 +687,7 @@ function bindChrome(current) {
   root.querySelector('#delete-account')?.addEventListener('click', () => startDeletion());
   root.querySelector('#delete-back')?.addEventListener('click',()=>{deleteFlow=null;render();});
   root.querySelector('#date-prefs-close')?.addEventListener('click',()=>{prefsFlow=null;render();});
+  { const f=root.querySelector('#date-prefs-form'); if(f) datePrefs.bindLimits(f); }   // dec3: up to three, with the count
   root.querySelector('#date-prefs-form')?.addEventListener('submit',e=>{e.preventDefault();const body=datePrefs.bodyFrom(e.target,prefsFlow);
     run(async()=>{let saved;try{saved=await session.put('/api/v1/profile/date-preferences',body);}catch(err){prefsFlow={...prefsFlow,_error:err.message};return;}
       if(saved.missing?.length){prefsFlow={...prefsFlow,...saved,_error:'Still needed: '+datePrefs.stillNeeded(saved).join(', ')+'.'};return;}
@@ -1022,7 +1032,11 @@ async function load() {
   journey=nextJourney;profile=nextProfile;
   startPush();   // push 6d: every signed-in member, also while sign-up / verification is open
   // speed-verify Part B: verified on the server (poller, resume or another device) -> leave signup for Home.
-  if(signupActive&&!needsSignup(journey?.user)){signupActive=false;screenDirty=false;nav.resetTo('dashboard');}
+  // dec3 (P0): approved on the server while the avatar is still being made / waiting for a pick: stay on
+  // Verification (nothing says Verified yet). Home opens once, right after, with the success moment.
+  if(signupActive&&!needsSignup(journey?.user)&&signup.holdHome()){verifiedMomentDue=true;return;}
+  if(signupActive&&!needsSignup(journey?.user)){signupActive=false;screenDirty=false;nav.resetTo('dashboard');
+    if(verifiedMomentDue){verifiedMomentDue=false;successKey='verified';haptics[success.MOMENTS.verified.haptic]?.();}}
   if(needsSignup(journey?.user)){
     if(!signupActive){await signup.begin();signupActive=true;avatarSheetOpen=false;}
     return;
@@ -1141,7 +1155,9 @@ async function run(action, {retry=false}={}) {
   finally {
     busy=false;runPress=null;revealPending=true;   // forms A4: bring the result into view
     // ui-ux 9: a moment only for a change the server has confirmed (never on start-up).
-    const moment = !failed && !booting ? success.detect(before, {journey, week: weekSummary}) : null;
+    let moment = !failed && !booting ? success.detect(before, {journey, week: weekSummary}) : null;
+    // dec3 (P0): never "You are verified" over a running avatar step; load() shows it once on the way Home.
+    if (moment === 'verified' && signupActive) { verifiedMomentDue = true; moment = null; }
     if (moment) { successKey = moment; haptics[success.MOMENTS[moment].haptic]?.(); }
     render();
     openPendingLink();
@@ -1320,6 +1336,11 @@ function openPendingLink() {
   if (!pendingLink || busy || booting) return;
   const route = pendingLink;
   if (route.kind === 'invite') { pendingLink = null; openLink('dhashu://invite/' + route.code); return; }
+  // dec3 (P0): the app was CLOSED while the member was in DigiLocker / the live face check, and the
+  // return link started it during sign-up. This used to wait forever (sign-up is not "signed in" for
+  // deep links), leaving the step "in progress". Sign-up's own Verification step fetches the result.
+  const back = route.kind === 'screen' && route.key === 'verify' && (route.params?.digilockerReturn || route.params?.faceReturn);
+  if (back && journey && signupActive) { pendingLink = null; run(() => signup.onDigilockerReturn(route.params)); return; }
   if (!journey || signupActive) return;                           // still waiting for sign-in
   pendingLink = null;
   setTimeout(() => openRoute(route));

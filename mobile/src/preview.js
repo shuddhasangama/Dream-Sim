@@ -373,6 +373,19 @@ export function previewTransport() {
       return err('Not found.',404);
     }
     if(path==='/api/v1/verification/payment')return ok({required:false,enabled:false,can_begin:true});
+    // dec3 (Settings: make a new avatar). Tests opt in with window.__previewAvatarAccepted: the member already has
+    // an avatar. Regenerate queues; the next read returns two options; Save (accept) or Cancel (keep). No provider call.
+    if (globalThis.__previewAvatarAccepted && !avatarPreview._seeded) {
+      const pic=(c)=>'data:image/svg+xml,'+encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"><rect width="200" height="200" fill="${c}"/></svg>`);
+      avatarPreview={...avatarPreview,_seeded:true,_pics:[pic('#d9b87c'),pic('#9E4F35')],state:'accepted',can_capture:false,can_generate:false,options:[],selected:0,
+        avatar:{photo:pic('#F3DFD5'),avatar:true,avatar_status:'Verification pending'},regenerating:false,can_regenerate:globalThis.__previewAvatarAccepted!=='limited',
+        regenerate_after:globalThis.__previewAvatarAccepted==='limited'?'2026-12-04T09:30:00+00:00':null,regenerate_consent_version:'avatar-regenerate-v1',
+        regenerate_consent_text:'Preview only: your stored selfie is used again for two new options. No real provider call in local preview.'};
+    }
+    if (path === '/api/v1/profile/avatar/regenerate') {if(!body.consent||body.consent_version!=='avatar-regenerate-v1')return err('Confirm avatar consent first.',400);if(!avatarPreview.can_regenerate)return err('You can make a new avatar once a day. Try again tomorrow.',429);avatarPreview={...avatarPreview,state:'queued',regenerating:true,can_regenerate:false,options:[]};return ok(avatarPreview);}
+    if (path === '/api/v1/profile/avatar/keep') {avatarPreview={...avatarPreview,state:'accepted',regenerating:false,options:[]};return ok(avatarPreview);}
+    if (path === '/api/v1/profile/avatar/accept' && avatarPreview._seeded) {const i=body.index;if(avatarPreview.state!=='ready'||![0,1].includes(i))return err('Avatar options are not available.',409);avatarPreview={...avatarPreview,state:'accepted',regenerating:false,selected:i,avatar:{...avatarPreview.avatar,photo:avatarPreview.options[i]},options:[]};return ok(avatarPreview);}
+    if (path === '/api/v1/profile/avatar' && method==='GET' && avatarPreview._seeded && avatarPreview.state==='queued') {const ready={...avatarPreview,state:'ready',options:avatarPreview._pics};avatarPreview=ready;return ok({...ready,state:'submitting',options:[]});}
     if (path === '/api/v1/profile/avatar') {if(method==='DELETE')avatarPreview={...avatarPreview,state:'deleted',can_capture:false,options:[],avatar:{}};return ok(avatarPreview);}
     if (path === '/api/v1/profile/avatar/selfie') {if(!avatarPreview.can_capture)return err('One run only.',409);avatarPreview={...avatarPreview,state:'draft',can_generate:true};return ok(avatarPreview);}
     if (path === '/api/v1/profile/avatar/generate') {if(!body.consent||!avatarPreview.can_generate)return err('Consent and selfie required.',400);avatarPreview={...avatarPreview,state:'queued',can_capture:false,can_generate:false,message:'Preview only: generation queued. No image provider is called.'};return ok(avatarPreview);}

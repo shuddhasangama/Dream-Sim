@@ -154,13 +154,14 @@ class LoginPageTests(_Admin):
 
     def test_wrong_details_are_generic_and_a_lockout_says_how_long(self):
         wrong = self.client.post('/api/login', json={'email': 'office@shuddhasangama.org', 'password': 'wrong', 'code': '000000'}, headers={'Origin': 'http://localhost'})
-        self.assertEqual((wrong.status_code, wrong.get_json()['error']), (401, 'Sign-in details or authenticator code were not accepted.'))
+        # dec3 (owner, 3 Dec; wording deliberately changed): one message for any wrong part.
+        self.assertEqual((wrong.status_code, wrong.get_json()['error']), (401, 'Email, password or code is incorrect.'))
         unknown = self.client.post('/api/login', json={'email': 'nobody@example.com', 'password': 'wrong', 'code': '000000'}, headers={'Origin': 'http://localhost'})
         self.assertEqual(unknown.get_json()['error'], wrong.get_json()['error'])            # never says which part was wrong
         for _ in range(12):
             r = self.client.post('/api/login', json={'email': 'nobody@example.com', 'password': 'bad', 'code': '000000'}, headers={'Origin': 'http://localhost'})
         self.assertEqual(r.status_code, 429)
-        self.assertEqual(r.get_json()['error'], 'Too many tries. Try again in 15 minutes.')
+        self.assertEqual(r.get_json()['error'], 'Too many attempts. Try again in 15 minutes.')   # dec3 wording
         self.assertEqual(r.get_json()['retry_after_minutes'], 15)
 
 class NameIndexTests(_Admin):

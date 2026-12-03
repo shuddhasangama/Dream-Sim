@@ -83,7 +83,10 @@
     panel.setAttribute('role', 'dialog');
     panel.setAttribute('aria-label', 'Audit entry');
     panel.setAttribute('aria-busy', 'true');
-    panel.append(el('p', 'Loading…', 'muted'));
+    // dec3 item 5: a skeleton while the entry loads, never "Loading…" text.
+    const sk = el('div', undefined, 'panel-skeleton'); sk.setAttribute('aria-hidden', 'true');
+    for (const w of ['w40', 'w90', 'w75', 'w90', 'w60']) sk.append(el('div', undefined, 'skeleton ' + w));
+    panel.append(sk);
     document.body.append(panel);
     try {
       const d = await api('/api/audit/' + encodeURIComponent(id));

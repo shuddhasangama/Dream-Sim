@@ -13,6 +13,11 @@ import auth_sessions
 import db
 
 ROLES = {'owner', 'support', 'marketing'}
+# dec3 (tab-scoped admin session): the server is the only judge of a session. A session ends after 30 minutes
+# without a request (idle) and 8 hours after sign-in (absolute), whatever the browser does. The cookies carry no
+# Max-Age/Expires, so they also end with the browser; the page itself signs out a tab that did not sign in.
+IDLE_SECONDS = 30 * 60
+ABSOLUTE_SECONDS = 8 * 3600
 DUMMY_HASH = generate_password_hash(secrets.token_urlsafe(24))
 
 def digest(value):
@@ -87,11 +92,13 @@ def login(conn, email, password, otp, ip):
             counter = counter_for(secret, otp, now)
         if counter is None or counter <= row['last_totp_counter']:
             audit(conn, row['id'] if row else None, 'login_failed')
+            # dec3 (owner, 3 Dec): one answer for a wrong email, password OR authenticator code, so a right
+            # password is never confirmed to someone without the authenticator. The throttle limits every try.
             return None, 'invalid'
         auth_sessions.sql(conn, 'UPDATE "AdminIdentity" SET last_totp_counter=? WHERE id=?', (counter,row['id']))
         token, csrf = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
         auth_sessions.sql(conn, 'INSERT INTO "AdminSession" (id,admin_id,csrf_hash,created_at,last_seen_at,expires_at) VALUES (?,?,?,?,?,?)',
-            (digest(token),row['id'],digest(csrf),now,now,now+8*3600))
+            (digest(token),row['id'],digest(csrf),now,now,now+ABSOLUTE_SECONDS))
         audit(conn, row['id'], 'login_succeeded')
         return {'token':token,'csrf':csrf}, None
 
@@ -99,5 +106,13 @@ def resolve(conn, token):
     if not isinstance(token,str) or not 32 <= len(token) <= 128:
         return None
     row = auth_sessions.sql(conn, 'SELECT s.*,a.email,a.role FROM "AdminSession" s JOIN "AdminIdentity" a ON a.id=s.admin_id WHERE s.id=? AND s.revoked_at IS NULL AND a.enabled=1 AND s.expires_at>? AND s.last_seen_at>?',
-        (digest(token),int(time.time()),int(time.time())-1800)).fetchone()
+        (digest(token),int(time.time()),int(time.time())-IDLE_SECONDS)).fetchone()
     return dict(row) if row else None
+
+def ended(conn, token):
+    """True when the cookie names a session this server issued that is no longer usable (idle or absolute
+    timeout, signed out, revoked or the admin disabled). The client shows "Session ended, please sign in again".
+    An unknown or malformed token is not "ended": it is simply not signed in."""
+    if not isinstance(token, str) or not 32 <= len(token) <= 128:
+        return False
+    return auth_sessions.sql(conn, 'SELECT 1 FROM "AdminSession" WHERE id=?', (digest(token),)).fetchone() is not None

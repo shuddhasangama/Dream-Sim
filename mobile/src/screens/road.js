@@ -1,3 +1,4 @@
+import {skeleton} from '../ui/skeleton.js';   // dec3 item 4: skeletons, never a bare "Loading…"
 // ROAD (road-fixes-clock-spec.md §1, relationship-stage-spec.md §D2): set
 // once at Relationship entry, carried forward — not a weekly form, and
 // re-runnable if the couple chooses rather than gated behind a wizard.
@@ -30,7 +31,7 @@ function slotKey(s) { return `${s.day}|${s.start}|${s.end}`; }
 
 export function render(ctx) {
   const { data, safe } = ctx;
-  if (!data) return '<section class="intro"><h1>ROAD</h1></section><section class="card"><p>Loading…</p></section>';
+  if (!data) return skeleton('default');
   const { my_routine = [], my_obligations = [], partner_shared_obligations = [], my_availability = {}, my_shared_slots = [], partner_shared_slots = [], overlap = [] } = data;
   const sharedKeys = new Set(my_shared_slots.map(slotKey));
 

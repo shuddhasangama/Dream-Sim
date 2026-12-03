@@ -68,3 +68,12 @@
 @keyframes v-pop{50%{transform:scale(1.12)}}
 @media (max-width:360px){.verify-flow .bgv-row{display:grid;grid-template-columns:1fr;gap:6px}.verify-flow .bgv-row .bgv-badge{justify-self:start}.verify-here-step{font-size:26px}.verify-fold-summary{grid-template-columns:1fr auto 40px}.verify-fold-title{font-size:17px}}
 @media (prefers-reduced-motion:reduce){.verify-flow *,.verify-flow{animation:none!important;transition:none!important}.verify-flow details[open]>summary .verify-chevron{transform:rotate(180deg)}}
+/* dec3 (P0): DigiLocker card while details are on their way (skeleton, never a spinner), the agreement
+   repeated by Try again, and the live-face card arriving after DigiLocker (a soft terracotta glow). */
+.dl-receiving{display:grid;gap:8px;margin:8px 0 4px}
+.dl-receiving-text{margin:0;font-weight:600;color:var(--brand-charcoal,#25211F)}
+.dl-consent-again{margin-top:8px;font-size:14px;color:#5E5650}
+.dl-consent-again summary{min-height:44px;display:flex;align-items:center;cursor:pointer}
+.verification-fold.just-arrived{animation:v-arrive .6s ease-out}
+@keyframes v-arrive{from{box-shadow:0 0 0 0 rgba(158,79,53,.35)}to{box-shadow:0 0 0 12px rgba(158,79,53,0)}}
+@media (prefers-reduced-motion:reduce){.verification-fold.just-arrived{animation:none}}

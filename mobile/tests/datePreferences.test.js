@@ -14,7 +14,8 @@ test('client answer 3: the server refusal opens the prompt with its message', ()
   assert.ok(!isPrompt({status: 409, code: 'state_conflict'}));
   const html = render(state, safe);
   assert.match(html, /role="alert"[^>]*>Before you accept a match/);
-  assert.match(html, /Neighbourhood · up to three · needed/);
+  // dec3 (owner, 3 Dec; wording replaced): the question reads "Where would you like to meet? (up to three)".
+  assert.match(html, /Where would you like to meet\? <span class="legend-hint">\(up to three\)<\/span> · needed/);
   assert.match(html, /Cuisine · needed/);
   assert.deepEqual(stillNeeded(state), ['Neighbourhood', 'Cuisine']);
 });

@@ -1,3 +1,4 @@
+import {skeleton} from '../ui/skeleton.js';   // dec3 item 4: skeletons, never a bare "Loading…"
 import {confirmAction} from '../ui/confirmSheet.js';
 // Date feedback (§2.5). Flag/decision options come from DateDebrief's own
 // green_flag_options/red_flag_options/decision_options — never a hardcoded
@@ -16,7 +17,7 @@ const DECISION_COPY = {
 
 export function render(ctx) {
   const { data, safe } = ctx;
-  if (!data) return '<section class="intro"><h1>Debrief</h1></section><section class="card"><p>Loading…</p></section>';
+  if (!data) return skeleton('default');
   const f = data.my_feedback;
   if(data.next_step) {
     const step=data.next_step;

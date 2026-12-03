@@ -3,6 +3,7 @@
 // feat-exit: either partner can start, and the other cannot block it. The other partner has
 // 72 hours to add their input; after that the exit completes on its own and the 14-day
 // cool-off starts. Reasons are private: each member sees only their own.
+import {skeleton} from '../ui/skeleton.js';   // dec3 item 4: skeletons, never a bare "Loading…"
 import {longDate, dateTime} from '../dates.js';  // bgv-results: one date format everywhere (en-IN, IST)
 import {confirmAction} from '../ui/confirmSheet.js';
 import {sentence} from '../errors.js';
@@ -24,7 +25,7 @@ const reasonList = (safe, chosen) => `<fieldset class="exit-reasons"><legend>Why
   ${REASONS.map(([k, label]) => `<label class="checkbox-row exit-reason"><input type="radio" name="reason" value="${safe(k)}" ${chosen === k ? 'checked' : ''}> ${safe(label)}</label>`).join('')}</fieldset>`;
 
 export function render({data, safe, busy}) {
-  if (!data) return '<section class="card">Loading…</section>';
+  if (!data) return skeleton('default');
   if (data.intro) return `<section class="intro"><h1 id="exit-title" tabindex="-1">End the relationship</h1>
       <p class="lede">Ending is guided and respectful. Nothing changes until you confirm.</p></section>
     <section class="card"><h2>What happens</h2><ol class="settings-list">

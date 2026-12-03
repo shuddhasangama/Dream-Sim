@@ -4,6 +4,13 @@ import * as dates from './dates.js';  // bgv-results: one date format everywhere
 import { Browser } from '@capacitor/browser';
 export const RESTORED = 'The service is available again. You can start a new DigiLocker link.';
 export const CANCELLED = 'You cancelled DigiLocker. Try again when ready.';
+export const UNFINISHED = "DigiLocker wasn't finished. Try again.";
+// dec3 (P0): which consent link the member opened, so coming back to the app WITHOUT the return link
+// (app switcher, the app was closed meanwhile) still fetches the result once. Session id only.
+const OPENED = 'dhashu.digilockerOpened';
+export function openedSession() { try { return globalThis.localStorage?.getItem(OPENED) || null; } catch { return null; } }
+export function clearOpened() { try { globalThis.localStorage?.removeItem(OPENED); } catch { /* private mode */ } }
+function markOpened(id) { try { globalThis.localStorage?.setItem(OPENED, String(id)); } catch { /* private mode */ } }
 let returnListener = null;
 // bgv-results 6c: the return link (dhashu://verify/digilocker) and the in-app browser closing are the
 // same event for the member. Whichever comes first handles it; the other is dropped.
@@ -11,6 +18,9 @@ export async function markReturned() { const l = returnListener; returnListener 
 export async function load(session) {
   return session.get('/api/v1/verification/digilocker');
 }
+// dec3 (P0): the member already agreed to this consent version for the link they left unfinished:
+// one tap starts a fresh link (the agreement text stays one tap away). A first link keeps the checkbox.
+const retryOnly = (s) => !!s && !!s.can_restart && !s.can_request_photo && (!!s.unfinished || s.state === 'not_confirmed');
 export function render(data, safe, compact=false) {
   // speed-verify Part B: never a blank step (the sequence still says "connect DigiLocker").
   if (!data?.enabled) return '<section class="card"><h2>Connect DigiLocker</h2><p>Aadhaar verification is not open yet. We will show it here as soon as it is available.</p></section>';
@@ -40,11 +50,12 @@ export function render(data, safe, compact=false) {
   return `<section class="card"><h2>Connect DigiLocker</h2>
     ${calm}
     ${compact?'<p>Aadhaar is required. PAN is required for employment screening; salaried employment checks use PAN.</p><p class="hint">Enter Aadhaar and OTP only on DigiLocker.</p>':'<p>Share Aadhaar details and available PAN records. Enter Aadhaar and OTP only on DigiLocker. If you have Aadhaar but no DigiLocker account, set one up in DigiLocker first. If you do not have Aadhaar, contact support; installing DigiLocker does not issue Aadhaar.</p>'}
-    ${!s || s.state==='expired' || s.can_request_photo || s.can_restart ? `<form id="digilocker-start"><label><input type="checkbox" name="consent" required> ${compact?'I agree to share Aadhaar details and available PAN records.':safe(data.consent_text)}</label>${compact?`<details><summary>Sharing details</summary><p>${safe(data.consent_text)}</p></details>`:''}<button class="primary" type="submit">${s?.can_request_photo?'Create a new document-sharing link':s?.can_restart?'Try again':'Create DigiLocker link'}</button></form>` : s.recovery_required ? `<p role="status">This check was interrupted. Your progress is saved. Contact support before starting another request.</p>` : ''}
-    ${s?.consent_url?`<button type="button" id="digilocker-open" class="primary">Open DigiLocker to complete OTP and consent</button>
-      <p>Complete OTP and sharing in DigiLocker. When you tap Allow or Cancel, DigiLocker brings you back here and this step updates on its own.</p>
-      <p class="hint">Not brought back? Confirm below once you have finished. Each link allows one retrieval.</p>
-      <form id="digilocker-complete"><label><input type="checkbox" name="completed" required> I completed DigiLocker OTP and consent for this link.</label><button class="primary" type="submit">Retrieve my details</button></form>`:''}
+    ${retryOnly(s) ? `<form id="digilocker-start" data-retry="1"><button class="${s.consent_url?'secondary':'primary'}" type="submit">${s.consent_url?'Start again with a new link':'Try again'}</button>
+      <details class="dl-consent-again"><summary>Tapping ${s.consent_url?'Start again':'Try again'} repeats your agreement</summary><p>${safe(data.consent_text)}</p></details></form>`
+    : !s || s.state==='expired' || s.can_request_photo || s.can_restart ? `<form id="digilocker-start"><label><input type="checkbox" name="consent" required> ${compact?'I agree to share Aadhaar details and available PAN records.':safe(data.consent_text)}</label>${compact?`<details><summary>Sharing details</summary><p>${safe(data.consent_text)}</p></details>`:''}<button class="primary" type="submit">${s?.can_request_photo?'Create a new document-sharing link':s?.can_restart?'Try again':'Create DigiLocker link'}</button></form>` : s.recovery_required ? `<p role="status">This check was interrupted. Your progress is saved. Contact support before starting another request.</p>` : ''}
+    ${s?.consent_url?`<button type="button" id="digilocker-open" class="primary">Continue in DigiLocker</button>
+      <p>Finish OTP and sharing in DigiLocker. You come back here by yourself and your details arrive automatically.</p>`:''}
+    ${['creating','retrieving'].includes(s?.state)&&!s.recovery_required?`<div class="dl-receiving" role="status" aria-live="polite"><p class="dl-receiving-text">${s.state==='creating'?'Preparing your DigiLocker link…':'Getting your details from DigiLocker…'}</p><span class="sk sk-line" style="width:70%"></span><span class="sk sk-line" style="width:55%"></span><span class="sk sk-line" style="width:80%"></span></div>`:''}
     ${s?.identity?`<dl><dt>Name</dt><dd>${safe(s.identity.name)}</dd><dt>Age</dt><dd>${safe(s.identity.age)} · Verified from Aadhaar</dd><dt>Document address</dt><dd>${safe(s.identity.document_address)}</dd></dl>
       <p class="hint">Your date of birth stays private; only your age is shown. The document address does not confirm your current residence.</p>`:''}
     ${s?.state==='complete'?`<p>Document photo: ${s.reference_photo_available?'reference received securely':'not available from this consent session'}. Liveness and face comparison are separate checks.</p>`:''}
@@ -58,6 +69,7 @@ export function bind(root, {session, run, data, patch, onReturn}) {
     const url=new URL(data.session.consent_url);
     if (url.protocol!=='https:' || !['api.digitallocker.gov.in','digilocker.meripehchaan.gov.in','digilocker.signzy.tech'].includes(url.hostname)) throw new Error('Invalid DigiLocker link. Refresh and contact support.');
     await markReturned();
+    markOpened(data.session.id);
     returnListener = await Browser.addListener('browserFinished', () => {
       markReturned();
       run(async () => { await onReturn?.(); });
@@ -68,14 +80,10 @@ export function bind(root, {session, run, data, patch, onReturn}) {
   let id=crypto.randomUUID();
   form?.addEventListener('submit',event=>{
     event.preventDefault();
-    run(async()=>await patch(await session.post('/api/v1/verification/digilocker/sessions',{
-      request_id:id, consent:form.elements.consent.checked, consent_version:data.consent_version})));
-  });
-  const complete=root.querySelector('#digilocker-complete');
-  complete?.addEventListener('submit',event=>{
-    event.preventDefault();
-    run(async()=>await patch(await session.post(`/api/v1/verification/digilocker/sessions/${data.session.id}/complete`,{
-      consent_completed:complete.elements.completed.checked})));
+    // dec3 (P0): Try again / Start again is the member's tap beside the same agreement (data-retry).
+    const consent=form.dataset?.retry==='1'?true:form.elements.consent.checked;
+    run(async()=>{clearOpened();await patch(await session.post('/api/v1/verification/digilocker/sessions',{
+      request_id:id, consent, consent_version:data.consent_version}));});
   });
   root.querySelector('#digilocker-refresh')?.addEventListener('click',()=>run(async()=>await patch(await load(session))));
 }

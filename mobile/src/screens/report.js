@@ -1,6 +1,7 @@
 // e2e-flow 16: "Report a problem". The member types a message; nothing else is captured
 // (no screenshots of private screens, no logs). Sent to POST /api/v1/support/reports,
 // which is rate limited and listed for the owner in the admin dashboard.
+import {skeleton} from '../ui/skeleton.js';   // dec3 item 4: skeletons, never a bare "Loading…"
 import {sentence} from '../errors.js';
 
 export const CATEGORIES = [
@@ -21,7 +22,7 @@ export function validate({category, message}) {
 }
 
 export function render({data, safe, busy}) {
-  if (!data) return '<section class="card">Loading…</section>';
+  if (!data) return skeleton('default');
   const d = data.draft || {}, e = data._errors || {};
   if (data._sent) return `<section class="card empty-state"><h1 tabindex="-1" id="report-title">Thank you</h1>
     <p>We have your report and will look into it. If we need more details we will write to you.</p>

@@ -55,6 +55,8 @@ async function open(page, consoleErrors) {
     return r.fulfill({contentType: type, body: readFileSync(new URL('static/' + name, base))});
   });
   await page.route('**/api/**', (r) => { const u = new URL(r.request().url()); return r.fulfill({json: data(u.pathname, u.search)}); });
+  // dec3 (deliberately changed): the admin session is tab-scoped; this page is the tab that signed in.
+  await page.addInitScript(() => { try { sessionStorage.setItem('dhashu-admin.tab', '1'); } catch { /* storage off */ } });
   await page.goto('/admin-preview');
 }
 

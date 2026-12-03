@@ -14,8 +14,12 @@
   <section class="pay-card app-return" id="return" data-link="{{ app_link }}" data-intent="{{ intent_link }}" data-missing="{{ 'true' if missing else 'false' }}">
     {% if missing %}
     <h1>You can close this page</h1>
-    <p class="pay-status" role="status">The DhaShu app is not on this device. Open DhaShu on the phone where you started; your Verification screen updates on its own.</p>
+    <p class="pay-status" role="status">The DhaShu app did not open on this device. Open DhaShu on the phone where you started; your Verification screen updates on its own.</p>
+    {# dec3 (P0): the web fallback still offers the app, in case it is installed but did not open by itself. #}
+    <a class="pay-button pay-secondary app-return-button" id="return-open-app" href="{{ app_link }}">Open DhaShu app</a>
     {% else %}
+    {# dec3 (P0): a branded "done" moment (logo, tick, readable charcoal text) while the app opens. #}
+    <div class="app-return-tick" aria-hidden="true"><svg viewBox="0 0 52 52"><circle class="app-return-ring" cx="26" cy="26" r="23"/><path class="app-return-check" d="M15 27l7 7 15-16"/></svg></div>
     <h1>{{ title }}</h1>
     <p class="pay-status" role="status">{{ status }}</p>
     <a class="pay-button app-return-button" id="return-open" href="{{ intent_link }}" data-scheme="{{ app_link }}">Return to DhaShu</a>

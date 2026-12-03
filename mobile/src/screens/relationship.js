@@ -1,9 +1,10 @@
+import {skeleton} from '../ui/skeleton.js';   // dec3 item 4: skeletons, never a bare "Loading…"
 import * as payCard from '../ui/payCard.js';
 // Relationship overview and shared agreement entry for later checkpoints.
 
 export function render(ctx) {
   const { data, safe } = ctx;
-  if (!data) return '<section class="intro"><h1>Relationship</h1></section><section class="card"><p>Loading…</p></section>';
+  if (!data) return skeleton('default');
   const couple = data.couple;
   return `<section class="intro"><span class="eyebrow">Relationship</span><h1>Stage: ${safe(couple?.stage || 'relationship')}</h1>
     <p class="lede">Together since ${safe(couple?.start_date || 'this week')}. ROAD — your routine, obligations, availability and dates — is set once here and carries forward.</p></section>

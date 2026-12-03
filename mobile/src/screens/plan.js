@@ -1,3 +1,4 @@
+import {skeleton} from '../ui/skeleton.js';   // dec3 item 4: skeletons, never a bare "Loading…"
 import {expectExternal} from '../appLock.js';   // quick-fixes item 14: hand-offs that must not re-lock
 import { pairContext } from './pairContext.js';
 import { restaurantPanel, bindRestaurant } from './restaurant.js';
@@ -7,7 +8,7 @@ import { restaurantPanel, bindRestaurant } from './restaurant.js';
 
 export function render(ctx) {
   const { data, safe } = ctx;
-  if (!data) return '<section class="intro"><h1>Date plan</h1></section><section class="card"><p>Loading…</p></section>';
+  if (!data) return skeleton('default');
   return `<section class="intro"><span class="eyebrow">DATE PLAN</span><h1>${safe((ctx.journey?.current_date_plan?.id === data.id && ctx.journey.current_date_plan.display_status === 'completed_awaiting_agreement') || data.status === 'completed' ? 'Date completed' : data.status === 'cancelled' ? 'Date cancelled' : data.readiness?.label || (data.status === 'confirmed' ? 'Confirmed' : 'Pending signatures'))}</h1></section>
     ${pairContext(ctx)}
     ${restaurantPanel(data.restaurant, safe)}

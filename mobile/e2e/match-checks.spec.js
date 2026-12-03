@@ -1,7 +1,7 @@
 // quick-fixes item 17 (owner, 2 Dec; markup changed, same intent): the match button now reads "Interested" (was "Like").
 import {test,expect} from '@playwright/test';
 import {signInMember} from './fixtures/auth.js';
-async function signIn(page){await page.goto('/');await signInMember(page);await expect(page.getByRole('heading',{name:'Hi, Preview'})).toBeVisible();}
+async function signIn(page){await page.goto('/');await signInMember(page);await expect(page.getByRole('heading',{name:/^Preview, your profile is/})).toBeVisible();}
 const tab=(page,name)=>page.locator('.p-tabbar').getByRole('button',{name,exact:true});
 test('match card has dates, category, statuses and existing decisions',async({page})=>{
  await signIn(page);await tab(page,'Week').click();await page.locator('.p-event-card').filter({hasText:'Match 1'}).getByRole('button').first().click();

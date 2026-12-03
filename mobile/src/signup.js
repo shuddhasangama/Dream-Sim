@@ -39,6 +39,7 @@ export function createSignup({session, run, safe, finish, getBusy=()=>false, lat
   // signup-pay: the pay screen runs INSIDE sign-up (the member never sees Home or the tab bar).
   // reached = the furthest step opened, for the tappable progress numbers.
   let paying = null, lastPayState = '', reached = 0, stepNote = '';
+  let revealContinue = false;   // dec3: set by a Chemistry save, used by the next settled render
   const STEP_KEYS = {vision: 0, stats: 1, chemistry: 2, verify: 3};
   const h = () => helpers() || {};
   const member = () => h().memberId?.() || 'member';   // bug-setup: drafts are per member
@@ -115,7 +116,7 @@ export function createSignup({session, run, safe, finish, getBusy=()=>false, lat
       params: {}, navDepth: 1, refreshJourney: async () => {}, patch(next) {
       data = next;
       if(step===0&&next._signupVision){visionDraft=next._signupVision;dirty=!!next._signupDirty;draft=[];if(dirty)signupDraft.save(member(),0,{vision:visionDraft});}
-      if(step===2){dirty=!next._saved;draft=[];}
+      if(step===2){dirty=!next._saved;draft=[];if(next._saved)revealContinue=true;}   // dec3: after Save, show the way on
       if (next._saved) { dirty = false; error = ''; draft = []; signupDraft.clear(member(), step); }
     }};
   }
@@ -169,6 +170,7 @@ export function createSignup({session, run, safe, finish, getBusy=()=>false, lat
     // exactly as "Check approval and continue" does; nothing is decided on the device.
     async handoff(now = Date.now()) {
       if(showingReach||step!==3)return 'stay';
+      if(this.holdHome())return 'stay';   // dec3 (P0): never leave while the avatar (or face / DigiLocker) is still running
       const st=await session.get('/api/v1/signup/state/lite');
       if(st.admitted)return 'home';
       if(st.modern&&st.next_step>=3&&st.identity_confirmed&&!st.submitted&&now>=submitRetryAt){
@@ -177,6 +179,8 @@ export function createSignup({session, run, safe, finish, getBusy=()=>false, lat
       }
       return 'stay';
     },
+    // dec3 (P0): true while the member is still part of a running step on Verification (see verification.holdsHome).
+    holdHome() { return !showingReach && !paying && step === 3 && verification.holdsHome(data); },
     async refreshStatus() {
       if(showingReach||step!==3||!verification.canAutoRefresh(data)||document.activeElement?.closest?.('form')||document.querySelector('#avatar-consent:checked'))return false;
       const folds=[...document.querySelectorAll('.verification-fold[open]')].map(e=>e.id);
@@ -209,6 +213,14 @@ export function createSignup({session, run, safe, finish, getBusy=()=>false, lat
         </div>`;
     },
     bind(root) {
+      // dec3 (Chemistry): after Save the page moves to "Continue to Verification" and highlights it once.
+      const next = root.querySelector('#signup-next');
+      if (revealContinue && next && !getBusy() && step === 2) {
+        revealContinue = false;
+        const still = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+        next.classList.add('is-next-highlight');
+        globalThis.requestAnimationFrame?.(() => next.scrollIntoView?.({behavior: still ? 'auto' : 'smooth', block: 'center'}));
+      }
       root.querySelectorAll('[data-signup-go]').forEach(b=>b.addEventListener('click',()=>goToStep(Number(b.dataset.signupGo),root)));
       if(paying){
         payScreen.bind(root,payCtx());

@@ -1,8 +1,9 @@
+import {skeleton} from '../ui/skeleton.js';   // dec3 item 4: skeletons, never a bare "Loading…"
 // Own-profile expectations; server visibility rules remain authoritative.
 export async function load(session) {return session.get('/api/v1/profile/chemistry');}
 const labels={physical_boundary:'How would you like to be greeted?',intimacy_pace:'Your comfortable pace',intimacy_importance:'How important is physical intimacy to you?',intimacy_notes:'Anything else about your boundaries?',health_openness:'Openness to discussing sexual health and contraception',intimacy_goals:'What does intimacy mean to you?',vibes_to_keep_alive:'What would you like to keep alive together?',love_language:'How do you show affection?',communication_preference:'How do you prefer to communicate?',appreciation_style:'What helps you feel appreciated?'};
 export function render({data:d,safe:s,journey}) {
- if(!d)return '<h1>Boundaries &amp; expectations</h1><p>Loading…</p>';
+ if(!d)return skeleton('default');
  const after=journey?.milestones?.some(k=>['first_date','relationship'].includes(k));
  const keys=after?(d.entry_keys||[]):['physical_boundary'];
  const visible=keys.filter(k=>!['intimacy_pace','intimacy_importance','intimacy_notes','health_openness'].includes(k)||d.pacing?.visible?.includes(k));

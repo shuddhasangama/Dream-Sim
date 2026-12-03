@@ -36,3 +36,20 @@ test('the rule follows the data: give Cohabitate detail and it gets both actions
   assert.match(out, /value="Cohabitate\|Pets"/);
   assert.match(out, /data-pillar="Cohabitate"/);
 });
+
+// dec3 (owner, 3 Dec: no dead buttons): an action shows only when it can be used.
+test('nothing left to add: no Add detail panel', () => {
+  const out = html({...base, goals: [{key: 'Intimacy', stance: ['Emotional', 'Physical']}]});
+  assert.doesNotMatch(out, /data-vision-panel="add"/);
+  assert.doesNotMatch(out, /Everything on offer/);
+});
+
+test('outside Reality Check: no change form or disabled button, one line says when', () => {
+  const out = html({...base, rc_open: false});
+  assert.doesNotMatch(out, /data-vision-panel="change"/);
+  assert.doesNotMatch(out, /Declare change<\/button>/);
+  assert.match(out, /id="vision-change-later"/);
+  assert.match(out, /Sunday 9pm to Monday 11am/);
+  assert.match(out, /data-vision-panel="add"/);                           // Add detail still usable
+  assert.doesNotMatch(html(base), /vision-change-later/);                 // open: the form, not the line
+});

@@ -17,7 +17,7 @@ let section='overview',page=1,query='',csrf='',busy=false,serial=0,cohort='',coh
 let lastInvite=null,showTests=false,allowedSections=[],adminEmail='',popping=false,typedSearch=false;
 // admin-fixes item 9: the sidebar in groups, in the owner's order. Pages this admin may not open are left out.
 const GROUPS=[['Overview',['overview']],['Members',['users','sessions','problems','activities']],['Verification',['checks','rules','signzy']],['Money',['payments','guru']],['Growth',['marketing','waitlist','markets']],['System',['providers','audit']]];
-const NAV_ICONS={overview:'home',users:'users',sessions:'lock',problems:'warning',activities:'star',checks:'verified',resets:'back',signzy:'pause',payments:'payment',guru:'guru',marketing:'stats',waitlist:'mail',markets:'reach',providers:'eye',audit:'audit',rules:'lock'};
+const NAV_ICONS={overview:'home',users:'users',sessions:'lock',problems:'warning',activities:'star',checks:'verified',resets:'back',signzy:'pause',payments:'payment',guru:'guru',marketing:'stats',waitlist:'mail',markets:'reach',providers:'eye',audit:'audit',rules:'sliders'};
 // Owner icon rule (1 Dec): the admin's copy of DhaShu's own SVG icon set (mobile/src/icons.js, same
 // drawings): 24 px grid, 1.8 px round strokes, currentColor only, decorative (aria-hidden). No emoji.
 const ICON_PATHS={check:'<path d="M5 12.5l4.2 4.2L19 7"/>',success:'<circle class="f" cx="12" cy="12" r="8.5"/><path class="cut" d="M8 12.3l2.7 2.7L16.2 9.5"/>',warning:'<path class="f" d="M12 3.8L21 19.5H3z"/><path class="cut" d="M12 10v4.2"/><circle cx="12" cy="16.9" r=".6" class="dot cut"/>',no:'<circle class="f" cx="12" cy="12" r="8.5"/><path class="cut" d="M6 18L18 6"/>',todo:'<circle class="f" cx="12" cy="12" r="8.5"/>',pause:'<rect class="f" x="7" y="5.5" width="3.2" height="13" rx="1"/><rect class="f" x="13.8" y="5.5" width="3.2" height="13" rx="1"/>',back:'<path d="M19 12H5.5"/><path d="M11 6.5L5.5 12l5.5 5.5"/>',
@@ -32,10 +32,29 @@ const ICON_PATHS={check:'<path d="M5 12.5l4.2 4.2L19 7"/>',success:'<circle clas
  users:'<circle class="f" cx="9" cy="8.5" r="3.2"/><path class="f" d="M3.5 19a5.5 5.5 0 0 1 11 0z"/><path d="M15.2 5.6a3 3 0 0 1 0 5.8M17 14.2a5.2 5.2 0 0 1 3.5 4.8"/>',
  audit:'<rect class="f" x="5" y="3.5" width="14" height="17" rx="2.2"/><path class="cut" d="M8.5 8h7M8.5 12h7M8.5 16h4"/>',
  receipt:'<path class="f" d="M6 3.5h12v17l-2-1.4-2 1.4-2-1.4-2 1.4-2-1.4-2 1.4z"/><path class="cut" d="M9 8h6M9 11.5h6M9 15h3.5"/>',
- search:'<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>'};
+ search:'<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>',
+ // dec3: Verification rules (sliders), the "How it works" info mark and the explainer's down chevron. Exact copies of
+ // the app set (mobile/src/icons.js is the one source; test_icons.py checks every name and drawing).
+ sliders:'<path d="M5 7h8M17 7h2M5 17h2M11 17h8"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
+ info:'<circle class="f" cx="12" cy="12" r="8.5"/><path class="cut" d="M12 11v5.2"/><circle class="cut dot" cx="12" cy="7.9" r=".6"/>',
+ expand:'<path d="M6 9.5l6 6 6-6"/>'};
 function icon(name){const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');for(const [k,v] of Object.entries({class:'icon icon-'+name,viewBox:'0 0 24 24',width:'18',height:'18',fill:'none',stroke:'currentColor','stroke-width':'1.8','stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true',focusable:'false'}))svg.setAttribute(k,v);svg.innerHTML=ICON_PATHS[name];return svg;}
 function iel(tag,name,text,cls){const node=el(tag,undefined,cls);node.append(icon(name),document.createTextNode(' '+text));return node;}
 function el(tag,text,cls){const node=document.createElement(tag);if(text!==undefined)node.textContent=text;if(cls)node.className=cls;return node;}
+// dec3 item 5: ONE empty state. The line keeps class "empty" (its own icon comes from CSS); an optional single
+// action sits under it (a secondary button), e.g. "Show every payment" when filters hide everything.
+function emptyState(text,action){const line=el('p',text,'empty');if(!action)return line;const box=el('div',undefined,'empty-state');box.setAttribute('role','status');
+ const b=el('button',action.label,'quiet');b.type='button';b.addEventListener('click',action.run);box.append(line,b);return box;}
+// dec3 item 6: the shared "How it works" explainer: a full-row header button (44 px+) with the info mark, the
+// title, an optional label chip and a chevron that turns 180° when open; aria-expanded / aria-controls; the body
+// grows smoothly (CSS grid rows, 250 ms; reduced motion: at once) and is out of the tab order while closed.
+let explainerSeq=0;
+function explainer(title,body,chip){const id='explainer-'+(++explainerSeq);const wrap=el('section',undefined,'explainer');
+ const head=el('button',undefined,'explainer-head');head.type='button';head.id=id+'-head';head.setAttribute('aria-expanded','false');head.setAttribute('aria-controls',id);
+ head.append(icon('info'),el('span',title,'explainer-title'));if(chip)head.append(el('span',chip,'chip explainer-chip'));const chev=icon('expand');chev.classList.add('explainer-chev');head.append(chev);
+ const panel=el('div',undefined,'explainer-panel');panel.id=id;panel.setAttribute('role','region');panel.setAttribute('aria-labelledby',head.id);const inner=el('div',undefined,'explainer-body');inner.append(...[].concat(body));panel.append(inner);
+ head.addEventListener('click',()=>{const open=head.getAttribute('aria-expanded')!=='true';head.setAttribute('aria-expanded',String(open));wrap.classList.toggle('is-open',open);});
+ wrap.append(head,panel);return wrap;}
 // next-fixes item 7: ONE stat card for every admin page (Overview, Guru, Marketing): a fixed two-line title area so every
 // number sits on the same line, then the number, then an optional short note. Card CSS: .stat-card in dashboard.css.
 function statCard(label,number,note,tag){const c=el(tag||'div',undefined,'card stat-card');if(tag==='button')c.type='button';const title=el('p',label,'metric-label');title.title=label;c.append(title,number);if(note!==undefined&&note!==null&&note!=='')c.append(typeof note==='string'?el('p',note,'note'):note);return c;}
@@ -54,7 +73,7 @@ const timeFields=new Set(['sent_at','used_at','created_at','updated_at','occurre
 function userTools(){if(section!=='users'||memberId)return;const root=$('report');const form=el('form',undefined,'filters filter-row');const lab=el('label',undefined,'filter-field');lab.append(el('span','Sort'));const s=el('select');
  for(const [v,t] of [['','Newest first'],['active','Recently active'],['oldest','Oldest first'],['account','Account id']]){const o=el('option',t);o.value=v;o.selected=userSort===v;s.append(o);}lab.append(s);form.append(lab);
  s.addEventListener('change',()=>{userSort=s.value;page=1;load();});root.append(form);}
-function table(title,rows){const root=$('report');if(title)root.append(el('h2',title));if(!rows.length){root.append(el('p','No records to show.','empty'));return;}
+function table(title,rows){const root=$('report');if(title)root.append(el('h2',title));if(!rows.length){root.append(emptyState('No records to show.'));return;}
  const wrap=el('div',undefined,'table-wrap'),t=el('table'),thead=el('thead'),tr=el('tr'),keys=Object.keys(rows[0]);for(const k of keys)tr.append(el('th',human(k)));thead.append(tr);t.append(thead);const body=el('tbody');
  for(const row of rows){const r=el('tr');for(const k of keys){const td=el('td'),v=row[k];td.dataset.field=k;let text=plain(k,v);const raw=v===null||v===undefined?'':String(v);
  if(section==='checks'&&k==='checks'){const b=el('button',text,'quiet');b.addEventListener('click',()=>{checkFilter={operation:row.operation,environment:row.environment,state:row.state};page=1;$('page-title').textContent=row.operation+' · '+row.state;load();});td.append(b);}else if(section==='marketing'&&canViewUsers&&['registrations','users'].includes(k)){const b=el('button',text,'quiet');b.addEventListener('click',()=>openCohort(k==='registrations'?'city:'+row.city:'payment:'+row.mode,k==='registrations'?row.city+' registrations':row.mode+' payments'));td.append(b);}else if(section==='overview'&&k==='accounts'&&v!==null){const filter=row.stage!==undefined?'stage:'+row.stage:{'Vision saved':'vision','Stats saved':'stats','Signup submitted':'submitted'}[row.milestone];if(filter){const b=el('button',text,'quiet');b.addEventListener('click',()=>openCohort(filter,row.stage||row.milestone));td.append(b);}else td.textContent=text;}else if(canViewUsers&&k==='user_id'){const b=el('button',text,'quiet');b.addEventListener('click',()=>detail(text));td.append(b);}else if(k==='status'||k==='state'||k==='bgv_status'){const cls=['verified','matched','Access valid'].includes(raw)?'good':['pending','queued','Refresh available'].includes(raw)?'warn':'';td.append(el('span',text,'status '+cls));}else td.textContent=text;r.append(td);}body.append(r);}t.append(body);wrap.append(t);root.append(wrap);
@@ -74,12 +93,15 @@ function renderGuru(data){const root=$('report');
  $('updated').textContent='Updated '+date(data.generated_at);$('pagination').hidden=true;}
 // speed-verify add-on 5: Signzy pauses — error code, when it paused, how it resumes and the last automatic re-check.
 function renderSignzy(data){const root=$('report');const rows=data.rows||[];
- const active=rows.filter(r=>r.active);const banner=el('section',undefined,'card state-banner '+(active.length?'is-bad':'is-good'));
+ const active=rows.filter(r=>r.active);setNavCount('signzy',active.length);const banner=el('section',undefined,'card state-banner '+(active.length?'is-bad':'is-good'));
  banner.append(iel('h2',active.length?'no':'success',active.length?`${active.length} active pause${active.length>1?'s':''}`:'No active pause'));
- for(const r of active)banner.append(el('p',`${r.environment} · ${r.operation==='*'?'all checks':r.operation} · ${r.error_code} · since ${date(r.paused_at)} · resume: ${r.resume}`));
+ for(const r of active){banner.append(el('p',`${r.environment} · ${r.operation==='*'?'all checks':r.operation} · ${r.error_code} · since ${date(r.paused_at)} · resume: ${r.resume}`));
+  // dec3 (P0): the real reason in plain words, and when the automatic re-check runs next.
+  if(r.reason)banner.append(el('p','Reason: '+r.reason,'pause-reason'));
+  if(r.next_recheck_at)banner.append(el('p',`Next automatic re-check: ${date(r.next_recheck_at)} · re-checks so far: ${r.recheck_count}`,'note'));}
  root.append(banner);if(rows.some(r=>!r.active))root.append(el('h2','History'));
- root.append(el('p',`Authentication pauses re-check themselves after ${(data.backoff_minutes||[]).join(', ')} minutes (then hourly) and resume when the provider accepts the credentials. Billing and credit pauses need a manual resume.`));
- if(!rows.length)root.append(el('p','No provider pauses recorded.'));
+ root.append(explainer('How pauses resume',[el('p',`Authentication pauses re-check themselves after ${(data.backoff_minutes||[]).join(', ')} minutes (then hourly) and resume when the provider accepts the credentials. Billing and credit pauses need a manual resume.`)],'Automatic'));
+ if(!rows.length)root.append(emptyState('No provider pauses recorded.'));
  for(const r of rows.filter(x=>!x.active)){const card=el('div',undefined,'card');card.append(el('h2',`Resolved · ${r.error_code}`),
    el('p',`${r.environment} · ${r.operation==='*'?'all checks':r.operation} · paused ${date(r.paused_at)} · resume: ${r.resume}`),
    el('p',`Re-checks: ${r.recheck_count} · last ${r.last_recheck_at?date(r.last_recheck_at):'—'}${r.active&&r.next_recheck_at?' · next '+date(r.next_recheck_at):''}`));
@@ -174,7 +196,7 @@ function renderPayments(data){const root=$('report');
  const abuse=Object.entries(data.abuse_24h||{}).filter(([,v])=>v.events);
  root.append(el('p',abuse.length?'Last 24 hours: '+abuse.map(([k,v])=>`${human(k)} ${F.num(v.events)} (${F.num(v.members)} member${v.members===1?'':'s'})`).join(' · '):'Last 24 hours: no suspicious payment activity.','muted'));
  root.append(el('p',`${F.num((data.payments||[]).length)} result${(data.payments||[]).length===1?'':'s'}`,'result-count'));
- if(!(data.payments||[]).length){root.append(el('p',Object.keys(payFilter).length?'No payments match these filters. Clear them to see every payment.':'No payments yet. Test payments appear here as soon as a member pays.','empty'));}
+ if(!(data.payments||[]).length){const filtered=Object.keys(payFilter).length;root.append(emptyState(filtered?'No payments match these filters. Clear them to see every payment.':'No payments yet. Test payments appear here as soon as a member pays.',filtered?{label:'Show every payment',run:()=>{payFilter={};page=1;load();}}:null));}
  for(const p of data.payments||[]){const card=el('section',undefined,'card pay-card');card.dataset.payment=p.id;
   card.append(el('h2',`${human(p.product)} · ${rupees(p.amount)}${p.test_payment?' · Test':''}`));
   const actions=el('div',undefined,'pay-actions');card.append(actions);
@@ -194,13 +216,13 @@ function renderPayments(data){const root=$('report');
 // (digilocker-stuck: and DigiLocker sessions that ended 'unavailable', with the reason).
 function renderResets(data){const root=$('report');
  root.append(el('p','Check with the provider first that no result was produced and no charge completed. A reset only lets the member start this step again; nothing is sent to the provider.'));
- if(!(data.rows||[]).length)root.append(el('p','No verification steps are stuck.','empty'));
+ if(!(data.rows||[]).length)root.append(emptyState('No verification steps are stuck.'));
  for(const r of data.rows||[]){const card=el('div',undefined,'card');const who=el('button',`Member ${r.user_id}`,'link');who.addEventListener('click',()=>openMember(r.user_id));
   card.append(el('h2',`${r.label} · ${r.state}`));const line=el('p');line.append(who,document.createTextNode(` · ${r.provider} · ${r.age_hours===null?'—':r.age_hours+' h'} · Next: ${r.next_action||''}`));card.append(line);
   if(r.reason)card.append(el('p','Reason: '+r.reason+(r.pause_active===true?' · Signzy pause active':r.pause_active===false?' · Signzy pause resolved':'')));
   if(r.resettable===false){card.append(el('p','Not resettable here: '+r.why_not,'muted'));root.append(card);continue;}
   const check=el('label','I checked with the provider: no result and no completed charge');const box=el('input');box.type='checkbox';check.prepend(box);
-  const b=el('button','Reset this step');b.type='button';const holder=el('div');
+  const b=el('button','Reset this step','danger-outline');b.type='button';const holder=el('div');
   b.addEventListener('click',()=>{b.disabled=true;reasonConfirm(holder,{action:'reset',question:'Reset this step for this member? Nothing is sent to the provider.',confirmLabel:'Reset this step',
    check:()=>box.checked?null:'Tick the box to confirm you checked with the provider first.',onClose:()=>{b.disabled=false;},
    run:async(reason)=>{await api('/api/verification/reset',{method:'POST',body:JSON.stringify({user_id:r.user_id,step:r.step,reason,provider_checked:true})});await load();}});});
@@ -232,7 +254,7 @@ function toast(text){const t=el('div',text,'admin-toast');t.setAttribute('role',
 // reason. The server re-checks permissions, CSRF and the reason, audits it and runs reconcile.
 const BGV_ACTIONS={recheck:'Re-check result',satisfied:'Satisfied',not_satisfied:'Not satisfied',waived:'Waive'};
 const BGV_TONE={verified:'ok',reviewed_satisfied:'ok',waived:'ok',outcome_unknown:'warn',needs_review:'warn',not_confirmed:'warn',history_available:'warn',employment_mismatch:'warn',record_available:'warn',reviewed_not_satisfied:'bad',unavailable:'bad'};
-async function bgvPanel(uid,mount){const box=mount||el('section',undefined,'card bgv-panel');if(!mount)$('report').append(box);box.setAttribute('aria-busy','true');box.replaceChildren(el('h2','Background checks'),el('p','Loading…','note'));
+async function bgvPanel(uid,mount){const box=mount||el('section',undefined,'card bgv-panel');if(!mount)$('report').append(box);box.setAttribute('aria-busy','true');const sk=el('div',undefined,'panel-skeleton');sk.setAttribute('aria-hidden','true');for(const w of ['w60','w90','w75'])sk.append(el('div',undefined,'skeleton '+w));box.replaceChildren(el('h2','Background checks'),sk);
  let data;try{data=await api('/api/verification/member/'+encodeURIComponent(uid));}catch(error){box.removeAttribute('aria-busy');box.replaceChildren(el('h2','Background checks'),el('p',error.message,'error'));return box;}
  box.removeAttribute('aria-busy');box.replaceChildren();const head=el('div',undefined,'bgv-head');head.append(el('h2','Background checks'),el('span',data.overall_label,'chip bgv-overall '+(data.overall==='verified'?'ok':'warn')));box.append(head);
  const live=el('p','','bgv-live');live.setAttribute('role','status');live.setAttribute('aria-live','polite');box.append(live);
@@ -262,11 +284,11 @@ function renderSessions(data){const root=$('report');const owner=$('admin-role')
  form.append(m,st,el('button','Apply filters'));form.addEventListener('submit',e=>{e.preventDefault();sessFilter={};if(mi.value.trim())sessFilter.member=mi.value.trim();if(ss.value)sessFilter.status=ss.value;page=1;load();});root.append(form);
  root.append(el('p',`${data.total} session${data.total===1?'':'s'}`,'result-count'));for(const n of data.notes||[])root.append(el('p',n,'muted'));
  if(owner&&sessFilter.member){const all=el('button',`Revoke all sessions for ${sessFilter.member}`,'danger');all.type='button';const allHost=el('div');all.addEventListener('click',()=>{all.disabled=true;reasonConfirm(allHost,{action:'sessions_revoke',question:`Sign ${sessFilter.member} out on every device?`,confirmLabel:'Revoke all sessions',danger:true,onClose:()=>{all.disabled=false;},run:async(reason)=>{const r=await api('/api/sessions/revoke-member',{method:'POST',body:JSON.stringify({user_id:sessFilter.member,reason})});toast(`Revoked ${r.revoked}`);await load();}});});root.append(all,allHost);}
- if(!data.rows.length){root.append(el('p','No sessions match these filters.','empty'));}
+ if(!data.rows.length){const filtered=!!(sessFilter.member||sessFilter.status);root.append(emptyState(filtered?'No sessions match these filters.':'No sessions yet.',filtered?{label:'Show every session',run:()=>{sessFilter={};page=1;load();}}:null));}
  const wrap=el('div',undefined,'table-wrap'),t=el('table');const head=el('tr');for(const h of ['Reference','Account','Type','Status','Signed in','Expires','Last active',...(owner?['']:[])])head.append(el('th',h));const thead=el('thead');thead.append(head);t.append(thead);const body=el('tbody');
  for(const r of data.rows){const tr=el('tr');const who=el('button',r.user_id,'link');who.addEventListener('click',()=>openMember(r.user_id));const acc=el('td');acc.append(who);
   tr.append(el('td',r.reference),acc,el('td',r.type),el('td',r.status),el('td',date(r.signed_in_at)),el('td',date(r.expires_at)),el('td',date(r.account_last_active_at)));
-  if(owner){const td=el('td');if(r._session_id&&r.status!=='Revoked'){const b=el('button','Revoke','quiet');b.type='button';b.addEventListener('click',()=>{b.disabled=true;reasonConfirm(td,{action:'session_revoke',question:'Sign out this session?',confirmLabel:'Revoke',danger:true,onClose:()=>{b.disabled=false;},run:async(reason)=>{await api('/api/sessions/revoke',{method:'POST',body:JSON.stringify({session_id:r._session_id,reason})});toast('Revoked');await load();}});});td.append(b);}tr.append(td);}
+  if(owner){const td=el('td');if(r._session_id&&r.status!=='Revoked'){const b=el('button','Revoke','danger-outline');b.type='button';b.addEventListener('click',()=>{b.disabled=true;reasonConfirm(td,{action:'session_revoke',question:'Sign out this session?',confirmLabel:'Revoke',danger:true,onClose:()=>{b.disabled=false;},run:async(reason)=>{await api('/api/sessions/revoke',{method:'POST',body:JSON.stringify({session_id:r._session_id,reason})});toast('Revoked');await load();}});});td.append(b);}tr.append(td);}
   body.append(tr);}
  t.append(body);wrap.append(t);root.append(wrap);
  $('pagination').hidden=!(data.has_more||page>1);$('page-number').textContent='Page '+page;$('previous').disabled=page<=1;$('next').disabled=!data.has_more;$('updated').textContent='Updated '+date(data.generated_at);}
@@ -286,7 +308,7 @@ function render(data){const root=$('report');root.replaceChildren();ruleLine();i
   if(section==='problems'&&data.admins){renderProblems(reportId?{...data,rows:data.rows.filter(r=>r.id===reportId)}:data);return;}
  if(memberId&&data.account){renderMember(data);return;}
  if(section==='sessions'&&data.statuses){renderSessions(data);return;}
- if(section==='activities'&&data.suggestions&&!data.suggestions.length){root.append(el('p','No activity suggestions to review. Members\' own activities appear here when someone adds one that is not on the list yet.','empty'));$('updated').textContent='Updated '+date(data.generated_at);$('pagination').hidden=page<=1;$('page-number').textContent='Page '+page;$('previous').disabled=page<=1;$('next').disabled=true;return;}   // adithya-merge: an empty later page keeps Previous
+ if(section==='activities'&&data.suggestions&&!data.suggestions.length){root.append(emptyState('No activity suggestions to review. Members\' own activities appear here when someone adds one that is not on the list yet.'));$('updated').textContent='Updated '+date(data.generated_at);$('pagination').hidden=page<=1;$('page-number').textContent='Page '+page;$('previous').disabled=page<=1;$('next').disabled=true;return;}   // adithya-merge: an empty later page keeps Previous
  if(data.markets)renderMarkets(data);   // markets-admin: City readiness table (static/markets-admin.js)
  if(data.suggestions){
    root.append(el('p','Map suggestions to a curated activity. Existing canonical answers win conflicts; previous answers are archived.'));
@@ -296,6 +318,8 @@ function render(data){const root=$('report');root.replaceChildren();ruleLine();i
      card.append(choice,button);root.append(card);
    }
  }
+ for(const c of data.launch||[])if(NAV_COUNT_WORDS[c.section]&&c.value!==null&&c.value!==undefined)setNavCount(c.section,c.value);
+ if(section==='overview'&&data.open_problems!==undefined&&data.open_problems!==null)setNavCount('problems',data.open_problems);
  if(data.launch){const cards=el('div',undefined,'cards launch-cards');for(const c of data.launch){const card=el('button',undefined,'card launch-card');card.type='button';card.append(el('span',c.label,'launch-label'),countUp(el('strong',undefined,'launch-value'),c.value));card.addEventListener('click',()=>select(c.section));cards.append(card);}root.append(el('h2','Launch'),cards);}
  if(data.metrics){const cards=el('div',undefined,'cards');for(const m of data.metrics){const clickable=m.filter&&canViewUsers&&Number(m.value)>0;const number=m.value===null||m.value===undefined?el(clickable?'button':'p','Not recorded','metric'):countUp(el(clickable?'button':'p',undefined,'metric'),m.value);if(number.tagName==='BUTTON'){number.type='button';number.setAttribute('aria-label','View '+m.label);number.addEventListener('click',()=>openCohort(m.filter,m.label));}cards.append(statCard(m.label,number,m.note));}root.append(cards);}
  if(section==='overview'&&!cohort&&!memberId&&!detailId){if(data.health)renderHealth(data.health);if(data.open_problems!==undefined&&data.open_problems!==null){const c=el('p',undefined,'result-count');const b=el('button',`Open problem reports: ${data.open_problems}`,'link');b.type='button';b.addEventListener('click',()=>{problemStatus='open';select('problems');});c.append(b);if(canOpenSection('problems'))$('report').append(c);}renderFunnelCard();}
@@ -354,7 +378,7 @@ function memberExtras(id){const root=$('report');
  root.append(notesCard,tl);loadNotes(id,notesBody);loadTimeline(id,tlBody,1);}
 async function loadTimeline(id,box,p){loading(box);
  try{const t=await api(`/api/members/${encodeURIComponent(id)}/timeline?page=${p}`);box.removeAttribute('aria-busy');box.replaceChildren();
-  if(!t.events.length){box.append(el('p','Nothing recorded yet.','empty'));return;}
+  if(!t.events.length){box.append(emptyState('Nothing recorded yet.'));return;}
   const list=el('ol',undefined,'timeline');for(const e of t.events){const li=el('li');li.append(icon(e.icon||'todo'),el('span',e.label),el('span','by '+e.who,'who'),el('span',date(e.at),'when'));
    if(e.receipt_id&&allowedSections.includes('payments')){const b=iel('button','receipt','Receipt '+e.receipt_number,'link');b.type='button';b.addEventListener('click',async()=>{try{const r=await api('/api/payments/receipt/'+encodeURIComponent(e.receipt_id));toast(`Receipt ${r.receipt_number} · ${rupees(r.amount)} · ${r.status_label||r.status}`);}catch(error){fail(error);}});li.append(b);}
    list.append(li);}
@@ -368,24 +392,24 @@ async function loadNotes(id,box,fresh){if(!fresh)loading(box);
   form.append(area,count,add);form.addEventListener('submit',async ev=>{ev.preventDefault();if(!area.value.trim())return;add.disabled=true;try{const r=await api('/api/members/notes',{method:'POST',body:JSON.stringify({user_id:id,body:area.value})});toast('Note added');loadNotes(id,box,{...data,notes:r.notes});}catch(error){add.disabled=false;fail(error);}});
   box.append(form);if(!(data.notes||[]).length)box.append(el('p','No notes yet.','muted'));
   for(const n of data.notes||[]){const item=el('article',undefined,'note');item.append(el('div',`${n.author_email} · ${date(n.created_at)}${n.replaces_id?' · edited':''}`,'meta'),el('p',n.body));const actions=el('div',undefined,'actions');
-   const edit=el('button','Edit','quiet');edit.type='button';edit.addEventListener('click',()=>{const a2=el('textarea');a2.value=n.body;a2.maxLength=max;a2.setAttribute('aria-label','Edit note');const save=el('button','Save as new version');save.type='button';const cancel=el('button','Cancel','quiet');cancel.type='button';
+   const edit=el('button','Edit','quiet');edit.type='button';edit.addEventListener('click',()=>{const a2=el('textarea');a2.value=n.body;a2.maxLength=max;a2.setAttribute('aria-label','Edit note');const save=el('button','Save as new version','success');save.type='button';const cancel=el('button','Cancel','quiet');cancel.type='button';
     cancel.addEventListener('click',()=>loadNotes(id,box,data));save.addEventListener('click',async()=>{save.disabled=true;try{const r=await api('/api/members/notes',{method:'POST',body:JSON.stringify({user_id:id,body:a2.value,replaces:n.id})});toast('Note saved');loadNotes(id,box,{...data,notes:r.notes});}catch(error){save.disabled=false;fail(error);}});
     item.replaceChildren(a2,save,cancel);a2.focus();});actions.append(edit);
-   if(data.can_delete){const del=el('button','Delete','quiet');del.type='button';del.addEventListener('click',async()=>{if(!confirm('Delete this note? It is hidden here and kept in the audit record.'))return;del.disabled=true;try{const r=await api('/api/members/notes/delete',{method:'POST',body:JSON.stringify({note_id:n.id})});toast('Note deleted');loadNotes(id,box,{...data,notes:r.notes});}catch(error){del.disabled=false;fail(error);}});actions.append(del);}
+   if(data.can_delete){const del=el('button','Delete','danger-outline');del.type='button';del.addEventListener('click',async()=>{if(!confirm('Delete this note? It is hidden here and kept in the audit record.'))return;del.disabled=true;try{const r=await api('/api/members/notes/delete',{method:'POST',body:JSON.stringify({note_id:n.id})});toast('Note deleted');loadNotes(id,box,{...data,notes:r.notes});}catch(error){del.disabled=false;fail(error);}});actions.append(del);}
    item.append(actions);box.append(item);}}
  catch(error){retryLine(box,error,()=>loadNotes(id,box));}}
 // D. problem reports with Open / In progress / Resolved, an assignee and an internal reply note.
 let problemStatus='';
-function renderProblems(data){const root=$('report');
+function renderProblems(data){const root=$('report');if(!problemStatus&&!reportId)setNavCount('problems',data.rows.filter(r=>(r.triage||'open')==='open').length);
  const form=el('form',undefined,'card filters filter-row');form.setAttribute('aria-label','Filter problem reports');const l=el('label',undefined,'filter-field');l.append(el('span','Status'));const sel=el('select');sel.name='problem_status';
  for(const [v,t] of [['','All'],['open','Open'],['in_progress','In progress'],['resolved','Resolved']]){const o=el('option',t);o.value=v;o.selected=v===problemStatus;sel.append(o);}l.append(sel);form.append(l);sel.addEventListener('change',()=>{problemStatus=sel.value;load();});root.append(form);
- root.append(el('p',`${data.rows.length} report${data.rows.length===1?'':'s'}`,'result-count'));if(!data.rows.length)root.append(el('p','No problem reports match.','empty'));
+ root.append(el('p',`${data.rows.length} report${data.rows.length===1?'':'s'}`,'result-count'));if(!data.rows.length)root.append(emptyState('No problem reports match.',problemStatus?{label:'Show all reports',run:()=>{problemStatus='';load();}}:null));
  for(const r of data.rows){const card=el('section',undefined,'card triage-row');card.dataset.report=r.id;if(!reportId){const open=el('button','Open report','link open-report');open.type='button';open.addEventListener('click',()=>openReport(r.id));card.append(open);}card.append(el('h2',`${human(r.category)} · ${plain('status',r.triage)}`),el('p',`${r.member} · ${date(r.created_at)}${r.app_version?' · app '+r.app_version:''}${r.triaged_by?' · updated by '+r.triaged_by:''}`,'muted'));
   if(r.message)card.append(el('p',r.message));
   const controls=el('div',undefined,'triage-controls');const st=el('label',undefined,'filter-field');st.append(el('span','Status'));const s=el('select');s.name='triage';for(const [v,t] of [['open','Open'],['in_progress','In progress'],['resolved','Resolved']]){const o=el('option',t);o.value=v;o.selected=v===r.triage;s.append(o);}st.append(s);
   const as=el('label',undefined,'filter-field');as.append(el('span','Assignee'));const a=el('select');a.name='assignee';for(const e of ['',...(data.admins||[])]){const o=el('option',e||'Nobody');o.value=e;o.selected=e===(r.assignee||'');a.append(o);}as.append(a);
   const nl=el('label',undefined,'filter-field');nl.append(el('span','Reply note (internal)'));const note=plainInput('reply_note','text');note.maxLength=1000;note.value=r.reply_note||'';nl.append(note);
-  const save=el('button','Save');save.type='button';save.addEventListener('click',async()=>{save.disabled=true;try{await api('/api/problems/triage',{method:'POST',body:JSON.stringify({report_id:r.id,triage:s.value,assignee:a.value,reply_note:note.value})});toast('Saved');await load();}catch(error){save.disabled=false;fail(error);}});
+  const save=el('button','Save','success');save.type='button';save.addEventListener('click',async()=>{save.disabled=true;try{await api('/api/problems/triage',{method:'POST',body:JSON.stringify({report_id:r.id,triage:s.value,assignee:a.value,reply_note:note.value})});toast('Saved');await load();}catch(error){save.disabled=false;fail(error);}});
   controls.append(st,as,nl,save);card.append(controls);root.append(card);}
  $('updated').textContent='Updated '+date(data.generated_at);$('pagination').hidden=true;}
 // E. CSV export of the current list (owner only; the server limits and audits every export).
@@ -404,10 +428,30 @@ function jumpTo(id){$('member-jump').value='';jumpList([]);if(!canViewUsers)retu
 async function jumpSearch(){const v=$('member-jump').value.trim().slice(0,128);if(v.length<2){jumpList([]);return;}try{const r=await api('/api/search/users',{method:'POST',body:JSON.stringify({q:v,page:1})});if($('member-jump').value.trim()===v)jumpList(r.rows||[]);}catch(error){jumpList([]);fail(error);}}
 function lockControls(root,account){const locked=!!account.locked;const box=el('div',undefined,'lock-controls');const note=el('p',locked?'Locked: this member cannot sign in.':'Locking signs this member out everywhere and blocks sign-in.');const button=el('button',locked?'Unlock member':'Lock member',locked?'quiet':'danger');button.type='button';button.addEventListener('click',()=>{button.disabled=true;reasonConfirm(box,{action:locked?'unlock':'lock',question:locked?'Unlock this member? They can sign in again.':'Lock this member? They are signed out everywhere and cannot sign in.',confirmLabel:locked?'Unlock member':'Lock member',danger:!locked,onClose:()=>{button.disabled=false;},run:async(reason)=>{await api(locked?'/api/members/unlock':'/api/members/lock',{method:'POST',body:JSON.stringify({user_id:account.user_id,reason})});await load();}});});box.append(note,button);root.append(box);}
 async function detail(user_id){detailId=user_id;$('page-title').textContent='User support summary';await load();}
-async function api(path,opts={}){const response=await fetch(path,{credentials:'same-origin',...opts,headers:{'Content-Type':'application/json',...(opts.method?{'X-CSRF-Token':csrf}:{}),...opts.headers}});let data;try{data=await response.json();}catch{data={error:'The dashboard service could not return this report.'};}if(!response.ok){if(response.status===401&&path!=='/api/login')showLogin(true);throw new Error(data.error||'Request failed.');}return data;}
-// admin-fixes item 10: a session that ends while the workspace is open says so on the sign-in page.
-function showLogin(expired=false){const wasOpen=!$('workspace').hidden;$('workspace').hidden=true;$('login').hidden=false;$('report').replaceChildren();csrf='';const n=$('login-notice');n.hidden=!(expired&&wasOpen);n.textContent=expired&&wasOpen?'Your session ended. Sign in again to continue.':'';}
+async function api(path,opts={}){const response=await fetch(path,{credentials:'same-origin',...opts,headers:{'Content-Type':'application/json',...(opts.method?{'X-CSRF-Token':csrf}:{}),...opts.headers}});let data;try{data=await response.json();}catch{data={error:'The dashboard service could not return this report.'};}if(!response.ok){if(response.status===401&&path!=='/api/login')showLogin(data.code==='session_expired'?'expired':true);const error=new Error(data.error||'Request failed.');error.status=response.status;error.code=data.code;throw error;}return data;}
+// admin-fixes item 10 + dec3 item 3: a session that ends while the workspace is open (or one the server reports as
+// timed out) says so on the sign-in page. The "Signed in as" line is cleared: it only ever shows /api/session.
+const SESSION_ENDED='Session ended, please sign in again.';
+function showLogin(reason=false){const wasOpen=!$('workspace').hidden;const say=reason==='expired'||(!!reason&&wasOpen);$('workspace').hidden=true;$('login').hidden=false;$('report').replaceChildren();csrf='';markTab(false);setMenu(false);
+ $('admin-email').textContent='';$('admin-role').textContent='';const n=$('login-notice');n.hidden=!say;n.textContent=say?SESSION_ENDED:'';}
+// dec3 item 3: the admin session belongs to the tab that signed in. A successful sign-in marks this tab in
+// sessionStorage (kept across a refresh, gone when the tab closes). A page that finds a live server session but no
+// mark (a new tab, or the tab was closed and opened again) signs that session out and shows the sign-in page.
+// No sign-out runs while the page closes or refreshes: a refresh never signs out. The server also ends a session after 30
+// minutes idle and 8 hours in all; its cookies end with the browser.
+const TAB_KEY='dhashu-admin.tab';
+function tabSignedIn(){try{return sessionStorage.getItem(TAB_KEY)==='1';}catch{return false;}}
+function markTab(on){try{if(on)sessionStorage.setItem(TAB_KEY,'1');else sessionStorage.removeItem(TAB_KEY);}catch{}}
+// dec3 (CI #96 flake): a different view (section, member, detail, receipt, check filter) never shows the
+// previous view's tables while it loads: the report swaps to a skeleton at once. A refresh of the same
+// view keeps its content (no flash). The skeleton is marked so a test can tell it from real content.
+let shownView=null;
+const viewKey=()=>JSON.stringify([section,memberId||null,detailId||null,receiptId&&section==='payments'?receiptId:null,checkFilter||null]);
+function reportSkeleton(){const r=$('report');const sk=el('div',undefined,'report-skeleton');sk.dataset.skeleton='report';sk.setAttribute('aria-hidden','true');
+ sk.append(el('div',undefined,'skeleton sk-title w40'));const cards=el('div',undefined,'sk-cards');for(let i=0;i<3;i++){const c=el('div',undefined,'sk-card');c.append(el('div',undefined,'skeleton w60'),el('div',undefined,'skeleton sk-big w40'));cards.append(c);}sk.append(cards);
+ const lines=el('div',undefined,'sk-lines');for(const w of ['w100','w90','w96','w70'])lines.append(el('div',undefined,'skeleton '+w));sk.append(lines);r.replaceChildren(sk);$('pagination').hidden=true;}
 async function load(){writeURL();const requestId=++serial;busy=true;$('refresh').disabled=true;$('report-error').hidden=true;$('report').setAttribute('aria-busy','true');
+ const key=viewKey();if(key!==shownView){shownView=key;reportSkeleton();}
  try{const data=receiptId&&section==='payments'?await api('/api/payments/receipt/'+encodeURIComponent(receiptId)):memberId?await api('/api/members/'+encodeURIComponent(memberId)):detailId?await api('/api/user-summary',{method:'POST',body:JSON.stringify({user_id:detailId})}):checkFilter?await api('/api/check-records?'+new URLSearchParams({...checkFilter,page})):section==='users'&&query?await api('/api/search/users',{method:'POST',body:JSON.stringify({q:query,page,sort:userSort,filter:cohort})}):await api('/api/reports/'+section+'?page='+page+(cohort?'&filter='+encodeURIComponent(cohort):'')+(section==='payments'?'&'+new URLSearchParams(payFilter):'')+(section==='sessions'?'&'+new URLSearchParams(sessFilter):'')+(section==='users'&&userSort?'&sort='+userSort:'')+(section==='problems'&&problemStatus?'&status='+problemStatus:'')+(section==='checks'&&window.verificationErrorsAll?'&errors=all':'')+(section==='marketing'?'&'+new URLSearchParams({days:marketingFilter.days,...(marketingFilter.city?{city:marketingFilter.city}:{})}):''));if(requestId===serial)render(data);}
  catch(error){if(requestId===serial){$('report-error').textContent=error.message;$('report-error').hidden=false;$('report').replaceChildren();$('pagination').hidden=true;}}
  finally{if(requestId===serial){busy=false;$('refresh').disabled=false;$('report').setAttribute('aria-busy','false');renderBack();if(page<=1&&$('next').disabled)$('pagination').hidden=true;if(keepScroll!==null){const y=keepScroll;keepScroll=null;requestAnimationFrame(()=>scrollTo(0,y));}if(restoreScroll!==null){const y=restoreScroll;restoreScroll=null;requestAnimationFrame(()=>{scrollTo(0,y);const h=$('page-title');h.tabIndex=-1;h.focus({preventScroll:true});});}}}
@@ -446,30 +490,70 @@ function applyChrome(){$('page-title').textContent=receiptId&&section==='payment
  $('search-area').hidden=section!=='users'||!!memberId||!!detailId;$('user-search').value=query;typedSearch=false;
  for(const b of document.querySelectorAll('#navigation button[data-section]')){const on=b.dataset.section===section;b.classList.toggle('active',on);if(on)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');}renderBack();}
 const compactQuery=matchMedia('(max-width:1023px)');
-function setMenu(open){document.querySelector('aside').classList.toggle('menu-open',open);$('menu-toggle').setAttribute('aria-expanded',String(open));}
+// dec3 item 4: below 1024 px the menu is an overlay drawer over a backdrop (tap outside or Esc closes it; focus
+// moves into it). From 1024 px the sidebar can fold to an icon rail; the choice is kept in localStorage.
+function setMenu(open){const side=$('sidebar');if(!side)return;open=!!open&&compactQuery.matches;const was=side.classList.contains('menu-open');side.classList.toggle('menu-open',open);$('menu-toggle').setAttribute('aria-expanded',String(open));document.body.classList.toggle('drawer-open',open);
+ if(open&&!was){const first=$('navigation').querySelector('button[aria-current="page"]')||$('navigation').querySelector('button');requestAnimationFrame(()=>first?.focus({preventScroll:true}));}}
+const RAIL_KEY='dhashu-admin.rail';
+function setRail(on,save){document.body.classList.toggle('nav-rail',on);const b=$('rail-toggle');if(b){const t=on?'Expand sidebar':'Collapse sidebar';b.setAttribute('aria-label',t);b.title=t;}if(save){try{localStorage.setItem(RAIL_KEY,on?'1':'0');}catch{}}}
+// Counts beside a menu item only from answers this page already loads (Overview launch cards, Signzy pauses,
+// Problem reports); never an extra request. Zero shows nothing.
+const NAV_COUNT_WORDS={problems:'open',signzy:'active'},navCounts={};
+function setNavCount(name,value){const n=Number(value);navCounts[name]=Number.isFinite(n)&&n>0?Math.floor(n):0;paintBadge(name);}
+function paintBadge(name){const b=document.querySelector(`#navigation button[data-section="${name}"]`);if(!b)return;const n=navCounts[name]||0;let badge=b.querySelector('.nav-badge');
+ if(!n){badge?.remove();b.removeAttribute('aria-label');return;}if(!badge){badge=el('span',undefined,'nav-badge');badge.setAttribute('aria-hidden','true');b.append(badge);}
+ badge.dataset.count=n>99?'99+':String(n);b.setAttribute('aria-label',`${labels[name]} (${F.num(n)} ${NAV_COUNT_WORDS[name]||'waiting'})`);}
 function placeBack(){const slot=$('back-slot');if(!slot)return;const want=compactQuery.matches?$('menu-toggle'):$('page-title');if(compactQuery.matches){if(slot.previousElementSibling!==want)want.after(slot);}else if(slot.nextElementSibling!==want)want.before(slot);}
 function syncNavMode(){placeBack();for(const s of document.querySelectorAll('.nav-group>summary')){if(compactQuery.matches)s.removeAttribute('tabindex');else s.tabIndex=-1;}if(!compactQuery.matches){for(const d of document.querySelectorAll('.nav-group'))d.open=true;setMenu(false);}}
 function buildNav(){const nav=$('navigation');nav.replaceChildren();
  for(const [title,names] of GROUPS){const items=names.filter(n=>allowedSections.includes(n));if(!items.length)continue;const group=el('details',undefined,'nav-group');group.open=true;const sum=el('summary',title);
   sum.addEventListener('click',e=>{if(!compactQuery.matches)e.preventDefault();});group.append(sum);
-  for(const name of items){const b=el('button');b.type='button';b.dataset.section=name;b.append(icon(NAV_ICONS[name]||'todo'),el('span',labels[name]));b.addEventListener('click',()=>{select(name);setMenu(false);});group.append(b);}
+  for(const name of items){const b=el('button');b.type='button';b.dataset.section=name;b.title=labels[name];b.append(icon(NAV_ICONS[name]||'todo'),el('span',labels[name],'nav-label'));b.addEventListener('click',()=>{select(name);setMenu(false);});group.append(b);}
   nav.append(group);}
- syncNavMode();}
-async function openWorkspace(){const identity=await api('/api/session');csrf=identity.csrf;canViewUsers=identity.sections.includes('users');adminEmail=String(identity.email||'').toLowerCase();if(identity.demo)document.querySelector('header .eyebrow').textContent='LOCAL PREVIEW · SAMPLE DATA';$('admin-email').textContent=identity.email;$('admin-role').textContent=identity.role;
+ for(const name of Object.keys(navCounts))paintBadge(name);syncNavMode();}
+async function openWorkspace(given){const identity=given||await api('/api/session');csrf=identity.csrf;canViewUsers=identity.sections.includes('users');adminEmail=String(identity.email||'').toLowerCase();if(identity.demo)document.querySelector('header .eyebrow').textContent='LOCAL PREVIEW · SAMPLE DATA';$('admin-email').textContent=identity.email;$('admin-email').title=identity.email||'';$('admin-role').textContent=identity.role;
  allowedSections=Object.keys(labels).filter(n=>identity.sections.includes(n));buildNav();readURL();$('login').hidden=true;$('workspace').hidden=false;applyChrome();popping=true;load();popping=false;}
 function openCohort(filter,label){select('users',filter,label);}
 function select(name,filter='',label=''){if(name!==section)lastInvite=null;cohort=filter;cohortLabel=label;checkFilter=null;detailId=null;memberId=null;receiptId=null;reportId=null;section=name;page=1;query='';if(name!=='payments')payFilter={};if(name!=='sessions')sessFilter={};applyChrome();load();}
-// admin-fixes item 10: one generic message above the button, the real wait when locked, one spinner while busy.
-$('login-form').addEventListener('submit',async e=>{e.preventDefault();const b=e.target.querySelector('.login-submit');if(b.disabled)return;b.disabled=true;b.setAttribute('aria-busy','true');$('login-error').textContent='';$('login-notice').hidden=true;
- try{await api('/api/login',{method:'POST',body:JSON.stringify({email:$('email').value,password:$('password').value,code:$('code').value})});$('password').value='';$('code').value='';await openWorkspace();}
- catch(error){$('login-error').textContent=error.message;$('code').value='';}finally{b.disabled=false;b.removeAttribute('aria-busy');}});
+// admin-fixes item 10 + dec3 (owner, 3 Dec): each problem in red under its own field (icon, announced, linked by
+// aria-describedby), cleared as soon as that field is edited; sign-in problems in one line above the button.
+// The page always shows its own wording, chosen by the answer's code, never a bare server or browser text.
+const LOGIN_COPY={email_empty:'Enter your email.',email_format:'Enter a valid email, like you@dhashu.com.',password_empty:'Enter your password.',
+ code_empty:'Enter the 6-digit code from your authenticator app.',code_format:'The code is 6 digits.',
+ invalid_credentials:'Email, password or code is incorrect.',
+ offline:"Can't reach the server. Check your connection and try again."};
+const EMAIL_SHAPE=/^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+function fieldError(id,text){const p=$(id+'-error'),input=$(id);p.querySelector('span').textContent=text||'';p.hidden=!text;if(text)input.setAttribute('aria-invalid','true');else input.removeAttribute('aria-invalid');}
+function loginProblems(){const email=$('email').value.trim(),password=$('password').value,code=$('code').value.trim();
+ return {email:!email?LOGIN_COPY.email_empty:!EMAIL_SHAPE.test(email)?LOGIN_COPY.email_format:'',password:password?'':LOGIN_COPY.password_empty,
+  code:!code?LOGIN_COPY.code_empty:/^\d{6}$/.test(code)?'':LOGIN_COPY.code_format};}
+function loginMessage(error){
+ if(error.status===429){const m=Math.max(1,Number(error.minutes)||15);return `Too many attempts. Try again in ${m} minute${m===1?'':'s'}.`;}
+ if(error.status===401)return LOGIN_COPY.invalid_credentials;                 // one message: never which part was wrong
+ return LOGIN_COPY.offline;}                                   // network down, server error or an unreadable answer
+for(const id of ['email','password','code'])$(id).addEventListener('input',()=>{fieldError(id,'');$('login-error').textContent='';});
+$('login-form').addEventListener('submit',async e=>{e.preventDefault();const b=e.target.querySelector('.login-submit');if(b.disabled)return;
+ $('login-error').textContent='';$('login-notice').hidden=true;
+ const problems=loginProblems();for(const id of ['email','password','code'])fieldError(id,problems[id]);
+ const first=['email','password','code'].find(id=>problems[id]);if(first){$(first).focus();return;}
+ b.disabled=true;b.setAttribute('aria-busy','true');
+ try{let data;
+  try{const r=await fetch('/api/login',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:$('email').value.trim(),password:$('password').value,code:$('code').value.trim()})});
+   try{data=await r.json();}catch{data={};}
+   if(!r.ok){const err=new Error('login');err.status=r.status;err.code=data.code;err.minutes=data.retry_after_minutes;throw err;}}
+  catch(error){if(!error.status)error.status=0;throw error;}
+  $('password').value='';$('code').value='';markTab(true);await openWorkspace();}
+ catch(error){$('login-error').textContent=loginMessage(error);$('code').value='';}finally{b.disabled=false;b.removeAttribute('aria-busy');}});
 $('password-toggle').addEventListener('click',()=>{const t=$('password-toggle'),show=t.getAttribute('aria-pressed')!=='true';$('password').type=show?'text':'password';t.setAttribute('aria-pressed',String(show));t.setAttribute('aria-label',show?'Hide password':'Show password');$('password').focus();});
-$('logout').addEventListener('click',async()=>{try{await api('/api/logout',{method:'POST',body:'{}'});serial++;showLogin();}catch(error){$('report-error').hidden=false;$('report-error').textContent=error.message;}});
+$('logout').addEventListener('click',async()=>{try{await api('/api/logout',{method:'POST',body:'{}'});serial++;markTab(false);showLogin();}catch(error){$('report-error').hidden=false;$('report-error').textContent=error.message;}});
 let keepScroll=null;$('refresh').addEventListener('click',()=>{if(!busy){keepScroll=scrollY;load();}});function runSearch(){const v=$('user-search').value.trim().slice(0,128);if(v===query)return;query=v;detailId=null;memberId=null;page=1;$('page-title').textContent=cohortLabel||'Users';load();}
 $('search-form').addEventListener('submit',e=>{e.preventDefault();clearTimeout(searchTimer);runSearch();});
 let searchTimer=null;for(const kind of ['keydown','paste','drop'])$('user-search').addEventListener(kind,()=>{typedSearch=true;});
 $('user-search').addEventListener('input',()=>{const box=$('user-search');if(!typedSearch&&adminEmail&&box.value.trim().toLowerCase()===adminEmail){box.value='';return;}clearTimeout(searchTimer);const v=box.value.trim();if(v.length===1)return;searchTimer=setTimeout(runSearch,350);});
-$('menu-toggle').addEventListener('click',()=>setMenu(!document.querySelector('aside').classList.contains('menu-open')));
+$('menu-toggle').addEventListener('click',()=>setMenu(!$('sidebar').classList.contains('menu-open')));
+$('nav-backdrop').addEventListener('click',()=>{setMenu(false);$('menu-toggle').focus();});
+$('rail-toggle').addEventListener('click',()=>setRail(!document.body.classList.contains('nav-rail'),true));
+try{setRail(localStorage.getItem(RAIL_KEY)==='1',false);}catch{setRail(false,false);}
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&document.querySelector('aside.menu-open')){setMenu(false);$('menu-toggle').focus();}});
 compactQuery.addEventListener('change',syncNavMode);
 for(const kind of ['keydown','paste','drop'])$('member-jump').addEventListener(kind,()=>{jumpTyped=true;});
@@ -480,4 +564,11 @@ $('header-search').addEventListener('submit',async e=>{e.preventDefault();clearT
 document.addEventListener('keydown',e=>{if(e.key!=='/'||e.ctrlKey||e.metaKey||e.altKey)return;const t=e.target;if(t&&(t.tagName==='INPUT'||t.tagName==='TEXTAREA'||t.tagName==='SELECT'||t.isContentEditable))return;if($('workspace').hidden)return;e.preventDefault();$('member-jump').focus();});
 window.addEventListener('popstate',()=>{if($('workspace').hidden||!allowedSections.length)return;closeOpenConfirm();readURL();applyChrome();restoreScroll=H.scrollOf(history.state);popping=true;load();popping=false;});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&closeOpenConfirm()){e.preventDefault();return;}if(e.altKey&&e.key==='ArrowLeft'&&!/^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName||'')&&H.plan(history.state,currentParams(),labels)){e.preventDefault();goBack();}});$('clear-search').addEventListener('click',()=>select('users'));$('previous').addEventListener('click',()=>{if(page>1&&!busy){page--;load();}});$('next').addEventListener('click',()=>{if(!busy){page++;load();}});
-openWorkspace().catch(()=>showLogin());
+async function start(){let identity;
+ try{identity=await api('/api/session');}catch(error){if(error.status!==401)showLogin();return;}   // a 401 already showed the sign-in page
+ if(!tabSignedIn()){csrf=identity.csrf||'';try{await api('/api/logout',{method:'POST',body:'{}'});}catch{}showLogin();return;}
+ await openWorkspace(identity);}
+start().catch(()=>showLogin());
+// A page restored from the browser's back/forward cache asks the server again: the "Signed in as" line and the
+// workspace are never shown from a stale copy (a 401 lands on the sign-in page with the message).
+addEventListener('pageshow',e=>{if(!e.persisted||$('workspace').hidden)return;api('/api/session').then(id=>{$('admin-email').textContent=id.email;$('admin-role').textContent=id.role;}).catch(()=>{});});

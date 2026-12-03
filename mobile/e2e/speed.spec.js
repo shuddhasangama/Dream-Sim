@@ -13,11 +13,15 @@ const PATCH = `
 export function previewTransport() {
   const base = baseTransport();
   window.__calls = [];
+  // dec3 (owner-approved, 3 Dec): order is recorded with one sequence counter, not performance.now().
+  // Chromium coarsens performance.now() (~100 µs), so two requests in the same tick could read as equal or
+  // reversed and the parallel check flaked in CI. The counter gives the exact start/end order.
+  window.__seq = 0;
   return async (path, method, ...rest) => {
-    const call = {path, method, start: performance.now()};
+    const call = {path, method, start: ++window.__seq};
     window.__calls.push(call);
     if (window.__slow && [].concat(window.__slow).some((x) => path.includes(x))) await new Promise((r) => setTimeout(r, window.__slowMs || 600));
-    try { return await base(path, method, ...rest); } finally { call.end = performance.now(); }
+    try { return await base(path, method, ...rest); } finally { call.end = ++window.__seq; }
   };
 }`;
 async function open(page) {
@@ -51,10 +55,12 @@ test('Home loads its independent data in parallel, without an unused request', a
   await expect(page.locator('[data-ring]').first()).toBeVisible();
   await settled(page);
   const calls = await page.evaluate(() => window.__calls.map((c) => ({path: c.path, start: c.start, end: c.end})));
-  const homeRound = calls.filter((c) => /\/profile\/stats$|\/profile\/vision$|\/profile\/chemistry$|\/api\/v1\/week$/.test(c.path));
+  // Home's first round: the first call of each independent read (later refreshes are not part of it).
+  const seen = new Set();
+  const homeRound = calls.filter((c) => /\/profile\/stats$|\/profile\/vision$|\/profile\/chemistry$|\/api\/v1\/week$/.test(c.path) && !seen.has(c.path) && seen.add(c.path));
   expect(homeRound.length).toBeGreaterThanOrEqual(3);
   const firstEnd = Math.min(...homeRound.map((c) => c.end));
-  expect(homeRound.filter((c) => c.start < firstEnd).length).toBeGreaterThanOrEqual(3);   // started together
+  for (const c of homeRound) expect(c.start, `${c.path} starts before any Home request ends`).toBeLessThan(firstEnd);   // all in parallel
   expect(calls.filter((c) => c.path.endsWith('/auth/password/status'))).toHaveLength(0);  // the unused call is gone
 });
 

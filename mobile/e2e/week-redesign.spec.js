@@ -24,7 +24,7 @@ async function openWeek(page, {large = false} = {}) {
   const posts = async () => (await page.evaluate(() => window.__calls || [])).filter(([m]) => m === 'POST').map(([, p, b]) => [p, typeof b === 'string' ? b : JSON.stringify(b)]);
   await page.goto('/');
   await signInMember(page);
-  await expect(page.getByRole('heading', {name: 'Hi, Preview'})).toBeVisible();
+  await expect(page.getByRole('heading', {name: /^Preview, your profile is/})).toBeVisible();
   if (large) await page.addStyleTag({content: 'html{font-size:130%}'});
   await tab(page, 'Week').click();
   await expect(page.getByText('This week', {exact: true})).toBeVisible();

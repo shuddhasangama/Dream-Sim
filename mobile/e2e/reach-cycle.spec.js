@@ -25,7 +25,7 @@ test('REACH closes on server eligibility change without needing a mutual pair or
   await page.evaluate(()=>{window.__reachPaused=true;});
   await page.clock.fastForward(15000);
   await expect(page.locator('.p-tabbar').getByRole('button',{name:'Reach',exact:true})).toHaveCount(0);
-  await expect(page.locator('.p-hi')).toBeVisible();
+  await expect(page.locator('.h-title')).toBeVisible();
   await expect(page.locator('#notice')).toContainText('Unsaved filters were not applied');
 });
 
