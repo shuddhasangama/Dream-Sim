@@ -822,7 +822,8 @@ button.chevron-btn:focus-visible{outline:3px solid var(--brand-coral,#ed7658);ou
 @keyframes wk-grow{from{transform:scaleX(0)}to{transform:scaleX(1)}}
 @keyframes wk-slide-left{from{opacity:.4;transform:translateX(24px)}to{opacity:1;transform:none}}
 @keyframes wk-slide-right{from{opacity:.4;transform:translateX(-24px)}to{opacity:1;transform:none}}
-@keyframes wk-reveal{from{opacity:0;filter:blur(8px);transform:scale(.97)}to{opacity:1;filter:none;transform:none}}
+/* CI (3 Dec): opacity + blur only. A scale made the 48 px Interested / Pass buttons measure (and feel) smaller while revealing. */
+@keyframes wk-reveal{from{opacity:0;filter:blur(8px)}to{opacity:1;filter:none}}
 @keyframes wk-burst{0%{opacity:.6;transform:scale(1)}100%{opacity:0;transform:scale(1.9)}}
 @media (max-width:360px){.wk-head .p-week-title{font-size:23px}.wk-range{font-size:17px}}
 @media (prefers-reduced-motion:reduce){.wk-progress-fill,.p-event-list.wk-slide-left,.p-event-list.wk-slide-right,.wk-reveal.is-new,.wk-ring::before,.wk-ring::after,.wk-calm,.wk-hero,.p-day-btn{animation:none!important;transition:none!important}.wk-ring::before,.wk-ring::after{opacity:0}}

@@ -340,7 +340,9 @@ export function createSignup({session, run, safe, finish, getBusy=()=>false, lat
       root.querySelector('#signup-next')?.addEventListener('click', ()=>run(()=>move(1)));
       root.querySelector('#signup-back')?.addEventListener('click', ()=>run(()=>move(-1)));
       // dead-button audit: with nothing to discard the reload looked like nothing happened; say so.
-      root.querySelector('#signup-reload')?.addEventListener('click', ()=>run(async()=>{signupDraft.clear(member(),step);if(step===0)visionDraft=null;await load();stepNote='Reloaded your saved answers.';}));
+      // CI (3 Dec): "Discard" must drop the in-memory draft too. Since C3 restores drafts by field name, a kept draft
+      // brought the discarded value (age 200) straight back after the reload.
+      root.querySelector('#signup-reload')?.addEventListener('click', ()=>run(async()=>{signupDraft.clear(member(),step);if(step===0)visionDraft=null;draft=[];dirty=false;error='';await load();stepNote='Reloaded your saved answers.';}));
       // ui-ux 3: "Save and continue later". Vision is saved here; Stats and Chemistry are
       // saved by their own Save buttons (unsaved typing is never silently dropped: the
       // member is asked first). The server remembers the step (signup/state next_step),
