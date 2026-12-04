@@ -35,6 +35,12 @@ Claude outputs/
 # Screenshots written by the preview Playwright specs (local output, not source)
 /outputs/
 
+# Local test and review output, anywhere in the tree (not source)
+dev-reports/
+test-results/
+test-results-*/
+playwright-report/
+
 # push batch: Firebase files never go into git (local builds copy them in; Codemagic writes them
 # from a secure variable, see docs/PUSH.md). Service-account keys never live in the repo.
 **/google-services.json

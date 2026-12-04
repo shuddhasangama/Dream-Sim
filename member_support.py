@@ -2,7 +2,7 @@
 
 GET/PUT /api/v1/settings/notifications   the member's notification choices (stored now;
                                          real push needs Firebase on the client, off by
-                                         default: docs/PUSH_NOTIFICATIONS.md)
+                                         default: docs/PUSH.md)
 POST    /api/v1/support/reports          "Report a problem": a typed message only (no
                                          screenshots, no logs), rate limited, listed for the
                                          owner in the admin dashboard (owner only, audited)

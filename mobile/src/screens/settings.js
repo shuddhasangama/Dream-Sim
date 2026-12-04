@@ -8,7 +8,7 @@ import {policyUrl} from '../ui/policyLinks.js';   // Play launch: https-only pol
 // all devices), Security (app lock; active-session listing is not offered by the server,
 // so "sign out of all devices" is the control), Privacy (what is shared and when, policy
 // links), Notifications (preferences saved on the server; push itself is off until
-// Firebase is set up — docs/PUSH_NOTIFICATIONS.md), Help (FAQ, contact, report a problem),
+// Firebase is set up — docs/PUSH.md), Help (FAQ, contact, report a problem),
 // About (version, build, licences) and Delete account.
 // Every action is carried out by main.js through ctx.settings (one place for sign-out,
 // confirm sheets and navigation); this module only renders and wires buttons.

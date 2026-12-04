@@ -268,13 +268,6 @@ def blocking(rules, stats, states, final_approved=False):
     return out
 
 
-def required_checks(conn, uid):
-    user = db.fetch_one(conn, 'User', id=uid)
-    stats = json.loads((user or {}).get('stats_json') or '{}')
-    rules = current(conn)['rules']
-    return [k for k in STEPS if requirement(rules, k, stats) == 'required']
-
-
 def off_operations(rules):
     """Request operations that must never be queued (no paid call) under these rules."""
     out = set()

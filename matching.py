@@ -167,10 +167,6 @@ def ignored_set(preferences: dict[str, Any] | None) -> set[str]:
     return {name for name in (raw or []) if name in IGNORABLE}
 
 
-def is_ignored(preferences: dict[str, Any] | None, name: str) -> bool:
-    return name in ignored_set(preferences)
-
-
 # Two answers to the same question. Turning one on turns the other off,
 # because holding both means no candidate can ever satisfy you.
 _OPPOSITES = {"wants_kids": "no_kids_wanted", "no_kids_wanted": "wants_kids",
