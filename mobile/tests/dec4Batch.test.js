@@ -117,3 +117,14 @@ test('digilocker: the tucked-away form still submits; a render without any form 
   const empty = {querySelector: () => null};
   assert.doesNotThrow(() => bindDigilocker(empty, {session: {}, run: () => {}, data: {}, patch: () => {}}));
 });
+
+// Item 8: the stepper's "locked" note is kept in the screen data, so the background poll's re-render
+// does not blank it (the flaky e2e/signup-steps.spec.js:65). Escaped like every other text.
+test('verification stepper: the step note survives a re-render and is escaped', async () => {
+  const {sequence} = await import('../src/screens/verification.js');
+  const note = (html) => html.match(/<p class="hint" id="verify-step-note"[^>]*>([^<]*)<\/p>/)[1];
+  assert.equal(note(sequence({}, safe)), '');
+  assert.equal(note(sequence({_verifyStepNote: 'Live face check is locked. Opens after DigiLocker.'}, safe)),
+    'Live face check is locked. Opens after DigiLocker.');
+  assert.equal(note(sequence({_verifyStepNote: '<b>x</b>'}, safe)), '&lt;b&gt;x&lt;/b&gt;');
+});
