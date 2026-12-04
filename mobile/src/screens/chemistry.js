@@ -28,6 +28,7 @@ import {icon} from '../icons.js';
 import {summaryChevron, section, bindCollapsibles} from '../ui/collapsible.js';
 import {createHaptics} from '../ui/haptics.js';
 import {skeleton} from '../ui/skeleton.js';
+import {formValues} from '../ui/form.js';   // 4 Dec: a missing form is empty, never a crash
 
 // chemistry-ui: a light tap when a save is confirmed (no-op on the web preview).
 const haptics = createHaptics({native: !!globalThis.Capacitor?.isNativePlatform?.()});
@@ -170,7 +171,14 @@ export function activityMinimumError(activities, minimum = MIN_ACTIVITIES) {
 
 export function bind(root, ctx) {
   const { session, run, patch, data } = ctx;
-  if (!root.querySelector('#activities-form')) return;
+  // The form this render drew. read() uses this reference, never a fresh lookup: the leave
+  // guard is module state and can be asked "dirty?" after the root shows another screen
+  // (expired session, sign-out, deep link), where a lookup finds no form and
+  // new FormData(null) threw on every tap (owner phone test, 4 Dec).
+  const formEl = root.querySelector('#activities-form');
+  // Rendered without its form (loading, blocked): nothing here can be unsaved, so a guard
+  // left armed by an earlier render is released.
+  if (!formEl) { leaveGuard.disarm(); return; }
   if (data._baseline === undefined) data._baseline = snapshot(data);   // the server-confirmed state
   const baseline = data._baseline;
   // chemistry-ui: the card stagger plays on first arrival only, never on a re-render.
@@ -183,14 +191,14 @@ export function bind(root, ctx) {
   }});
   if (data._added) { const fresh = root.querySelector('.activity-row.is-new'); fresh?.scrollIntoView?.({block: 'nearest', behavior: 'smooth'}); delete data._added; }
   function read(){
-    const form=new FormData(root.querySelector('#activities-form')),activities={};
+    const form=formValues(formEl),activities={};
     for(const [key,value] of form.entries())if(key.startsWith('act__'))activities[key.slice(5)]=value;
     return {activities,partner_any:form.getAll('partner_any'),custom_activities:[...(data.custom_activities||[])]};
   }
-  const isDirty=()=>snapshot(read())!==baseline;
+  const isDirty=()=>formEl.isConnected!==false&&snapshot(read())!==baseline;   // a form no longer on screen holds no edits
   leaveGuard.arm(isDirty);                                   // warn before leaving with unsaved changes
   const save=root.querySelector('#save-chemistry');
-  root.querySelector('#activities-form').addEventListener('change',event=>{
+  formEl.addEventListener('change',event=>{
     if(save)save.disabled=!isDirty();
     const counter=root.querySelector('#activity-count');
     if(counter)counter.textContent=countText(Object.keys(read().activities).length,minimumFor(data));
@@ -234,7 +242,7 @@ export function bind(root, ctx) {
     const row=btn.closest('.activity-row');
     row.querySelectorAll('input[type="radio"]').forEach(r=>{r.checked=false;r.closest('label')?.classList.remove('is-selected');});
     row.querySelector('[data-activity-answer]').textContent=' · Choose your answer';
-    root.querySelector('#activities-form').dispatchEvent(new Event('change',{bubbles:true}));
+    formEl.dispatchEvent(new Event('change',{bubbles:true}));
     showChosen();
   }));
   root.querySelector('#add-activity')?.addEventListener('click',()=>run(async()=>{
@@ -249,7 +257,7 @@ export function bind(root, ctx) {
   root.querySelectorAll('[data-remove-activity]').forEach(button=>button.addEventListener('click',()=>run(async()=>{
     const next=read(),name=button.dataset.removeActivity;delete next.activities[name];next.partner_any=next.partner_any.filter(x=>x!==name);next.custom_activities=next.custom_activities.filter(x=>x!==name);patch({...data,...next,_saved:false,_error:null});
   })));
-  root.querySelector('#activities-form')?.addEventListener('submit', (e) => {
+  formEl.addEventListener('submit', (e) => {
     e.preventDefault();
     run(async () => {
       const submitted=read(),picked=submitted.activities;

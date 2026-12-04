@@ -50,16 +50,24 @@ export function render(data, safe, compact=false) {
   const own = data.member_state && data.user_message && !['done', 'start', 'action'].includes(data.member_state) && s?.state !== 'complete' ? data.user_message : '';
   const lines = own ? [own] : [...new Set([stateLine, issue].filter(Boolean))];
   const tries = Number.isInteger(data.attempts_left) && s && s.state !== 'complete' ? `${data.attempts_left} of ${data.daily_link_limit || 5} DigiLocker tries left today.` : '';
+  // 4 Dec (owner): with a usable link, "Continue in DigiLocker" is the ONE primary button; starting again
+  // with a new link moves under it, behind "Link not working?" (the same form, the same agreement).
+  // Without a link, the Create / Try again button stays the primary action, exactly as before.
+  const link = !!s?.consent_url;
+  const start = retryOnly(s, data) ? `<form id="digilocker-start" data-retry="1"><button class="${link?'secondary':'primary'}" type="submit">${link?'Start again with a new link':'Try again'}</button>
+      <details class="dl-consent-again"><summary>Tapping ${link?'Start again':'Try again'} repeats your agreement</summary><p>${safe(data.consent_text)}</p></details></form>`
+    : !s || s.state==='expired' || s.can_request_photo || s.can_restart ? `<form id="digilocker-start"><label><input type="checkbox" name="consent" required> ${compact?'I agree to share Aadhaar details and available PAN records.':safe(data.consent_text)}</label>${compact?`<details><summary>Sharing details</summary><p>${safe(data.consent_text)}</p></details>`:''}<button class="${link?'secondary':'primary'}" type="submit">${s?.can_request_photo?'Create a new document-sharing link':s?.can_restart?'Try again':'Create DigiLocker link'}</button></form>` : s.recovery_required ? `<p role="status">This check was interrupted. Your progress is saved. Contact support before starting another request.</p>` : '';
+  const open = link ? `<button type="button" id="digilocker-open" class="primary">Continue in DigiLocker</button>
+      <p>Finish OTP and sharing in DigiLocker. You come back here by yourself and your details arrive automatically.</p>` : '';
+  const actions = link && start.startsWith('<form') ? `${open}
+    <details class="dl-restart"><summary>Link not working?</summary>${start}</details>` : `${start}
+    ${open}`;
   const calm = lines.length ? `<div class="dl-status is-${restored ? 'restored' : safe(s?.state || 'paused')}" role="status">${lines.map((t) => `<p class="dl-status-text">${safe(t)}</p>`).join('')}${retryAt ? `<p class="dl-status-when">Cooldown ends: ${safe(retryAt)}. You can start again after that time.</p>` : ''}${tries ? `<p class="hint">${safe(tries)}</p>` : ''}</div>`
     : `${retryAt ? `<p role="status">Cooldown ends: ${safe(retryAt)}. You can start again after that time.</p>` : ''}${tries ? `<p class="hint">${safe(tries)}</p>` : ''}`;
   return `<section class="card"><h2>Connect DigiLocker</h2>
     ${calm}
     ${compact?'<p>Aadhaar is required. PAN is required for employment screening; salaried employment checks use PAN.</p><p class="hint">Enter Aadhaar and OTP only on DigiLocker.</p>':'<p>Share Aadhaar details and available PAN records. Enter Aadhaar and OTP only on DigiLocker. If you have Aadhaar but no DigiLocker account, set one up in DigiLocker first. If you do not have Aadhaar, contact support; installing DigiLocker does not issue Aadhaar.</p>'}
-    ${retryOnly(s, data) ? `<form id="digilocker-start" data-retry="1"><button class="${s.consent_url?'secondary':'primary'}" type="submit">${s.consent_url?'Start again with a new link':'Try again'}</button>
-      <details class="dl-consent-again"><summary>Tapping ${s.consent_url?'Start again':'Try again'} repeats your agreement</summary><p>${safe(data.consent_text)}</p></details></form>`
-    : !s || s.state==='expired' || s.can_request_photo || s.can_restart ? `<form id="digilocker-start"><label><input type="checkbox" name="consent" required> ${compact?'I agree to share Aadhaar details and available PAN records.':safe(data.consent_text)}</label>${compact?`<details><summary>Sharing details</summary><p>${safe(data.consent_text)}</p></details>`:''}<button class="primary" type="submit">${s?.can_request_photo?'Create a new document-sharing link':s?.can_restart?'Try again':'Create DigiLocker link'}</button></form>` : s.recovery_required ? `<p role="status">This check was interrupted. Your progress is saved. Contact support before starting another request.</p>` : ''}
-    ${s?.consent_url?`<button type="button" id="digilocker-open" class="primary">Continue in DigiLocker</button>
-      <p>Finish OTP and sharing in DigiLocker. You come back here by yourself and your details arrive automatically.</p>`:''}
+    ${actions}
     ${['creating','retrieving'].includes(s?.state)&&!s.recovery_required?`<div class="dl-receiving" role="status" aria-live="polite"><p class="dl-receiving-text">${s.state==='creating'?'Preparing your DigiLocker link…':'Getting your details from DigiLocker…'}</p><span class="sk sk-line" style="width:70%"></span><span class="sk sk-line" style="width:55%"></span><span class="sk sk-line" style="width:80%"></span></div>`:''}
     ${s?.identity?`<dl><dt>Name</dt><dd>${safe(s.identity.name)}</dd><dt>Age</dt><dd>${safe(s.identity.age)} · Verified from Aadhaar</dd><dt>Document address</dt><dd>${safe(s.identity.document_address)}</dd></dl>
       <p class="hint">Your date of birth stays private; only your age is shown. The document address does not confirm your current residence.</p>`:''}

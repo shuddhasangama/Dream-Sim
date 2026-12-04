@@ -342,6 +342,16 @@ export function nextUpCard(journey, weekSummary) {
   };
 }
 
+// 4 Dec: the greeting. "Asha, your profile is complete" with a real first name; with none
+// (empty, spaces, the old 'there' fallback, a placeholder "Your…") no name and no comma:
+// "Your profile is complete". `name` is raw (the caller escapes it); `words` is fixed text.
+export function greetingTitle(displayName, complete) {
+  const first = String(displayName ?? '').trim().split(/\s+/)[0] || '';
+  const name = /^(there|your)$/i.test(first) ? '' : first;
+  const rest = complete === 3 ? 'profile is complete' : `profile is ${complete} of 3 complete`;
+  return {name, words: (name ? 'your ' : 'Your ') + rest};
+}
+
 export function render(ctx) {
   if(personalOwner!==ctx.journey?.user?.user_id){personalData=null;personalOwner=ctx.journey?.user?.user_id;lastStates=null;popUntil={};}
   const { journey, folds, dashboardStats, statsSummary, weekSummary, safe, busy } = ctx;
@@ -362,14 +372,14 @@ export function render(ctx) {
   const step = nextStep(ctx);
   latestWeek = weekSummary;
   const weekLine = weekLineText(weekSummary);
-  const firstPlain = (user.display_name || 'there').trim().split(/\s+/)[0];
+  const title = greetingTitle(user.display_name, complete);
 
   // dec3 Option A ("Progress rings"), the same before and after verification. The header (DhaShu mark,
   // Verified / Not verified chip) is the app's brand bar above this screen.
   return `<section class="h-greet${enter(1)}">
       <div class="h-greet-copy">
         <p class="h-eyebrow">${greeting()}</p>
-        <h1 class="h-title">${complete === 3 ? `${safe(firstPlain)}, your profile is complete` : `${safe(firstPlain)}, your profile is ${complete} of 3 complete`}</h1>
+        <h1 class="h-title">${title.name ? `${safe(title.name)}, ${title.words}` : title.words}</h1>
         ${journey.clock ? `<p class="h-week-label">${safe(formatWeek(journey.clock.week, {current: journey.clock.week}))}</p>` : ''}
       </div>
       <button type="button" id="p-avatar" class="p-avatar" aria-label="Choose your avatar" ${busy ? 'disabled' : ''}>${avatarMarkup({photo: journey.own_avatar?.photo, name: user.display_name, size: 'sm', alt: 'Your avatar'}, safe)}</button>

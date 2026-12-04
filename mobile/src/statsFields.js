@@ -14,6 +14,7 @@ import { ftInInputs, readHeight, cmToFtIn, rangeText } from './heightUnits.js';
 import { optionLabel } from './choiceLabels.js';   // next-fixes item 8: Everything reads Non-vegetarian
 import { chipGroup, stepper, sectionCard, progressBar, errorHtml, bindFormKit, refreshCounts, CHIPS_UP_TO } from './ui/limitChoice.js';   // dec3 phone fixes D
 import { statsCompletion } from './screens/home.js';   // dec3 phone fixes D: the overall bar = Home's Stats ring count
+import { formValues } from './ui/form.js';   // 4 Dec: a missing form is empty, never a crash
 
 export const STAT_LABELS = {
   employment_category:'Employment category (self-declared)',
@@ -194,7 +195,7 @@ function isRendered(form, key) {
 
 function readForm(form) {
   const fields = {};
-  for (const [key, value] of new FormData(form).entries()) {
+  for (const [key, value] of formValues(form).entries()) {
     if (MULTI_STATS.includes(key)) { (fields[key] ??= []).push(value); }
     else fields[key] = value;
   }

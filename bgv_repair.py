@@ -404,14 +404,18 @@ def board(conn, now=None, can_act=False):
     users = [dict(r) for r in auth_sessions.sql(conn, 'SELECT id, stats_json, bgv_status, journey_state FROM "User" WHERE journey_state = ? OR bgv_status = ?',
                                                 ('onboarding', 'verified')).fetchall()]
     needs, progress = [], []
-    counts = {'verified_today': 0, 'waiting_for_team': 0, 'members_turn': 0, 'working': 0, 'failed': 0}
+    counts = {'verified_today': 0, 'waiting_for_team': 0, 'members_turn': 0, 'working': 0, 'failed': 0, 'waiting_for_signzy': 0}
     day_start = now - (now + 19800) % 86400                       # midnight IST
     # Resets merged (owner, 2 Dec): a Reset button only where verification_reset allows it (stalled or
     # unavailable DigiLocker, a stuck face check). Never for background-check results: see NO_RESET.
     import verification_reset
-    resettable = {}
+    resettable, signzy_waits = {}, {}
     for item in verification_reset.candidates(conn, now):
-        if item.get('resettable') and item['step'] in verification_reset.STEPS:
+        if item.get('waiting_for_signzy'):
+            # 4 Dec: held only by an active Signzy pause: not "stuck: can be reset" and not the team's turn.
+            signzy_waits.setdefault(item['user_id'], []).append({'step': item['step'], 'label': item['label'],
+                                                                 'waiting': item['waiting'], 'pause_code': item['pause_code']})
+        elif item.get('resettable') and item['step'] in verification_reset.STEPS:
             resettable.setdefault(item['user_id'], []).append(
                 {'step': item['step'], 'label': item['label'], 'state': item['state'], 'reason': item.get('reason'),
                  'next_action': item.get('next_action'), 'age_hours': item.get('age_hours'),
@@ -466,6 +470,9 @@ def board(conn, now=None, can_act=False):
         card = {'user_id': uid, 'phone': _masked_phone(conn, uid), 'city': stats.get('city') or None, 'stage': stage,
                 'checks': rows, 'blockers': blockers, 'info': info, 'resets': resets,
                 'final_approval': {'waiting': bool(final.get('can_approve')), 'can_approve': bool(final.get('can_approve')) and can_act}}
+        held = signzy_waits.get(uid) or []
+        if held:   # 4 Dec: one plain line ("Waiting for Signzy credits"), the exact code kept for operators
+            card.update(signzy_wait=held[0]['waiting'], pause_code=held[0]['pause_code'])
         if blockers or info:
             since = min(waits) if waits else None
             card.update(waiting_since=since, waiting=waited(now - since) if since else None)
@@ -473,8 +480,8 @@ def board(conn, now=None, can_act=False):
             continue
         failed = any(r['tone'] == 'failed' for r in rows)
         working = turn == 'working' or any(r['tone'] == 'working' for r in rows)
-        card['turn'] = 'failed' if failed else 'working' if working else 'team' if turn == 'team' else 'member' if turn == 'member' else 'working'
-        counts[{'failed': 'failed', 'working': 'working', 'team': 'waiting_for_team', 'member': 'members_turn'}[card['turn']]] += 1
+        card['turn'] = 'failed' if failed else 'signzy' if held else 'working' if working else 'team' if turn == 'team' else 'member' if turn == 'member' else 'working'
+        counts[{'failed': 'failed', 'signzy': 'waiting_for_signzy', 'working': 'working', 'team': 'waiting_for_team', 'member': 'members_turn'}[card['turn']]] += 1
         progress.append(card)
     needs.sort(key=lambda c: c.get('waiting_since') or now)
     return {'needs_action': needs[:BOARD_LIMIT], 'in_progress': progress[:BOARD_LIMIT], 'counts': counts, 'can_act': can_act,
