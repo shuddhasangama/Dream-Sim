@@ -86,13 +86,28 @@ def reached_sql(c, step):
     return '(' + ' OR '.join('(CASE WHEN ' + exprs[k] + ' THEN 1 ELSE 0 END)=1' for k in STEP_KEYS[STEP_KEYS.index(step):]) + ')'
 
 
+# 4 Dec: while an active Signzy pause holds a step, the members at it are waiting for Signzy, not stuck. Only an
+# outcome Signzy may already have run (DigiLocker outcome_unknown, a face result 'unknown') stays stuck. Fixed SQL.
+PAUSE_HELD = {
+    'digilocker': ('digilocker', '''EXISTS (SELECT 1 FROM "DigiLockerSession" d WHERE d.user_id=a.user_id AND d.state='outcome_unknown')'''),
+    'face': ('liveness', '''EXISTS (SELECT 1 FROM "LivenessSession" l WHERE l.id=a.user_id AND l.state='unknown')'''),
+}
+
+
 def stuck_condition(c, step):
     """Users list filter 'stuck:<step>': the furthest step reached is the step before this one
-    (cumulative, the same rule as the funnel counts). Chemistry 'unknown' members are listed at Chemistry."""
+    (cumulative, the same rule as the funnel counts). Chemistry 'unknown' members are listed at Chemistry.
+    4 Dec: members held only by an active Signzy pause on this step are left out (see PAUSE_HELD)."""
     if step not in STEP_KEYS or step == 'signed_up':
         raise ValueError('Invalid account filter')
     previous = STEP_KEYS[STEP_KEYS.index(step) - 1]
-    return reached_sql(c, previous) + ' AND NOT ' + reached_sql(c, step), ()
+    sql = reached_sql(c, previous) + ' AND NOT ' + reached_sql(c, step)
+    if step in PAUSE_HELD:
+        import signzy_guard
+        guarded, still_stuck = PAUSE_HELD[step]
+        if signzy_guard.pause_for(c, signzy_guard.STEP_OPERATIONS[guarded], signzy_guard.configured_environment()):
+            sql += ' AND ' + still_stuck
+    return sql, ()
 
 
 FUNNEL_RULE = ('Cumulative: a member counts at every step up to the furthest step they reached, so each step is at most '

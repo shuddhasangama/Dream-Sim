@@ -94,6 +94,16 @@ export function report(error) {
   return d.code;
 }
 
+// Sentry: a bug in the app's own code (not an API answer), with its stack so it can be
+// found. `where` says which part caught it (e.g. "bind:chemistry"). Events pass the same
+// scrubbing as every other Sentry event (monitoring.js scrubEvent).
+let crashSink = null;
+export function setCrashReporter(fn) { crashSink = fn; }
+export function reportCrash(error, where) {
+  if (!crashSink) return;
+  try { crashSink(error, where); } catch { /* reporting never breaks the app */ }
+}
+
 // hide: actions that make no sense where the card is shown (e.g. "Sign in" on the sign-in screen).
 export function render(error, safe, {retry = false, hide = []} = {}) {
   const d = describe(error);

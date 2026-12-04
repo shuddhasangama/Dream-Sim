@@ -97,16 +97,24 @@ export function linkFrom(notification) {
 // push 6d: "already sent" is remembered in memory only, so every app start refreshes the server's
 // copy; the stored token is kept just for sign-out. A server that answers registered:false (push not
 // set up there yet) is not counted as sent, so the next start tries again.
+// 4 Dec: launch and resume can both deliver the same token at once; while one POST for a token is
+// on its way, a second call shares it instead of sending again (cleared when it settles).
+const inFlight = new Map();
 export async function sendToken(session, token, storage, platform = currentPlatform()) {
   if (!session || typeof token !== 'string' || token.length < 20) return false;
   const box = store(storage);
   current.token = token;
   if (current.sent === token) return false;
-  const answer = await session.post('/api/v1/push/devices', {token, platform});
-  box.setItem(TOKEN, token);
-  if (answer && answer.registered === false) return false;
-  current.sent = token;
-  return true;
+  if (inFlight.has(token)) return inFlight.get(token);
+  const sending = (async () => {
+    const answer = await session.post('/api/v1/push/devices', {token, platform});
+    box.setItem(TOKEN, token);
+    if (answer && answer.registered === false) return false;
+    current.sent = token;
+    return true;
+  })().finally(() => inFlight.delete(token));
+  inFlight.set(token, sending);
+  return sending;
 }
 
 // Sign-out: this phone stops getting pushes for this member. Account deletion: the server removes
@@ -138,4 +146,4 @@ export function settingsState({serverEnabled, osState}) {
   return {text: 'Push notifications are off for this phone.', action: 'enable'};
 }
 
-export const _test = {reset() { current = {token: null, sent: null, listeners: [], state: 'unknown'}; }, ASKED, TOKEN, DENIED};
+export const _test = {reset() { current = {token: null, sent: null, listeners: [], state: 'unknown'}; inFlight.clear(); }, ASKED, TOKEN, DENIED};

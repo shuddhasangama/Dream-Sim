@@ -46,6 +46,23 @@ class BoardTests(Base):
     def card(self, data, uid):
         return next((c for group in ('needs_action', 'in_progress') for c in data[group] if c['user_id'] == uid), None)
 
+    def test_a_member_behind_an_active_credits_pause_is_waiting_for_signzy_not_stuck(self):
+        """4 Dec: su_stall's DigiLocker is resettable today; with Signzy out of credits (an active pause) the
+        same member is "Waiting for Signzy credits": no Reset, not the team's turn, the exact code kept."""
+        self.login()
+        self.assertEqual([r['step'] for r in self.card(self.board(), 'su_stall')['resets']], ['digilocker'])
+        self.conn.execute('INSERT INTO "SignzyGuard" (id,environment,operation,error_code,paused_until,active,updated_at) VALUES (?,?,?,?,?,?,?)',
+                          ('preproduction:synthetic:*', 'preproduction', '*', 'credits_exhausted', 0, 1, int(time.time())))
+        self.conn.commit()
+        data = self.board()
+        self.assertNotIn('su_stall', {c['user_id'] for c in data['needs_action']})
+        card = self.card(data, 'su_stall')
+        self.assertEqual((card['turn'], card['signzy_wait'], card['pause_code'], card['resets']),
+                         ('signzy', 'Waiting for Signzy credits', 'credits_exhausted', []))
+        self.assertFalse([b for c in data['needs_action'] for b in c['blockers'] if 'stuck: can be reset' in b])
+        self.assertEqual(data['counts']['waiting_for_signzy'], 1)
+        self.assertEqual(self.card(data, 'su_work')['turn'], 'working')      # not stuck: unchanged by the pause
+
     def test_members_in_each_situation_and_buttons_only_where_they_apply(self):
         self.login()
         data = self.board()

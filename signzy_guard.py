@@ -28,6 +28,45 @@ def blocked(conn,cfg,operation):
   if r and r['active'] and (r['paused_until']==0 or r['paused_until']>now):return r
  return None
 
+def active_pauses(conn,cfg):
+ """4 Dec: every pause blocking this credential now, global ('*') first, then each API. The same rows and the
+ same "still active" rule as blocked(); [{operation, error_code}], nothing else (no ids, no token)."""
+ now=int(time.time());pre=prefix(cfg)
+ rows=[dict(r) for r in auth_sessions.sql(conn,'SELECT operation,error_code,paused_until,active,id FROM "SignzyGuard" WHERE id LIKE ? AND active=1',(pre+'%',)).fetchall()]
+ live=[r for r in rows if r['id'].startswith(pre) and (r['paused_until']==0 or r['paused_until']>now)]
+ live.sort(key=lambda r:(r['operation']!='*',r['operation']))
+ return [{'operation':r['operation'],'error_code':r['error_code']} for r in live]
+
+# 4 Dec: a credits pause is named plainly for the owner wherever it shows (provider status, the stuck list).
+CREDITS_CODES={'credits_exhausted','credits_unavailable'}
+CREDITS_LABEL='Waiting for Signzy credits'
+WAITING_LABEL='Waiting for Signzy'
+def is_credits(code):return code in CREDITS_CODES
+def waiting_label(code):return CREDITS_LABEL if is_credits(code) else WAITING_LABEL
+
+# The Signzy operations each identity step needs. A pause on any of them (or the global '*') holds the step.
+STEP_OPERATIONS={'digilocker':('digilocker_create_url','digilocker_eaadhaar'),'liveness':('liveness_secure_create','liveness_secure_data')}
+
+def pause_for(conn,operations,environment=None,now=None):
+ """4 Dec: the active pause that blocks any of these operations, or None: {operation, error_code}. Matched by
+ environment (None = any), not by credential, because the admin service may run without the Signzy key (the same
+ rule as resume_scope). The global '*' pause first. Same table and "still active" rule as blocked()."""
+ now=int(now or time.time())
+ try:rows=[dict(r) for r in auth_sessions.sql(conn,'SELECT environment,operation,error_code,paused_until FROM "SignzyGuard" WHERE active=1').fetchall()]
+ except Exception:return None   # noqa: BLE001 - no guard table in this database: nothing is paused
+ for r in sorted(rows,key=lambda r:r['operation']!='*'):
+  if environment and r['environment']!=environment:continue
+  if r['operation'] in ('*',*operations) and (r['paused_until']==0 or r['paused_until']>now):
+   return {'operation':r['operation'],'error_code':r['error_code']}
+ return None
+
+def configured_environment():
+ """SIGNZY_ENV of this service (preproduction / production), or None when it is not set or not valid."""
+ try:
+  from signzy.client import Config
+  return Config.from_env().environment
+ except Exception:return None   # noqa: BLE001 - not configured here: match any environment
+
 def require_available(conn,cfg,operation):
  r=blocked(conn,cfg,operation)
  if r:raise ApiError('provider_paused',action(r['error_code'])['user_message'],503)

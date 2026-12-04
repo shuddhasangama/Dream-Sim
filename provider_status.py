@@ -140,11 +140,16 @@ def signzy(conn):
         signzy_guard.count_call(conn, cfg, 'probe')   # dec3 (A2): every request that left for Signzy is counted
     items.append(_item('API key accepted', probe == 'ok', {'ok': 'Signzy accepted the key.', 'auth': 'Signzy refused the key (401).',
                                                           'unreachable': 'Signzy could not be reached.',
-                                                          'credits': 'Signzy credits are used up (no check ran).'}.get(probe, 'Signzy could not be reached.'),
+                                                          'credits': signzy_guard.CREDITS_LABEL + ': credits are used up (no check ran).'}.get(probe, 'Signzy could not be reached.'),
                        prefix + 'API_KEY' if probe == 'auth' else 'Ask Signzy to add credits' if probe == 'credits' else 'Check the server network, then try again'))
-    pause = signzy_guard.blocked(conn, cfg, 'digilocker_create_url') if conn is not None else None
-    items.append(_item('Pause', not pause, 'No active pause.' if not pause else f"Paused: {pause['error_code']}",
-                       'Resolve the cause, then resume on the Signzy pauses page'))
+    # 4 Dec: a pause on ANY Signzy operation shows here (it used to look at DigiLocker's create-URL only, so a
+    # face-match, court, FIR or employment pause left the card clear). Each one is named with its exact code.
+    pauses = signzy_guard.active_pauses(conn, cfg) if conn is not None else []
+    detail = 'No active pause.' if not pauses else 'Paused: ' + ', '.join(
+        f"{'all checks' if p['operation'] == '*' else p['operation']} ({p['error_code']})" for p in pauses)
+    if probe != 'credits' and any(signzy_guard.is_credits(p['error_code']) for p in pauses):
+        detail = signzy_guard.CREDITS_LABEL + '. ' + detail          # said once: not again when the key line already says it
+    items.append(_item('Pause', not pauses, detail, 'Resolve the cause, then resume on the Signzy pauses page'))
     return _result('signzy', items, started)
 
 

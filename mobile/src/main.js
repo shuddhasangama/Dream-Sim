@@ -82,6 +82,7 @@ import {createResumeGuard} from './resume.js';
 import {createAppLock, createPrivacy, LOCK_FLAG, LOCK_CHOICE_LABELS, setActiveLock, expectExternal} from './appLock.js';
 import * as accountDeletion from './accountDeletion.js';
 import * as leaveGuard from './leaveGuard.js';
+import {bindScreen} from './screenBind.js';
 import * as keepView from './ui/keepView.js';
 import {quietPaint} from './ui/quietPaint.js';   // next-fixes item 10: background refreshes patch in place
 import * as lockScreen from './screens/lockScreen.js';   // quick-fixes item 13
@@ -195,6 +196,7 @@ if(inviteCode)welcomeOpen=false;           // arrived from an invite link: strai
 let successKey=null;                       // 9: a big-step moment (server-confirmed change)
 let messageKind='info', retryAction=null;  // 7: info -> toast; error -> in-screen alert with Retry for loads
 let lastError=null;                        // e2e-flow 4: the error behind the in-screen alert (catalogue entry)
+let bindFailedKey=null;                    // 4 Dec: the screen whose bind() threw (its message is shown once)
 // ── e2e-flow batch ──────────────────────────────────────────────────────
 const AppSettingsPlugin = native ? registerPlugin('AppSettings') : null;   // 10: open this app's phone Settings
 let appInfo={version:import.meta.env.VITE_APP_VERSION||'1.0.0', build:import.meta.env.VITE_BUILD_NUMBER||'dev'};   // 15
@@ -225,6 +227,7 @@ for (const verb of ['post', 'put', 'patch', 'delete']) {
 }
 const toast=createToast(document);
 const haptics=createHaptics({native});
+leaveGuard.onError((error) => errors.reportCrash(error, 'leave-guard'));   // 4 Dec: a throwing guard is reported, never blocks a tap
 forms.onInvalid(() => haptics.error());   // dec3 phone fixes: a form that fails validation gets one short error haptic
 bindOneOpen(document);   // dec3 phone fixes E1
 const reducedMotion=()=>!!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -738,8 +741,18 @@ function bindChrome(current) {
   const ready = current.key === 'dashboard' || screenData || screen?.load;
   root.querySelector('#screen-retry')?.addEventListener('click', () => { screenData = null; run(() => loadScreen(current.key, current.params), {retry: true}); });
   if (!screenBlocked && !screenUnavailable && ready && !root.querySelector('.screen-error')) {
-    try { screen?.bind?.(root, buildCtx()); }
-    catch (error) { errors.report({code: 'unknown', status: 0}); if (import.meta.env.DEV) console.error('[bind]', current.key, error); }
+    // 4 Dec FormData fix: a bind() that throws is reported with its stack and shown with the
+    // normal error message, once per screen (the re-render binds again; no loop).
+    const failed = bindScreen(screen, root, buildCtx, (error) => {
+      errors.reportCrash(error, 'bind:' + current.key);
+      if (import.meta.env.DEV) console.error('[bind]', current.key, error);
+    });
+    if (!failed) bindFailedKey = null;
+    else if (bindFailedKey !== current.key) {
+      bindFailedKey = current.key;
+      lastError = {code: 'unknown', status: 0}; message = errors.sentence(lastError); messageKind = 'error'; retryAction = null;
+      setTimeout(render);
+    }
   }
 }
 
