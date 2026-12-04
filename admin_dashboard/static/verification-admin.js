@@ -11,9 +11,13 @@
 //  5. Technical detail (per check type) and Recent resets, collapsed.
 // Plain words only: no raw codes, no provider text, no documents; long lists end with "+N more".
 (function () {
-  const TURN = {member: ["Member's turn", 'member'], working: ['Working…', 'working'], team: ['Waiting for our team', 'team'], failed: ['Failed', 'failed']};
+  // 4 Dec: 'signzy' = held only by an active Signzy pause (not stuck, nothing to reset); the card's own
+  // line says which ("Waiting for Signzy credits"), with the exact pause code beside it for operators.
+  const TURN = {member: ["Member's turn", 'member'], working: ['Working…', 'working'], team: ['Waiting for our team', 'team'], failed: ['Failed', 'failed'],
+    signzy: ['Waiting for Signzy', 'working']};
   const ACTION = {recheck: 'Re-check result', satisfied: 'Satisfied', not_satisfied: 'Not satisfied', waived: 'Waive'};
   const CHIPS = [['waiting_for_team', 'Waiting for our team', 'needs'], ['members_turn', "Member's turn", 'member'], ['working', 'Working', 'working'],
+    ['waiting_for_signzy', 'Waiting for Signzy', 'signzy'],
     ['failed', 'Failed', 'failed'], ['verified_today', 'Verified today', null]];
   let filter = null;                 // a summary chip narrows "Members in progress"
   const openSections = new Set();    // collapsed sections the admin opened stay open across Refresh
@@ -133,7 +137,9 @@
   function progressRow(card) {
     const li = el('li', undefined, 'vprogress'); li.dataset.turn = card.turn;
     const [label, tone] = TURN[card.turn] || TURN.working;
-    li.append(memberLink(card), el('span', card.stage, 'muted'), el('span', label, 'chip turn-' + tone));
+    const chip = el('span', card.turn === 'signzy' && card.signzy_wait ? card.signzy_wait : label, 'chip turn-' + tone);
+    if (card.pause_code) chip.title = 'Pause code: ' + card.pause_code;   // the exact code, for operators
+    li.append(memberLink(card), el('span', card.stage, 'muted'), chip);
     if (card.city) li.append(el('span', card.city, 'muted'));
     return li;
   }

@@ -88,6 +88,8 @@ def candidates(conn, now=None):
         row = dict(row)
         if _stuck_liveness(row, now):
             out.append({'user_id': row['id'], 'step': 'liveness', 'state': row['state']})
+    import signzy_guard
+    configured = signzy_guard.configured_environment()
     for item in out:
         source = _latest_digilocker(conn, item['user_id']) if item['step'] == 'digilocker' else db.fetch_one(conn, 'LivenessSession', id=item['user_id'])
         since = _epoch(source['updated_at']) if source else None
@@ -95,6 +97,17 @@ def candidates(conn, now=None):
         item.update(label=STEPS[item['step']][0], provider=STEPS[item['step']][1], resettable=True,
                     next_action=item.get('next_action') or 'Check with Signzy that nothing completed, then Reset this step',
                     age_hours=None if since is None else round((now - since) / 3600, 1))
+        # 4 Dec: a step held up only by an active Signzy pause is not stuck. The member continues by themselves
+        # when the pause clears, so it is never offered for a reset; it is listed as "Waiting for Signzy" (credits:
+        # "Waiting for Signzy credits") with the exact pause code. Outcome unknown stays stuck whatever the pause.
+        pause = paused_step(conn, item['step'], item['state'], (source or {}).get('environment') or configured, now)
+        if pause:
+            item.update(resettable=False, waiting_for_signzy=True, waiting=signzy_guard.waiting_label(pause['error_code']),
+                        pause_code=pause['error_code'],
+                        why_not='An active Signzy pause holds this step; the member continues by themselves when it ends.')
+            if item['state'] != DIGILOCKER_UNAVAILABLE:   # an unavailable row already names the pause in its own next step
+                item['next_action'] = ('Ask Signzy to add credits; the step continues automatically' if signzy_guard.is_credits(pause['error_code'])
+                                       else 'Resolve the pause on Signzy pauses; the step continues automatically')
     # full-journey (admin fix 7): every stuck or unknown background-check step is listed here too, one
     # row per member and step, so this page and Verification & errors agree. These are NOT reset here:
     # an unknown court/FIR search may already have been charged and a reset could re-run a paid search.
@@ -119,6 +132,18 @@ def candidates(conn, now=None):
                     'age_hours': None if since is None else round((now - since) / 3600, 1)})
     out.sort(key=lambda m: (not m.get('resettable'), -(m['age_hours'] or 0)))
     return out[:200]
+
+
+NEVER_PAUSE_EXPLAINED = {'outcome_unknown', 'unknown'}   # the provider may have run: needs a person, pause or not
+
+
+def paused_step(conn, step, state, environment=None, now=None):
+    """4 Dec: the active Signzy pause that explains why this step is held, or None. Never for an outcome
+    that is unknown (the provider may already have run it). Shared with the admin stuck views."""
+    import signzy_guard
+    if step not in signzy_guard.STEP_OPERATIONS or state in NEVER_PAUSE_EXPLAINED:
+        return None
+    return signzy_guard.pause_for(conn, signzy_guard.STEP_OPERATIONS[step], environment, now)
 
 
 def _unavailable_reason(conn, row):

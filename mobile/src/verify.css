@@ -74,6 +74,10 @@
 .dl-receiving-text{margin:0;font-weight:600;color:var(--brand-charcoal,#25211F)}
 .dl-consent-again{margin-top:8px;font-size:14px;color:#5E5650}
 .dl-consent-again summary{min-height:44px;display:flex;align-items:center;cursor:pointer}
+/* 4 Dec: "Link not working?" under Continue in DigiLocker (the same quiet look, a 44px tap target) */
+.dl-restart{margin-top:8px;font-size:14px;color:#5E5650}
+.dl-restart>summary{min-height:44px;display:flex;align-items:center;cursor:pointer}
+.dl-restart #digilocker-start{margin-top:4px}
 .verification-fold.just-arrived{animation:v-arrive .6s ease-out}
 @keyframes v-arrive{from{box-shadow:0 0 0 0 rgba(158,79,53,.35)}to{box-shadow:0 0 0 12px rgba(158,79,53,0)}}
 @media (prefers-reduced-motion:reduce){.verification-fold.just-arrived{animation:none}}

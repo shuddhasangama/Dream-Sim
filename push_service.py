@@ -155,13 +155,14 @@ def register(conn, user_id: str, token, platform) -> dict:
     sealed = cipher.encrypt(token.encode()).decode('ascii')
     import auth_sessions
     with auth_sessions.transaction(conn):
-        existing = db.fetch_one(conn, 'PushDevice', id=did)
-        if existing:
-            auth_sessions.sql(conn, 'UPDATE "PushDevice" SET user_id=?, protected_token=?, platform=?, last_seen_at=? WHERE id=?',
-                              (user_id, sealed, platform, now, did))
-        else:
-            auth_sessions.sql(conn, 'INSERT INTO "PushDevice" (id,user_id,protected_token,platform,created_at,last_seen_at) VALUES (?,?,?,?,?,?)',
-                              (did, user_id, sealed, platform, now, now))
+        existing = db.fetch_one(conn, 'PushDevice', id=did)   # only for the log line below
+        # 4 Dec (Sentry UniqueViolation PushDevice_pkey): app launch and resume can register the
+        # same phone at once; both read "no row" and both INSERTed. One upsert instead: the
+        # second write updates the first. created_at stays from the first insert.
+        auth_sessions.sql(conn, 'INSERT INTO "PushDevice" (id,user_id,protected_token,platform,created_at,last_seen_at) VALUES (?,?,?,?,?,?) '
+                                'ON CONFLICT (id) DO UPDATE SET user_id=excluded.user_id, protected_token=excluded.protected_token, '
+                                'platform=excluded.platform, last_seen_at=excluded.last_seen_at',
+                          (did, user_id, sealed, platform, now, now))
         _set_choice(conn, user_id, None)
     # push 6d: one line per save, so the logs show registration working (no token, masked member id).
     log.info('push device saved member=%s platform=%s %s', masked(user_id), platform, 'refreshed' if existing else 'new')

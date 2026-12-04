@@ -68,6 +68,23 @@ class PushTests(_Week):
         self.assertNotIn(TOKEN, json.dumps(dict(row)))
         self.assertEqual(row['id'], push_service.device_id(TOKEN))
 
+    def test_two_registrations_at_once_keep_one_row_and_no_error(self):
+        """4 Dec (Sentry UniqueViolation PushDevice_pkey): app launch and resume register the same
+        phone at once. Both read "no row" before either writes; the second must update, not fail."""
+        real = db.fetch_one
+        def before_the_other_commits(conn, table, **where):
+            return None if table == 'PushDevice' else real(conn, table, **where)
+        with mock.patch.object(db, 'fetch_one', side_effect=before_the_other_commits):
+            first = push_service.register(self.conn, 'owner', TOKEN, 'android')
+            created = real(self.conn, 'PushDevice', id=push_service.device_id(TOKEN))['created_at']
+            second = push_service.register(self.conn, 'owner', TOKEN, 'ios')
+        self.assertEqual(first, {'registered': True, 'push': 'ok'})
+        self.assertEqual(second, {'registered': True, 'push': 'ok'})
+        rows = self.conn.execute('SELECT platform, created_at FROM "PushDevice" WHERE id=?', (push_service.device_id(TOKEN),)).fetchall()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]['platform'], 'ios')                 # the later call's values win
+        self.assertEqual(rows[0]['created_at'], created)              # first insert's time kept
+
     def test_remove_only_touches_the_callers_own_devices(self):
         self.api('POST', '/push/devices', body={'token': TOKEN, 'platform': 'android'})
         self.api('POST', '/push/devices/remove', uid='partner', body={'token': TOKEN})       # not theirs: nothing removed

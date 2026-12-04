@@ -304,10 +304,11 @@ export function bind(root,ctx) {
   // dec3 C: the header's "Your turn" button (data-here-go) does the same as its stepper step.
   root.querySelectorAll?.('[data-step-go],[data-here-go]').forEach(b=>b.addEventListener('click',()=>{
     const key=b.dataset.stepGo||b.dataset.hereGo, step=steps(ctx.data||{}).find(x=>x.key===key), note=root.querySelector('#verify-step-note');
-    if(step?.status==='locked'){if(note)note.textContent=`${step.name} is locked. ${step.text}`;return;}
+    const say=text=>{if(note)note.textContent=text;if(ctx.data)ctx.data._verifyStepNote=text;};   // 4 Dec (item 8): kept across re-render
+    if(step?.status==='locked'){say(`${step.name} is locked. ${step.text}`);return;}
     const target=root.querySelector(`[data-step-card="${key}"]`);
-    if(!target||!target.textContent.trim()){if(note)note.textContent=`${step?.name||'This step'}: ${step?.text||''}`;return;}
-    if(note)note.textContent='';
+    if(!target||!target.textContent.trim()){say(`${step?.name||'This step'}: ${step?.text||''}`);return;}
+    say('');
     if(target.tagName==='DETAILS')target.open=true;
     target.scrollIntoView?.({behavior:matchMedia?.('(prefers-reduced-motion: reduce)')?.matches?'auto':'smooth',block:'start'});
     target.setAttribute('tabindex','-1');target.focus?.({preventScroll:true});
@@ -398,6 +399,7 @@ export function sequence(data,safe){
      meaning; the header is the one place that says what to do now, and the step's own row below is marked Your turn. */}
   <ol class="verify-steps">${list.map((x,i)=>{const [tone,label,glyph]=STATUS[x.status];return `<li class="verify-step is-${x.status}" data-step="${x.key}"><button type="button" class="verify-step-btn" data-step-go="${x.key}" ${x===next?'aria-current="step"':''} ${x.status==='locked'?'aria-disabled="true"':''}><span class="verify-step-num" aria-hidden="true">${x.status==='done'?ICON_SLOT('check'):i+1}</span><span class="verify-step-body"><span class="verify-step-name">${safe(x.name)} <span class="bgv-badge ${tone}">${x.status==='working'?'<span class="bgv-progress-dot" aria-hidden="true"></span>':''}${ICON_SLOT(glyph)}${safe(label)}</span></span><span class="verify-step-text">${safe(x.text)}</span></span></button></li>`;}).join('')}</ol>
   <div class="verify-step-final ${data.verified?'is-done':''}" data-step="verified"><span class="verify-step-num" aria-hidden="true">${ICON_SLOT(data.verified?'check':'verified')}</span><span class="verify-final-name">Verified</span><span class="hint">${data.verified?'Done':'After every step'}</span></div>
-  <p class="hint" id="verify-step-note" role="status" aria-live="polite"></p>
+  ${''/* 4 Dec (item 8): the note survives the background poll re-render (kept in data, like _verificationFolds). */}
+  <p class="hint" id="verify-step-note" role="status" aria-live="polite">${safe(data._verifyStepNote||'')}</p>
  </section>`;
 }

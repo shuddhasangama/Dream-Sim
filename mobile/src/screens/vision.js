@@ -4,6 +4,7 @@ import {skeleton} from '../ui/skeleton.js';   // dec3 item 4: skeletons, never a
 import {pageExplainer} from '../explainers.js';   // dec3 item 1a
 import * as planRows from '../ui/planRows.js';   // vis-vision: same plan rows as signup
 import {progressBar} from '../ui/limitChoice.js';   // dec3 phone fixes D: the shared form kit
+import {formValues} from '../ui/form.js';   // 4 Dec: a missing form is empty, never a crash
 // Vision & Evolution (§2.6, round3-fixes-spec.md §7). `goals` are the real,
 // current pillars (Intimacy / Travel together / Kids / Cohabitate) and their
 // sub-selections; `pillar_options` is where every pillar's fixed sub-selection
@@ -123,7 +124,7 @@ export function bind(root, ctx) {
   }));
   if(templateForm) showTemplate();
   templateForm?.addEventListener('submit',e=>{e.preventDefault();run(async()=>{
-    const form=new FormData(templateForm), pillars={};
+    const form=formValues(templateForm), pillars={};
     for(const k of form.getAll('pillar')) pillars[k]=[...templateForm.querySelectorAll('[data-pillar-choice]')].filter(el=>el.dataset.pillarChoice===k&&el.checked).map(el=>el.value);
     try { patch({...await session.put('/api/v1/profile/vision/template',{template:form.get('template'),pillars,kids_intent:form.get('kids_intent'),travel:form.has('travel')}),_saved:true}); }
     catch(e){patch({...data,_error:e.message,_saved:false});}

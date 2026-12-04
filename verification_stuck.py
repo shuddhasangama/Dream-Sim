@@ -41,8 +41,15 @@ def _latest(rows, key='user_id', stamp='updated_at'):
     return out
 
 
-def place(user, digilocker, face, requests, now):
-    """The one step a member is on, with its state and blocker. Pure: tested directly."""
+def _waiting(pause):
+    """4 Dec: the plain line for a step held only by an active Signzy pause, with the exact code."""
+    import signzy_guard
+    return f"{signzy_guard.waiting_label(pause['error_code']).lower()} ({pause['error_code']})"
+
+
+def place(user, digilocker, face, requests, now, pause=None):
+    """The one step a member is on, with its state and blocker. Pure: tested directly.
+    pause(step, state) -> the active Signzy pause explaining that step, or None (4 Dec)."""
     stats = json.loads(user.get('stats_json') or '{}')
     if not digilocker:
         return {'step': 'Aadhaar (DigiLocker)', 'state': 'not started', 'since': None, 'blocker': None}
@@ -52,8 +59,11 @@ def place(user, digilocker, face, requests, now):
         blocker = None
         expires = _epoch(digilocker.get('expires_at'))
         cooldown = _epoch(digilocker.get('cooldown_until'))
+        held = pause('digilocker', state) if pause else None
         if state in ('awaiting_consent', 'pending') and expires and now >= expires:
             state, blocker = 'expired', 'link expired: member can create a new one'
+        elif held:   # 4 Dec: not stuck; the step continues by itself when the pause ends
+            blocker = _waiting(held)
         elif state in ('creating', 'retrieving') and since and now - since > STALLED_SECONDS:
             blocker = 'stalled: provider call interrupted, needs support'
         elif state == 'outcome_unknown':
@@ -66,6 +76,9 @@ def place(user, digilocker, face, requests, now):
         fsince = _epoch(face.get('updated_at')) if face else None
         blocker = {'not_matched': 'did not match: support review', 'expired': 'capture expired: support review',
                    'unknown': 'result unknown: support review'}.get(fstate)
+        held = pause('liveness', fstate) if pause and fstate not in ('not_matched', 'expired') else None
+        if held:
+            blocker = _waiting(held)
         return {'step': 'Live face check', 'state': fstate, 'since': fsince, 'blocker': blocker}
     if not stats.get('signup_submitted'):
         return {'step': 'Submit signup', 'state': 'waiting for the member', 'since': since, 'blocker': None}
@@ -88,9 +101,17 @@ def summary(conn, now=None):
     for r in _rows(conn, 'SELECT user_id, operation, state, updated_at, created_at FROM "BgvRequest" ORDER BY created_at DESC'):
         per = reqs.setdefault(r['user_id'], {})
         per.setdefault(r['operation'], r)               # newest per operation
+    import signzy_guard
+    import verification_reset
+    environment = signzy_guard.configured_environment()
+    held = {}
+    def pause(step, state):   # one lookup per step and state, not one per member
+        if (step, state) not in held:
+            held[(step, state)] = verification_reset.paused_step(conn, step, state, environment, now)
+        return held[(step, state)]
     members = []
     for u in users:
-        spot = place(u, digi.get(u['id']), face.get(u['id']), list(reqs.get(u['id'], {}).values()), now)
+        spot = place(u, digi.get(u['id']), face.get(u['id']), list(reqs.get(u['id'], {}).values()), now, pause)
         members.append({'user_id': u['id'], **spot, 'days': None if not spot['since'] else round((now - spot['since']) / 86400, 1)})
     members.sort(key=lambda m: (m['blocker'] is None, m['since'] or now))   # blocked first, then the longest waiting
     counts = {}
