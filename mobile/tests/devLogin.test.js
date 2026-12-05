@@ -103,8 +103,11 @@ async function buildBundle(mode) {
   const {build} = await import('vite');
   const outDir = mkdtempSync(join(tmpdir(), `dhashu-${mode}-`));
   const previous = process.env.VITE_API_BASE_URL;
-  // An example origin, never the real server: this only produces local files.
-  if (mode === 'production') process.env.VITE_API_BASE_URL = 'https://api.example.com';
+  // Isolate both builds from CI's production origin. These only produce local
+  // files; the emulator must retain its local-host-only security restriction.
+  process.env.VITE_API_BASE_URL = mode === 'production'
+    ? 'https://api.example.com'
+    : 'http://10.0.2.2:5000';
   try {
     await build({root: MOBILE, configFile: join(MOBILE, 'vite.config.js'), mode, logLevel: 'silent',
       build: {outDir, emptyOutDir: true}});
