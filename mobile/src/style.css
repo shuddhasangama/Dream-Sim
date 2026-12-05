@@ -627,3 +627,13 @@ details.activity-row .chemistry-partner-any {display:flex;gap:8px;align-items:ce
 
 /* bug-children: a hidden field stays hidden even where the cell sets its own display. */
 .field-cell[hidden],[data-children-count][hidden]{display:none!important}
+
+/* Private, explicit safety controls, independent of debrief validation. */
+.member-safety { border-top: 2px solid var(--clay, #a8462d); }
+.safety-actions { display: grid; gap: .65rem; }
+.safety-actions button { display:flex; justify-content:space-between; text-align:left; min-height:48px; }
+.safety-dialog { width:min(92vw,480px); max-height:85dvh; overflow:auto; border:1px solid #d8d2c8; border-radius:22px; padding:24px; background:#fffaf5; color:#25211f; }
+.safety-dialog::backdrop { background:rgba(0,0,0,.55); }
+.safety-dialog label { display:block; margin:16px 0 6px; font-weight:600; }
+.safety-dialog select,.safety-dialog textarea { width:100%; box-sizing:border-box; font:inherit; padding:12px; }
+.safety-error { color:#9c231e; }

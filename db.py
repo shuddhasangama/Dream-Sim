@@ -41,7 +41,7 @@ TABLES = {
     "BgvPolicy", "BgvMarketPolicy", "BgvProviderCoverage", "BgvCase", "BgvCaseCheck", "BgvAttempt", "BgvReview",
     "DigiLockerSession",
     "WaitlistEntry", "WaitlistMarket", "WaitlistAudit", "WaitlistInvite",
-    "NotificationPreference", "ProblemReport",
+    "NotificationPreference", "ProblemReport", "MemberSafetyAction",
     "GuruChecklist", "GuruFeedback", "VerificationReset", "AdminNote", "GuruAccessGrant", "AppSetting", "AppSettingHistory", "GuruUsageDay", "VerificationRules",
     "BgvEvidence",
     "BgvRequest",

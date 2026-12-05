@@ -1140,7 +1140,8 @@ def reach_pool(user: dict) -> tuple[list[dict], bool]:
 def _reach_everyone(user: dict) -> list[dict]:
     """Everyone REACH could ever count for this member, before the visibility rule."""
     import account_deletion   # feat-delete: a member who asked to be deleted is never shown
-    hidden = account_deletion.hidden_ids(get_db())   # always fresh: never served from the cache below
+    import member_safety
+    hidden = account_deletion.hidden_ids(get_db()) | member_safety.blocked_ids(get_db(), user['user_id'])   # always fresh: never served from the cache below
     return [u for u in _reach_candidates(user) if u["user_id"] not in hidden]
 
 
@@ -4892,6 +4893,9 @@ def _api_match_view(user, row):
     result = {**allowlist(row, ('id', 'week', 'slot', 'revealed_at', 'window_closes_at', 'action')),
               'status': state, 'candidate': None, 'their_interest': False, 'allowed_actions': []}
     if state == 'not_yet_revealed':
+        return result
+    import member_safety
+    if row['candidate_id'] in member_safety.blocked_ids(get_db(), user['user_id']):
         return result
     candidate = load_user(row['candidate_id'])
     if candidate is None or candidate['bgv_status'] != 'verified':

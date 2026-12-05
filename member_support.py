@@ -103,7 +103,13 @@ def report_listing(conn, limit: int = 200) -> list[dict]:
                         'ORDER BY created_at DESC LIMIT ?', (int(limit),)).fetchall()
     out = []
     for r in rows:
+        import member_crypto
         item = dict(r)
+        item['message'] = member_crypto.open_quiet(item['message'], '[Encrypted report unavailable: check encryption keys]')
+        safety = db.fetch_one(conn, 'MemberSafetyAction', id=item['id'])
+        if safety:
+            item['safety'] = {k: safety[k] for k in ('target_user_id', 'context', 'context_id', 'action', 'reason')}
+            item['safety']['reporter_user_id'] = item['user_id']
         item['member'] = 'member-' + str(item.pop('user_id'))[-6:]
         out.append(item)
     return out

@@ -29,6 +29,8 @@ PREFIX = 'enc1:'
 KEY = 'DHASHU_DATA_ENCRYPTION_KEY'
 
 FIELDS = {
+    'MemberSafetyAction': ('details',),
+    'ProblemReport': ('message',),
     'Account': ('phone',),
     'ProfilePhoto': ('data_url',),
     'DateOutcome': ('a_reason', 'b_reason'),

@@ -88,13 +88,14 @@ def prepare(conn, uid, clock):
         existing = db.fetch_all(conn, 'Match', user_id=uid, week=clock.week)
         batch = db.fetch_one(conn, 'MatchBatch', user_id=uid, week=clock.week)
         if batch and (existing or clock.day_index >= 2):
-            return sorted(existing, key=lambda r: r['slot'])
+            return visible_matches(conn, uid, existing)
         if clock_module.phase(clock) == 'before_week_start' and not async_rehearsal.enabled():
             raise ApiError('week_not_started', 'The matching week has not opened.', 409)
         if not existing:
             reserved = fixed_test_pairs.configured()
             import account_deletion   # feat-delete: never matched once deletion is requested
-            hidden = account_deletion.hidden_ids(conn)
+            import member_safety
+            hidden = account_deletion.hidden_ids(conn) | member_safety.blocked_ids(conn, uid)
             pool = [from_user_row(r) for r in db.fetch_all(conn, 'User', journey_state='dating') if r['id'] not in reserved and r['id'] not in hidden]
             import match_checks
             pool=match_checks.attach(conn,pool)
@@ -117,7 +118,7 @@ def prepare(conn, uid, clock):
         if not batch:
             sql(conn, 'INSERT INTO "MatchBatch" (id,user_id,week,generated_at) VALUES (?,?,?,?)',
             (f'{uid}:{clock.week}', uid, clock.week, str(clock)))
-        return sorted(db.fetch_all(conn, 'Match', user_id=uid, week=clock.week), key=lambda r: r['slot'])
+        return visible_matches(conn, uid, db.fetch_all(conn, 'Match', user_id=uid, week=clock.week))
 
 
 def reciprocal_offer(conn, user, pool, locked, recent, clock):
@@ -175,6 +176,8 @@ def decide(conn, uid, match_id, action, pass_reason, clock):
         row = db.fetch_one(conn, 'Match', id=match_id)
         if row is None or row['user_id'] != uid:
             raise ApiError('not_found', 'Match not found.', 404)
+        import member_safety
+        member_safety.require_unblocked(conn, uid, row['candidate_id'])
         eligible_user(conn, uid)
         if row['action'] != 'none':
             if row['action'] == action and row['pass_reason'] == reason:
@@ -222,3 +225,9 @@ def decide(conn, uid, match_id, action, pass_reason, clock):
                 sql(conn, 'DELETE FROM "Match" WHERE user_id = ? AND week = ? AND candidate_id <> ?',
                     (owner, clock.week, partner))
         return {'match_id': row['id'], 'action': action, 'replayed': False}
+
+
+def visible_matches(conn, uid, rows):
+    import member_safety
+    blocked = member_safety.blocked_ids(conn, uid)
+    return sorted((r for r in rows if r['candidate_id'] not in blocked), key=lambda r: r['slot'])

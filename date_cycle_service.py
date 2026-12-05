@@ -21,6 +21,8 @@ def owned(conn, uid, pid):
     pair = db.fetch_one(conn, 'LockIn', id=plan['lockin_id']) if plan else None
     if not pair or uid not in (pair['user_a'], pair['user_b']):
         raise ApiError('not_found', 'Date not found.', 404)
+    import member_safety
+    member_safety.require_unblocked(conn, pair['user_a'], pair['user_b'])
     return pair, plan
 
 

@@ -9,6 +9,8 @@ from api_contract import ApiError
 def couple(conn,uid,cid,exiting=False):
     row=db.fetch_one(conn,'Couple',id=cid)
     if not row or uid not in (row['partner_a_id'],row['partner_b_id']):raise ApiError('not_found','Couple not found.',404)
+    import member_safety
+    member_safety.require_unblocked(conn,row['partner_a_id'],row['partner_b_id'])
     user=db.fetch_one(conn,'User',id=uid)
     if not exiting and (user['journey_state']!=row['stage'] or user['bgv_status']!='verified'):
         raise ApiError('stage_unavailable','An active verified relationship is required.',403)

@@ -344,6 +344,11 @@ def prepare(conn, uid, cycle):
 
 
 def act(conn, uid, candidate, action, cycle):
+    if action == 'block' and isinstance(candidate, str):
+        import member_safety
+        member_safety.submit(conn, uid, {'context':'discovery', 'context_id':candidate,
+            'action':'block', 'reason':'', 'details':'', 'request_id':'discovery-block:'+candidate})
+        return snapshot(conn, uid, cycle)
     if action not in ('interest','pass','reset','block') or not isinstance(candidate,str):
         raise ApiError('validation_error','Choose interest, pass, reset or block.')
     with week_service.transition(conn, uid, candidate):   # perf-rowlock: these two members only
@@ -386,6 +391,8 @@ def confirm(conn, uid, proposal_id, clock):
         row=db.fetch_one(conn,'DiscoveryProposal',id=proposal_id)
         if not row or uid not in (row['user_a'],row['user_b']):
             raise ApiError('not_found','Pairing not found.',404)
+        import member_safety
+        member_safety.require_unblocked(conn, row['user_a'], row['user_b'])
         if row['state']=='confirmed':
             return {'confirmed':True}
         if row['state']!='proposed' or row['expires_at']<=time.time() or row['cycle']!=cycle_for(clock):

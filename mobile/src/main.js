@@ -1,3 +1,4 @@
+import {safetyForScreen, bindSafety, closeSafety} from './memberSafety.js';
 import {formatWeek} from './dates.js';   // quick-fixes item 11: real dates, never "Week N"
 import {normalizePhone, countryOptions} from './phoneCountry.js';
 import { Capacitor, CapacitorHttp, registerPlugin } from '@capacitor/core';
@@ -627,6 +628,7 @@ function renderChrome(current, tabs) {
       </div>
       ${offlineKey===current.key&&!busy?offlineBanner(safe):''}
       ${body}
+      ${!screenBlocked && !screenUnavailable && !loading ? safetyForScreen(current.key, ctx) : ''}
     </main>
     ${tabs.length ? renderTabBar(current, tabs) : ''}
     ${renderAvatarSheet()}`;
@@ -747,6 +749,7 @@ function bindChrome(current) {
       errors.reportCrash(error, 'bind:' + current.key);
       if (import.meta.env.DEV) console.error('[bind]', current.key, error);
     });
+    bindSafety(root, buildCtx());
     if (!failed) bindFailedKey = null;
     else if (bindFailedKey !== current.key) {
       bindFailedKey = current.key;
@@ -1291,6 +1294,7 @@ if(native) import('@capacitor/app').then(({App})=>App.addListener('appStateChang
 // ── ui-ux 5: Android hardware back ──────────────────────────────────────
 // Closes whatever is on top first; on Home (or sign-in) it asks before exiting.
 async function handleBack() {
+  if (closeSafety()) return 'close-safety';
   const action = decideBack({
     fullscreen: !!document.fullscreenElement,
     confirmOpen: confirmOpen(), cropperOpen: cropper.isOpen(), successOpen: !!(journey && successKey),

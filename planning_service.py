@@ -52,6 +52,8 @@ def pair(conn, uid, lid):
     row = db.fetch_one(conn, 'LockIn', id=lid)
     if not row or uid not in (row['user_a'], row['user_b']):
         raise ApiError('not_found', 'Pair not found.', 404)
+    import member_safety
+    member_safety.require_unblocked(conn, row['user_a'], row['user_b'])
     actor = db.fetch_one(conn, 'User', id=uid)
     if not actor or actor['bgv_status'] != 'verified' or actor['journey_state'] != 'dating':
         raise ApiError('planning_unavailable', 'Date planning requires a verified Dating profile.', 403)

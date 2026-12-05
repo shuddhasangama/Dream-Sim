@@ -1442,3 +1442,18 @@ CREATE TABLE IF NOT EXISTS "PushDevice" (
     last_seen_at BIGINT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_push_device_user ON "PushDevice" (user_id);
+
+-- Private safety metadata; content is reviewed through the owner Problem reports inbox.
+CREATE TABLE IF NOT EXISTS "MemberSafetyAction" (
+ id TEXT PRIMARY KEY,
+ user_id TEXT NOT NULL,
+ target_user_id TEXT NOT NULL,
+ context TEXT NOT NULL,
+ context_id TEXT NOT NULL,
+ action TEXT NOT NULL,
+ reason TEXT NOT NULL,
+ details TEXT NOT NULL,
+ request_id TEXT NOT NULL,
+ created_at BIGINT NOT NULL, UNIQUE(user_id, request_id)
+);
+CREATE INDEX IF NOT EXISTS idx_member_safety_user ON "MemberSafetyAction" (user_id, created_at);

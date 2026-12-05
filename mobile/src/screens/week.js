@@ -1,3 +1,4 @@
+import {safetyActions} from '../memberSafety.js';
 import {pageExplainer} from '../explainers.js';   // dec3 item 1a
 import {videoPlayer, bindVideoPlayers} from '../ui/videoPlayer.js';
 import {hydrateIcons} from '../icons.js';
@@ -60,7 +61,7 @@ function discoveryView({data,safe}) {
  return `<section class="card"><h1>Discover together</h1><p>${safe(data.message)}</p><p class="hint">Up to ${data.quota} profiles per day. Resets at midnight IST. Wednesday onward, new pairings plan for the following weekend. A view or interest does not reserve anyone.</p></section>
  ${data.proposals.map(p=>`<section class="card"><h2>A mutual connection</h2>${profile(p.profile)}<p>Both of you expressed interest. Confirm to enter an exclusive date cycle. You will choose date preferences and a shared time next.</p><p>Respond by ${safe(dateTime(p.expires_at))}.</p><button data-proposal="${safe(p.id)}" ${p.confirmed?'disabled':''}>${p.confirmed?'Waiting for confirmation':'Confirm pairing'}</button><button data-discovery-id="${safe(p.profile.id)}" data-discovery-action="pass">Decline</button></section>`).join('')}
  ${pages('proposals',data.proposals_page||1,data.proposals_has_more)}
- ${data.profiles.map(p=>`<section class="card">${profile(p)}<button data-discovery-id="${safe(p.id)}" data-discovery-action="interest" ${!data.date_ready||p.verification!=='Verified'||p.action==='interest'?'disabled':''}>${p.action==='interest'?'Interest saved privately':'Interested'}</button><button data-discovery-id="${safe(p.id)}" data-discovery-action="pass">Pass for now</button><button data-discovery-id="${safe(p.id)}" data-discovery-action="block">Block</button></section>`).join('')}
+ ${data.profiles.map(p=>`<section class="card">${profile(p)}${safetyActions('discovery',p.id,safe)}<button data-discovery-id="${safe(p.id)}" data-discovery-action="interest" ${!data.date_ready||p.verification!=='Verified'||p.action==='interest'?'disabled':''}>${p.action==='interest'?'Interest saved privately':'Interested'}</button><button data-discovery-id="${safe(p.id)}" data-discovery-action="pass">Pass for now</button></section>`).join('')}
  ${!data.profiles.length&&!data.proposals.length?`<section class="card"><p>${safe(data.empty_message)}</p><button data-week-nav="reach">Review REACH filters</button></section>`:''}
  ${data.passed?.length||data.passed_page>1?`<details class="card"><summary>Reconsider profiles I passed</summary><p>This only resets your own pre-date pass. Blocks and previous dates stay excluded.</p>${data.passed.map((id,i)=>`<button data-discovery-id="${safe(id)}" data-discovery-action="reset">Reconsider passed profile ${((data.passed_page||1)-1)*20+i+1}</button>`).join('')}${pages('passed',data.passed_page||1,data.passed_has_more)}</details>`:''}`;
 }
@@ -455,7 +456,7 @@ function eventCard(m, day, matchBySlot, ctx) {
 }
 
 function matchSlot(m, safe, rehearsal = false, myActivities = {}) {
-  if (m.status === 'acted') return `<p class="wk-decided">${m.candidate ? safe(m.candidate.display_name) + ' — ' : ''}<i class="icon-slot" data-icon="check" aria-hidden="true"></i> Your decision: ${safe(m.action==='interest'?'Interested':'Pass')}. ${m.action==='interest'?"We'll tell you if it's mutual. Next: wait for mutual interest, then save availability. Your choice is preserved while your partner is away.":'This match will not come back. Next: review another revealed match when available.'}</p>`;
+  if (m.status === 'acted') return `<p class="wk-decided">${m.candidate ? safe(m.candidate.display_name) + ' — ' : ''}<i class="icon-slot" data-icon="check" aria-hidden="true"></i> Your decision: ${safe(m.action==='interest'?'Interested':'Pass')}. ${m.action==='interest'?"We'll tell you if it's mutual. Next: wait for mutual interest, then save availability. Your choice is preserved while your partner is away.":'This match will not come back. Next: review another revealed match when available.'}</p>${m.candidate?safetyActions('match',m.id,safe):''}`;
   if (m.status === 'no_response') return '<p class="hint wk-closed">Window closed with no response.</p>';
   if (m.status === 'closed') return '<p class="hint wk-closed">This window has closed.</p>';
   const c = m.candidate;
@@ -480,6 +481,7 @@ function matchSlot(m, safe, rehearsal = false, myActivities = {}) {
       ${m.allowed_actions?.includes('pass') ? `<button class="secondary act wk-pass" data-match="${safe(m.id)}" data-action="pass" type="button">Pass</button>` : ''}
       ${m.allowed_actions?.includes('interest') ? `<button class="primary act wk-interest" data-match="${safe(m.id)}" data-action="interest" type="button">Interested</button>` : ''}
     </div>
+    ${safetyActions('match',m.id,safe)}
   </div>`;
 }
 
