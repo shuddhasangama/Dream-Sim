@@ -138,6 +138,8 @@ workflows:
           npx cap add ios
           npx cap sync ios
           python3 scripts/configure-ios-privacy.py
+          python3 scripts/configure-ios-scenes.py
+          python3 scripts/test_ios_scenes.py
 
       - name: Generate iOS assets
         script: cd $CM_BUILD_DIR/mobile && npx capacitor-assets generate --ios
