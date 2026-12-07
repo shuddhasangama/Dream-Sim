@@ -9,7 +9,7 @@ export const TIMEOUT_MS = 15000;
 export function sameOriginTransport(fetchImpl = (...args) => fetch(...args), timeoutMs = TIMEOUT_MS) {
   return async (path, method = 'GET', data, _token, extra = {}) => {
     if (typeof path !== 'string' || !path.startsWith('/') || path.startsWith('//')) throw new Error('Same-origin paths only.');
-    const init = { method, credentials: 'same-origin', redirect: 'manual', headers: { Accept: 'application/json', ...extra } };
+    const init = { method, credentials: 'same-origin', redirect: 'manual', headers: { Accept: 'application/json', 'X-DhaShu-Booking-Version': '1', ...extra } };
     if (data !== undefined && method !== 'GET') {
       init.headers['Content-Type'] = 'application/json';
       init.body = JSON.stringify(data);

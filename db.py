@@ -53,6 +53,7 @@ TABLES = {
     "DeletedContactRetention",
     "RestaurantBooking", "RestaurantEvent",
     "BookingPreference", "BookingSnapshot",
+    "ManualBookingRule", "ManualRestaurantSlot", "ManualRestaurantAllocation", "ManualBookingHistory",
     "BillingPurchase", "BillingEntitlement", "BillingEvent",
     "GuruPrivate", "GuruDiscussion",
     "IdentityCapture", "IdentityEvent",

@@ -15,7 +15,7 @@ from paging import page_number
 from . import reports, security
 
 # problems/guru/signzy are owner sections with their own owner-only routes (they were missing here, so their tabs never showed).
-SECTIONS = {'overview','users','sessions','checks','marketing','audit','activities','markets','waitlist','problems','guru','signzy','payments','resets','providers','rules'}   # rules: quick-fixes item 15 (owner only)
+SECTIONS = {'overview','users','sessions','checks','marketing','audit','activities','markets','waitlist','problems','guru','signzy','payments','resets','providers','rules','restaurants'}
 PERMISSIONS = {'owner':SECTIONS,'support':{'overview','users','sessions','checks'},'marketing':{'marketing'}}
 
 def payment_mode_label():
@@ -628,6 +628,35 @@ def create_app():
 
     def api_error(exc):
         return jsonify(error=exc.message, code=exc.code), exc.status
+
+    @app.get('/api/reports/restaurants')
+    def restaurants_report():
+        if owner_only(): return owner_only()
+        import manual_restaurants
+        value = manual_restaurants.report(get_db())
+        with auth_sessions.transaction(get_db()):
+            security.audit(get_db(), g.admin['admin_id'], 'report_view', 'restaurants')
+        return jsonify(value)
+
+    @app.post('/api/restaurants/<action>')
+    def restaurants_write(action):
+        if owner_only(): return owner_only()
+        import manual_restaurants
+        from api_contract import ApiError
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict):
+            return jsonify(error='Supply a booking form.'), 400
+        handlers = {'rules': manual_restaurants.save_rules, 'slot': manual_restaurants.save_slot,
+                    'confirm': manual_restaurants.confirm_reservation}
+        if action not in handlers:
+            return jsonify(error='Unknown booking action.'), 404
+        try:
+            handlers[action](get_db(), g.admin['admin_id'], body)
+        except ApiError as exc:
+            return api_error(exc)
+        with auth_sessions.transaction(get_db()):
+            security.audit(get_db(), g.admin['admin_id'], 'restaurant_' + action, 'restaurants')
+        return jsonify(manual_restaurants.report(get_db()))
 
     @app.get('/api/reports/payments')
     def payments_report():

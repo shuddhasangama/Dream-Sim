@@ -9,7 +9,7 @@ PROTECTED={'+919986006265':'su_68d63e3733e1',
            '+919986006296':'su_72b266b15ac7'}
 USER_COLUMNS={'user_id','owner_id','requester_id','user_a','user_b','partner_a_id',
               'partner_b_id','candidate_id','initiated_by','raised_by','actor_id',
-              'from_user_id','revoked_by','asked_by'}
+              'from_user_id','revoked_by','asked_by','selected_by'}
 SOFT={'account_id':['Account'],'session_id':['AuthSession'],
       'couple_id':['Couple'],'pair_id':['LockIn'],'lockin_id':['LockIn'],
       'dateplan_id':['DatePlan'],'case_id':['BgvCase'],'case_check_id':['BgvCaseCheck'],
@@ -73,6 +73,7 @@ def purge(conn,*,apply=False,expected=240,protected=None):
         relations={c:['User'] for c in USER_COLUMNS};relations.update(SOFT)
         for child in tables:
             rel=dict(relations)
+            if child=='ManualRestaurantAllocation':rel['id']=['DatePlan']
             if child=='WaitlistAudit':rel['target_id']=['WaitlistEntry']
             if child=='BgvReview':rel['source_id']=['BgvAttempt','DigiLockerSession']
             for c,parents in rel.items():
@@ -114,6 +115,8 @@ def purge(conn,*,apply=False,expected=240,protected=None):
         for t,i in remove:
             if not pks[t]:raise ValueError('Selected table has no primary key: '+t)
             r=nodes[t,i]
+            if t=='ManualRestaurantAllocation':
+                raise ValueError('Manual restaurant selections need restaurant reconciliation before bulk user deletion')
             if t in ('BillingPurchase','BillingEntitlement') and r.get('mode')!='sandbox':raise ValueError('Live billing records need reconciliation first')
             if t=='RestaurantBooking':
                 payload=json.loads(r.get('payload_json') or '{}')

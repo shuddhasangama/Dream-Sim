@@ -9,18 +9,20 @@ import { restaurantPanel, bindRestaurant } from './restaurant.js';
 export function render(ctx) {
   const { data, safe } = ctx;
   if (!data) return skeleton('default');
+  const manual = data.restaurant?.mode === 'manual';
+  const selected = manual ? data.restaurant.selected : null;
   return `<section class="intro"><span class="eyebrow">DATE PLAN</span><h1>${safe((ctx.journey?.current_date_plan?.id === data.id && ctx.journey.current_date_plan.display_status === 'completed_awaiting_agreement') || data.status === 'completed' ? 'Date completed' : data.status === 'cancelled' ? 'Date cancelled' : data.readiness?.label || (data.status === 'confirmed' ? 'Confirmed' : 'Pending signatures'))}</h1></section>
     ${pairContext(ctx)}
     ${restaurantPanel(data.restaurant, safe)}
-    ${data.booking ? `<section class="card"><h2>Agreed date preferences</h2><p>${data.booking.neighbourhoods.map(p => safe(p.name)).join(', ')}</p><p>${data.booking.cuisines.map(safe).join(', ')} · ${data.booking.budget_bands.map(safe).join(', ')} per person</p><p class="hint">Restaurant booking is pending. No table has been reserved.</p></section>` : ''}
+    ${data.booking && !manual ? `<section class="card"><h2>Agreed date preferences</h2><p>${data.booking.neighbourhoods.map(p => safe(p.name)).join(', ')}</p><p>${data.booking.cuisines.map(safe).join(', ')} · ${data.booking.budget_bands.map(safe).join(', ')} per person</p><p class="hint">Restaurant booking is pending. No table has been reserved.</p></section>` : ''}
     <section class="card">
       <div class="stat-row"><span>When</span><strong>${safe(data.datetime)}</strong></div>
       <div class="stat-row"><span>Meal</span><strong>${safe(data.meal)}</strong></div>
-      ${data.venue ? `<div class="stat-row"><span>Venue</span><strong>${safe(data.venue)}</strong></div>` : ''}
-      ${data.cuisine ? `<div class="stat-row"><span>Cuisine</span><strong>${safe(data.cuisine)}</strong></div>` : ''}
-      ${data.budget_estimate ? `<div class="stat-row"><span>Budget</span><strong>${safe(data.budget_estimate)}</strong></div>` : ''}
+      ${(selected || data.venue) ? `<div class="stat-row"><span>Venue</span><strong>${safe(selected?.name || data.venue)}</strong></div>` : ''}
+      ${data.cuisine && !manual ? `<div class="stat-row"><span>Cuisine</span><strong>${safe(data.cuisine)}</strong></div>` : ''}
+      ${data.budget_estimate && !manual ? `<div class="stat-row"><span>Budget</span><strong>${safe(data.budget_estimate)}</strong></div>` : ''}
       <div class="stat-row"><span>Bill split</span><strong>${safe(data.bill_split)}</strong></div>
-      ${data.status === 'confirmed' ? `<div class="date-actions"><button type="button" class="secondary" id="date-add-calendar">Add to calendar</button>${data.venue ? '<button type="button" class="secondary" id="date-directions">Directions</button>' : ''}</div>
+      ${data.status === 'confirmed' ? `<div class="date-actions"><button type="button" class="secondary" id="date-add-calendar">Add to calendar</button>${data.venue && !manual ? '<button type="button" class="secondary" id="date-directions">Directions</button>' : ''}</div>
       <p class="hint" id="date-action-note" role="status"></p>` : ''}
     </section>
     <section class="card guidance">

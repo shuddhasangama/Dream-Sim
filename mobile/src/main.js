@@ -114,7 +114,7 @@ const vault = native ? {
 const transport = preview ? previewTransport() : localProxy ? sameOriginTransport() : async (path,method,data,token,extra={}) => {
   if (!native || apiConfig.kind !== 'remote') throw new Error('Please use the installed DhaShu app.');
   const device = deviceId();
-  return CapacitorHttp.request({url:API+path,method,data,headers:{'Content-Type':'application/json',...extra,...(device?{'X-DhaShu-Device':device}:{}),...(token?{Authorization:`Bearer ${token}`}:{})},
+  return CapacitorHttp.request({url:API+path,method,data,headers:{'Content-Type':'application/json','X-DhaShu-Booking-Version':'1',...extra,...(device?{'X-DhaShu-Device':device}:{}),...(token?{Authorization:`Bearer ${token}`}:{})},
     // speed-verify Part B: DigiLocker link creation and retrieval wait up to 20 s for the provider
     // on the server; the app waits longer, so it never reports a timeout for a call that then succeeds.
     connectTimeout:15000,readTimeout:/^\/api\/v1\/verification\/digilocker\/sessions/.test(path)?35000:15000,disableRedirects:true,responseType:'json'});

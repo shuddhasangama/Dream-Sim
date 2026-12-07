@@ -228,6 +228,19 @@ def _clear_sides(conn, uid):
         sides.append(('pair', lock['id'], 'a' if lock['user_a'] == uid else 'b'))
         for plan in conn.execute(f'SELECT id FROM "DatePlan" WHERE lockin_id = {p}', (lock['id'],)).fetchall():
             sides.append(('dateplan', plan['id'], 'a' if lock['user_a'] == uid else 'b'))
+            # Manual booking snapshots contain each member's dated preferences.
+            # Remove the departing side; keep operational table allocation counts.
+            import json
+            saved = db.fetch_one(conn, 'BookingSnapshot', dateplan_id=plan['id'])
+            if saved:
+                payload = json.loads(saved['payload_json'])
+                if payload.get('mode') == 'manual':
+                    payload['preferences'][0 if lock['user_a'] == uid else 1] = {}
+                    payload['cuisines'] = []
+                    payload['budget_bands'] = []
+                    sessions.sql(conn, 'UPDATE "BookingSnapshot" SET payload_json=? WHERE id=?', (json.dumps(payload), saved['id']))
+            sessions.sql(conn, 'UPDATE "ManualRestaurantAllocation" SET selected_by=? WHERE id=? AND selected_by=?',
+                         (tombstone_id(uid), plan['id'], uid))
     for couple in conn.execute(f'SELECT id, partner_a_id FROM "Couple" WHERE partner_a_id = {p} OR partner_b_id = {p}', (uid, uid)).fetchall():
         sides.append(('couple', couple['id'], 'a' if couple['partner_a_id'] == uid else 'b'))
     link = {'pair': 'pair_id', 'dateplan': 'dateplan_id', 'couple': 'couple_id'}

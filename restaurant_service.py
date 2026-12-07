@@ -65,6 +65,9 @@ MESSAGES = {
 
 
 def view(conn, uid, pid):
+    import manual_restaurants
+    if manual_restaurants.enabled():
+        return manual_restaurants.view(conn, uid, pid)
     pair, plan = owned(conn, uid, pid)
     if not enabled():
         return None
@@ -116,6 +119,9 @@ def search(snapshot, plan, adapter):
 
 
 def act(conn, uid, pid, body):
+    import manual_restaurants
+    if manual_restaurants.enabled():
+        return manual_restaurants.select(conn, uid, pid, body)
     if not enabled():
         raise ApiError('not_found', 'Restaurant simulation is not enabled.', 404)
     with planning.transition(conn, uid, pid=pid):

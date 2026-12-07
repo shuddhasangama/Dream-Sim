@@ -2,6 +2,7 @@
 import {dietLabel} from '../choiceLabels.js';   // next-fixes item 8
 export function restaurantPanel(r, safe) {
   if (!r) return '';
+  if (r.mode === 'manual') return manualPanel(r, safe);
   const money = (amount, currency, exponent = 2) => safe(new Intl.NumberFormat(undefined, { style:'currency', currency }).format(amount / (10 ** exponent)));
   const action = (key, text) => `<button type="button" class="secondary restaurant-action" data-action="${key}">${text}</button>`;
   const searchable = ['not_started','empty','expired','changed','unavailable','cancelled','budget_limit_required'].includes(r.state) && r.refund !== 'failed' && r.date_open;
@@ -33,6 +34,12 @@ export function restaurantPanel(r, safe) {
 }
 
 export function bindRestaurant(root, ctx) {
+  root.querySelectorAll('[data-restaurant-map]').forEach(button => button.addEventListener('click', () => ctx.run(async () => {
+    const url = button.dataset.restaurantMap;
+    if (!googleMapsUrl(url)) return;
+    if (ctx.payments?.browser?.open) await ctx.payments.browser.open({url});
+    else window.open(url, '_blank', 'noopener,noreferrer');
+  })));
   root.querySelector('#restaurant-refresh')?.addEventListener('click', () => ctx.run(async () => {
     const restaurant = await ctx.session.get(`/api/v1/date-plans/${encodeURIComponent(ctx.data.id)}/restaurant`);
     ctx.patch({...ctx.data, restaurant});
@@ -43,7 +50,49 @@ export function bindRestaurant(root, ctx) {
     if (button.dataset.quote) body.quote_id = button.dataset.quote;
     const cap = root.querySelector('#restaurant-budget-cap');
     if (body.action === 'search' && cap?.value) body.max_per_person_minor = Math.round(Number(cap.value) * (10 ** ctx.data.restaurant.currency_exponent));
-    const restaurant = await ctx.session.post(`${path}/actions`, body);
-    ctx.patch({...ctx.data, restaurant});
+    try {
+      const restaurant = await ctx.session.post(`${path}/actions`, body);
+      ctx.patch({...ctx.data, restaurant});
+    } catch (error) {
+      // Another couple/member may have selected while this screen was open.
+      // Refresh before displaying the error; never leave a taken option enabled.
+      if (ctx.data.restaurant.mode === 'manual') {
+        try { ctx.patch({...ctx.data, restaurant: await ctx.session.get(path)}); } catch { /* retain original error */ }
+      }
+      throw error;
+    }
   })));
+}
+
+export function googleMapsUrl(value) {
+  try {
+    const u = new URL(value);
+    return u.protocol === 'https:' && !u.username && !u.password && (!u.port || u.port === '443') &&
+      (['maps.app.goo.gl','maps.google.com','maps.google.co.in'].includes(u.hostname) ||
+       ['google.com','www.google.com','google.co.in','www.google.co.in'].includes(u.hostname) && u.pathname.startsWith('/maps'));
+  } catch { return false; }
+}
+
+function manualPanel(r, safe) {
+  const money = v => safe(new Intl.NumberFormat('en-IN', {style: 'currency', currency: 'INR', minimumFractionDigits: 0, maximumFractionDigits: 2}).format(v / 100));
+  const card = (o, selected) => `<article class="card manual-restaurant">
+    <h3>${safe(o.name)}</h3>
+    <p>${safe(o.neighbourhood_label)} · ${money(o.estimate_minor)}/person est.</p>
+    <div class="chips" aria-label="Preference fit">${Object.entries(o.matches || {}).map(([k,v]) => `<span class="chip preference-${safe(v)}">${safe(({neighbourhood:'Area',budget:'Budget',cuisine:'Cuisine'})[k] || k)} ${safe(({match:'matches',different:'differs',not_checked:'not checked'})[v] || v)}</span>`).join('')}</div>
+    <details><summary>Info & location</summary>
+      <p>${safe(o.cuisines.map(c => c.replaceAll('_',' ')).join(', '))}</p>
+      <p>${safe(o.date_time.replace('T',' · '))} IST · Table for two</p>
+      <p>${safe(o.address)}</p>
+      <p class="hint">Compared with both your preferences. Food estimate includes applicable charges; DhaShu fees are separate. No restaurant payment is taken here.</p>
+      ${o.notes ? `<p>${safe(o.notes)}</p>` : ''}
+      ${googleMapsUrl(o.maps_url) ? `<button type="button" class="secondary" data-restaurant-map="${safe(o.maps_url)}">Open Google Maps</button>` : ''}
+    </details>
+    ${!selected && r.date_open ? `<button type="button" class="primary restaurant-action" data-action="select" data-quote="${safe(o.quote_id)}">Select for both</button>` : ''}
+  </article>`;
+  return `<section class="card"><h2>Your restaurant</h2><p role="status">${safe(r.message)}</p>
+    ${r.selected ? card(r.selected, true) : r.options.map(o => card(o, false)).join('')}
+    ${r.reference ? `<p>Booking reference: ${safe(r.reference)}</p>` : ''}
+    ${!r.selected && r.options.length ? '<p class="hint">First selection secures the option. Restaurant confirmation follows.</p>' : ''}
+    <button type="button" class="secondary" id="restaurant-refresh">Refresh options</button>
+  </section>`;
 }

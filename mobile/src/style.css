@@ -637,3 +637,6 @@ details.activity-row .chemistry-partner-any {display:flex;gap:8px;align-items:ce
 .safety-dialog label { display:block; margin:16px 0 6px; font-weight:600; }
 .safety-dialog select,.safety-dialog textarea { width:100%; box-sizing:border-box; font:inherit; padding:12px; }
 .safety-error { color:#9c231e; }
+
+/* Manual restaurant preference fit: words plus colour, never colour alone. */
+.manual-restaurant .chip.preference-different{background:#fff0d4;color:#805300;border-color:#d6aa57}.manual-restaurant .chip.preference-not_checked{background:#eee9e5;color:#62564e;border-color:#cdbfb6}.manual-restaurant .chip.preference-match{background:#e2f0e6;color:#17673d;border-color:#b7d9c3}

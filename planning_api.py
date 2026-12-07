@@ -2,7 +2,7 @@
 import os
 import date_readiness
 import uuid
-from flask import g, jsonify
+from flask import g, jsonify, request
 import calendar_dating
 import ceremony
 import date_alignment
@@ -60,9 +60,15 @@ def register(api, get_db, get_clock, slot_datetime, agreement_context):
         stats = db.load_json_field(db.fetch_one(get_db(), 'User', id=uid())['stats_json'], {})
         partner_stats = db.load_json_field(db.fetch_one(get_db(), 'User', id=other)['stats_json'], {})
         plan = service.current_plan(get_db(), lid)
-        return {'lock_in_id': lid, 'clock_mode': 'simulation', 'valid_slots': slot_view(calendar_dating.valid_slots()),
+        import manual_restaurants
+        valid = slot_view(calendar_dating.valid_slots())
+        overlap = slot_view(calendar_dating.compute_overlap(mine, theirs))
+        if manual_restaurants.enabled():
+            valid = manual_restaurants.rank_slots(get_db(), active, valid, slot_datetime)
+            overlap = manual_restaurants.rank_slots(get_db(), active, overlap, slot_datetime)
+        return {'lock_in_id': lid, 'clock_mode': 'simulation', 'valid_slots': valid, 'manual_restaurants': manual_restaurants.enabled(),
                 'my_slots': slot_view(calendar_dating.compute_overlap(mine, mine)), 'partner_submitted': bool(theirs),
-                'overlap': slot_view(calendar_dating.compute_overlap(mine, theirs)),
+                'overlap': overlap,
                 'preferences_reviewed': service.preferences_reviewed(get_db(),uid(),lid),
                 'date_neighbourhoods': {'options':neighbourhood_catalog.choices(stats.get('city')), 'mine':stats.get('neighbourhoods',[])},
                 'alignment': {'mine': {k: stats.get(k) for k in date_alignment.FIELDS},
@@ -75,6 +81,14 @@ def register(api, get_db, get_clock, slot_datetime, agreement_context):
                             # payments-verify: date mechanics, Rs 999 each; planning opens when both have paid.
                             'offer': __import__('pay_service').status(get_db(), uid(), 'date_mechanics', lid)}}
 
+    def restaurant_for_client(pid):
+        import manual_restaurants
+        # Older installed clients only understand the simulator. Never render a
+        # real manual selection inside their "Simulation" payment controls.
+        if manual_restaurants.enabled() and request.headers.get('X-DhaShu-Booking-Version') != '1':
+            return None
+        return restaurant_service.view(get_db(), uid(), pid)
+
     def plan_view(pid):
         active, plan = service.owned_plan(get_db(), uid(), pid)
         role = 'a' if uid() == active['user_a'] else 'b'
@@ -82,7 +96,7 @@ def register(api, get_db, get_clock, slot_datetime, agreement_context):
         return {**allowlist(plan, ('id', 'lockin_id', 'datetime', 'meal', 'venue', 'cuisine', 'budget_estimate', 'bill_split', 'status', 'cancel_notice_hrs', 'cancel_fee')),
                 'readiness': date_readiness.describe(plan, any(s['user_id']==uid() and dateplan.is_fully_acknowledged(s) for s in sigs)),
                 'booking': booking_coordination.plan_summary(get_db(), pid),
-                'restaurant': restaurant_service.view(get_db(), uid(), pid),
+                'restaurant': restaurant_for_client(pid),
                 'my_selections': db.load_json_field(plan['selections_'+role+'_json'], {}),
                 'my_signed': any(s['user_id'] == uid() and dateplan.is_fully_acknowledged(s) for s in sigs),
                 'partner_signed': any(s['user_id'] != uid() and dateplan.is_fully_acknowledged(s) for s in sigs),
@@ -116,6 +130,9 @@ def register(api, get_db, get_clock, slot_datetime, agreement_context):
 
     @api.get('/date-plans/<pid>/restaurant')
     def restaurant_view(pid):
+        import manual_restaurants
+        if manual_restaurants.enabled() and request.headers.get('X-DhaShu-Booking-Version') != '1':
+            raise ApiError('update_required', 'Update DhaShu to choose your restaurant.', 426)
         return jsonify(restaurant_service.view(get_db(), uid(), pid))
 
     @api.post('/date-plans/<pid>/restaurant/actions')
