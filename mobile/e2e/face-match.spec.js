@@ -23,13 +23,13 @@ async function openVerification(page){
 test('avatar flow shows separate face comparison without blocking the test journey',async({page})=>{
  await page.goto('/');
  await openVerification(page);
- const fold=page.locator('#verification-face');
- if(!(await fold.evaluate(d=>d.open)))await fold.locator(':scope > summary').click();
- // a separate step of its own, which cannot start before DigiLocker identity is shared
- // (14c61fd/f0623e1: until then the step shows the prerequisite instead of the card)
- // bgv-results 6b (owner, 2 Dec; deliberately renamed, same intent): the step is "Live face check", the name admin uses too.
- await expect(fold.locator(':scope > summary')).toContainText('Live face check');
- await expect(fold).toContainText('Complete DigiLocker identity sharing first.');
+ // Locked steps remain in the stepper, without an actionable card.
+ const step=page.locator('[data-step-go="face"]');
+ await expect(step).toContainText('Live face check');
+ await expect(step).toHaveAttribute('aria-disabled','true');
+ await expect(page.locator('#verification-face')).toHaveCount(0);
+ await step.click({force:true});
+ await expect(page.locator('#verify-step-note')).toHaveText('Live face check is locked. Opens after DigiLocker.');
  await expect(page.locator('#face-match-start')).toHaveCount(0);
  await expect(page.locator('#face-match-consent:checked')).toHaveCount(0);  // consent is never pre-ticked
  // never blocks the journey: the member can still step back through signup

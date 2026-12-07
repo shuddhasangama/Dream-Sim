@@ -17,6 +17,10 @@ for(const failsToOpen of [false,true])test(`sandbox BGV unlocks after checkout $
  expect(await page.evaluate(()=>window.paymentOpened)).toEqual(['https://rzp.io/i/synthetic-test-link']);
  if(!failsToOpen){await expect(page.locator('#digilocker-start')).toHaveCount(0);await page.evaluate(()=>window.paymentReturn());}
  await expect(page.locator('#digilocker-start')).toBeVisible();
+ const paid=page.locator('#verification-payment');
+ await expect(paid).not.toHaveAttribute('open','');
+ await expect(paid.locator(':scope > summary')).toContainText('Done');
+ await paid.locator(':scope > summary').click();
  await expect(page.getByText('Test access enabled · ₹0 charged.',{exact:true})).toBeVisible();
  expect(await page.evaluate(()=>window.paymentCalls)).toEqual(['/api/v1/verification/payment/start','/api/v1/verification/payment/complete']);
  await page.screenshot({path:'../outputs/verification-payment-confirmed.png',fullPage:true});

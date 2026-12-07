@@ -75,8 +75,12 @@ for (const width of [320, 375, 414]) {
       await expect(page.locator('[data-step-card="digilocker"]')).toBeInViewport();
       await expect(page.locator('#verify-step-note')).toHaveText('');
       await page.evaluate(() => window.scrollTo(0, 0));
-      await btn('payment').click();                                                    // paid in preview: no card, the step says so
-      await expect(page.locator('#verify-step-note')).toContainText('Payment');
+      await btn('payment').click();
+      const paid=page.locator('details[data-step-card="payment"]');
+      await expect(paid).toHaveAttribute('open','');
+      await expect(paid).toBeInViewport();
+      await expect(paid.locator(':scope > summary')).toContainText('Done');
+      await expect(page.locator('#verify-step-note')).toHaveText('');
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     });
   });
