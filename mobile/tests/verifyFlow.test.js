@@ -83,6 +83,9 @@ test('stepper: one "Your turn", Working while a partner works, Waiting for our t
   assert.equal((html.match(/class="primary"/g) || []).length <= 1, true);    // one primary button on the screen
   assert.match(html, /Step 4 of 5/);
   assert.doesNotMatch(html, /summary:before|>\+</);
+  // verify-screen-reorg: the one "Your turn" step (the avatar) is the open card; the finished face check is a collapsed fold
+  assert.match(html, /<details class="card verification-fold has-chevron" id="verification-avatar" data-step-card="avatar" open>/);
+  assert.match(html, /<details class="verify-done verification-fold has-chevron" id="verification-face" data-step-card="face" >/);
 });
 
 test('deep links: back from the live face check and from DigiLocker', () => {
@@ -155,4 +158,7 @@ test('rules: an Off check is hidden, an optional one never delays, final approva
   assert.match(html, /Extra check, doesn't delay you\./);
   assert.match(html, /DigiLocker details match/);
   assert.match(html, /Final approval: our team reviews within 24 h/);
+  // verify-screen-reorg: the optional checks do not hold the Background checks roll-up back (Criminal court is the only required one)
+  const fold = html.slice(html.indexOf('id="verification-checks"'), html.indexOf('</summary>', html.indexOf('id="verification-checks"')));
+  assert.match(fold, />Done</);
 });

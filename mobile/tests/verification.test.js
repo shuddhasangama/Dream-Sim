@@ -40,6 +40,10 @@ test('compact checklist uses received identity, flags age difference and never i
   assert.doesNotMatch(html,/<private>|<address>|None found|Live face match/);
   // bgv-results 6b (deliberately changed): a step that has not begun reads "Not started" (was "To do").
   assert.match(html,/Not started/);assert.match(html,/View document details/);
+  // verify-screen-reorg: the age alert is outside the fold, Name and Document address inside it.
+  const fold=html.indexOf('id="verification-details"');
+  assert.ok(html.indexOf('Your profile age is different.')<fold);
+  assert.ok(html.indexOf('Document address',fold)>fold&&html.indexOf('>Name<',fold)>fold);
 });
 
 test('exact zero results show Verified and historical employer shows History found',()=>{
@@ -89,7 +93,8 @@ test('live face unlocks avatar while court work continues, in order',()=>{
  assert.ok(html.indexOf('id="verification-avatar"')<html.indexOf('aria-label="Verification checklist"'));
  assert.match(html,/review your verified selfie/i);
  const locked=render({safe,data:{...base,face:{operation:'liveness_secure',state:'not_started'}}});
- assert.match(locked,/Complete live face verification first/);
+ // verify-screen-reorg: a locked step renders no card at all; its stepper row says why.
+ assert.doesNotMatch(locked,/id="verification-avatar"/);assert.match(locked,/Opens after the live face check\./);
  assert.doesNotMatch(locked,/id="avatar-generate"/);
 });
 
@@ -98,7 +103,7 @@ test('payments-verify B1: one stepper, five steps in order, one status each, loc
   const names=[...html.matchAll(/class="verify-step-name">([^<]+)</g)].map(m=>m[1].trim());
   assert.deepEqual(names,['Payment','DigiLocker (Aadhaar + PAN)','Live face check','Avatar','Background checks']);
   // bgv-results 6b (deliberately changed): locked steps read "Not started" (grey, lock icon; was "Locked").
-  assert.equal((html.match(/data-icon="lock" aria-hidden="true"><\/i>Not started/g)||[]).length>=4,true);   // owner icon rule (1 Dec; deliberately changed): status labels are the word + our SVG icon, never emoji.
+  assert.equal((html.slice(html.indexOf('verify-steps'),html.indexOf('verify-step-final')).match(/data-icon="lock" aria-hidden="true"><\/i>Not started/g)||[]).length,4);   // verify-screen-reorg: counted in the stepper itself   // owner icon rule (1 Dec; deliberately changed): status labels are the word + our SVG icon, never emoji.
   assert.match(html,/Test payment/);assert.match(html,/Pay ₹1,999/);
   assert.doesNotMatch(html,/(\d)\. \./);                     // no "4. 4." double numbering
   assert.doesNotMatch(html,/[3-6]\. (Live face|Your avatar|Background|Final)/);

@@ -67,7 +67,7 @@ for (const width of [320, 375, 414]) {
       await expect(here.locator('.verify-here-step')).toContainText('Avatar');               // the member's turn now
       await expect(here.locator('.bgv-badge')).toHaveText('Your turn');
       // Face and avatar rows: title left, chip right, our chevron; no "+", no browser marker.
-      for (const id of ['#verification-face', '#verification-avatar']) {
+      for (const id of ['#verification-payment', '#verification-digilocker', '#verification-face', '#verification-avatar']) {
         const s = page.locator(`${id} > summary`);
         await expect(s).not.toContainText('+');
         const box = await s.evaluate((el) => {
@@ -81,8 +81,9 @@ for (const width of [320, 375, 414]) {
         expect(box.marker).toBe('none');
         expect(['left', 'start']).toContain(box.align);
       }
-      const docHead = await page.locator('.bgv-document-complete .verify-card-head').evaluate((el) => getComputedStyle(el).justifyContent);
-      expect(docHead).toBe('space-between');
+      // verify-screen-reorg: the finished steps (Payment, DigiLocker, Live face check) are one-line folds, collapsed
+      for (const id of ['#verification-payment', '#verification-digilocker', '#verification-face']) await expect(page.locator(id)).not.toHaveAttribute('open', '');
+      await expect(page.locator('#verification-avatar')).toHaveAttribute('open', '');                // the current step is the open card
       expect(await page.locator('main .primary:visible').count()).toBeLessThanOrEqual(1);    // one primary action
       // Background checks: plain words, team review instead of "contact support".
       const row = (label) => page.locator('.bgv-row', {has: page.locator('.bgv-label', {hasText: new RegExp('^' + label + '$')})});

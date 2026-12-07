@@ -61,8 +61,9 @@ for (const width of [320, 375, 414]) {
     test('Verification: three background refreshes never move the page or close a section; the chip changes in place', async ({page}) => {
       await start(page);
       await link(page, 'dhashu://verify');
-      const checks = page.locator('.bgv-checklist');
+      const checks = page.locator('#verification-checks');
       await expect(checks).toBeVisible();
+      await checks.evaluate((d) => { d.open = true; });                                      // verify-screen-reorg: the fold starts closed
       await page.locator('#verification-details').evaluate((d) => { d.open = true; });
       await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));   // reading the end of the screen
       const court = page.locator('.bgv-row', {has: page.locator('.bgv-label', {hasText: /^Criminal court$/})}).locator('.bgv-badge');

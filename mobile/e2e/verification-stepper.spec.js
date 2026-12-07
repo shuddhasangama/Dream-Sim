@@ -62,7 +62,7 @@ const CASES = [
   {name: 'identity received: age verified from Aadhaar, never the date of birth', overrides: {'/api/v1/verification/payment': PAID, '/api/v1/verification/digilocker': dl({id: 's1', state: 'complete', identity, reference_photo_available: true}),
     '/api/v1/profile/liveness': face('matched')},
     check: async (page) => {
-      await expect(page.locator('.bgv-checklist')).toContainText('31 · Verified from Aadhaar');
+      await expect(page.locator('#verification-details')).toContainText('31 · Verified from Aadhaar');   // verify-screen-reorg: the identity rows live in View document details
       await expect(page.locator('main.container')).not.toContainText('1995-01-01');
       await expect(page.locator('.verify-step[data-step="face"]')).toContainText('Done');
     }},

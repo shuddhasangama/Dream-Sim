@@ -19,7 +19,11 @@ test('compact verification fits a narrow screen and keeps private address collap
  const row=label=>page.locator('.bgv-row').filter({has:page.locator('.bgv-label',{hasText:new RegExp('^'+label+'$')})});
  // was 'Review age': the age difference now shows Needs attention with a plain sentence.
  await expect(row('Age').locator('.bgv-badge')).toHaveText('Needs attention');
- await expect(row('Age')).toContainText('Your profile age is different.');
+ // verify-screen-reorg: the sentence is on the main screen (outside the fold); the Age row sits inside "View document details"
+ await expect(page.locator('.verify-age-alert')).toBeVisible();
+ await expect(page.locator('.verify-age-alert')).toContainText('Your profile age is different. Our team will check it with you.');
+ await expect(page.locator('#verification-details .bgv-row')).toHaveCount(3);
+ await expect(row('Age')).toContainText('profile says 34');
  // was 'Setup needed': the live face step not started yet is now To do.
  // the face check not taken yet: its step card and the stepper say the same thing (the member's turn, not done)
  const faceStep=(await page.locator('.verify-step[data-step="face"] .bgv-badge').textContent()).trim();
@@ -50,6 +54,8 @@ test('exact checks and source employment history have distinct outcomes',async({
  await expect(row('Criminal court').locator('.bgv-badge')).toHaveText('Done');
  // the result held for review shows Needs attention.
  await expect(row('FIR check').locator('.bgv-badge')).toHaveText('Waiting for our team');   // held for team review: the member has nothing to do
+ await expect(page.getByText(/1 year, 3 days/)).not.toBeVisible();                       // verify-screen-reorg: the Background checks fold starts closed
+ await page.locator('#verification-checks > summary').click();
  await expect(page.getByText(/1 year, 3 days/)).toBeVisible();
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  await page.screenshot({path:'../outputs/bgv-exact-history-preview.png',fullPage:true});

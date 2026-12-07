@@ -81,3 +81,15 @@
 .verification-fold.just-arrived{animation:v-arrive .6s ease-out}
 @keyframes v-arrive{from{box-shadow:0 0 0 0 rgba(158,79,53,.35)}to{box-shadow:0 0 0 12px rgba(158,79,53,0)}}
 @media (prefers-reduced-motion:reduce){.verification-fold.just-arrived{animation:none}}
+/* verify-screen-reorg: the header and "Your steps" are one group; finished steps are one-line folds in one card;
+   the age difference stays visible outside the document fold. Existing tokens only. */
+.verify-group{margin:0 0 14px}
+.verify-group>.verify-here{margin:0;border-bottom:0;border-bottom-left-radius:0;border-bottom-right-radius:0}
+.verify-group>.verify-stepper{margin-top:0;border-top-left-radius:0;border-top-right-radius:0}
+.verify-done-group{padding:2px 18px}
+.verify-done-group>.verify-done{padding:2px 0}
+.verify-done-group>.verify-done+.verify-done{border-top:1px solid #EADFD7}
+.verify-done>.card{margin:4px 0 10px;padding:0;border:0;background:none;box-shadow:none}
+.verify-done>.hint,.verify-done>p{margin:4px 0 12px}
+.verify-age-alert{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:14px 0 0;padding:12px 14px;border-radius:14px;background:var(--v-amber-bg);color:var(--v-amber);font-weight:600;font-size:15px}
+.verify-age-alert .bgv-badge{background:transparent;padding-left:0}

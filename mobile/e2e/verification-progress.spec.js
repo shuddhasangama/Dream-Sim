@@ -15,13 +15,21 @@ async function mount(page,mode){
 }
 test('DigiLocker leads; live capture and avatar are minimizable',async({page})=>{
  await mount(page,'start');
- expect(await page.locator('#digilocker-start').evaluate(e=>e.getBoundingClientRect().top)).toBeLessThan(await page.locator('.bgv-checklist').evaluate(e=>e.getBoundingClientRect().top));
+ expect(await page.locator('#digilocker-start').evaluate(e=>e.getBoundingClientRect().top)).toBeLessThan(await page.locator('#verification-checks').evaluate(e=>e.getBoundingClientRect().top));
  // f0623e1 (2026-11-18): PAN became required for employment screening.
  await expect(page.getByText('Aadhaar is required. PAN is required for employment screening; salaried employment checks use PAN.')).toBeVisible();
  await expect(page.locator('#face-match-refresh,#avatar-refresh')).toHaveCount(0);
- await expect(page.locator('#verification-face')).not.toHaveAttribute('open','');
- await page.locator('#verification-face>summary').click();await expect(page.locator('#verification-face')).toHaveAttribute('open','');
+ // verify-screen-reorg: the live face check and the avatar are locked until DigiLocker is done: no card, the stepper says why
+ await expect(page.locator('#verification-face,#verification-avatar')).toHaveCount(0);
+ await expect(page.locator('.verify-step[data-step="face"]')).toContainText('Opens after DigiLocker.');
  await page.screenshot({path:'../outputs/verification-redesign-start.png',fullPage:true});
+});
+test('the current step is open and can be minimised; a finished step is collapsed and can be opened',async({page})=>{
+ await mount(page,'avatar_setup');
+ await expect(page.locator('#verification-avatar')).toHaveAttribute('open','');          // the avatar is the member\'s turn
+ await expect(page.locator('#verification-face')).not.toHaveAttribute('open','');       // the face check is done: one line
+ await page.locator('#verification-avatar>summary').click();await expect(page.locator('#verification-avatar')).not.toHaveAttribute('open','');
+ await page.locator('#verification-face>summary').click();await expect(page.locator('#verification-face')).toHaveAttribute('open','');
 });
 test('processing jobs suppress duplicate buttons and private identity stays collapsed',async({page})=>{
  await mount(page,'working');
