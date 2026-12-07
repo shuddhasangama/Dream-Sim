@@ -187,6 +187,28 @@ class AuditPageTests(test_admin_dashboard.AdminDashboardTests):
         self.assertEqual(self.client.get('/api/audit-export').status_code, 403)
         self.assertEqual(self.client.get('/api/audit').status_code, 403)          # the audit page is owner-only
 
+    def test_list_and_detail_work_with_postgres_style_dict_rows(self):
+        """Production rows are psycopg dict_row (keyed by column name only); SQLite's Row also allows r[0].
+        Serve the requests from a connection whose rows are plain dicts, so positional access fails here
+        as it does on PostgreSQL (KeyError: 0 -> "Report unavailable")."""
+        import db
+        from unittest.mock import patch
+        real = db.get_connection
+
+        def dict_rows(*args, **kwargs):
+            conn = real(*args, **kwargs)
+            conn.row_factory = lambda cursor, row: {column[0]: value for column, value in zip(cursor.description, row)}
+            return conn
+
+        with patch.object(db, 'get_connection', dict_rows):
+            r = self.client.get('/api/audit', query_string={'views': '1'})
+            self.assertEqual(r.status_code, 200, r.get_data(as_text=True))
+            data = r.get_json()
+            self.assertEqual(data['people'], ['office@shuddhasangama.org'])
+            self.assertIn('Locked a member', [row['text'] for row in data['rows']])
+            self.assertEqual(self.client.get('/api/audit/' + self.lock).status_code, 200)
+            self.assertEqual(self.client.get('/api/audit-export?type=all&views=1').status_code, 200)
+
 
 for _name in [n for n in dir(test_admin_dashboard.AdminDashboardTests) if n.startswith('test_')]:
     setattr(AuditPageTests, _name, None)
