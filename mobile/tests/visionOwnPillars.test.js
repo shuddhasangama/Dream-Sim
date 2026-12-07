@@ -17,5 +17,6 @@ test('client answer 1: Travel together label and own pillars on Custom', () => {
   for (const name of ['B', 'C', 'D']) draft = addOwnPillar(draft, name);
   assert.equal(draft.custom_pillars.length, MAX_CUSTOM);
   assert.throws(() => addOwnPillar(draft, 'E'), /up to 4/);
-  assert.match(render({data: {...data, _signupVision: draft}, safe}), /Your own pillars[\s\S]*Faith/);
+  assert.doesNotMatch(render({data: {...data, _signupVision: draft}, safe}), /Your own pillars|id="add-own-pillar"/);
+  assert.deepEqual(draft.custom_pillars, ['Faith','B','C','D']); // Existing saved values remain intact.
 });

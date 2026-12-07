@@ -5,11 +5,11 @@
 export const PLAN_ROWS = [
   {key: 'grow', label: 'Family', desc: 'Kids, living together and travel, with emotional closeness at the heart.',
    icon: '<path d="m3 11 9-8 9 8M5 10v11h14V10M9 21v-8h6v8"/>'},
-  {key: 'two', label: 'Together', desc: 'Living together and travelling as a couple, without kids.',
+  {key: 'two', label: '2together', desc: 'Living together and travelling as a couple, without kids.',
    icon: '<path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8Z"/>'},
   {key: 'explore', label: 'Travel together', desc: 'Exploring the world side by side, with emotional closeness.',
    icon: '<path d="m22 2-7 20-4-9-9-4 20-7ZM11 13 22 2"/>'},
-  {key: 'custom', label: 'Customise your plan', desc: 'Choose your own pillars and add up to four of your own.',
+  {key: 'custom', label: 'Customise your plan', desc: 'Choose from the pillars below to make the plan yours.',
    icon: '<path d="M3 6h18M3 18h18"/><circle cx="8" cy="6" r="3"/><circle cx="16" cy="18" r="3"/>'},
 ];
 
@@ -24,7 +24,7 @@ export function followUp(key) {
 }
 
 // attr: the data attribute the caller binds to ('data-signup-plan' in signup, 'data-vision-plan' in Home).
-export function render({selected, safe, attr = 'data-signup-plan', disabled = false, readOnly = false, label = 'Together Plan', note = followUp}) {
+export function render({selected, safe, attr = 'data-signup-plan', disabled = false, readOnly = false, label = 'Twogether plan', note = followUp}) {
   return `<div class="plan-rows signup-plans" role="group" aria-label="${safe(label)}">${PLAN_ROWS.map((p) => {
     const on = selected === p.key;
     return `<div class="plan-row-wrap${on ? ' is-selected' : ''}"><button type="button" class="plan-row${on ? ' is-selected' : ''}" ${attr}="${safe(p.key)}" aria-pressed="${on}"

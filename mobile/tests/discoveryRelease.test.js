@@ -7,7 +7,7 @@ import {editableFieldsForm} from '../src/statsFields.js';
 
 test('Emotional is mandatory and Cohabitate details are hidden even with a legacy server catalogue',()=>{
  const html=vision({safe:String,data:{_signupVision:empty(),signup_presets:[],signup_pillar_options:{Intimacy:['Emotional','Physical'],Cohabitate:['Pets']}}});
- assert.match(html,/Your Together plan/);
+ assert.match(html,/Twogether plan/);
  assert.match(html,/value="Emotional" checked disabled/);
  assert.doesNotMatch(html,/value="Pets"/);
  assert.match(html,/data-signup-pillar="Cohabitate"/);

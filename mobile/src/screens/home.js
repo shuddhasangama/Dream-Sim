@@ -127,7 +127,7 @@ export function visionCompletion(data) {
   const state = answered === 2 ? 'done' : (goals.length ? 'progress' : 'todo');
   const next = !intimacyOk ? (goals.length ? 'Choose Emotional intimacy in Vision' : 'Answer the Vision questions') : 'Add one more pillar to Vision';
   return { state, answered, total: 2, pct: answered * 50,
-    line: state === 'done' ? `${data?.template_label || 'Your plan'} · done` : state === 'progress' ? `${answered} of 2 · finish` : 'Start', next };
+    line: state === 'done' ? `${(data?.template_key === 'two' ? '2together' : data?.template_label) || 'Your plan'} · done` : state === 'progress' ? `${answered} of 2 · finish` : 'Start', next };
 }
 // Stats: every row the Stats panel shows (DASHBOARD_STAT_ROWS) that the server sends. "Number of
 // children" only counts when "Already has children" is Yes. Same count as the Stats panel's own line.
@@ -269,7 +269,7 @@ let revealPart = false;   // dec3: bring the opened part into view after the nex
 // all three actually live now, so the ring just gets pre-selected.
 export function selectRing(key) { if (RING_DEFS.some((r) => r.key === key)) selectedRing = key; }
 
-function ringTiles(key, ctx) {
+export function ringTiles(key, ctx) {
   const { folds, statsSummary, safe } = ctx;
   if (key === 'vision') {
     const f = folds.vision;
@@ -279,13 +279,13 @@ function ringTiles(key, ctx) {
     const elementKeys = f.data.element_keys || VISION_PILLARS_FALLBACK;
     const byKey = new Map((f.data.goals || []).map((g) => [g.key, g]));
     const tiles = elementKeys.slice(0, 4).map((k) => ({
-      key: k, value: byKey.has(k) ? (stanceOf(byKey.get(k)).join(', ') || 'Set') : 'Not set',
+      key: k === 'Kids' ? 'Want Kids' : k, value: k === 'Kids' ? ({want:'Yes',no:'No',open:'Open',undecided:'Undecided'}[f.data.kids_intent] || (byKey.has(k) ? 'Yes' : 'Undecided')) : byKey.has(k) ? (stanceOf(byKey.get(k)).join(', ') || 'Set') : 'Not set',
     }));
     // vision.py: Intimacy plus any ONE more already satisfies every rule —
     // "2 of 4" is a real, complete Vision, not an unfinished one, so the
     // summary never frames the other two as owed ("of 4 possible", never
     // "of 4 set" or a bare fraction that reads like a completion score).
-    return { tiles, summary: f.data.template_label || 'Your own Vision' };
+    return { tiles, summary: (f.data.template_key === 'two' ? '2together' : f.data.template_label) || 'Your own Vision' };
   }
   if (key === 'chemistry') {
     const f = folds.chemistry;
@@ -293,7 +293,7 @@ function ringTiles(key, ctx) {
     if (!f.data) return { blocked: 'This isn’t available right now.' };
     const { answered, total } = chemistryProgress(f.data);
     const words = Object.fromEntries((f.data.buckets || []).map((b) => [b[0], b[2]]));   // bug-chem: words, not ids
-    const tiles = (f.data.activity_options || []).slice(0, 4).map((a) => ({ key: a, value: f.data.activities?.[a] ? (words[f.data.activities[a]] || f.data.activities[a]) : 'Not answered' }));
+    const tiles = Object.keys(f.data.activities || {}).filter(a => f.data.activities[a]).slice(0, 4).map((a) => ({ key: a, value: f.data.activities?.[a] ? (words[f.data.activities[a]] || f.data.activities[a]) : 'Not answered' }));
     return { tiles, summary: 'Interests & openness' };
   }
   // stats

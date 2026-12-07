@@ -5,7 +5,7 @@ import {test, expect} from '@playwright/test';
 import {signInMember, signUpWithCode} from './fixtures/auth.js';
 
 const SHOTS = '../dev-reports/payments-verify/screens/';
-const ROWS = ['Family', 'Together', 'Travel together', 'Customise your plan'];
+const ROWS = ['Family', '2together', 'Travel together', 'Customise your plan'];
 
 for (const width of [320, 375, 414]) {
   test.describe(`vision plan rows at ${width} px`, () => {
@@ -30,10 +30,14 @@ for (const width of [320, 375, 414]) {
       await expect(page.locator('.plan-row.is-selected')).toHaveCount(0);
       await page.getByRole('button', {name: 'Family', exact: true}).click();
       await expect(page.locator('[data-signup-plan="grow"]')).toHaveAttribute('aria-pressed', 'true');
+      await expect(page.locator('[data-signup-choice][value="Physical"]')).toBeChecked();
+      await page.locator('[data-signup-choice][value="Physical"]').uncheck();
+      await expect(page.locator('[data-signup-choice][value="Physical"]')).not.toBeChecked();
       await expect(page.locator('.plan-row.is-selected .plan-check')).toHaveCount(1);
       await expect(page.locator('.plan-row-wrap.is-selected .plan-follow-up')).toContainText('emotional intimacy');
       await page.getByRole('button', {name: 'Customise your plan', exact: true}).click();
       await expect(page.locator('[data-signup-plan="custom"]')).toHaveAttribute('aria-pressed', 'true');
+      await expect(page.locator('.signup-own-pillars')).toHaveCount(0);
       await expect(page.locator('.plan-row.is-selected')).toHaveCount(1);
       await expect(page.locator('.plan-row-wrap.is-selected .plan-follow-up')).toContainText('at least one of Kids, Cohabitate or Travel');
       await expect(page.locator('.plan-row-wrap.is-selected .plan-follow-up')).toContainText('optional on Custom');

@@ -23,7 +23,7 @@ export function inferPlan(pillars,custom=[]){
 // optional Emotional box must not vanish because a toggle happens to match a named plan).
 export const OTHER_PILLARS=['Kids','Cohabitate','Travel together'];
 export function missingForPlan(draft){
- if(!draft?.plan)return 'Choose your Together Plan to continue.';
+ if(!draft?.plan)return 'Choose your Twogether plan to continue.';
  if(!OTHER_PILLARS.some(k=>Object.hasOwn(draft.pillars||{},k)))return 'Add at least one pillar: Kids, Cohabitate or Travel.';
  if(draft.plan!=='custom'&&!(draft.pillars?.Intimacy||[]).includes('Emotional'))return 'Emotional intimacy is required on this plan.';
  return null;
@@ -36,13 +36,15 @@ function align(next){
 export function choose(data,key){
  const item=(data.signup_presets||[]).find(p=>p.key===key);
  if(!item)throw Error('The updated signup choices are unavailable.');
- return {plan:key,pillars:key==='custom'?{Intimacy:['Emotional']}:structuredClone(item.choices),kids_intent:item.kids_intent,focus:'Intimacy',custom_pillars:[]};
+ const pillars=key==='custom'?{Intimacy:['Emotional']}:structuredClone(item.choices);
+ if(['grow','two'].includes(key))pillars.Intimacy=[...new Set([...(pillars.Intimacy||[]),'Physical'])];
+ return {plan:key,pillars,kids_intent:item.kids_intent,focus:'Intimacy',custom_pillars:[]};
 }
 export function render({data,safe}){
  const draft=data?._signupVision||empty(),focus='Intimacy';
  const available=!!data?.signup_presets;
  const active=Object.hasOwn(draft.pillars,focus);
- return `<section class="card signup-vision"><h1>Your Together plan</h1><p class="hint">Choose a starting point. Make it yours.</p>
+ return `<section class="card signup-vision"><h1>Twogether plan</h1><p class="hint">Choose a starting point. Make it yours.</p>
  ${planRows.render({selected:draft.plan,safe,attr:'data-signup-plan',disabled:!available})}
  ${available?`<form id="signup-vision-form"><h2 class="pillars-heading">Your pillars</h2><p class="hint">Your plan includes these pillars. Adjust the optional ones.</p><div class="signup-focus-grid">${PILLARS.map(key=>{
   const included=Object.hasOwn(draft.pillars,key),detailed=key==='Intimacy',optional=emotionalOptional(draft);
@@ -56,7 +58,7 @@ export function render({data,safe}){
  ${focus==='Intimacy'&&emotionalOptional(draft)?'<p class="hint">On the Custom plan, Emotional intimacy is optional.</p>':''}
  ${draft.plan==='custom'&&!OTHER_PILLARS.some(k=>Object.hasOwn(draft.pillars,k))?'<p class="hint" data-vision-needs>Switch on at least one of Kids, Cohabitate or Travel to continue.</p>':''}
  <div class="signup-focus-choices">${(data.signup_pillar_options?.[focus]||[]).map(value=>`<label><input type="checkbox" data-signup-choice="${safe(focus)}" value="${safe(value)}" ${(value==='Emotional'&&!emotionalOptional(draft))||active&&draft.pillars[focus].includes(value)?'checked':''} ${(value==='Emotional'&&!emotionalOptional(draft))||!active?'disabled':''}><span>${safe(LABELS[value]||value)}</span></label>`).join('')}</div></section></form>`:'<p role="alert">The updated signup is not available on this server yet.</p>'}
- ${draft.plan==='custom'?ownPillars(draft,safe):''}
+
  ${data?._error?`<p class="warn" role="alert">${safe(data._error)}</p>`:''}</section>`;
 }
 export function ownPillars(draft,safe){

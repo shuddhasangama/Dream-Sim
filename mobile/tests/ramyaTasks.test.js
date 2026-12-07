@@ -23,7 +23,7 @@ test('REACH shows the server reason and one-tap fixes instead of a bare zero', (
 
 // ── bug-vision ───────────────────────────────────────────────────────────
 test('Vision names exactly what is missing and never asks for something hidden', () => {
-  assert.equal(missingForPlan(null), 'Choose your Together Plan to continue.');
+  assert.equal(missingForPlan(null), 'Choose your Twogether plan to continue.');
   assert.equal(missingForPlan({plan: 'custom', pillars: {Intimacy: ['Physical']}}), 'Add at least one pillar: Kids, Cohabitate or Travel.');
   assert.equal(missingForPlan({plan: 'custom', pillars: {Kids: []}}), null);   // Emotional optional on Custom
   assert.equal(missingForPlan({plan: 'custom', pillars: {Intimacy: ['Physical'], 'Travel together': []}}), null);
