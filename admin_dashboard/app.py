@@ -1430,7 +1430,7 @@ def create_app():
         except ValueError:
             return jsonify(error='Invalid filter.'), 400
         value = audit_view.rows(get_db(), page=page, **filters)
-        people = [r[0] for r in get_db().execute('SELECT email FROM "AdminIdentity" ORDER BY email').fetchall()]
+        people = [r['email'] for r in get_db().execute('SELECT email FROM "AdminIdentity" ORDER BY email').fetchall()]
         return jsonify({**value, 'people': people, 'can_export': g.admin['role'] == 'owner', 'generated_at': int(time.time())})
 
     @app.get('/api/audit/<audit_id>')
