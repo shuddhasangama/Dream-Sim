@@ -33,51 +33,29 @@ async function openReach(page, state = null) {
   await expect(page.locator('[data-reach-headline]')).toBeVisible();
 }
 
-test('one headline with the count and city; selected chips show a filled check; Edit filters opens a filter', async ({page}) => {
-  await openReach(page, {counts: {mutual_open: 28, fits_user_filters: 40}, counting_unverified: false, zero_reason: null});
-  await expect(page.locator('[data-reach-headline]')).toHaveText('28 people fit you in Bangalore');
-  const active = page.locator('.filter-chip.is-active');
-  if (await active.count()) await expect(active.first().locator('svg.icon-check')).toHaveCount(1);
-  await expect(page.locator('.filter-chip:not(.is-active) svg.icon-check')).toHaveCount(0);
-  await expect(page.locator('.chip-more').first()).not.toContainText('⋯');      // our icon, not a character
-  const main = page.locator('[data-reach-primary]');
-  await expect(main).toHaveText('Edit filters');
-  expect((await main.boundingBox()).height).toBeGreaterThanOrEqual(44);
-  await main.click();
-  await expect(page.locator('.p-chip-sheet')).toBeVisible();
-  await page.screenshot({path: shotPath('reach-overview-375.png')});
+test('one count and collapsed filters; expanding allows adjustments',async({page})=>{
+ await openReach(page,{counts:{mutual_open:28,fits_user_filters:40},counting_unverified:false,zero_reason:null});
+ await expect(page.locator('[data-reach-headline]')).toHaveText('28 people available');
+ await expect(page.locator('.reach-filter-review')).not.toHaveAttribute('open','');
+ await page.getByText('Review your filters',{exact:true}).click();
+ await expect(page.locator('.filter-chip.is-active').first().locator('svg.icon-check')).toHaveCount(1);
+ await page.locator('.chip-more').first().click();
+ await expect(page.locator('.p-chip-sheet')).toBeVisible();
 });
-
-test('the main button follows the state: fix, verify, waiting for the city', async ({page}) => {
-  const zero = {code: 'filters_too_narrow', side: 'yours', filter: 'distance_km', message: 'Your distance filter is what stops your matches here.',
-    fixes: [{action: 'open_filters', filter: 'distance_km', label: 'Change your distance filter'}]};
-  await openReach(page, {counts: {mutual_open: 0, fits_user_filters: 3}, counting_unverified: false, zero_reason: zero});
-  await expect(page.locator('[data-reach-headline]')).toHaveText('Your distance filter is what stops your matches here.');
-  // quick-fixes item 16 (owner, 2 Dec; markup changed, same intent): the zero card's own fix is now the one main
-  // button (it was duplicated by a separate "Fix this" that did the same thing); it still opens the filter highlighted.
-  await expect(page.locator('[data-reach-primary]')).toHaveText('Change your distance filter');
-  await page.locator('[data-reach-primary]').click();
-  await expect(page.locator('.p-chip-sheet[data-highlight-filter]')).toBeVisible();
+test('zero-count reason and fix remain accessible inside filters',async({page})=>{
+ await openReach(page,{counts:{mutual_open:0,fits_user_filters:3},counting_unverified:false,zero_reason:{code:'filters_too_narrow',message:'Your distance filter is what stops your matches here.',fixes:[{action:'open_filters',filter:'distance_km',label:'Change your distance filter'}]}});
+ await expect(page.locator('[data-reach-headline]')).toHaveText('0 people available');
+ await page.getByText('Review your filters',{exact:true}).click();
+ await page.locator('[data-zero-fix]').click();
+ await expect(page.locator('.p-chip-sheet[data-highlight-filter]')).toBeVisible();
 });
-
-test('unverified members are asked to verify; an empty city says it is waiting, with the reason', async ({page}) => {
-  await openReach(page, {counts: {mutual_open: 5, fits_user_filters: 9}, counting_unverified: true, zero_reason: null});
-  await expect(page.locator('[data-reach-headline]')).toContainText('verify to start matching');
-  await expect(page.locator('[data-reach-primary]')).toHaveText('Verify to start matching');
+test('unverified count is clearly labelled',async({page})=>{
+ await openReach(page,{counts:{mutual_open:5,fits_user_filters:9},counting_unverified:true,zero_reason:null});
+ await expect(page.locator('[data-reach-headline]')).toHaveText('5 people potentially available');
+ await expect(page.locator('.reach-review-heading')).toContainText('Includes unverified profiles');
 });
-
-test('waiting for your city: the button is disabled and says why', async ({page}) => {
-  await openReach(page, {counts: {mutual_open: 0, fits_user_filters: 0}, counting_unverified: false,
-    zero_reason: {code: 'no_one_in_city', message: 'No one in Bangalore yet.', fixes: []}});
-  const main = page.locator('[data-reach-primary="waiting"]');
-  await expect(main).toHaveText('Waiting for your city');
-  await expect(main).toBeDisabled();
-  await expect(page.locator('#reach-primary-why')).toContainText('Your filters are saved');
-});
-
-test('with reduced motion the count changes at once', async ({page}) => {
-  await page.emulateMedia({reducedMotion: 'reduce'});
-  await openReach(page, {counts: {mutual_open: 12, fits_user_filters: 20}, counting_unverified: false, zero_reason: null});
-  await expect(page.locator('.reach-count')).toHaveText('12');
-  await expect(page.locator('.reach-count.is-changing')).toHaveCount(0);
+test('empty city explanation stays available in filters',async({page})=>{
+ await openReach(page,{counts:{mutual_open:0,fits_user_filters:0},counting_unverified:false,zero_reason:{code:'no_one_in_city',message:'No one in Bangalore yet.',fixes:[]}});
+ await page.getByText('Review your filters',{exact:true}).click();
+ await expect(page.locator('.zero-reason')).toContainText('No one in Bangalore yet.');
 });

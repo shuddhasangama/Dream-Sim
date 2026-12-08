@@ -11,7 +11,9 @@ async function openChemistry(page) {
   await signInMember(page);
   await page.locator('[data-ring]').first().waitFor();
   await page.evaluate(() => window.dispatchEvent(new CustomEvent('dhashu:link', {detail: 'dhashu://chemistry'})));
+  await page.locator('[data-profile-details="chemistry"] > summary').click();
   await expect(page.locator('#activities-form')).toBeVisible();
+  for(const button of await page.locator('.chem-group .chevron-btn').all()) if(await button.getAttribute("aria-expanded")==="false") await button.click();
 }
 const row = (page, name) => page.locator('details.activity-row').filter({has: page.locator('.activity-name', {hasText: new RegExp('^' + name + '$')})});
 const large = (page) => page.addStyleTag({content: 'html{font-size:130%!important}'});
@@ -54,7 +56,7 @@ for (const width of [320, 375, 414]) {
       await expect(button).toHaveAttribute('aria-expanded', 'true');
       await expect(row(page, 'Tennis')).toBeVisible();
       // Answers: a real radio group, chosen by tap and by arrow keys, never colour alone.
-      const counter = page.locator('#chem-selected-count');
+      const counter = page.locator('[data-chem-ring-num]');
       const count = async () => Number((await counter.textContent()).match(/^(\d+)/)[1]);
       const before = await count();
       const name = (await page.locator('details.activity-row:not(.is-chosen) .activity-name').first().textContent()).trim();
@@ -69,7 +71,7 @@ for (const width of [320, 375, 414]) {
       await expect(target).toHaveClass(/is-chosen/);
       await expect(group.locator('label.bucket-pick').first().locator('.answer-check svg')).toBeVisible();   // a check, not colour alone
       expect(await group.locator('label.bucket-pick').first().locator('.bucket-glyph').evaluate((g) => Number(getComputedStyle(g).fontWeight))).toBeGreaterThanOrEqual(700);
-      await expect(counter).toHaveText(`${before + 1} selected · minimum 4`);
+      await expect(counter).toHaveText(String(before + 1));
       await expect(page.locator('[data-chem-ring-num]')).toHaveText(String(before + 1));
       await expect(page.locator('[data-chem-ring-text]')).toHaveText(before + 1 >= 4 ? `${before + 1} chosen` : `${before + 1} of 4 chosen`);
       const pct = Math.min(100, Math.round(((before + 1) * 100) / 4));

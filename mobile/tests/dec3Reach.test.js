@@ -7,23 +7,20 @@ import {render, VERIFIED_LINE, UNVERIFIED_LINE} from '../src/screens/reach.js';
 const safe = (v) => String(v ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;');
 const data = (over = {}) => ({counts: {mutual_open: 7, fits_user_filters: 12}, sliders: [], filters: [], choices: [], ignored_count: 0, ...over});
 
-test('a verified member is told only verified members are shown, and the number is the server count', () => {
-  const html = render({data: data({counting_unverified: false}), safe});
-  assert.ok(html.includes(VERIFIED_LINE));
-  assert.ok(!html.includes(UNVERIFIED_LINE));
-  assert.match(html, /class="reach-count" data-count="7"[^>]*>7</);
-  assert.match(html, /12 fit your filters/);
+test('verified REACH shows one mutual count, without duplicate copy', () => {
+ const html=render({data:data({counting_unverified:false}),safe});
+ assert.match(html,/data-reach-headline>7 people available</);
+ assert.doesNotMatch(html,/12 fit your filters|REACH shows potential compatibility|REACH filters use your Stats only/);
+ assert.match(html,/<details class="reach-filter-review" ><summary>Review your filters<\/summary>/);
 });
-
-test('before verification the line says unverified members are included', () => {
-  const html = render({data: data({counting_unverified: true}), safe});
-  assert.ok(html.includes(UNVERIFIED_LINE));
-  assert.ok(!html.includes(VERIFIED_LINE));
+test('unverified count stays labelled as potential and includes unverified profiles',()=>{
+ const html=render({data:data({counting_unverified:true}),safe});
+ assert.match(html,/7 people potentially available/);
+ assert.match(html,/Includes unverified profiles/);
 });
-
-test('the count and the line move together for any number', () => {
-  for (const n of [0, 1, 42]) {
-    const html = render({data: data({counts: {mutual_open: n, fits_user_filters: n}}), safe});
-    assert.match(html, new RegExp(`data-count="${n}"[^>]*>${n}<`));
-  }
+test('headline uses the server mutual count including zero and singular',()=>{
+ for(const n of [0,1,42]){
+ const html=render({data:data({counts:{mutual_open:n,fits_user_filters:90}}),safe});
+ assert.ok(html.includes(`${n} ${n===1?'person':'people'} available`));
+ }
 });

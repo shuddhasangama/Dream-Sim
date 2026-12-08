@@ -38,7 +38,7 @@ for (const width of [320, 360, 390]) {
     });
     test('Stats shows Age and Profession and its editor has no duplicate profession or sharing',async({page})=>{
       await home(page);await page.locator('[data-ring="stats"]').click();
-      await expect(page.locator('#home-part .p-fact-key')).toHaveText(['Age','Profession']);
+      await expect(page.locator('#home-part .p-fact-key')).toHaveText(['Age','Profession','City (Date)']);
       await page.locator('[data-open-editor="stats"]').click();
       await expect(page.locator('#dashboard-stats-form')).toBeVisible();
       await expect(page.locator('#dashboard-stats-form [name="profession"],#dashboard-stats-form [name="share_verification_summary"]')).toHaveCount(0);

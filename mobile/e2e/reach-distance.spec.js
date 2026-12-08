@@ -32,6 +32,7 @@ async function openReach(page, {zero = null, scale = 1} = {}) {
   if (scale !== 1) await page.addStyleTag({content: `html{font-size:${scale * 100}%}`});
   await page.locator('.p-tabbar').getByRole('button', {name: 'Reach', exact: true}).click();
   await expect(page.locator('[data-reach-headline]')).toBeVisible();
+  await page.getByText('Review your filters',{exact:true}).click();
 }
 const noOverflow = async (page) => expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 async function insideViewport(page, locator) {
@@ -48,7 +49,7 @@ for (const width of [320, 375, 414]) {
 
       test('drag, quick pick 100 km, Apply: the chip and the count update', async ({page}) => {
         await openReach(page, {scale});
-        const before = Number(await page.locator('.reach-count').textContent());
+        const before = Number((await page.locator('[data-reach-headline]').textContent()).split(' ')[0]);
         await page.locator('[data-chip="distance_km"] .chip-more').click();
         const sheet = page.locator('.p-chip-sheet.reach-sheet');
         await expect(sheet.locator('.reach-sheet-title')).toHaveText('How far would you travel for a date?');
@@ -78,7 +79,7 @@ for (const width of [320, 375, 414]) {
         await apply.click();
         await expect(sheet).toHaveCount(0);
         await expect(page.locator('[data-chip="distance_km"]')).toContainText('Distance · up to 100 km');
-        await expect(page.locator('.reach-count')).toHaveText(String(before + 3));                 // the mock adds 3 at 100 km
+        await expect(page.locator('[data-reach-headline]')).toHaveText(`${before + 3} people available`);                 // the mock adds 3 at 100 km
       });
 
       test('zero card: "Widen to 50 km" applies at once; "Adjust" opens the sheet; no duplicate buttons', async ({page}) => {

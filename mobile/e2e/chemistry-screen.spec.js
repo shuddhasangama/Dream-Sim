@@ -7,7 +7,9 @@ import {signInMember} from './fixtures/auth.js';
 async function openChemistry(page){
  await page.goto('/');await signInMember(page);
  await page.locator('[data-ring=chemistry]').click();await page.locator('[data-open-editor=chemistry]').click();
+ await page.locator('[data-profile-details="chemistry"] > summary').click();
  await expect(page.locator('#activities-form')).toBeVisible();
+ for(const button of await page.locator('.chem-group .chevron-btn').all()) await button.click();
 }
 const row=(page,name)=>page.locator('details.activity-row').filter({has:page.locator('.activity-name',{hasText:new RegExp('^'+name+'$')})});
 

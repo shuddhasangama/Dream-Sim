@@ -899,3 +899,13 @@ button.chevron-btn:focus-visible{outline:3px solid var(--brand-coral,#ed7658);ou
 .bg-updated{animation:bg-updated .18s ease-out}
 @keyframes bg-updated{from{opacity:.35}to{opacity:1}}
 @media (prefers-reduced-motion: reduce){.bg-updated{animation:none}}
+
+/* Compact profile details and REACH controls. Keep touch targets usable at 320px. */
+.home-profile-details > summary,.reach-filter-review > summary{cursor:pointer;font-weight:600;min-height:48px;padding:12px 4px}
+.reach-filter-review .p-chip-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.reach-filter-review .filter-chip{min-width:0;border-radius:16px}
+.reach-filter-review .chip-tap{flex:1;min-width:0;display:grid;grid-template-columns:16px minmax(0,1fr);gap:3px;padding:8px;overflow-wrap:anywhere;text-align:left}
+.reach-filter-review .chip-label{grid-column:2;font-size:13px}
+.reach-filter-review .chip-value{grid-column:1 / -1}
+.reach-filter-review .chip-sep{display:none}
+.reach-filter-review .chip-more{padding:0 6px;min-width:32px}

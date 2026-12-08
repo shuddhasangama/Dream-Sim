@@ -8,7 +8,7 @@ import {signInMember, openCodeSignIn} from './fixtures/auth.js';
 async function signIn(page) {
   await page.goto('/');
   await signInMember(page);
-  await expect(page.getByRole('heading',{name:/^Preview, your profile is/})).toBeVisible();
+  await expect(page.getByRole('heading',{name:/^Preview$/})).toBeVisible();
 }
 // The floating tab bar (replaces the old top text nav — see the README's
 // "Global changes" table) and the avatar's profile/settings sheet.
@@ -47,7 +47,7 @@ test('phone layout, wrong code, dashboard, and sign out without external calls',
   await page.getByLabel('Verification code').fill('000000');   // forms A2: a complete code submits itself
   await expect(page.locator('#notice')).toContainText('Preview code');
   await page.getByLabel('Verification code').fill('123456');
-  await expect(page.getByRole('heading',{name:/^Preview, your profile is/})).toBeVisible();
+  await expect(page.getByRole('heading',{name:/^Preview$/})).toBeVisible();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
   await page.screenshot({path:'test-results/dashboard.png',fullPage:true});
   // Tab switching is instant and never grows a back-stack (README: "Tab
@@ -57,7 +57,7 @@ test('phone layout, wrong code, dashboard, and sign out without external calls',
   await tabbar(page).getByRole('button',{name:'Week'}).click();
   await expect(page.getByRole('button',{name:'Back to the previous screen'})).toHaveCount(0);
   await tabbar(page).getByRole('button',{name:'Home'}).click();
-  await expect(page.getByRole('heading',{name:/^Preview, your profile is/})).toBeVisible();
+  await expect(page.getByRole('heading',{name:/^Preview$/})).toBeVisible();
 
   await openAvatarSheet(page);
   await expect(page.getByRole('button',{name:'Sign out'})).toBeEnabled();
@@ -95,7 +95,7 @@ test('navigation: the floating tab bar, no back button between primary tabs, and
   await expect(tabbar(page).getByRole('button',{name:'Week'})).toHaveClass(/is-active/);
 
   await tabbar(page).getByRole('button',{name:'Home'}).click();
-  await expect(page.getByRole('heading',{name:/^Preview, your profile is/})).toBeVisible();
+  await expect(page.getByRole('heading',{name:/^Preview$/})).toBeVisible();
 
   // Home's own "Next up" card is a second way into Week, not a separate
   // mechanism — it should land on the same screen.
@@ -114,7 +114,7 @@ test('the avatar sheet holds Sign out plus any stage-gated surface the tab bar h
   // Dismissing it (backdrop) leaves Home exactly as it was.
   await page.locator('[data-close-avatar]').click();
   await expect(page.locator('.p-sheet')).toHaveCount(0);
-  await expect(page.getByRole('heading',{name:/^Preview, your profile is/})).toBeVisible();
+  await expect(page.getByRole('heading',{name:/^Preview$/})).toBeVisible();
 });
 
 test('mutual interest locks in and REACH disappears from the tab bar live, not just on the next full load',async({page})=>{
@@ -334,6 +334,8 @@ test('Home: three rings reflect real Vision/Stats/Chemistry progress, and each o
   await expect(page.locator('.p-detail-title')).toHaveText('Chemistry');
   await expect(page.locator('[data-ring="chemistry"] .h-ring-icon svg.icon-chemistry')).toHaveCount(1);
   await page.locator('[data-open-editor]').click(); // "Answer next →"
+  await page.locator('[data-profile-details="chemistry"] > summary').click();
+  for(const button of await page.locator('.chem-group .chevron-btn').all()) await button.click();
   await expect(page.getByRole('button',{name:'Save chemistry'})).toBeVisible();
   // "Board games" has no pick yet in the fixture — answering it is a NEW
   // answer, unlike re-picking one already set (which the ring would not
@@ -357,12 +359,13 @@ test('Home: three rings reflect real Vision/Stats/Chemistry progress, and each o
 test('REACH: hero ring, filter chips, and the picker sheet for a slider (road-fixes-clock-spec.md §3, §5; round4-fixes-spec.md §3)',async({page})=>{
   await signIn(page);
   await tabbar(page).getByRole('button',{name:'Reach'}).click();
+  await page.getByText('Review your filters',{exact:true}).click();
 
   // 056139e (2026-11-23, Brand Meadows): the hero ring became a count block —
   // the same two numbers (mutual matches, members who fit) in new places.
   await expect(page.locator('.reach-review-heading .p-eyebrow')).toHaveText('REACH');
-  await expect(page.locator('.reach-review-heading .reach-count')).toHaveText('1');
-  await expect(page.locator('.reach-review-heading')).toContainText('6 fit your filters');
+  await expect(page.locator('[data-reach-headline]')).toHaveText('1 person available');
+  await expect(page.locator('.reach-review-heading')).not.toContainText('6 fit your filters');
 
   // Every filter the API returns is a chip — sliders and choices alike,
   // nothing hidden behind a "More filters" split any more.
@@ -408,6 +411,7 @@ test('REACH: hero ring, filter chips, and the picker sheet for a slider (road-fi
 test('REACH: Kids is one merged three-way chip, adjustable from its own sheet (round3-fixes-spec.md §4.2)',async({page})=>{
   await signIn(page);
   await tabbar(page).getByRole('button',{name:'Reach'}).click();
+  await page.getByText('Review your filters',{exact:true}).click();
 
   const key = 'no_existing_children|has_existing_children';
   await expect(page.locator(`[data-chip="${key}"]`)).not.toHaveClass(/is-active/);
@@ -502,6 +506,7 @@ test('Editing one unrelated stat sends only that field — untouched Age is neve
 test('Stats are editable inline from REACH without leaving the screen (round3-fixes-spec.md §3)',async({page})=>{
   await signIn(page);
   await tabbar(page).getByRole('button',{name:'Reach'}).click();
+  await page.getByText('Review your filters',{exact:true}).click();
   await expect(page.getByText('Missing a filter you expected?')).toBeVisible();
   await page.getByRole('button',{name:'Edit your stats'}).click();
   const waistInput = page.locator('input[name="waist_in"]');

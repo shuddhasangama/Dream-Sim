@@ -1,0 +1,42 @@
+import {test,expect} from '@playwright/test';
+import {signInMember} from './fixtures/auth.js';
+for(const width of [320,390]){
+ test(`compact details and REACH at ${width}px retain edit controls`,async({page},info)=>{
+  await page.setViewportSize({width,height:844});
+  await page.goto('/');await signInMember(page);
+  await page.locator('[data-ring="vision"]').click();
+  await page.locator('[data-open-editor="vision"]').click();
+  const vision=page.locator('[data-profile-details="vision"]');
+  await expect(vision).not.toHaveAttribute('open','');
+  await vision.locator(':scope > summary').click();
+  await expect(vision.locator('h1')).toBeVisible();
+  await page.locator('[data-ring="chemistry"]').click();
+  await page.locator('[data-open-editor="chemistry"]').click();
+  const chem=page.locator('[data-profile-details="chemistry"]');
+  await expect(chem).not.toHaveAttribute('open','');
+  await chem.locator(':scope > summary').click();
+  await expect(page.locator('#chem-summary')).toHaveCount(0);
+  await expect(page.locator('.chem-group[data-open="true"]')).toHaveCount(0);
+  const group=page.locator('.chem-group').filter({has:page.locator('.activity-name',{hasText:'Cooking'})}).first();
+  await group.locator('.chevron-btn').click();
+  const row=group.locator('.activity-row').filter({has:page.locator('.activity-name',{hasText:'Cooking'})});
+  await row.locator('summary').click();
+  await row.locator('input[type="radio"][value="improve"]').check();
+  await page.locator('#save-chemistry').click();
+  await expect(page.locator('.chem-saved')).toBeVisible();
+  await expect(group).toHaveAttribute('data-open','true');
+  await page.locator('.p-tabbar').getByRole('button',{name:'Reach',exact:true}).click();
+  await expect(page.locator('[data-reach-headline]')).toContainText('available');
+  await expect(page.locator('.reach-filter-review')).not.toHaveAttribute('open','');
+  await page.getByText('Review your filters',{exact:true}).click();
+  const chips=page.locator('.p-chip-row .filter-chip');
+  const a=await chips.nth(0).boundingBox(),b=await chips.nth(1).boundingBox();
+  expect(Math.abs(a.y-b.y)).toBeLessThan(2);expect(b.x).toBeGreaterThan(a.x);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  await page.screenshot({path:info.outputPath(`compact-reach-${width}.png`),fullPage:true});
+  await page.locator('.chip-more').first().click();
+  await expect(page.locator('.p-chip-sheet')).toBeVisible();
+  await page.locator('[data-sheet-apply]').click();
+  await expect(page.locator('.reach-filter-review')).toHaveAttribute('open','');
+ });
+}

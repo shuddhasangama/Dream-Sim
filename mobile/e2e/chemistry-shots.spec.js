@@ -26,6 +26,7 @@ for (const width of [320, 375, 414]) {
       await page.getByRole('button', {name: 'Continue to Stats'}).click();
       await page.getByRole('button', {name: 'Continue to Chemistry'}).click();
       await expect(page.locator('#activities-form')).toBeVisible();
+      for(const button of await page.locator('.chem-group .chevron-btn').all()) await button.click();
       await page.locator('details.activity-row').first().locator('summary').click();
       await shot(page, info, `chemistry-signup-${width}`);
     });
@@ -34,7 +35,9 @@ for (const width of [320, 375, 414]) {
       await signInMember(page);
       await page.locator('[data-ring]').first().waitFor();
       await page.evaluate(() => window.dispatchEvent(new CustomEvent('dhashu:link', {detail: 'dhashu://chemistry'})));
+  await page.locator('[data-profile-details="chemistry"] > summary').click();
       await expect(page.locator('#activities-form')).toBeVisible();
+      for(const button of await page.locator('.chem-group .chevron-btn').all()) await button.click();
       await page.locator('details.activity-row').nth(1).locator('summary').click();
       await shot(page, info, `chemistry-home-${width}`);
     });

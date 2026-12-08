@@ -88,7 +88,7 @@ export function render(ctx) {
   // server last confirmed (kept as _baseline across failed saves, so edits stay savable).
   const changed=snapshot(data)!==(data._baseline??snapshot(data));
   const minimum=minimumFor(data), count=Object.keys(activities).length;
-  const closed=data._chemGroupsClosed||[];
+  const closed=data._chemGroupsClosed ?? grouped(allActivities,custom_activities).map(g=>'chem-group-'+g.key);
   const row=(a)=>`<details class="activity-row${activities[a] ? ' is-chosen' : ''}${data._added===a ? ' is-new' : ''}" name="chemistry-activity"><summary>
           <span class="activity-icon" aria-hidden="true">${icon(activityIcon(a), {size: 22})}</span>${mark(!!activities[a])}<span class="activity-name">${safe(a)}</span><small data-activity-answer> · ${safe(buckets.find(b=>b[0]===activities[a])?.[2]||'Choose your answer')}</small><small data-partner-flag ${partner_any.includes(a)?'':'hidden'}> · Partner can be indifferent</small>${summaryChevron()}</summary>${custom_activities.includes(a)?`<button type="button" class="text-button" data-remove-activity="${safe(a)}" aria-label="Remove ${safe(a)}">Remove</button>`:''}
           <span class="activity-buckets" role="radiogroup" aria-label="${safe(a)}: your answer">${buckets.map((b) => `<label class="bucket-pick${activities[a] === b[0] ? ' is-selected' : ''}"><input type="radio" aria-label="${safe(a)}: ${safe(b[2])}" name="act__${safe(a)}" value="${safe(b[0])}" ${activities[a] === b[0] ? 'checked' : ''}><span class="bucket-glyph b-${safe(b[0])}"><span class="bucket-text">${safe(b[2])}</span><span class="answer-check"><i class="icon-slot" data-icon="check" aria-hidden="true"></i></span></span></label>`).join('')}</span>
@@ -111,7 +111,6 @@ export function render(ctx) {
 
     <form id="activities-form" class="chem-form">
       <section class="card chem-card">
-        ${chosenSummary(activities, buckets, minimum, safe)}
         <div class="chem-groups">${groups}</div>
         <p class="hint" id="activity-count" role="status">${safe(countText(count, minimum))}</p>
         <div class="chem-savebar${ctx.onboarding ? ' is-onboarding' : ''}">
@@ -185,7 +184,7 @@ export function bind(root, ctx) {
   const screen = root.querySelector('.chem-screen');
   if (!data._entered) { data._entered = true; setTimeout(() => screen?.classList.remove('chem-enter'), 700); }
   bindCollapsibles(root, {onToggle: (id, open) => {
-    const closed = new Set(data._chemGroupsClosed || []);
+    const closed = new Set(data._chemGroupsClosed ?? [...root.querySelectorAll('.chem-group')].map(el=>el.id));
     if (open) closed.delete(id); else closed.add(id);
     data._chemGroupsClosed = [...closed];
   }});

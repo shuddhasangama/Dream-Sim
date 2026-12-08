@@ -39,10 +39,10 @@ test('the screen: radio groups, groups with chips, our chevrons, no native selec
   assert.match(html, /data-chem-ring-text aria-hidden="true">2 of 4 chosen</);
   assert.match(html, /stroke-dasharray="50 100"/);
   assert.match(html, /id="chem-group-active"[\s\S]*?data-collapsible-chip>1 chosen</);
-  assert.match(html, /aria-label="Hide Active and sport"/);
+  assert.match(html, /aria-label="Show Active and sport"/);
   assert.match(html, /class="summary-chevron"/);
   assert.match(html, /chem-add-card/);
-  assert.doesNotMatch(html, /<select/);
+  assert.doesNotMatch(html, /<select|id="chem-summary"|selected · minimum/);
   assert.doesNotMatch(html, /[⌄⌃▶▼]/);
   assert.match(html, /chem-screen chem-enter/);                                // the stagger plays on first arrival only
   assert.doesNotMatch(render({safe, data: {activity_options: CATALOGUE, buckets, activities: {}, _entered: true}}), /chem-enter/);

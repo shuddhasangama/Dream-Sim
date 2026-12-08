@@ -304,6 +304,7 @@ export function ringTiles(key, ctx) {
   // icon batch fix (found in the merge run): the verified mark is drawn by the tile, outside the
   // escaped value. Building it into the value made the escaped HTML show as text.
   const tiles = verified.map(([k, label]) => ({ key: label, verified: byKey.get(k)?.check === 'verified', value: String(shown(k) ?? (byKey.get(k)?.check === 'verified' ? '' : '—')) }));
+  tiles.push({key: 'City (Date)', value: ctx.profile?.city || ctx.profile?.stats?.city || '—'});
   const { answered, total } = statsProgress(statsSummary);
   return { tiles, summary: 'About you' };
 }
@@ -439,7 +440,7 @@ function renderFoldBody(key, ctx) {
   const f = ctx.folds[key];
   if (f.error) return `<p class="warn">${ctx.safe(f.error)}</p>`;
   if (!f.data) return skeleton('default');
-  return ctx.screens[key].render({ ...ctx, data: f.data, patch: (next) => { f.data = next; } });
+  return `<details class="home-profile-details" data-profile-details="${key}" ${f.detailsOpen ? 'open' : ''}><summary>${key === 'vision' ? 'Where you’re headed' : 'Chemistry'}</summary>${ctx.screens[key].render({ ...ctx, data: f.data, patch: (next) => { f.data = next; } })}</details>`;
 }
 
 // bug-setup: one gentle reminder for optional sign-up details left with "Set up later". "Not now"
@@ -459,6 +460,7 @@ function laterCard(journey, safe) {
 
 export function bind(root, ctx) {
   const { run, session, navigateTo, folds, dashboardStats } = ctx;
+  root.querySelectorAll('[data-profile-details]').forEach(el => el.addEventListener('toggle', () => { folds[el.dataset.profileDetails].detailsOpen = el.open; }));
 
   root.querySelector('#exit-home-open')?.addEventListener('click', (e) => { const d = e.currentTarget.dataset; navigateTo('exit', {coupleId: d.couple, exitId: d.exit, stage: d.stage}); });
   if(personalData&&selectedRing==='stats'&&dashboardStats) personal.bind(root,{...ctx,data:personalData,patch:next=>{personalData=next;}});
