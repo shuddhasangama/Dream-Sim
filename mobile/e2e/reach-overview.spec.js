@@ -42,12 +42,11 @@ test('one count and collapsed filters; expanding allows adjustments',async({page
  await page.locator('.chip-more').first().click();
  await expect(page.locator('.p-chip-sheet')).toBeVisible();
 });
-test('zero-count reason and fix remain accessible inside filters',async({page})=>{
- await openReach(page,{counts:{mutual_open:0,fits_user_filters:3},counting_unverified:false,zero_reason:{code:'filters_too_narrow',message:'Your distance filter is what stops your matches here.',fixes:[{action:'open_filters',filter:'distance_km',label:'Change your distance filter'}]}});
- await expect(page.locator('[data-reach-headline]')).toHaveText('0 people available');
+test('zero count does not show the removed explanation card',async({page})=>{
+ await openReach(page,{counts:{mutual_open:0,fits_user_filters:3},counting_unverified:false,zero_reason:{code:'filters_too_narrow',message:'Old explanation',fixes:[{action:'open_filters',filter:'distance_km',label:'Adjust'}]}});
  await page.getByText('Review your filters',{exact:true}).click();
- await page.locator('[data-zero-fix]').click();
- await expect(page.locator('.p-chip-sheet[data-highlight-filter]')).toBeVisible();
+ await expect(page.locator('.zero-reason,[data-zero-fix],[data-zero-widen]')).toHaveCount(0);
+ await expect(page.locator('[data-reach-headline]')).toHaveText('0 people available');
 });
 test('unverified count is clearly labelled',async({page})=>{
  await openReach(page,{counts:{mutual_open:5,fits_user_filters:9},counting_unverified:true,zero_reason:null});
@@ -57,5 +56,5 @@ test('unverified count is clearly labelled',async({page})=>{
 test('empty city explanation stays available in filters',async({page})=>{
  await openReach(page,{counts:{mutual_open:0,fits_user_filters:0},counting_unverified:false,zero_reason:{code:'no_one_in_city',message:'No one in Bangalore yet.',fixes:[]}});
  await page.getByText('Review your filters',{exact:true}).click();
- await expect(page.locator('.zero-reason')).toContainText('No one in Bangalore yet.');
+ await expect(page.locator('.zero-reason')).toHaveCount(0);
 });

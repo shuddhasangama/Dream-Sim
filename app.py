@@ -1363,6 +1363,7 @@ def _reach_state(user_id: str) -> dict:
     filters = filter_view(fresh, pool)
     counts = matching.reciprocity_counts(fresh, pool)
     return {
+        "partner_choices": __import__("partner_preferences").view(fresh),
         "zero_reason": zero_reason(fresh, pool, counts, counting_unverified, filters),   # bug-zero
         "city": fresh.get("city"),   # vis-reachov: the member's own city, for "28 people fit you in Bangalore"
         "health_filter": profile_choices.reach_health(fresh),
@@ -1416,6 +1417,25 @@ def reach_widen():
     widened = matching.apply_lever_widen(user, lever)
     save_preferences(user["user_id"], widened["preferences"])
     return jsonify(_reach_state(user["user_id"]))
+
+
+@app.route('/reach/set-choices', methods=['POST'])
+@login_required
+def reach_set_choices():
+    import partner_preferences
+    import evolution_service
+    user=current_user()
+    with evolution_service.transaction(get_db(), user['user_id']):
+        user=load_user(user['user_id'])
+        if reach_locked(user):
+            return jsonify({'error':'REACH is locked while a match or date is active.'}),403
+        payload=request.get_json(silent=True) or {}
+        try:
+            updated=partner_preferences.update(user,payload.get('field'),payload.get('selected_values'))
+        except (ValueError,TypeError):
+            return jsonify({'error':'Choose listed partner preferences.'}),400
+        save_preferences(user['user_id'],updated['preferences'])
+    return jsonify(_reach_state(user['user_id']))
 
 
 @app.route("/reach/set-range", methods=["POST"])
@@ -1854,7 +1874,7 @@ def date_preferences_view():
         if request.form.get('diet'):
             body['diet'] = request.form.get('diet')
         try:
-            state = date_preferences.save(get_db(), user['user_id'], body)
+            state = date_preferences.save(get_db(), user['user_id'], body, get_clock)
         except ApiError as exc:
             error = exc.message
         else:
@@ -1863,7 +1883,7 @@ def date_preferences_view():
                 session['date_prefs_saved'] = True
                 return redirect(auth.safe_next(prompt.get('back') or url_for('dashboard')))
             error = 'Still needed: ' + ', '.join(state['labels'][g] for g in state['missing']) + '.'
-    return render_template('date_preferences.html', state=date_preferences.view(get_db(), user['user_id']),
+    return render_template('date_preferences.html', state=date_preferences.view(get_db(), user['user_id'], get_clock),
                            prompt=prompt.get('message'), error=error)
 
 @app.route("/calendar/confirm", methods=["POST"])
@@ -5158,7 +5178,7 @@ register_api(
     match_action=lambda user, match_id, body: week_service.decide(
         get_db(), user['user_id'], match_id, body['action'], body.get('pass_reason'), get_clock()),
     reach_actions={"work-verification": reach_work_verification, "health": reach_health_update, "ignore": reach_ignore, "show-all": reach_show_all,
-                   "widen": reach_widen, "set-range": reach_set_range, "preview-range": reach_preview_range},
+                   "set-choices": reach_set_choices, "widen": reach_widen, "set-range": reach_set_range, "preview-range": reach_preview_range},
     get_clock=get_clock, set_clock=set_clock,
 )
 

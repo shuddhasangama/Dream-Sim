@@ -17,6 +17,7 @@ export const SIGNUP_STEPS = ['Vision', 'Stats', 'Chemistry', 'Verification'];
 // must provide all of them (tests/signupCtx.test.js), so a missing helper is caught by a test,
 // not by a member tapping a button that does nothing.
 export const CTX_HELPERS = {
+  mainOnly: ['openDatePrefs'], // REACH location editor is hidden during signup.
   verification: ['session', 'run', 'patch', 'data', 'busy', 'navigateTo', 'payments'],
   payCard: ['navigateTo', 'payments'],
   pay: ['session', 'run', 'data', 'patch', 'rerender', 'goBack', 'navigateTo', 'payments', 'params', 'navDepth'],

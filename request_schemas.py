@@ -51,7 +51,7 @@ FIELD_TYPES = {
     **{name: Count for name in ('revision', 'index', 'advance_hours', 'max_per_person_minor', 'cycle')},
     # lists
     **{name: List for name in (
-        'slots', 'acks', 'categories', 'neighbourhoods', 'green_flags', 'red_flags',
+        'selected_values', 'slots', 'acks', 'categories', 'neighbourhoods', 'green_flags', 'red_flags',
         'custom_activities', 'partner_any', 'add', 'remove', 'open_categories', 'question_keys', 'custom_pillars')},
     # 'activities' and 'pillars' are lists on some routes and objects on others: untyped here.
     # objects

@@ -27,10 +27,12 @@ export function render(state, safe) {
     <p class="hint">Optional at sign-up. Needed before you accept a match or plan a date, so a venue suits you both.</p>
     ${state._error ? `<p role="alert" class="warn">${safe(state._error)}</p>` : ''}
     <form id="date-prefs-form" class="stats-form" data-autofocus novalidate>
+      <label>City for dating<select name="city" id="date-prefs-city" ${state.location_locked?'disabled':''}>${[...new Set([state.city,...(state.cities||[])])].filter(Boolean).map(c=>`<option value="${safe(c)}" ${c===state.city?'selected':''}>${safe(c)}</option>`).join('')}</select></label>
+      <p class="hint">One city at a time. City and neighbourhoods lock while REACH is locked.</p>
       ${sectionCard({id: 'date-prefs-section', title: 'Where and what you eat', helper: 'Used to pick a venue you both enjoy.', answered, total: keys.length, safe, body: `
-      ${limitGroup({name: 'neighbourhoods', legend: `Where would you like to meet? <span class="legend-hint">(up to three)</span>${needed('neighbourhoods')}`, max: 3, safe, id: 'date-prefs-meet',
+      <fieldset ${state.location_locked&&values.neighbourhoods?.length?'disabled':''}>${limitGroup({name: 'neighbourhoods', legend: `Where would you like to meet? <span class="legend-hint">(up to three)</span>${needed('neighbourhoods')}`, max: 3, safe, id: 'date-prefs-meet',
         items: (options.neighbourhoods || []).map((p) => ({value: p.id, label: p.name})), chosen: values.neighbourhoods || [],
-        empty: state.city ? 'No neighbourhoods are listed for your city yet, so this is not needed.' : 'Add your city in Stats to choose where you would like to meet.'})}
+        empty: state.city ? 'No neighbourhoods are listed for your city yet, so this is not needed.' : 'Choose a dating city to select neighbourhoods.'})}</fieldset>
       <label class="field-cell" data-question><span class="field-label q-label">Diet${needed('diet')}</span><select name="diet" ${state.diet_locked ? 'disabled' : ''}><option value="">Choose…</option>
         ${(options.diet || []).map((d) => `<option value="${safe(d)}" ${values.diet === d ? 'selected' : ''}>${safe(dietLabel(d))}</option>`).join('')}</select>
       ${state.diet_locked ? '<small class="hint q-help">Change your diet in Stats.</small>' : ''}</label>
@@ -48,7 +50,8 @@ export function render(state, safe) {
 export function bodyFrom(form, state) {
   const data = new FormData(form);
   const body = {cuisine: data.getAll('cuisine'), budget: data.getAll('budget')};
-  if ((state.options?.neighbourhoods || []).length) body.neighbourhoods = data.getAll('neighbourhoods');
+  if(!state.location_locked && data.get('city')) body.city=data.get('city');
+  if ((!state.location_locked || !state.values?.neighbourhoods?.length) && (state.options?.neighbourhoods || []).length) body.neighbourhoods = data.getAll('neighbourhoods');
   if (!state.diet_locked && data.get('diet')) body.diet = data.get('diet');
   return body;
 }

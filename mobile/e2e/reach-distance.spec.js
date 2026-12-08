@@ -82,28 +82,11 @@ for (const width of [320, 375, 414]) {
         await expect(page.locator('[data-reach-headline]')).toHaveText(`${before + 3} people available`);                 // the mock adds 3 at 100 km
       });
 
-      test('zero card: "Widen to 50 km" applies at once; "Adjust" opens the sheet; no duplicate buttons', async ({page}) => {
-        await openReach(page, {scale, zero: {code: 'filters_too_narrow', side: 'theirs', widen_to: 50,
-          message: "Members here have filters that don't include you. Widening your distance can bring in more people.",
-          fixes: [{action: 'open_filters', filter: 'distance_km', label: 'Widen your distance'}]}});
-        const card = page.locator('[data-zero-reason]');
-        const buttons = card.getByRole('button');
-        await expect(buttons).toHaveCount(2);
-        await expect(buttons.nth(0)).toHaveText('Widen to 50 km');
-        await expect(buttons.nth(1)).toHaveText('Adjust');
-        expect(await buttons.nth(0).evaluate((b) => b.className)).toContain('primary');
-        expect(await buttons.nth(1).evaluate((b) => b.className)).toContain('secondary');
-        await expect(page.locator('[data-reach-primary]')).toHaveCount(1);                       // no second "Fix this"
-        await insideViewport(page, buttons); await noOverflow(page);
-        if (width === 375 && scale === 1) await page.screenshot({path: `${SHOTS}after-zero-card-375.png`, fullPage: true});
-        await buttons.nth(1).click();
-        await expect(page.locator('.p-chip-sheet.reach-sheet')).toBeVisible();
-        await page.keyboard.press('Escape');
-        await expect(page.locator('.p-chip-sheet')).toHaveCount(0);
-        await page.evaluate(() => { window.__zeroDone = true; });
-        await page.locator('[data-zero-widen]').click();
-        await expect(page.locator('.reach-widened')).toHaveText(/Widened to 50 km · \+\d+ match/);
-        await expect(page.locator('[data-chip="distance_km"] .chip-value')).toHaveText('up to 50 km');
+        test('zero count keeps distance editable without an explanation card',async({page})=>{
+        await openReach(page,{scale,zero:{code:'filters_too_narrow',message:'Old message',fixes:[]}});
+        await expect(page.locator('.zero-reason')).toHaveCount(0);
+        await page.locator('[data-chip="distance_km"] .chip-more').click();
+        await expect(page.locator('.p-chip-sheet')).toBeVisible();
       });
     });
   }

@@ -75,9 +75,11 @@ function pairedUnit(a, b) {
 
 function chipUnits(data) {
   const { sliders = [], filters = [] } = data;
-  const choiceGroups = groupChoices(filters.filter((f) => f.control === 'choice'));
+  const explicit=new Set((data.partner_choices||[]).map(f=>f.name));
+  const choiceGroups = groupChoices(filters.filter((f) => f.control === 'choice' && !explicit.has(f.name)));
   return [
     ...sliders.map(sliderUnit),
+    ...(data.partner_choices||[]).map(f=>({kind:"multi",chipKey:f.name,label:f.label,active:!f.ignored,valueText:f.ignored?"Any":f.selected.map(v=>v==="Everything"?"Non-vegetarian":v).join(", "),hasSheet:true,raw:f})),
     ...choiceGroups.map((g) => (g.kind === 'paired' ? pairedUnit(...g.options) : singleUnit(g.filter))),
   ];
 }
@@ -111,24 +113,25 @@ export function render(ctx) {
   const { counts, ignored_count = 0, all_ignored } = data;
   const mutual = counts?.mutual_open ?? 0;
   const units = chipUnits(data);
+  const lockedLevers=(data.locked_levers||[]).filter(l=>!(data.partner_choices||[]).some(f=>f.field===l.stat));
 
   const zero=data.zero_reason;   // bug-zero: the server's own reason for a zero, with one-tap fixes
-  return `<section class="reach-review-heading"><span class="p-eyebrow">REACH</span><h1 class="reach-headline" data-reach-headline>${safe(headline(data, mutual, ctx))}</h1>${data.counting_unverified ? '<p class="hint">Includes unverified profiles</p>' : ''}</section>
+  return `<section class="reach-review-heading"><span class="p-eyebrow">REACH — Reality Check</span><p>Who you want vs Who wants you back.</p><h1 class="reach-headline" data-reach-headline>${safe(headline(data, mutual, ctx))}</h1>${data.counting_unverified ? '<p class="hint">Includes unverified profiles</p>' : ''}</section>
     ${widenShown()}
     <details class="reach-filter-review" ${filtersOpen ? 'open' : ''}><summary>Review your filters</summary>
     ${data.discovery?`<section class="card"><h2>Available to explore</h2><p>${safe(data.discovery.message)}</p>${data.discovery.profiles.map(p=>`<div class="stat-row"><strong>${safe(p.age)} years · ${safe(p.city)}</strong><span>${safe(p.verification)}</span><p>${p.pillars.map(safe).join(' · ')}</p></div>`).join('')||`<p>${safe(data.discovery.empty_message)}</p>`}<p class="hint">Private preview only. No identity documents or background-check details are shared. After verification, use Week to express interest.</p></section>`:''}
-    ${zero&&!ctx.onboarding?zeroCard(zero, safe):''}
+
     <div class="p-reach-hint"><span>Choose your preferences</span>
       <button type="button" class="p-text-link" id="show-all" data-ignore="${all_ignored ? 'false' : 'true'}">${all_ignored ? 'Put them back' : 'Any for everything'}</button>
     </div>
-    ${ignored_count ? `<p class="hint">${safe(ignored_count)} set to Any. Nothing was deleted — tap one back and it returns as you left it.</p>` : ''}
 
     <div class="p-chip-row">${units.map((u) => chip(u, safe)).join('')}</div>
 
+    ${ctx.onboarding?'':'<button type="button" class="p-outline-cta" id="reach-date-preferences">Edit city &amp; neighbourhoods</button>'}
     <div class="p-card reach-missing">
       <div class="p-detail-title reach-missing-title">Missing a filter you expected?</div>
       <div class="hint">A filter only appears once you've told us the matching stat — add it here without leaving REACH.</div>
-      ${(data.locked_levers || []).length ? `<ul class="locked-levers">${data.locked_levers.map((l) => `<li><span>${safe(l.label)} <span class="hint">— add ${safe(l.needs)} to filter on it</span></span>${l.stat ? `<button type="button" class="secondary" data-lever-stat="${safe(l.stat)}">Add ${safe(l.needs)}</button>` : ''}</li>`).join('')}</ul>` : ''}
+      ${lockedLevers.length ? `<ul class="locked-levers">${lockedLevers.map((l) => `<li><span>${safe(l.label)} <span class="hint">— add ${safe(l.needs)} to filter on it</span></span>${l.stat ? `<button type="button" class="secondary" data-lever-stat="${safe(l.stat)}">Add ${safe(l.needs)}</button>` : ''}</li>`).join('')}</ul>` : ''}
       ${data._stats ? `${editableFieldsForm(data._stats, safe, 'inline-stats-form')}
         <button id="cancel-stats-edit" class="secondary reach-cancel-stats" type="button">Cancel</button>`
         : `${data._statsSaved ? '<p class="save-note" role="status">Saved. REACH is updated.</p>' : ''}<button id="edit-stats-toggle" class="p-outline-cta" type="button">Edit your stats</button>`}
@@ -201,6 +204,7 @@ function renderSheet(key, units, safe, data) {
   const unit = units.find((u) => u.chipKey === key);
   if (!unit) return '';
   const slider = unit.kind === 'slider' ? unit.raw : null;
+  if(unit.kind==='multi') return multiSheet(unit,safe);
   const body = slider ? sliderSheetBody(slider, safe, data) : pairedSheetBody(unit.raw, safe);
   const title = slider?.key === 'distance_km' ? 'How far would you travel for a date?' : `Your ${unit.label.toLowerCase()} filter`;
   const dirty = slider && isDirty(slider);
@@ -213,6 +217,11 @@ function renderSheet(key, units, safe, data) {
       <p class="reach-sheet-error" role="alert"${sheetError ? '' : ' hidden'}>${sheetError ? `${safe(sheetError)} <button type="button" class="text-button" data-sheet-retry>Retry</button>` : ''}</p>
       <div class="reach-sheet-actions">${slider ? `<button type="button" class="primary" data-sheet-apply>${dirty ? 'Apply' : 'Done'}</button>` : '<button type="button" class="secondary" data-close-sheet>Done</button>'}</div>
     </div>`;
+}
+
+function multiSheet(unit,safe){
+ const f=unit.raw;
+ return `<div class="p-chip-sheet-backdrop" data-close-sheet></div><section class="p-chip-sheet reach-sheet" role="dialog" aria-modal="true" aria-labelledby="reach-sheet-title"><h2 id="reach-sheet-title">${safe(f.label)} preferences</h2><p class="hint">Choose who you’re open to. No selection means Any.</p><form id="reach-choice-form" data-field="${safe(f.field)}"><div class="reach-multi-options">${f.options.map(v=>`<label><input type="checkbox" name="values" value="${safe(v)}" ${!f.ignored&&f.selected.includes(v)?'checked':''}>${safe(v==='Everything'?'Non-vegetarian':v)}</label>`).join('')}</div><div class="reach-sheet-actions"><button type="submit" class="primary">Apply</button><button type="button" class="secondary" data-close-sheet>Cancel</button></div></form></section>`;
 }
 
 function sliderSheetBody(s, safe, data) {
@@ -256,6 +265,10 @@ function pairedSheetBody([a, b], safe) {
 
 export function bind(root, ctx) {
   const { session, run, patch, data } = ctx;
+  root.querySelector('#reach-date-preferences')?.addEventListener('click',()=>ctx.openDatePrefs?.());
+  root.querySelector('#reach-choice-form')?.addEventListener('submit',e=>{e.preventDefault();const values=new FormData(e.currentTarget).getAll('values'),field=e.currentTarget.dataset.field;
+    run(async()=>{const next=await session.post('/api/v1/reach/set-choices',{field,selected_values:values});patch(next);sheetKey=null;});
+  });
   root.querySelector('.reach-filter-review')?.addEventListener('toggle', e => { filtersOpen = e.currentTarget.open; });
   const units = chipUnits(data);
   const unitByKey = new Map(units.map((u) => [u.chipKey, u]));
@@ -263,6 +276,7 @@ export function bind(root, ctx) {
   root.querySelectorAll('[data-toggle]').forEach((btn) => btn.addEventListener('click', () => run(async () => {
     const unit = unitByKey.get(btn.dataset.toggle);
     if (!unit) return;
+    if(unit.kind==='multi'){sheetKey=unit.chipKey;return;}
     if (unit.kind === 'paired') {
       const [a, b] = unit.raw;
       if (unit.active) { patch(await session.post('/api/v1/reach/ignore', { filter: unit.raw.find((f) => !f.ignored).name, ignore: true })); }

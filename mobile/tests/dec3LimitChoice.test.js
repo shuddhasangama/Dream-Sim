@@ -22,7 +22,7 @@ test('the date preferences sheet always asks the question, even with no list for
   const base = {values: {}, options: {diet: [], cuisine: [], budget: []}, missing: []};
   const none = render({...base, city: null}, safe);
   assert.match(none, /Where would you like to meet\?/);
-  assert.match(none, /Add your city in Stats/);
+  assert.match(none, /Choose a dating city/);
   const listed = render({...base, city: 'Bangalore', options: {...base.options, neighbourhoods: [{id: 'x', name: 'Indiranagar'}]}, values: {neighbourhoods: ['x']}}, safe);
   assert.match(listed, /1 of 3 chosen/);
   assert.match(listed, /Indiranagar/);

@@ -22,7 +22,7 @@ import neighbourhood_catalog
 import onboarding
 from api_contract import ApiError
 
-FIELDS = ('neighbourhoods', 'diet', 'cuisine', 'budget')
+FIELDS = ('city', 'neighbourhoods', 'diet', 'cuisine', 'budget')
 LABELS = {'neighbourhoods': 'Neighbourhood', 'diet': 'Diet', 'cuisine': 'Cuisine', 'budget': 'Budget'}
 CODE = 'date_preferences_required'
 
@@ -69,15 +69,19 @@ def require(conn, uid, before):
         raise ApiError(CODE, message(gaps, before), 409)
 
 
-def view(conn, uid):
+def view(conn, uid, get_clock=None):
     import stats_edit   # dec3 phone fixes: budget is one choice (a saved multi-budget shows its first band)
+    row=db.fetch_one(conn,'User',id=uid)
+    locked=bool(get_clock and __import__('reach_access').state(conn,{'user_id':uid,'journey_state':row['journey_state']},get_clock())['locked'])
     stats = stats_edit.tidy(_stats(conn, uid), onboarding.STAT_OPTIONS)
-    return {'values': {f: stats.get(f) for f in FIELDS}, 'options': options(stats.get('city')),
+    return {'location_locked':locked, 'values': {f: stats.get(f) for f in FIELDS}, 'options': options(stats.get('city')),
             'missing': missing(stats), 'labels': LABELS, 'city': stats.get('city'),
+            'cities': [c['name'] for c in __import__('launch_cities').active()],
+            'neighbourhoods_by_city': {c['name']: neighbourhood_catalog.choices(c['name']) for c in __import__('launch_cities').active()},
             'diet_locked': bool(isinstance(stats.get('diet'), str) and stats['diet'].strip())}
 
 
-def save(conn, uid, body):
+def save(conn, uid, body, get_clock=None):
     """Fill in / update the date preferences. Returns view()."""
     if type(body) is not dict or not body or set(body) - set(FIELDS):
         raise ApiError('validation_error', 'Send neighbourhoods, diet, cuisine and budget only.')
@@ -85,6 +89,21 @@ def save(conn, uid, body):
     with evolution_service.transaction(conn, uid):
         row = db.fetch_one(conn, 'User', id=uid)
         stats = db.load_json_field(row['stats_json'], {})
+        location_changed = ('city' in body and body['city'] != stats.get('city')) or (bool(stats.get('neighbourhoods')) and 'neighbourhoods' in body and body['neighbourhoods'] != stats.get('neighbourhoods', []))
+        if location_changed:
+            import reach_access
+            if get_clock is None:
+                raise ApiError('state_conflict','Location editing requires the current matching state.',409)
+            access=reach_access.state(conn,{'user_id':uid,'journey_state':row['journey_state']},get_clock())
+            if access['locked']:
+                raise ApiError('state_conflict',access['reason'],409)
+        if 'city' in body and body['city'] != stats.get('city'):
+            import launch_cities
+            city=launch_cities.find(body['city'])
+            if not city or not city['enabled']:
+                raise ApiError('validation_error','Choose an available dating city.')
+            stats['city']=city['name']
+            stats['neighbourhoods']=[]
         opts = options(stats.get('city'))
         if 'neighbourhoods' in body:
             stats['neighbourhoods'] = neighbourhood_catalog.validate(stats.get('city'), body['neighbourhoods'] or [])
@@ -110,18 +129,18 @@ def save(conn, uid, body):
                     stats.pop(field, None)
         row['stats_json'] = json.dumps(stats, ensure_ascii=False)
         db.insert_row(conn, 'User', row)
-    return view(conn, uid)
+    return view(conn, uid, get_clock)
 
 
-def register(api, get_db):
+def register(api, get_db, get_clock=None):
     from flask import g, jsonify
     from api_contract import json_object
 
     @api.get('/profile/date-preferences')
     def date_preferences_read():
-        return jsonify(view(get_db(), g.api_user['user_id']))
+        return jsonify(view(get_db(), g.api_user['user_id'], get_clock))
 
     @api.put('/profile/date-preferences')
     def date_preferences_save():
         body = json_object(optional=set(FIELDS))
-        return jsonify(save(get_db(), g.api_user['user_id'], body))
+        return jsonify(save(get_db(), g.api_user['user_id'], body, get_clock))
