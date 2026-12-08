@@ -122,3 +122,16 @@
 .skeleton .sk-next-card.is-dark{height:156px;border-radius:20px;margin:0 0 14px;background:linear-gradient(90deg,#2E2926,#3A332F,#2E2926)}
 .skeleton .sk-week-home{border-radius:20px;margin:0 0 14px}
 @media (max-width:359px){.skeleton .sk-ring-card .sk-ring{width:76px;height:76px}}
+
+/* Compact Home: keep status and all three profile tabs above the detail card. */
+.h-greet{align-items:center;margin:0 0 8px}.h-eyebrow{display:none}.h-title{font-size:28px}
+.h-avatar-stack{display:flex;flex-direction:column;align-items:center;gap:3px}.h-avatar-stack .h-week-label{margin:0;font-size:12px;white-space:nowrap}
+.home-status{display:flex;flex-direction:column;align-items:flex-start;gap:4px;width:100%;margin:0 0 8px;padding:12px 14px;border:1px solid var(--hk-border);border-radius:16px;background:#F8EFE9;color:var(--brand-charcoal);text-align:left}
+.home-status strong{font-size:16px;line-height:1.3}.home-status span{font-size:13px;line-height:1.35}
+.h-rings{padding:10px 8px;margin-bottom:8px;border-radius:18px}.h-ring{width:60px;height:60px}.h-col{gap:4px;padding:3px 0}
+#home-part{padding:12px;margin-top:8px}#home-part .p-detail-head{margin-bottom:8px}#home-part .p-fact-tile{padding:9px}#home-part .p-outline-cta{margin-top:8px;min-height:44px}
+
+#home-part{gap:6px}#home-part .p-detail-head{margin:0}#home-part .p-fact-grid{gap:6px}#home-part .p-fact-tile{padding:6px}#home-part .p-fact-value{font-size:14px;line-height:1.35}
+
+.p-stage-stepper{margin:4px 0 8px;padding:0}.p-stage-label{font-size:10px}
+@media(max-width:359px){.p-stage-label{font-size:9px;letter-spacing:0}}

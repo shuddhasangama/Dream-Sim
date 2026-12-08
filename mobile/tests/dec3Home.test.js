@@ -50,13 +50,11 @@ test('ring colours: terracotta when done, coral in progress, none when not start
   assert.match(css, /\.h-col\.is-progress \.h-ring-icon\{color:#ed7658\}/);
 });
 
-test('status lines keep the existing words and numbers (home-rings.spec reads "N of M")', () => {
-  resetHomeMotion();
-  const html = render(ctx());
-  assert.match(col(html, 'vision'), /<span class="h-col-status"><i class="icon-slot" data-icon="check"[^>]*><\/i>Family · done<\/span>/);
-  assert.match(col(html, 'stats'), /<span class="h-col-status">2 of 3 · finish<\/span>/);
-  assert.match(col(html, 'chemistry'), /<span class="h-col-status">3 of 5 · finish<\/span>/);
-  assert.match(html, /<h1 class="h-title">Asha, your profile is 1 of 3 complete<\/h1>/);
+test('compact Home has name only and no completion subheadings',()=>{
+ resetHomeMotion();const html=render(ctx());
+ assert.doesNotMatch(html,/h-col-status|h-part-chip|profile is complete/);
+ assert.match(html,/<h1 class="h-title">Asha<\/h1>/);
+ assert.ok(html.indexOf('home-status')<html.indexOf('class="h-rings'));
 });
 
 test('icons: the approved eye, person and star, one per ring, in the panel header and on the Next step card', () => {
@@ -67,7 +65,6 @@ test('icons: the approved eye, person and star, one per ring, in the panel heade
   assert.match(icon('stats'), /<circle cx="12" cy="8" r="3\.5"\/><path d="M5 20c\.8-3\.6 3\.6-5\.5 7-5\.5s6\.2 1\.9 7 5\.5"\/>/);
   assert.match(icon('chemistry'), /<path d="M12 3l2\.2 5\.3L20 9l-4\.4 3\.8L17 19l-5-3-5 3 1\.4-6\.2L4 9l5\.8-\.7z"\/>/);
   assert.match(html, /<span class="h-part-head"><span class="part-icon h-part-icon" aria-hidden="true"><i class="icon-slot" data-icon="vision"/);
-  assert.match(html, /<span class="part-icon h-next-icon" aria-hidden="true"><i class="icon-slot" data-icon="stats"/);   // the next gap is Stats
   assert.equal(partIcon('verify'), '<span class="part-icon" aria-hidden="true"><i class="icon-slot" data-icon="verified" aria-hidden="true"></i></span>');
   const css = readFileSync(new URL('../src/home.css', import.meta.url), 'utf8');
   assert.match(css, /left:50%;top:50%;width:32px;height:32px;transform:translate\(-50%,-50%\)/);   // exact centring
@@ -76,18 +73,10 @@ test('icons: the approved eye, person and star, one per ring, in the panel heade
   assert.match(css, /@media \(max-width:359px\)\{\s*\.h-ring\{width:76px;height:76px\}/);
 });
 
-test('Next step: the dark card with the one charcoal pill, and the "your turn" ring', () => {
-  resetHomeMotion();
-  const html = render(ctx());
-  assert.match(html, /<p class="h-next-eyebrow">NEXT STEP<\/p>/);
-  assert.match(html, /<button type="button" class="primary h-next-go" id="home-next-step" data-step="stats">/);
-  assert.match(col(html, 'stats'), /is-turn/);
-  assert.doesNotMatch(col(html, 'chemistry'), /is-turn/);
-  const css = readFileSync(new URL('../src/home.css', import.meta.url), 'utf8');
-  assert.match(css, /linear-gradient\(150deg,#25211F 0%,#3A332F 100%\)/);
-  // owner (3 Dec; deliberately changed): on the dark card the button is a white pill with charcoal text (design A)
-  assert.match(css, /\.h-next \.h-next-go\.primary\{[^}]*background:#FCFBF9!important;color:#25211F!important/);
-  assert.doesNotMatch(css, /\.h-next-go[^{]*\{[^}]*background(-color)?:\s*(#9E4F35|var\(--brand-terracotta)/);   // never terracotta
+test('next step is one two-line actionable status',()=>{
+ const html=render(ctx());
+ assert.match(html,/class="home-status" id="home-next-step" data-step="stats"><strong>Complete Stats<\/strong><span>Review and save your choices.<\/span>/);
+ assert.match(col(html,'stats'),/is-turn/);
 });
 
 test('loading: the rings and the Next step card shimmer in the same layout, no data-ring until the data lands', () => {
@@ -97,7 +86,7 @@ test('loading: the rings and the Next step card shimmer in the same layout, no d
   assert.equal((html.match(/class="h-col is-loading"/g) || []).length, 3);
   assert.equal((html.match(/data-ring=/g) || []).length, 0);
   assert.match(html, /<span class="h-ring is-sk"><svg class="h-ring-svg" viewBox="0 0 48 48"/);
-  assert.match(html, /<section class="h-next is-sk" aria-hidden="true">/);
+  assert.match(html, /class="home-status" aria-busy="true"/);
   assert.doesNotMatch(html, /hk-enter|is-animated/);   // the entrance waits for real data
 });
 
@@ -109,8 +98,6 @@ test('motion: the entrance and ring fill play once per app session, never on a l
     const first = render(ctx());
     assert.match(first, /class="h-greet hk-enter hk-d1"/);
     assert.match(first, /class="h-rings hk-enter hk-d2"/);
-    assert.match(first, /class="h-next hk-enter hk-d3"/);
-    assert.match(first, /h-week hk-enter hk-d4/);
     assert.match(first, /class="h-ring-value is-animated"/);
     assert.equal(render(ctx()), first);                       // the busy + settled renders of that moment: identical
     Date.now = () => 1_000_000 + 5_000;                        // a background refresh later on

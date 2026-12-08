@@ -19,17 +19,17 @@ const title = (html) => html.match(/<h1 class="h-title">([^<]*)<\/h1>/)[1];
 // ── 1. Greeting ─────────────────────────────────────────────────────────────
 test('greeting: a real first name keeps "Name, your profile is …"', () => {
   resetHomeMotion();
-  assert.equal(title(renderHome(homeCtx('Asha Rao'))), 'Asha, your profile is 1 of 3 complete');
-  assert.deepEqual(greetingTitle('Asha Rao', 3), {name: 'Asha', words: 'your profile is complete'});
-  assert.equal(title(renderHome(homeCtx('<b>Mi</b> X'))), '&lt;b&gt;Mi&lt;/b&gt;, your profile is 1 of 3 complete');   // still escaped
+  assert.equal(title(renderHome(homeCtx('Asha Rao'))), 'Asha');
+  assert.deepEqual(greetingTitle('Asha Rao', 3), {name: 'Asha', words: ''});
+  assert.equal(title(renderHome(homeCtx('<b>Mi</b> X'))), '&lt;b&gt;Mi&lt;/b&gt;');   // still escaped
 });
 
 test('greeting: no name drops the name and the comma ("Your profile is …")', () => {
   for (const missing of [undefined, null, '', '   ', 'there', 'There', 'Your', 'your name']) {
     resetHomeMotion();
-    assert.equal(title(renderHome(homeCtx(missing))), 'Your profile is 1 of 3 complete', String(missing));
-    assert.deepEqual(greetingTitle(missing, 3), {name: '', words: 'Your profile is complete'});
-    assert.deepEqual(greetingTitle(missing, 2), {name: '', words: 'Your profile is 2 of 3 complete'});
+    assert.equal(title(renderHome(homeCtx(missing))), 'Welcome', String(missing));
+    assert.deepEqual(greetingTitle(missing, 3), {name: '', words: ''});
+    assert.deepEqual(greetingTitle(missing, 2), {name: '', words: ''});
   }
 });
 

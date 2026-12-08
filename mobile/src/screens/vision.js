@@ -53,8 +53,6 @@ export function render(ctx) {
   // part with a helper line and its own count, the overall bar (Home's Vision ring rule), chips for every choice.
   const done = visionCompletion(data);
   return `<section class="intro"><span class="eyebrow">VISION</span><h1>Where you're headed</h1></section>
-    <p class="vision-progress" role="status">${statusChip(done.state === 'done' ? 'done' : done.state === 'progress' ? 'progress' : 'todo', done.state === 'done' ? 'Done' : `${done.answered} of 2 needed`, safe)}<span>${done.state === 'done' ? 'Emotional intimacy and at least one more pillar are set.' : safe(done.next) + '.'}</span></p>
-    ${progressBar({answered: done.answered, total: 2, safe, label: 'Vision', text: false})}
     ${pageExplainer('vision', safe)}
 
     <section class="card form-section vision-section" aria-labelledby="vision-yours-title"><div class="form-section-head"><span class="form-eyebrow">Your plan</span><h2 class="form-section-title" id="vision-yours-title">Your Vision</h2><span class="form-section-count">${safe(`${goals.length} ${goals.length === 1 ? 'pillar' : 'pillars'}`)}</span></div>

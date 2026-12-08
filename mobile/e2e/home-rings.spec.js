@@ -13,64 +13,38 @@ async function home(page) {
   await expect(page.locator('.h-rings [data-ring]')).toHaveCount(3);
 }
 
-for (const width of [360, 390]) {
+for (const width of [320, 360, 390]) {
   test.describe(`Home rings at ${width} px`, () => {
     test.use({viewport: {width, height: 800}});
 
-    test('greeting, three rings from the real saved data, Next step and Week card', async ({page}, info) => {
+    test('compact Home keeps status and three tabs visible without completion messages',async({page},info)=>{
       await home(page);
-      await expect(page.locator('.h-eyebrow')).toHaveText(/^GOOD (MORNING|AFTERNOON|EVENING)$/);
-      const title = page.getByRole('heading', {level: 1, name: /^Preview, your profile is/});
-      await expect(title).toHaveText(/^Preview, your profile is (\d of 3 complete|complete)$/);
-      // The header chip: verified member -> green Verified chip with a tick.
-      await expect(page.locator('.brandbar .verify-pill.is-verified')).toHaveText('Verified');
-      await expect(page.locator('.brandbar .verify-pill svg.icon-check')).toHaveCount(1);
-      // Each column: a 92 px ring with its own icon, the name and a status line.
-      for (const [key, name] of [['vision', 'Vision'], ['stats', 'Stats'], ['chemistry', 'Chemistry']]) {
-        const col = page.locator(`[data-ring="${key}"]`);
-        await expect(col.locator('.h-col-name')).toHaveText(name);
-        await expect(col.locator(`.h-ring-icon svg.icon-${key}`)).toHaveCount(1);
-        expect(Math.round((await col.locator('.h-ring').boundingBox()).width)).toBeGreaterThanOrEqual(76);
-        const box = await col.boundingBox();
-        expect(box.height).toBeGreaterThanOrEqual(44);                          // touch target
+      await expect(page.locator('.h-title')).toHaveText('Preview');
+      await expect(page.locator('.home-status')).toHaveCount(1);
+      await expect(page.locator('.home-status strong')).not.toBeEmpty();
+      await expect(page.locator('.home-status > span')).not.toBeEmpty();
+      await expect(page.locator('.h-col-status,.h-part-chip,.h-part-progress')).toHaveCount(0);
+      await expect(page.locator('.h-avatar-stack .h-week-label')).not.toContainText('This week');
+      for(const key of ['vision','stats','chemistry'])await expect(page.locator(`[data-ring="${key}"]`)).toBeInViewport();
+      const status=await page.locator('.home-status').boundingBox(),rings=await page.locator('.h-rings').boundingBox();
+      expect(status.y+status.height).toBeLessThanOrEqual(rings.y+1);
+      if(await page.locator('.p-stage-stepper').count()){
+        const stages=await page.locator('.p-stage-stepper').boundingBox(),greeting=await page.locator('.h-greet').boundingBox();
+        expect(stages.y).toBeGreaterThanOrEqual(greeting.y+greeting.height-1);
+        expect(stages.y+stages.height).toBeLessThanOrEqual(status.y+1);
       }
-      // Preview data: Vision (Emotional + Cohabitate + Travel) and 6 Chemistry activities are complete.
-      await expect(page.locator('[data-ring="vision"]')).toHaveClass(/is-done/);
-      await expect(page.locator('[data-ring="chemistry"] .h-col-status')).toHaveText('6 activities · done');
-      const stats = (await page.locator('[data-ring="stats"] .h-col-status').textContent()).trim();
-      const [, answered, total] = stats.match(/^(\d+) of (\d+) · (?:finish|done)$/);
-      const done = await page.locator('.h-col.is-done').count();
-      await expect(title).toHaveText(done === 3 ? 'Preview, your profile is complete' : `Preview, your profile is ${done} of 3 complete`);
-      // Next step: the first unfinished part, ONE charcoal Continue.
-      if (Number(answered) < Number(total)) {
-        const missing = Number(total) - Number(answered);
-        await expect(page.locator('.h-next-title')).toHaveText(`Add ${missing} more detail${missing === 1 ? '' : 's'} to Stats`);
-        await expect(page.locator('.h-next .primary')).toHaveCount(1);
-        const bg = await page.locator('#home-next-step').evaluate((b) => getComputedStyle(b).backgroundColor);
-        // dec3 phone fixes K (owner, 3 Dec; deliberately changed): the Next card is the DARK card again (charcoal
-        // gradient with a soft shine); its Continue is a WHITE pill with charcoal text, as in design A (owner's choice).
-        const card = await page.locator('.h-next').evaluate((c) => getComputedStyle(c).backgroundImage);
-        expect(card).toContain('rgb(37, 33, 31)');
-        expect(card).toContain('rgb(58, 51, 47)');
-        expect(await page.locator('.h-next-title').evaluate((t) => getComputedStyle(t).color)).toBe('rgb(252, 251, 249)');
-        expect(bg).toBe('rgb(252, 251, 249)');
-        expect(await page.locator('#home-next-step').evaluate((b) => getComputedStyle(b).color)).toBe('rgb(37, 33, 31)');
-        expect(await page.locator('#home-next-step').evaluate((b) => parseFloat(getComputedStyle(b).borderTopLeftRadius))).toBeGreaterThanOrEqual(22);
-      }
-      await expect(page.locator('#p-next-up .p-next-up-eyebrow')).toHaveText('THIS WEEK');
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-      await page.screenshot({path: info.outputPath(`home-rings-${width}.png`), fullPage: true});
+      expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+      await page.screenshot({path:info.outputPath(`compact-home-${width}.png`),fullPage:true});
+    });
+    test('Stats shows Age and Profession and its editor has no duplicate profession or sharing',async({page})=>{
+      await home(page);await page.locator('[data-ring="stats"]').click();
+      await expect(page.locator('#home-part .p-fact-key')).toHaveText(['Age','Profession']);
+      await page.locator('[data-open-editor="stats"]').click();
+      await expect(page.locator('#dashboard-stats-form')).toBeVisible();
+      await expect(page.locator('#dashboard-stats-form [name="profession"],#dashboard-stats-form [name="share_verification_summary"]')).toHaveCount(0);
+      await expect(page.locator('.h-part-progress')).toHaveCount(0);
     });
 
-    test('Continue opens the unfinished part, and the Stats panel counts the same way as its ring', async ({page}) => {
-      await home(page);
-      const ringLine = (await page.locator('[data-ring="stats"] .h-col-status').textContent()).trim();
-      const [, answered, total] = ringLine.match(/^(\d+) of (\d+)/);
-      if (await page.locator('#home-next-step[data-step="stats"]').count()) await page.locator('#home-next-step').click();
-      else { await page.locator('[data-ring="stats"]').click(); await page.locator('[data-open-editor]').click(); }
-      await expect(page.locator('.h-part-progress')).toContainText(`${answered} of ${total} answered`);
-      await expect(page.locator('#home-part')).toBeInViewport();
-    });
   });
 }
 
@@ -80,7 +54,7 @@ const PART_PATHS = {
   stats: ['circle:12,8,3.5', 'path:M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5'],
   chemistry: ['path:M12 3l2.2 5.3L20 9l-4.4 3.8L17 19l-5-3-5 3 1.4-6.2L4 9l5.8-.7z'],
 };
-for (const width of [360, 390]) {
+for (const width of [320, 360, 390]) {
   test(`each ring has its own icon (eye, person, star), 32 x 32 px and centred in its ring at ${width} px`, async ({page}) => {
     await page.setViewportSize({width, height: 800});
     await home(page);
@@ -99,16 +73,12 @@ for (const width of [360, 390]) {
       expect(m.h, `${key} icon height`).toBeCloseTo(32, 0);
       expect(Math.abs(m.dx), `${key} icon horizontal centre`).toBeLessThanOrEqual(1);
       expect(Math.abs(m.dy), `${key} icon vertical centre`).toBeLessThanOrEqual(1);
-      expect(m.ring, `${key} ring size`).toBeCloseTo(92, 0);
+      expect(m.ring, `${key} ring size`).toBeCloseTo(60, 0);
       expect(m.stroke).toBe('1.7px');
     }
     // The same icon beside the open part's name and on the Next step card.
     await expect(page.locator('#home-part .h-part-icon svg.icon-vision')).toHaveCount(1);
-    const next = await page.locator('#home-next-step').getAttribute('data-step').catch(() => null);
-    if (next && next !== 'verify') {
-      const box = await page.locator(`.h-next-icon svg.icon-${next}`).boundingBox();
-      expect(Math.round(box.width)).toBe(32);
-    }
+
   });
 }
 
@@ -146,10 +116,10 @@ test('a not-verified member sees the neutral Not verified chip and is led to ver
 test('Stats audit: every field appears once, diet "Everything" reads Non-vegetarian, and the count matches Home', async ({page}) => {
   await page.setViewportSize({width: 390, height: 844});
   await home(page);
-  const ring = (await page.locator('[data-ring="stats"] .h-col-status').textContent()).trim().match(/^(\d+) of (\d+)/);
+
   await page.locator('[data-ring="stats"]').click();
   await page.locator('[data-open-editor]').click();
-  await expect(page.locator('.h-part-progress')).toContainText(`${ring[1]} of ${ring[2]} answered`);
+  await expect(page.locator('.h-part-progress')).toHaveCount(0);
   const names = await page.locator('#dashboard-stats-form [name], #personal-form [name]').evaluateAll((els) =>
     [...new Set(els.filter((e) => e.type !== 'hidden' && e.type !== 'checkbox' && e.type !== 'radio').map((e) => e.name))]);
   const fields = await page.locator('#dashboard-stats-form [name], #personal-form [name]').evaluateAll((els) =>

@@ -17,7 +17,7 @@ import { statsCompletion } from './screens/home.js';   // dec3 phone fixes D: th
 import { formValues } from './ui/form.js';   // 4 Dec: a missing form is empty, never a crash
 
 export const STAT_LABELS = {
-  employment_category:'Employment category (self-declared)',
+  employment_category:'Profession',
   share_verification_summary:'Share Court, FIR and employment statuses and check dates with matches (no documents or case details)',
   age: 'Age', height_cm: 'Height', weight_kg: 'Weight', waist_in: 'Waist',
   education: 'Education', nationality: 'Nationality', profession: 'Profession',
@@ -97,7 +97,7 @@ export function statQuestion({key, name = key, value, options, range, safe, erro
 // Home's Stats ring), chips / steppers, the error under each field and a sticky Save bar.
 export function editableFieldsForm(data, safe, formId) {
   const { rows = [], options = {}, ranges = {} } = data;
-  const open = rows.filter((r) => r.editable);
+  const open = rows.filter((r) => r.editable && !['profession','share_verification_summary'].includes(r.key));
   // round4-fixes-spec.md §4: the BGV-verified fields (the server's own
   // `group`, not a list kept here) sit together under one "Verified"
   // treatment, apart from self-declared ones, and share ONE short
@@ -128,7 +128,7 @@ export function editableFieldsForm(data, safe, formId) {
   const placed = new Set(STAT_SECTIONS.flatMap((s) => s.keys));
   const done = statsCompletion(data);   // the same count Home's Stats ring shows
   return `<form id="${formId}" class="stats-form" novalidate>
-    ${done.total ? progressBar({answered: done.answered, total: done.total, safe, label: 'Stats answered'}) : ''}
+
     ${verified.length ? `<div class="stats-group is-verified" data-group="verified">${card('verified', 'Verified', `${reverifyNote ? `<span class="verified-mark"><i class="icon-slot" data-icon="verified" aria-hidden="true"></i></span> ${safe(reverifyNote)}` : 'Checked during verification.'}`, verified)}</div>` : ''}
     ${declared.length ? `<div class="stats-group" data-group="declared">
       ${STAT_SECTIONS.map((s) => card(s.id, s.title, s.helper, declared.filter((r) => s.keys.includes(r.key)).sort((a, b) => s.keys.indexOf(a.key) - s.keys.indexOf(b.key)))).join('')}

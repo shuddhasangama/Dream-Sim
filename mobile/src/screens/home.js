@@ -1,6 +1,7 @@
+import {compactStatus} from '../homeStatus.js';
 import {skeleton} from '../ui/skeleton.js';   // dec3 item 4: skeletons, never a bare "Loading…"
 import {pageExplainer} from '../explainers.js';   // dec3 item 1a
-import {dayMonth, formatWeek} from '../dates.js';  // bgv-results: one date format everywhere (en-IN, IST)
+import {dayMonth, weekRange} from '../dates.js';  // bgv-results: one date format everywhere (en-IN, IST)
 import { heightLabel } from '../heightUnits.js';
 import * as leaveGuard from '../leaveGuard.js';
 import { optionLabel } from '../choiceLabels.js';   // next-fixes item 8
@@ -45,9 +46,8 @@ const VISION_PILLARS_FALLBACK = ['Intimacy', 'Kids', 'Cohabitate', 'Travel toget
 export const DASHBOARD_STAT_ROWS = [
   ['age', 'Age', ''], ['height_cm', 'Height', ''], ['weight_kg', 'Weight', ' kg'],
   ['waist_in', 'Waist', ' in'], ['income_band', 'Salary band', ''], ['diet', 'Diet', ''],
-  ['education', 'Education', ''], ['nationality', 'Nationality', ''], ['profession', 'Profession', ''],
-  ['employment_category','Employment category (self-declared)',''],
-  ['share_verification_summary','Share verification summary with matches',''],
+  ['education', 'Education', ''], ['nationality', 'Nationality', ''],
+  ['employment_category','Profession',''],
   ['religion', 'Religion', ''],
   ['has_children', 'Already has children', ''], ['children_count', 'Number of children', ''],
 ];
@@ -241,13 +241,13 @@ function ringColumn(part, c, selected, { animate, turn, pop }, safe) {
   const off = pct > 0 ? ringOffset(pct) : RING_DASH;
   const tone = c.state === 'done' ? 'is-done' : c.state === 'progress' ? 'is-progress' : c.state === 'unavailable' ? 'is-unavailable' : 'is-todo';
   const color = RING_COLOR[c.state] || 'none';
-  const label = `${part.label}: ${c.line || (c.state === 'todo' ? 'Start' : 'Not available right now')}`;
+  const label = part.label;
   return `<button type="button" class="h-col ${tone}${selected ? ' is-selected' : ''}${turn ? ' is-turn' : ''}${pop ? ' is-just-done' : ''}" data-ring="${part.key}" aria-pressed="${selected}" aria-label="${safe(label)}">
       <span class="h-ring"><svg class="h-ring-svg" viewBox="0 0 48 48" aria-hidden="true" focusable="false"><circle class="h-ring-track" cx="24" cy="24" r="20" fill="none" stroke="#F3DFD5" stroke-width="3.2"/>
         <circle class="h-ring-value${animate ? ' is-animated' : ''}" cx="24" cy="24" r="20" fill="none" stroke="${color}" stroke-width="3.2" stroke-linecap="round" stroke-dasharray="${RING_DASH}" stroke-dashoffset="${off}" transform="rotate(-90 24 24)" style="--c:${RING_DASH};--off:${off}"/></svg>
         <span class="h-ring-icon"><i class="icon-slot" data-icon="${PART_ICON[part.key]}" aria-hidden="true"></i></span></span>
       <span class="h-col-name">${safe(part.label)}</span>
-      <span class="h-col-status">${c.state === 'done' ? '<i class="icon-slot" data-icon="check" aria-hidden="true"></i>' : ''}${safe(c.line || 'Start')}</span>
+
     </button>`;
 }
 
@@ -279,7 +279,7 @@ export function ringTiles(key, ctx) {
     const elementKeys = f.data.element_keys || VISION_PILLARS_FALLBACK;
     const byKey = new Map((f.data.goals || []).map((g) => [g.key, g]));
     const tiles = elementKeys.slice(0, 4).map((k) => ({
-      key: k === 'Kids' ? 'Want Kids' : k, value: k === 'Kids' ? ({want:'Yes',no:'No',open:'Open',undecided:'Undecided'}[f.data.kids_intent] || (byKey.has(k) ? 'Yes' : 'Undecided')) : byKey.has(k) ? (stanceOf(byKey.get(k)).join(', ') || 'Set') : 'Not set',
+      key: k === 'Kids' ? 'Want Kids' : k, value: k === 'Intimacy' ? (stanceOf(byKey.get(k)).join(', ') || 'None selected') : byKey.has(k) ? 'Yes' : 'No',
     }));
     // vision.py: Intimacy plus any ONE more already satisfies every rule —
     // "2 of 4" is a real, complete Vision, not an unfinished one, so the
@@ -299,7 +299,7 @@ export function ringTiles(key, ctx) {
   // stats
   const rows = statsSummary?.rows || [];
   const byKey = new Map(rows.map((r) => [r.key, r]));
-  const verified = DASHBOARD_STAT_ROWS.filter(([k]) => byKey.get(k)?.group === 'verified').slice(0, 4);
+  const verified = [['age','Age'],['employment_category','Profession']];
   const shown = (k) => (k === 'height_cm' && byKey.get(k)?.value != null ? heightLabel(byKey.get(k).value) : optionLabel(k, byKey.get(k)?.value));
   // icon batch fix (found in the merge run): the verified mark is drawn by the tile, outside the
   // escaped value. Building it into the value made the escaped HTML show as text.
@@ -334,8 +334,8 @@ export function nextUpCard(journey, weekSummary) {
   if (!action || (!action.headline && !action.body)) return null;
   const dest = action.destination;
   return {
-    title: action.headline || action.body,
-    body: action.body === action.headline ? '' : action.body || '',
+    title: compactStatus(action)[0],
+    body: compactStatus(action)[1],
     eyebrowTime: null,
     actionable: !!(dest && dest.eligible && dest.request),
     destinationKey: dest?.key,
@@ -349,7 +349,7 @@ export function greetingTitle(displayName, complete) {
   const first = String(displayName ?? '').trim().split(/\s+/)[0] || '';
   const name = /^(there|your)$/i.test(first) ? '' : first;
   const rest = complete === 3 ? 'profile is complete' : `profile is ${complete} of 3 complete`;
-  return {name, words: (name ? 'your ' : 'Your ') + rest};
+  return {name, words: ''};
 }
 
 export function render(ctx) {
@@ -379,33 +379,12 @@ export function render(ctx) {
   return `<section class="h-greet${enter(1)}">
       <div class="h-greet-copy">
         <p class="h-eyebrow">${greeting()}</p>
-        <h1 class="h-title">${title.name ? `${safe(title.name)}, ${title.words}` : title.words}</h1>
-        ${journey.clock ? `<p class="h-week-label">${safe(formatWeek(journey.clock.week, {current: journey.clock.week}))}</p>` : ''}
+        <h1 class="h-title">${safe(title.name || 'Welcome')}</h1>
+
       </div>
-      <button type="button" id="p-avatar" class="p-avatar" aria-label="Choose your avatar" ${busy ? 'disabled' : ''}>${avatarMarkup({photo: journey.own_avatar?.photo, name: user.display_name, size: 'sm', alt: 'Your avatar'}, safe)}</button>
-    </section>
-    ${uploadPrompt(!!journey.own_avatar?.photo, safe, 'home-avatar-prompt')}
-
-    <section class="h-rings${enter(2)}" aria-label="Your profile" ${loading ? 'data-skeleton="rings" aria-busy="true"' : ''}>
-      ${parts.map(({part, c}) => ringColumn(part, c, selectedRing === part.key, {animate, turn: step?.key === part.key, pop: pops.has(part.key)}, safe)).join('')}
+      <div class="h-avatar-stack"><button type="button" id="p-avatar" class="p-avatar" aria-label="Choose your avatar" ${busy ? 'disabled' : ''}>${avatarMarkup({photo: journey.own_avatar?.photo, name: user.display_name, size: 'sm', alt: 'Your avatar'}, safe)}</button>${journey.clock ? `<p class="h-week-label">${safe(weekRange(journey.clock.week))}</p>` : ''}</div>
     </section>
 
-    ${loading ? `<section class="h-next is-sk" aria-hidden="true"><div class="h-next-row"><span class="part-icon h-next-icon"></span><div class="h-next-copy"><span class="sk hk-sk-bar is-eyebrow"></span><span class="sk hk-sk-bar is-title"></span></div></div><span class="sk hk-sk-button"></span></section>`
-      : step ? `<section class="h-next${enter(3)}" aria-labelledby="h-next-title">
-      <div class="h-next-row">${partIcon(step.key, 'h-next-icon')}<div class="h-next-copy"><p class="h-next-eyebrow">NEXT STEP</p>
-      <h2 class="h-next-title" id="h-next-title">${safe(step.title)}</h2></div></div>
-      ${step.key === 'verify' ? `<p class="h-next-body">${safe(step.body)}</p>` : `<p class="visually-hidden">${safe(step.body)}</p>`}
-      <button type="button" class="primary h-next-go" id="home-next-step" data-step="${safe(step.key)}">Continue <i class="icon-slot" data-icon="forward" aria-hidden="true"></i></button>
-    </section>` : ''}
-
-    ${nextUp ? (nextUp.actionable ? `<button type="button" id="p-next-up" class="p-next-up h-week${enter(4)}" data-destination="${safe(nextUp.destinationKey || '')}">
-        <span class="h-week-icon" aria-hidden="true"><i class="icon-slot" data-icon="calendar" aria-hidden="true"></i></span>
-        <div><div class="p-next-up-eyebrow">THIS WEEK</div><div class="p-next-up-title">${safe(nextUp.title)}</div>${weekLine ? `<p class="h-week-when">${safe(weekLine)}</p>` : ''}${nextUp.body ? `<p>${safe(nextUp.body)}</p>` : ''}</div>
-        <span aria-hidden="true" class="p-next-up-arrow"><i class="icon-slot" data-icon="chevron" aria-hidden="true"></i></span>
-      </button>` : `<div class="p-next-up p-next-up-static h-week${enter(4)}">
-        <span class="h-week-icon" aria-hidden="true"><i class="icon-slot" data-icon="calendar" aria-hidden="true"></i></span>
-        <div><div class="p-next-up-eyebrow">THIS WEEK</div><div class="p-next-up-title">${safe(nextUp.title)}</div>${weekLine ? `<p class="h-week-when">${safe(weekLine)}</p>` : ''}${nextUp.body ? `<p>${safe(nextUp.body)}</p>` : ''}</div>
-      </div>`) : `<div class="p-card p-next-up-empty h-week${enter(4)}"><span class="h-week-icon" aria-hidden="true"><i class="icon-slot" data-icon="calendar" aria-hidden="true"></i></span><div><div class="p-next-up-eyebrow">THIS WEEK</div><div class="p-next-up-title">Nothing due — enjoy your week</div>${weekLine ? `<p class="h-week-when">${safe(weekLine)}</p>` : ''}</div></div>`}
 
     ${journey.stage_indicator?.show ? `<div class="p-stage-stepper" role="list" aria-label="${safe(journey.stage_indicator.label)}">
       ${(journey.stage_indicator.stages || []).map((st) => `<div role="listitem" class="p-stage-col">
@@ -414,6 +393,20 @@ export function render(ctx) {
       </div>`).join('')}
     </div>` : ''}
 
+    ${loading ? '<div class="home-status" aria-busy="true"><strong>Loading your profile</strong><span>Please wait a moment.</span></div>' : step ? `<button type="button" class="home-status" id="home-next-step" data-step="${safe(step.key)}"><strong>${safe(step.key==='verify'?'Verification needed':`Complete ${PARTS.find(p=>p.key===step.key)?.label || 'your profile'}`)}</strong><span>${safe(step.key==='verify'?'Complete your identity checks.':'Review and save your choices.')}</span></button>` : `<${nextUp?.actionable?`button type="button" id="p-next-up" data-destination="${safe(nextUp.destinationKey || '')}"`:'div'} class="home-status"><strong>${safe(nextUp?.title || 'You’re up to date')}</strong><span>${safe(nextUp?.body || 'Your next step will appear here.')}</span></${nextUp?.actionable?'button':'div'}>`}
+
+    <section class="h-rings${enter(2)}" aria-label="Your profile" ${loading ? 'data-skeleton="rings" aria-busy="true"' : ''}>
+      ${parts.map(({part, c}) => ringColumn(part, c, selectedRing === part.key, {animate, turn: step?.key === part.key, pop: pops.has(part.key)}, safe)).join('')}
+    </section>
+
+    <div class="p-detail-card" id="home-part">
+      <div class="p-detail-head"><span class="h-part-head">${partIcon(selectedRing, 'h-part-icon')}<span class="p-detail-title">${ringDef.label}</span></span></div>
+
+      ${detail.blocked ? `<p class="hint">${safe(detail.blocked)}</p>` : `<div class="p-fact-grid">${(detail.tiles || []).map((t) => `<div class="p-fact-tile"><div class="p-fact-key">${safe(t.key)}</div><div class="p-fact-value">${t.verified ? '<i class="icon-slot" data-icon="verified" aria-hidden="true"></i> ' : ''}${safe(t.value)}</div></div>`).join('')}</div>`}
+      ${!detail.blocked ? (editorOpen ? '' : `<button type="button" class="p-outline-cta" data-open-editor="${selectedRing}">${ringDef.cta} <i class="icon-slot" data-icon="forward" aria-hidden="true"></i></button>`) : ''}
+    </div>
+
+    ${uploadPrompt(!!journey.own_avatar?.photo, safe, 'home-avatar-prompt')}
     ${testModeNote(journey)}
     ${exitCard(journey, safe)}
 
@@ -426,13 +419,6 @@ export function render(ctx) {
 
     ${laterCard(journey, safe)}
 
-    <div class="p-detail-card" id="home-part">
-      <div class="p-detail-head"><span class="h-part-head">${partIcon(selectedRing, 'h-part-icon')}<span class="p-detail-title">${ringDef.label}</span></span><span class="p-detail-summary">${safe(detail.summary || '')}</span></div>
-      ${(() => { const c = partCompletion(selectedRing, ctx); return c.line && c.state !== 'loading' ? statusChip(c.state === 'done' ? 'done' : c.state === 'progress' ? 'progress' : 'todo', c.line, safe, {className: 'h-part-chip'}) : ''; })()}
-      ${detail.blocked ? `<p class="hint">${safe(detail.blocked)}</p>` : `<div class="p-fact-grid">${(detail.tiles || []).map((t) => `<div class="p-fact-tile"><div class="p-fact-key">${safe(t.key)}</div><div class="p-fact-value">${t.verified ? '<i class="icon-slot" data-icon="verified" aria-hidden="true"></i> ' : ''}${safe(t.value)}</div></div>`).join('')}</div>`}
-      ${!detail.blocked ? (editorOpen ? '' : `<button type="button" class="p-outline-cta" data-open-editor="${selectedRing}">${ringDef.cta} <i class="icon-slot" data-icon="forward" aria-hidden="true"></i></button>`) : ''}
-    </div>
-
     ${editorOpen ? `<div class="p-editor-panel" data-editor-body="${selectedRing}">
       ${selectedRing === 'stats' ? renderStatsEditor(ctx) : renderFoldBody(selectedRing, ctx)}
       <button type="button" class="secondary" id="p-close-editor" style="margin-top:10px;">${selectedRing === 'stats' && dashboardStats?._saved ? 'Done' : 'Close'}</button>
@@ -443,7 +429,7 @@ function renderStatsEditor(ctx) {
   const { dashboardStats, safe } = ctx;
   const { editableFieldsForm } = ctx.statsFields;
   const done = statsCompletion(dashboardStats);   // dec3: the same count Home's Stats ring shows
-  return `${pageExplainer('stats', safe)}<p class="h-part-progress" role="status">${safe(`${done.answered} of ${done.total} answered`)}${done.state === 'done' ? ' · complete' : ''}</p>
+  return `${pageExplainer('stats', safe)}
     ${editableFieldsForm({...dashboardStats,rows:(dashboardStats.rows||[]).filter(r=>r.key!=='ethnicity')}, safe, 'dashboard-stats-form')}
     ${personalData?personal.render({...ctx,data:personalData,statsOnly:true}):''}
     ${dashboardStats._error && !(dashboardStats.rows || []).some((r) => r.editable) ? `<p class="warn">${safe(dashboardStats._error)}</p>` : ''}`;
