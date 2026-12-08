@@ -909,3 +909,5 @@ button.chevron-btn:focus-visible{outline:3px solid var(--brand-coral,#ed7658);ou
 .reach-filter-review .chip-value{grid-column:1 / -1}
 .reach-filter-review .chip-sep{display:none}
 .reach-filter-review .chip-more{padding:0 6px;min-width:32px}
+
+.reach-multi-options{display:grid;gap:8px;max-height:48vh;overflow-y:auto}.reach-multi-options label{display:flex;gap:10px;align-items:center;min-height:44px}

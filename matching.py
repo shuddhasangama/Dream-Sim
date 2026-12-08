@@ -376,7 +376,14 @@ def fits_filters(user_a: dict[str, Any], user_b: dict[str, Any]) -> bool:
     prefs = user_a.get("preferences") or {}
     off = ignored_set(prefs)
 
+    import partner_preferences
+    explicit = prefs.get("partner_choices", {})
+    if not partner_preferences.fits(prefs, user_b["stats"]):
+        return False
+    overridden = {partner_preferences.key(f) for f in explicit}
     for tag in prefs.get("fixed", {}).get("dealbreakers", []):
+        if tag in overridden:
+            continue
         if tag in off or tag in RETIRED_DEALBREAKERS:
             continue
         if not _dealbreaker_satisfied(tag, user_b):
@@ -410,11 +417,11 @@ def fits_filters(user_a: dict[str, Any], user_b: dict[str, Any]) -> bool:
         if not (dist_lo <= distance <= dist_hi):
             return False
 
-    if "nationality" in adj and "nationality" not in off:
+    if "nationality" not in explicit and "nationality" in adj and "nationality" not in off:
         if not _nationality_fits(adj["nationality"], b_stats.get("nationality")):
             return False
 
-    if "education" in adj and "education" not in off:
+    if "education" not in explicit and "education" in adj and "education" not in off:
         if not _education_fits(adj["education"], b_stats.get("education")):
             return False
 
@@ -422,7 +429,7 @@ def fits_filters(user_a: dict[str, Any], user_b: dict[str, Any]) -> bool:
     # both relative to user_a's own, so with either missing there is no
     # question to answer and the filter simply does not apply.
     own_religion = user_a["stats"].get("religion")
-    if "religion" in adj and own_religion and "religion" not in off:
+    if "religion" not in explicit and "religion" in adj and own_religion and "religion" not in off:
         if not _religion_fits(adj["religion"], own_religion, b_stats.get("religion")):
             return False
 

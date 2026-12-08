@@ -55,7 +55,7 @@ def register_api(app, *, current_user, reach_locked, reach_state, reach_actions,
         import account_deletion   # feat-delete: delete with a grace period
         account_deletion.register(api, evolution['get_db'])
         import date_preferences   # client answer 3
-        date_preferences.register(api, evolution['get_db'])
+        date_preferences.register(api, evolution['get_db'], get_clock)
         import static_lists   # perf-static: public lists with ETag + Cache-Control
         static_lists.register(api, evolution['get_db'])
         import waitlist_invites   # prd-waitlist: invite code check (public) and redeem
@@ -225,6 +225,7 @@ def register_api(app, *, current_user, reach_locked, reach_state, reach_actions,
                 "show-all": {"ignore"},
                 "widen": {"lever"},
                 "set-range": {"lever", "min", "max"},
+                "set-choices": {"field", "selected_values"},
                 "preview-range": {"lever", "min", "max"},   # quick-fixes item 16: counts only, nothing saved
             }[action]
             payload = json_object(required=fields)

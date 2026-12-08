@@ -711,12 +711,16 @@ function bindChrome(current) {
   // feat-delete
   root.querySelector('#delete-account')?.addEventListener('click', () => startDeletion());
   root.querySelector('#delete-back')?.addEventListener('click',()=>{deleteFlow=null;render();});
+  root.querySelector('#date-prefs-city')?.addEventListener('change',e=>{
+    const city=e.target.value,values={...prefsFlow.values,...datePrefs.bodyFrom(root.querySelector('#date-prefs-form'),prefsFlow),neighbourhoods:[]};
+    prefsFlow={...prefsFlow,city,values,options:{...prefsFlow.options,neighbourhoods:prefsFlow.neighbourhoods_by_city?.[city]||[]}};render();
+  });
   root.querySelector('#date-prefs-close')?.addEventListener('click',()=>{prefsFlow=null;render();});
   { const f=root.querySelector('#date-prefs-form'); if(f) datePrefs.bindLimits(f); }   // dec3: up to three, with the count
   root.querySelector('#date-prefs-form')?.addEventListener('submit',e=>{e.preventDefault();const body=datePrefs.bodyFrom(e.target,prefsFlow);
     run(async()=>{let saved;try{saved=await session.put('/api/v1/profile/date-preferences',body);}catch(err){prefsFlow={...prefsFlow,_error:err.message};return;}
       if(saved.missing?.length){prefsFlow={...prefsFlow,...saved,_error:'Still needed: '+datePrefs.stillNeeded(saved).join(', ')+'.'};return;}
-      prefsFlow=null;message='Date preferences saved. Try again now.';try{await reloadCurrent();}catch{}});});
+      prefsFlow=null;message='Date preferences saved.';try{profile=await session.get('/api/v1/profile');await reloadCurrent();}catch{}});});
   root.querySelector('#delete-use-code')?.addEventListener('click',()=>run(async()=>{
     try{deleteFlow={...deleteFlow,...await session.post('/api/v1/account/deletion/code',{}),_error:null};}catch(e){deleteFlow={...deleteFlow,_error:e.message};}
   }));
