@@ -1466,20 +1466,34 @@ CREATE INDEX IF NOT EXISTS idx_member_safety_user ON "MemberSafetyAction" (user_
 
 
 CREATE TABLE IF NOT EXISTS "ManualBookingRule" (
- id TEXT PRIMARY KEY, revision INTEGER NOT NULL, payload_json TEXT NOT NULL
+ id TEXT PRIMARY KEY,
+ revision INTEGER NOT NULL,
+ payload_json TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS "ManualRestaurantSlot" (
- id TEXT PRIMARY KEY, revision INTEGER NOT NULL, capacity INTEGER NOT NULL,
- allocated INTEGER NOT NULL DEFAULT 0, payload_json TEXT NOT NULL,
+ id TEXT PRIMARY KEY,
+ revision INTEGER NOT NULL,
+ capacity INTEGER NOT NULL,
+ allocated INTEGER NOT NULL DEFAULT 0,
+ payload_json TEXT NOT NULL,
  CHECK(capacity >= 1 AND allocated >= 0 AND allocated <= capacity)
 );
 CREATE TABLE IF NOT EXISTS "ManualRestaurantAllocation" (
- id TEXT PRIMARY KEY, slot_id TEXT NOT NULL, selected_by TEXT NOT NULL,
- state TEXT NOT NULL, revision INTEGER NOT NULL, payload_json TEXT NOT NULL,
- reference TEXT NOT NULL DEFAULT '', created_at BIGINT NOT NULL
+ id TEXT PRIMARY KEY,
+ slot_id TEXT NOT NULL,
+ selected_by TEXT NOT NULL,
+ state TEXT NOT NULL,
+ revision INTEGER NOT NULL,
+ payload_json TEXT NOT NULL,
+ reference TEXT NOT NULL DEFAULT '',
+ created_at BIGINT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS "ManualBookingHistory" (
- id TEXT PRIMARY KEY, scope_id TEXT NOT NULL, revision INTEGER NOT NULL,
- payload_json TEXT NOT NULL, created_by TEXT NOT NULL, created_at BIGINT NOT NULL
+ id TEXT PRIMARY KEY,
+ scope_id TEXT NOT NULL,
+ revision INTEGER NOT NULL,
+ payload_json TEXT NOT NULL,
+ created_by TEXT NOT NULL,
+ created_at BIGINT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_manual_allocation_slot ON "ManualRestaurantAllocation" (slot_id);

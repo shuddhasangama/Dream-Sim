@@ -23,7 +23,8 @@ SAMPLES = ['report_view', 'report_search', 'provider_check_msg91_restricted', 'p
            'bgv_review_satisfied', 'bgv_review_not_satisfied', 'bgv_review_waived', 'bgv_review_invalid', 'bgv_review_waived_refused',
            'bgv_result_recheck', 'bgv_result_recheck_refused', 'waitlist_invite_created', 'waitlist_invite_existing', 'problem_triage_resolved',
            'problem_triage_in_progress', 'export_users rows=3 filters=none', 'export_guru_members rows=4 filters=none', 'export_audit rows=1 filters=type:changes', 'member_lock', 'member_unlock',
-           'session_revoke', 'session_revoke_noop', 'payment_refund', 'payment_refund_refused']
+           'session_revoke', 'session_revoke_noop', 'payment_refund', 'payment_refund_refused',
+           'restaurant_rules', 'restaurant_slot', 'restaurant_confirm']
 
 
 def audit_actions():

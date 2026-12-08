@@ -86,10 +86,12 @@ test('invite -> sign-up -> Vision Custom -> Chemistry 4+ -> REACH reason -> date
   const [owner, partner] = ['test_r_owner', 'test_r_partner'].map((id) => new Member(api, id));   // own Mumbai pair
   for (const m of [owner, partner]) await m.signIn();
   await owner.post('/simulated-clock', {week: 1, day: 'Mon', hour: 12});
-  const matches = {};
-  for (const m of [owner, partner]) matches[m.id] = (await m.post('/week/prepare')).matches[0].id;
+  // The dating location is locked while matches are being reviewed, so the areas are cleared
+  // before the week's matches exist; filling in missing areas afterwards is still allowed.
   const prefs = await owner.get('/profile/date-preferences');
   await owner.put('/profile/date-preferences', {neighbourhoods: []});
+  const matches = {};
+  for (const m of [owner, partner]) matches[m.id] = (await m.post('/week/prepare')).matches[0].id;
   const refused = await owner.call('POST', `/matches/${matches.test_r_owner}/actions`, {action: 'interest'}, 409);
   expect(refused.error.code).toBe('date_preferences_required');
   await owner.put('/profile/date-preferences', {neighbourhoods: prefs.neighbourhoods?.length ? prefs.neighbourhoods : ['bandra-west']});

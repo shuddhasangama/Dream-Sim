@@ -10,4 +10,7 @@ def upgrade():
     op.execute('CREATE INDEX IF NOT EXISTS idx_member_safety_user ON "MemberSafetyAction" (user_id, created_at)')
 
 def downgrade():
-    raise RuntimeError('Safety records must be retained; roll back application code without dropping this table.')
+    # Safety records must be retained; roll back application code without dropping this table.
+    # Deliberately drops nothing: the table stays, only the recorded revision moves back, so a downgrade
+    # through this revision works and upgrade() (CREATE ... IF NOT EXISTS) can be run again safely.
+    pass

@@ -16,7 +16,7 @@ SECTION_NAMES = {
     'overview': 'Overview', 'users': 'Users', 'sessions': 'Sessions', 'checks': 'Verification & errors', 'marketing': 'Marketing',
     'audit': 'Access audit', 'activities': 'Activity review', 'markets': 'City readiness', 'waitlist': 'Waitlist invites',
     'problems': 'Problem reports', 'guru': 'Guru', 'signzy': 'Signzy pauses', 'payments': 'Payments', 'resets': 'Verification resets',
-    'providers': 'Provider status', 'rules': 'Verification rules', 'deletions': 'Deleted accounts', 'funnel': 'Sign-up funnel', 'exports': 'Exports',
+    'providers': 'Provider status', 'restaurants': 'Date bookings', 'rules': 'Verification rules', 'deletions': 'Deleted accounts', 'funnel': 'Sign-up funnel', 'exports': 'Exports',
 }
 PROVIDER_NAMES = {'signzy': 'Signzy', 'razorpay': 'Razorpay', 'msg91': 'MSG91', 'openai_text': 'OpenAI Guru (text)',
                   'openai_images': 'OpenAI Avatar (images)', 'firebase': 'Firebase', 'sentry': 'Sentry'}
@@ -49,6 +49,8 @@ EXACT = {
     'waitlist_invite_cancelled': ('Cancelled a waitlist invite', 'change'),
     'member_note_add': ('Added a note to a member', 'change'), 'member_note_edit': ("Edited a member's note", 'change'),
     'member_note_delete': ("Deleted a member's note", 'change'),
+    'restaurant_rules': ('Changed the date booking rules', 'change'), 'restaurant_slot': ('Saved a restaurant slot', 'change'),
+    'restaurant_confirm': ('Confirmed a restaurant reservation', 'change'),
 }
 
 
