@@ -82,7 +82,7 @@ class BaselineMigrationTests(unittest.TestCase):
         self.assertEqual(actual[0] ^ expected[0], set())
         self.assertEqual(actual[1] ^ expected[1], set())
         version = self.control.execute(f'SELECT version_num FROM "{migrated}".alembic_version').fetchall()
-        self.assertEqual([r['version_num'] for r in version], ['0020_verification_rules'])   # quick-fixes item 15 (deliberate): 0019 Guru gifts / settings / usage, then 0020 Verification rules is the head
+        self.assertEqual([r['version_num'] for r in version], ['0022_manual_restaurants'])   # quick-fixes item 15 (deliberate): 0019 Guru gifts / settings / usage, then 0020 Verification rules; 0021 member safety and 0022 manual restaurants follow, so 0022 is the head
 
     def test_query_indexes_upgrade_and_downgrade(self):
         schema = self.schema()

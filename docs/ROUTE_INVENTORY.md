@@ -400,9 +400,11 @@ Totals: disabled-with-sign-in 12, member 187, member-web 111, public 21, server-
 | GET | `/api/reports/problems` | admin: owner |
 | GET | `/api/reports/providers` | admin: role section |
 | GET | `/api/reports/resets` | admin: owner |
+| GET | `/api/reports/restaurants` | admin: role section |
 | GET | `/api/reports/rules` | admin: role section |
 | GET | `/api/reports/signzy` | admin: owner |
 | GET | `/api/reports/waitlist` | admin: role section |
+| POST | `/api/restaurants/<action>` | admin: role section |
 | POST | `/api/search/users` | admin: role section |
 | GET | `/api/session` | admin: role section |
 | POST | `/api/sessions/revoke` | admin: role section |
