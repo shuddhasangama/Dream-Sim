@@ -20,7 +20,18 @@
   </div>
 </div>
 
-{% if action.cta == 'start' %}
+{% if needs_payment %}
+<div class="card">
+  <div class="section-label">Payment</div>
+  <div class="hint" style="margin-bottom:10px;">
+    Verification requires a one-time payment{% if pay_test %} (test mode — no real money moves){% endif %}.
+    Paid securely through Razorpay — DhaShu never sees your card, UPI or bank details.
+  </div>
+  <form method="post" action="{{ url_for('verify_pay') }}">
+    <button type="submit" class="btn-primary">Pay ₹{{ '{:,}'.format(pay_amount // 100) }} to begin verification</button>
+  </form>
+</div>
+{% elif action.cta == 'start' %}
 <form method="post" action="{{ url_for('verify_start') }}">
   <button type="submit" class="btn-primary">Begin verification</button>
 </form>
@@ -30,7 +41,7 @@
 </form>
 {% endif %}
 
-{% if action.cta in ('simulate', 'retry') or account_status == 'pending' %}
+{% if (action.cta in ('simulate', 'retry') or account_status == 'pending') and not needs_payment %}
 <div class="card stub-card">
   <div class="section-label">Provider stub</div>
   <div class="hint" style="margin-bottom:10px;">

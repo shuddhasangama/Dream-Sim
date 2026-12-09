@@ -3983,8 +3983,12 @@ def _save_verification(user_id: str, statuses: dict) -> None:
 @app.route("/verify")
 @login_required
 def verify_view():
+    import verification_payment
     user = current_user()
-    statuses = _verification_statuses(user["user_id"])
+    uid = user["user_id"]
+    statuses = _verification_statuses(uid)
+    pay = verification_payment.view(get_db(), uid)
+    needs_payment = bool(pay.get("required") and not pay.get("can_begin"))
     return render_template(
         "verify.html",
         fields=bgv.field_view(statuses),
@@ -3992,15 +3996,52 @@ def verify_view():
         account_status=bgv.aggregate_status(statuses),
         outcomes=[{"key": k, "label": v} for k, v in bgv.OUTCOME_LABELS.items()],
         is_verified=bgv.is_verified(statuses),
+        needs_payment=needs_payment,
+        pay_amount=pay.get("amount") or 0,
+        pay_label=pay.get("label") or "Verification",
+        pay_test=bool(pay.get("test_payment")),
     )
+
+
+@app.route("/verify/pay", methods=["POST"])
+@login_required
+def verify_pay():
+    """Web checkout gate: send the member to the hosted Razorpay checkout when
+    verification is unpaid. Same payment the app uses; no-op once already paid."""
+    import uuid as _uuid
+    import verification_payment
+    import billing_catalog as _catalog
+    user = current_user()
+    uid = user["user_id"]
+    pay = verification_payment.view(get_db(), uid)
+    if not pay.get("required") or pay.get("can_begin"):
+        return redirect(url_for("verify_view"))          # nothing to pay / already paid
+    try:
+        if _catalog.mode() in _catalog.CHECKOUT_MODES:   # test / live: app's Razorpay flow
+            import pay_service
+            result = pay_service.create_order(get_db(), uid, "verification",
+                                              idempotency_key=_uuid.uuid4().hex)
+            if result.get("state") == "checkout" and result.get("checkout_path"):
+                return redirect(result["checkout_path"])
+        elif _catalog.mode() == "sandbox":               # sandbox: ₹1 test payment link
+            result = verification_payment.start(get_db(), uid)
+            if result.get("checkout_url"):
+                return redirect(result["checkout_url"])
+    except Exception:
+        pass
+    return redirect(url_for("verify_view"))
 
 
 @app.route("/verify/start", methods=["POST"])
 @login_required
 def verify_start():
+    import verification_payment
     user = current_user()
-    statuses = bgv.start_review(_verification_statuses(user["user_id"]))
-    _save_verification(user["user_id"], statuses)
+    uid = user["user_id"]
+    if not verification_payment.view(get_db(), uid).get("can_begin"):
+        return redirect(url_for("verify_view"))          # payment required before BGV
+    statuses = bgv.start_review(_verification_statuses(uid))
+    _save_verification(uid, statuses)
     return redirect(url_for("verify_view"))
 
 
