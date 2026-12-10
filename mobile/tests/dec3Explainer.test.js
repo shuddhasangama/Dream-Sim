@@ -44,7 +44,7 @@ test('the text follows each page\'s real rules', () => {
   assert.match(pageExplainer('chemistry', safe, {data: {}}), /at least 4 activities/);
   assert.match(pageExplainer('vision', safe), /Emotional intimacy plus at least one more pillar/);
   assert.match(pageExplainer('vision', safe), /Sunday 9pm to Monday 11am/);
-  assert.match(pageExplainer('stats', safe), /Age, education, nationality, profession and income band/);
+  assert.match(pageExplainer('stats', safe), /Profession is self-declared/);
   const verify = pageExplainer('verify', safe);
   for (const step of ['Payment', 'DigiLocker', 'Live face check', 'Avatar', 'Background checks']) assert.match(verify, new RegExp(`<strong>${step}</strong>`));
   assert.equal(pageExplainer('nope', safe), '');

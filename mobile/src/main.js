@@ -449,7 +449,7 @@ function render() {
   const current = nav.current;
   const tabs = signedIn ? primaryTabs(journey.surfaces) : [];
   const shellHtml = `<header class="brandbar">
-      ${signedIn&&!signupActive&&!passwordSetup?'<button type="button" id="profile-settings" class="text-button" aria-label="Profile and settings">Settings</button>':''}<span class="brandmark"><span class="brand-glyph" aria-hidden="true"><svg viewBox="22 22 56 56"><path d="M34 28h14a22 22 0 0 1 0 44H34z" fill="none" stroke="currentColor" stroke-width="8"/><circle cx="46" cy="50" r="5" fill="#E8735A"/></svg></span><span class="brand-name">DhaShu</span></span>
+      ${signedIn&&!signupActive&&!passwordSetup?'<button type="button" id="profile-settings" class="text-button" aria-label="Profile and settings">Settings</button>':''}<span class="brandmark"><img class="brand-wordmark" src="/brand/dhashu-wordmark-20261209.png" alt="DhaShu" width="856" height="210"></span>
       ${signedIn&&!signupActive&&!passwordSetup ? verifyBadge('brand-verify', 'Not verified') : ''}
     </header>
     ${connection==='reconnecting'&&signedIn?'<p class="reconnecting" role="status" aria-live="polite">Reconnecting… You are still signed in.</p>':''}

@@ -5,12 +5,12 @@
 // for a member whose saved session is still good, and never because the network is
 // bad at start-up (that shows the "still signed in" offline view instead).
 
-const LOGO = '<svg class="splash-logo" viewBox="22 22 56 56" aria-hidden="true"><path d="M34 28h14a22 22 0 0 1 0 44H34z" fill="none" stroke="currentColor" stroke-width="8"/><circle cx="46" cy="50" r="5" fill="#E8735A"/></svg>';
+const LOGO = '<img class="splash-wordmark" src="/brand/dhashu-wordmark-20261209.png" alt="DhaShu" width="856" height="210">';
 
 export function logo() { return LOGO; }
 
 export function renderSplash(text = 'Checking your session…') {
-  return `<main class="app-splash" aria-busy="true"><div class="app-splash-inner">${LOGO}<span class="app-splash-name">DhaShu</span>
+  return `<main class="app-splash" aria-busy="true"><div class="app-splash-inner">${LOGO}
     <p class="app-splash-text" role="status">${text}</p></div></main>`;
 }
 
@@ -27,7 +27,7 @@ export function bootView({booting, bootError, signedIn}) {
 }
 
 export function renderBootOffline(message, safe) {
-  return `<main class="app-splash is-offline"><div class="app-splash-inner">${LOGO}<span class="app-splash-name">DhaShu</span>
+  return `<main class="app-splash is-offline"><div class="app-splash-inner">${LOGO}
     <h1 class="app-splash-title">Can’t reach DhaShu</h1>
     <p class="app-splash-text" role="alert">${safe(message || 'Check your connection.')} You are still signed in.</p>
     <button type="button" id="boot-retry" class="primary">Retry</button></div></main>`;

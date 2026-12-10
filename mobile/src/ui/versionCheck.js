@@ -38,7 +38,7 @@ export async function check({session, current}) {
 
 export function renderUpdate({storeUrl, safe, support}) {
   return `<main class="app-splash update-screen"><div class="app-splash-inner">
-    <svg class="splash-logo" viewBox="22 22 56 56" aria-hidden="true"><path d="M34 28h14a22 22 0 0 1 0 44H34z" fill="none" stroke="currentColor" stroke-width="8"/><circle cx="46" cy="50" r="5" fill="#E8735A"/></svg>
+    <img class="splash-wordmark" src="/brand/dhashu-wordmark-20261209.png" alt="DhaShu" width="856" height="210">
     <h1 class="app-splash-title" id="update-title" tabindex="-1">Update DhaShu</h1>
     <p class="app-splash-text">A newer version of DhaShu is needed to continue. Updating keeps your account and progress.</p>
     ${storeUrl ? '<button type="button" id="update-open" class="primary">Update now</button>' : '<p class="app-splash-text">Open your app store and update DhaShu.</p>'}

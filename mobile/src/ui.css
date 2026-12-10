@@ -911,3 +911,9 @@ button.chevron-btn:focus-visible{outline:3px solid var(--brand-coral,#ed7658);ou
 .reach-filter-review .chip-more{padding:0 6px;min-width:32px}
 
 .reach-multi-options{display:grid;gap:8px;max-height:48vh;overflow-y:auto}.reach-multi-options label{display:flex;gap:10px;align-items:center;min-height:44px}
+
+/* Approved 9 December wordmark; preserve its aspect ratio at narrow widths. */
+.brandmark{min-width:0;flex-shrink:1}
+.brand-wordmark{display:block;width:132px;max-width:100%;height:auto;border-radius:3px}
+.splash-wordmark{display:block;width:240px;max-width:100%;height:auto;border-radius:4px}
+@media(max-width:360px){.brandbar{gap:6px;padding-left:12px;padding-right:12px}.brand-wordmark{width:104px}}

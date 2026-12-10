@@ -12,9 +12,9 @@
   <meta name="theme-color" content="#F7F3EC">
   {% block meta %}{% endblock %}
   <title>{% block title %}DhaShu{% endblock %}</title>
-  <link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}" type="image/svg+xml">
-  <link rel="icon" href="{{ url_for('static', filename='favicon-32.png') }}" sizes="32x32" type="image/png">
-  <link rel="apple-touch-icon" href="{{ url_for('static', filename='apple-touch-icon.png') }}">
+  <link rel="icon" href="{{ url_for('static', filename='favicon.svg', v='20261209') }}" type="image/svg+xml">
+  <link rel="icon" href="{{ url_for('static', filename='favicon-32.png', v='20261209') }}" sizes="32x32" type="image/png">
+  <link rel="apple-touch-icon" href="{{ url_for('static', filename='apple-touch-icon.png', v='20261209') }}">
   <link rel="preload" href="{{ url_for('static', filename='fonts/dmsans-variable.ttf') }}" as="font" type="font/ttf" crossorigin>
   <link rel="stylesheet" href="{{ url_for('static', filename='public.css') }}">
   {% block head %}{% endblock %}
@@ -24,8 +24,8 @@
 <header class="site-header">
   <div class="site-in">
     <span class="site-brand">
-      <svg class="site-mark" viewBox="0 0 64 64" aria-hidden="true" focusable="false"><path d="M15 8h13a24 24 0 0 1 0 48H15V8zm9 9v30h4a15 15 0 0 0 0-30z" fill="currentColor"/><circle cx="33" cy="32" r="5" fill="#ed7658"/></svg>
-      <span class="site-name"><b>DhaShu</b>{% block tagline %}{% endblock %}</span>
+      <img class="site-wordmark" src="{{ url_for('static', filename='dhashu-wordmark-20261209.png') }}" alt="DhaShu" width="856" height="210">
+      <span class="site-name">{% block tagline %}{% endblock %}</span>
     </span>
   </div>
 </header>
@@ -43,8 +43,7 @@
   <div class="site-in">
     <div class="site-footer-brand">
       <span class="site-brand">
-        <svg class="site-mark" viewBox="0 0 64 64" aria-hidden="true" focusable="false"><path d="M15 8h13a24 24 0 0 1 0 48H15V8zm9 9v30h4a15 15 0 0 0 0-30z" fill="currentColor"/><circle cx="33" cy="32" r="5" fill="#ed7658"/></svg>
-        <span class="site-name"><b>DhaShu</b></span>
+        <img class="site-wordmark" src="{{ url_for('static', filename='dhashu-wordmark-20261209.png') }}" alt="DhaShu" width="856" height="210">
       </span>
       <p class="site-motto">Start with truth. Build with trust.</p>
     </div>

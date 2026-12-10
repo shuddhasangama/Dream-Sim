@@ -231,3 +231,5 @@ body.public-page{margin:0;padding:0;background:var(--paper);color:var(--brand-ch
   .privacy-doc .contact{background:#fff;color:#000}.privacy-doc .contact h2,.privacy-doc .contact a{color:#000}
   .public-page a[href^="http"]::after{content:" (" attr(href) ")";font-size:12px}
 }
+
+.site-wordmark{display:block;width:150px;max-width:100%;height:auto;border-radius:3px}

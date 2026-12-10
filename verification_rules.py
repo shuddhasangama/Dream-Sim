@@ -34,7 +34,7 @@ STEPS = {
     'fir': {'case_check': 'fir', 'operation': 'fir_result', 'search': 'fir_search', 'label': 'FIR',
             'what': 'Signzy FIR records search (exact name and address). A clean result has zero records.', 'cost': 50},
     'employment': {'case_check': 'current_employer', 'operation': 'current_employer', 'search': None, 'label': 'Employment',
-                   'what': 'Signzy employment history by PAN. A clean result confirms a current employer.', 'cost': 4},
+                   'what': 'Employment screening integration. Availability and result coverage depend on the configured provider.', 'cost': 4},
     'documents': {'case_check': 'identity_details', 'operation': 'digilocker_details', 'search': None, 'label': 'DigiLocker details match',
                   'what': 'Name and date of birth on the DigiLocker documents match the Aadhaar identity.', 'cost': None},
 }

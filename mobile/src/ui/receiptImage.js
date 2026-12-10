@@ -12,7 +12,7 @@ import {dateTime} from '../dates.js';
 export const W = 360, PAD = 24;
 const C = {warm: '#FCFBF9', ink: '#25211F', terra: '#9E4F35', clay: '#F3DFD5', coral: '#ed7658', muted: '#6B625C', line: '#E7DCD4'};
 const SANS = "'DM Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
-const SERIF = "'Newsreader', Georgia, serif";
+
 
 // The same masking admin uses for a Razorpay id (admin_payments.masked_reference): prefix + last four.
 export function maskReference(id) {
@@ -54,7 +54,7 @@ function wrap(ctx, text, max) {
 }
 
 // Draw the card (CSS px W wide; the canvas is `scale`× for sharpness). Returns the canvas.
-export function drawReceipt(fields, {canvas, scale = 2} = {}) {
+export function drawReceipt(fields, {canvas, scale = 2, logoImage = null} = {}) {
   const ctx0 = canvas.getContext('2d');
   // First pass measures the height (values wrap on narrow amounts / long labels).
   ctx0.font = `500 15px ${SANS}`;
@@ -69,11 +69,10 @@ export function drawReceipt(fields, {canvas, scale = 2} = {}) {
   c.fillStyle = C.warm; c.fillRect(0, 0, W, h);
   c.fillStyle = C.terra; c.fillRect(0, 0, W, 6);
   let y = PAD + 22;
-  // Wordmark: the D + coral dot, then "DhaShu" in Newsreader
-  c.strokeStyle = C.ink; c.lineWidth = 3.2; c.beginPath(); c.moveTo(PAD, y - 18); c.lineTo(PAD + 7, y - 18);
-  c.arc(PAD + 7, y - 9, 9, -Math.PI / 2, Math.PI / 2); c.lineTo(PAD, y); c.closePath(); c.stroke();
-  c.fillStyle = C.coral; c.beginPath(); c.arc(PAD + 6, y - 9, 2.4, 0, Math.PI * 2); c.fill();
-  c.fillStyle = C.ink; c.font = `600 22px ${SERIF}`; c.textBaseline = 'alphabetic'; c.fillText('DhaShu', PAD + 24, y);
+  // Approved wordmark; a receipt remains usable if its local asset is unavailable.
+  c.fillStyle = C.ink;
+  if (logoImage) c.drawImage(logoImage, PAD, y - 22, 140, 140 * 210 / 856);
+  else { c.font = `700 22px ${SANS}`; c.textBaseline = 'alphabetic'; c.fillText('DhaShu', PAD, y); }
   y += 16 + 18;
   c.font = `600 18px ${SANS}`; c.fillText(fields.title, PAD, y);
   y += 16;
@@ -97,7 +96,14 @@ function roundRect(c, x, y, w, h, r) { c.beginPath(); c.moveTo(x + r, y); c.arcT
 
 export async function renderPng(receipt, {name = '', doc = globalThis.document, scale = 2} = {}) {
   try { await doc?.fonts?.ready; } catch { /* draw with the fallback fonts */ }
-  const canvas = drawReceipt(receiptFields(receipt, {name}), {canvas: doc.createElement('canvas'), scale});
+  let logoImage = null;
+  try {
+    const image = doc.createElement('img');
+    image.src = '/brand/dhashu-wordmark-20261209.png';
+    await image.decode();
+    logoImage = image;
+  } catch { /* the receipt text is still available if the bundled logo cannot load */ }
+  const canvas = drawReceipt(receiptFields(receipt, {name}), {canvas: doc.createElement('canvas'), scale, logoImage});
   const blob = await new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Could not make the receipt image.'))), 'image/png'));
   return blob;
 }
