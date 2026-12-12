@@ -16,7 +16,20 @@ from api_contract import ApiError, json_object
 
 VERSION='selfie-avatar-v1'
 CONSENT='I consent to sending only my latest captured selfie to OpenAI to generate two fictional avatar options. My Aadhaar/PAN images and identity details will not be sent. I understand there is one generation run per account, including failed or uncertain requests. When I accept an avatar it can appear on my profile, to my matches and in comparisons, marked Verification pending. This does not prove liveness, identity or anonymity.'
-PROMPT='Create one fictional adult profile avatar as a bold, polished editorial illustration. Use the supplied consenting adult selfie only for broad non-identifying inspiration. Invent facial geometry and distinctive details; do not reproduce a recognizable face, marks, text or the background. Warm cream background, friendly expression, shoulders-up, tasteful clothing, simple graphic shapes, no text. Each output should offer a distinct fictional design. Do not infer ethnicity, personality or sensitive traits. This is not identity evidence and does not guarantee anonymity.'
+PROMPT=(
+    'Create one lightly stylised adult profile portrait of the same consenting person in the supplied selfie. '
+    'Use the selfie as the source of truth for their visible appearance and preserve a recognisable likeness. '
+    'Preserve the visible skin tone, complexion depth and undertone across the face, ears, neck and any visible skin. '
+    'Do not lighten, whiten, darken, desaturate or standardise the complexion, and do not impose the background colour palette on the skin. '
+    'Preserve facial proportions and geometry, age appearance, hair colour and texture, hairline, facial hair and distinctive visible features. '
+    'Do not invent facial geometry, reshape or slim the face, smooth away distinctive features, make the person look younger, or apply beauty filters. '
+    'Use gentle, neutral lighting without changing the complexion or adding a colour cast. '
+    'Keep the illustration styling light enough that these features remain faithful to the reference. '
+    'Shoulders-up composition, warm cream background, natural expression consistent with the selfie, tasteful clothing, no text. '
+    'Each output may vary subtly in illustration treatment or composition, but must depict the same person with the same skin tone and features. '
+    'Do not infer ethnicity, race, nationality, personality or other sensitive traits. '
+    'This is a stylised portrait, not identity evidence, and it does not guarantee anonymity.'
+)
 MODEL='gpt-image-2'
 # dec3 batch (Settings: tap the avatar to make a new one). Uses the selfie already stored for the first
 # run (never a new capture), at most once a day per account, and the current avatar stays until the

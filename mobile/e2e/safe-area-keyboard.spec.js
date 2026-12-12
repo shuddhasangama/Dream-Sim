@@ -6,7 +6,7 @@
 // A real phone is still needed for: the true keyboard height per device, iOS's own
 // "accessory bar", and Android OEM keyboards (listed in the report).
 import {test, expect} from '@playwright/test';
-import {signInMember, signUpWithCode} from './fixtures/auth.js';
+import {signInMember} from './fixtures/auth.js';
 
 const HEIGHT = 760, KEYBOARD = 320;
 const link = (page, url) => page.evaluate((u) => window.dispatchEvent(new CustomEvent('dhashu:link', {detail: u})), url);
@@ -47,12 +47,10 @@ for (const width of [320, 375, 414]) {
       await checkField(page, page.getByLabel('Password', {exact: true}), width);
     });
 
-    test('signup: your own pillar field', async ({page}) => {
+    test('signup: phone field', async ({page}) => {
       await page.goto('/');
       await page.getByRole('button', {name: 'Sign up', exact: true}).click();
-      await signUpWithCode(page);
-      await page.getByRole('button', {name: 'Customise your plan', exact: true}).click();
-      await checkField(page, page.getByLabel('Name a pillar of your own'), width);
+      await checkField(page, page.getByLabel('Phone number', {exact: true}), width);
     });
 
     test('report a problem, settings and Stats', async ({page}) => {

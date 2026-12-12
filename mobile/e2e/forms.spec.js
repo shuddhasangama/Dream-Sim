@@ -1,8 +1,9 @@
+import {openChemistryGroup} from './fixtures/chemistry.js';
 // forms batch Parts A and B at 320/375/414 px: phone formatting, Next/Done order, the code
 // that submits itself (paste too), auto-focus, clear button, counters, required markers, the
 // first-error jump with a summary, and the password strength meter. Preview API only.
 import {test, expect} from '@playwright/test';
-import {MEMBER_PASSWORD, signInMember} from './fixtures/auth.js';
+import {MEMBER_PASSWORD, signInMember, signUpWithCode} from './fixtures/auth.js';
 
 const link = (page, url) => page.evaluate((u) => window.dispatchEvent(new CustomEvent('dhashu:link', {detail: u})), url);
 
@@ -58,13 +59,14 @@ for (const width of [320, 375, 414]) {
 
     test('a text field gets a Clear button that keeps the focus; passwords never do', async ({page}) => {
       await page.goto('/');
-      await page.getByRole('button', {name: 'Sign up', exact: true}).click();
-      await page.getByLabel('Phone number', {exact: true}).fill('9876543210');
-      await page.getByRole('button', {name: 'Send SMS code'}).click();
-      await page.getByLabel('Verification code').fill('123456');
-      await page.getByRole('button', {name: 'Customise your plan', exact: true}).click();
-      const own = page.getByLabel('Name a pillar of your own');
-      await own.fill('Faith');
+      await expect(page.locator('input[type=password] ~ .field-clear')).toHaveCount(0);
+      await page.getByRole('button',{name:'Sign up',exact:true}).click();await signUpWithCode(page);
+      await page.getByRole('button',{name:'Family',exact:true}).click();
+      await page.getByRole('button',{name:'Continue to Stats'}).click();
+      await page.getByRole('button',{name:'Continue to Chemistry'}).click();
+      const own=page.locator('#custom-activity');
+      await openChemistryGroup(page,own);
+      await own.fill('Gardening');
       const clear = own.locator('xpath=following-sibling::button[@aria-label="Clear"]');
       await expect(clear).toBeVisible();
       const box = await clear.boundingBox();

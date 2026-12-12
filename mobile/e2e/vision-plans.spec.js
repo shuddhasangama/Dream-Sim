@@ -50,8 +50,12 @@ for (const width of [320, 375, 414]) {
       await signInMember(page);
       await expect(page.locator('[data-ring]').first()).toBeVisible();
       await page.evaluate(() => window.dispatchEvent(new CustomEvent('dhashu:link', {detail: 'dhashu://vision'})));
+      const details=page.locator('[data-profile-details=vision]');
+      await expect(details).not.toHaveAttribute('open','');
+      await details.locator(':scope > summary').click();
       const rows = page.locator('.plan-row');
       await expect(rows.first()).toBeVisible();
+      for(const row of await rows.all())await expect(row).toBeDisabled();
       await expect(rows).toHaveCount(4);
       await expect(page.locator('.plan-row.is-selected')).toHaveCount(1);
       expect(await page.locator('.plan-row-label').allInnerTexts()).toEqual(ROWS);

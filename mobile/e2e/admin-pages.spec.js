@@ -67,7 +67,7 @@ for (const width of [1280, 1024]) {
     test('every page opens, nothing scrolls sideways, no console errors', async ({page}) => {
       const errors = [];
       await open(page, errors);
-      await expect(page.locator('link[rel="icon"][href="/static/favicon.svg"]')).toHaveCount(1);
+      await expect(page.locator('link[rel="icon"][href="/static/favicon.svg?v=20261209"]')).toHaveCount(1);
       // admin-fixes item 8 (owner, 2 Dec; deliberately changed): no billing-mode chip in the header; the mode is on Payments.
       await expect(page.locator('#fees-policy')).toHaveCount(0);
       // Resets merged (owner, 2 Dec; deliberately changed): Verification resets is no longer a menu item; it lives in Verification & errors.

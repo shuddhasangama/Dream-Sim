@@ -7,14 +7,15 @@ const NO_WEEK_NUMBER = /\bWeek \d+|\bWEEK \d+|Since week/;
 
 test.describe('real week dates at 360 px', () => {
   test.use({viewport: {width: 360, height: 800}});
-  test('Home, Week and REACH show "This week · …" and no week number', async ({page}) => {
+  test('Home shows only the date range; Week keeps its heading; no screen shows a week number', async ({page}) => {
     await page.goto('/');
     await signInMember(page);
     await expect(page.locator('[data-ring]').first()).toBeVisible();
     const tabbar = page.locator('.p-tabbar');
 
     // Home
-    await expect(page.locator('#app')).toContainText(/This week · \d{1,2}( [A-Z][a-z]{2})? – \d{1,2} [A-Z][a-z]{2}/);
+    await expect(page.locator('.h-avatar-stack .h-week-label')).toHaveText(/^\d{1,2}( [A-Z][a-z]{2})? – \d{1,2} [A-Z][a-z]{2}$/);
+    await expect(page.locator('.h-avatar-stack .h-week-label')).not.toContainText('This week');
     await expect(page.locator('#app')).not.toContainText(NO_WEEK_NUMBER);
 
     // Week

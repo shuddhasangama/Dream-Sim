@@ -17,15 +17,30 @@ test.use({viewport: {width: 360, height: 780}});
 for (const [name, path, heading] of PAGES) {
   test(`public page ${name}: shared look at 360px, own fonts, no outside requests`, async ({page}) => {
     const outside = [], errors = [];
-    page.on('request', (r) => { if (!r.url().startsWith(BACKEND + '/') && !r.url().startsWith('data:')) outside.push(r.url()); });
+    page.on('request', (r) => {
+      // Chromium can report the return page's app handoff as a request even
+      // though the route below aborts it. It is not an external web resource.
+      if (name === 'return' && r.url() === 'dhashu://verify/digilocker') return;
+      if (!r.url().startsWith(BACKEND + '/') && !r.url().startsWith('data:')) outside.push(r.url());
+    });
     page.on('pageerror', (e) => errors.push(e.message));
-    page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+    page.on('console', (m) => {
+      // The desktop test browser has no installed DhaShu protocol handler.
+      if (name === 'return' && m.text() === "Failed to launch 'dhashu://verify/digilocker' because the scheme does not have a registered handler.") return;
+      if (m.type() === 'error') errors.push(m.text());
+    });
     // The return page tries to open the app by itself; keep the test page here.
     await page.route(/^(dhashu|intent):/, (r) => r.abort());
     const response = await page.goto(BACKEND + path);
     expect(response.status()).toBe(200);
     await expect(page.locator('h1').first()).toHaveText(heading);
-    await expect(page.locator('.site-header .site-mark')).toBeVisible();
+    for (const section of ['.site-header', '.site-footer']) {
+      const wordmark = page.locator(`${section} img.site-wordmark`);
+      await expect(wordmark).toBeVisible();
+      await expect(wordmark).toHaveAttribute('alt', 'DhaShu');
+      await expect(wordmark).toHaveAttribute('src', '/static/dhashu-wordmark-20261209.png');
+      await expect.poll(() => wordmark.evaluate((image) => image.complete && image.naturalWidth > 0)).toBe(true);
+    }
     for (const label of ['Privacy policy', 'Refund policy', 'Delete your account']) {
       await expect(page.locator('.site-footer').getByRole('link', {name: label})).toBeVisible();
     }

@@ -15,6 +15,7 @@ async function openReach(page) {
   await signInMember(page);
   await page.locator('[data-ring]').first().waitFor();
   await link(page, 'dhashu://reach');
+  await page.locator('.reach-filter-review > summary').click();
   await expect(page.locator('[data-lever-stat="height_cm"]')).toBeVisible();
 }
 

@@ -9,7 +9,8 @@ export async function bottomGap(page) {
     // The footer tagline is decoration: the space above it is what the member sees as empty.
     const skip = (el) => el.closest('.p-tabbar,.toast,.confirm-sheet,.cropper,footer,[hidden],[aria-hidden="true"]');
     const leaves = [...document.querySelectorAll('#app *')].filter((el) => {
-      if (skip(el)) return false;
+      // Closed details can retain geometry even though their children are not painted.
+      if (skip(el) || !el.checkVisibility()) return false;
       const control = /^(BUTTON|A|INPUT|SELECT|TEXTAREA|IMG|VIDEO|svg|DETAILS|SUMMARY)$/.test(el.tagName) || el.classList.contains('card');
       if (el.children.length && !control) return false;
       const r = el.getBoundingClientRect(), cs = getComputedStyle(el);

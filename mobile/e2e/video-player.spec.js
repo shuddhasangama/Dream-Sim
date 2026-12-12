@@ -20,9 +20,12 @@ test('nothing downloads until the fold opens; poster with a charcoal play button
   await play.click();
   await expect.poll(() => fig.locator('video').evaluate((v) => v.currentTime)).toBeGreaterThan(0);
   await expect(fig).toHaveAttribute('data-state', 'playing');
-  // Controls: pause, seek, mute, captions, full screen, each 44 px.
+  // The supplied 7 Dec walkthrough has no separate caption track. Keep the
+  // playback controls, and do not attach captions from the replaced video.
   const controls = fig.locator('.vp-controls');
-  for (const name of ['Pause', 'Seek', 'Mute', 'Captions', 'Full screen']) await expect(controls.getByLabel(name, {exact: true})).toHaveCount(1);
+  for (const name of ['Pause', 'Seek', 'Mute', 'Full screen']) await expect(controls.getByLabel(name, {exact: true})).toHaveCount(1);
+  await expect(fig.locator('track[kind="captions"]')).toHaveCount(0);
+  await expect(controls.getByLabel('Captions',{exact:true})).toHaveCount(0);
   for (const b of await controls.locator('button').all()) expect((await b.boundingBox())?.height ?? 44).toBeGreaterThanOrEqual(44);
   await fig.locator('.vp-stage').hover();
   await controls.getByRole('button', {name: 'Pause'}).click();

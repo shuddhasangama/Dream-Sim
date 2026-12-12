@@ -29,6 +29,7 @@ test('all four scales align labels, track and own-value marker under strict styl
     document.head.append(meta);
   });
   await page.locator('.p-tabbar').getByRole('button',{name:'Reach',exact:true}).click();
+  await page.locator('.reach-filter-review > summary').click();
 
   for(const width of [375,430]) {
     await page.setViewportSize({width,height:900});

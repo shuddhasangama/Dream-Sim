@@ -6,16 +6,21 @@ import {signInMember} from './fixtures/auth.js';
 test.use({viewport: {width: 390, height: 844}});
 const tab = (page, name) => page.locator('.p-tabbar').getByRole('button', {name: new RegExp('^' + name)}).first().click();
 
-test('Week, Reach, Guru, Payments and Verification each have exactly one, and it works from the keyboard', async ({page}) => {
+test('Week, Guru, Payments and Verification each have exactly one, and it works from the keyboard', async ({page}) => {
   await page.goto('/');
   await signInMember(page);
   const pages = [
     ['how-week', () => tab(page, 'Week')],
-    ['how-reach', () => tab(page, 'Reach')],
     ['how-guru', async () => { await tab(page, 'Guru'); const start = page.getByRole('button', {name: 'Start'}); if (await start.count()) await start.click(); }],
     ['how-payments', async () => { await page.locator('#profile-settings').click(); await page.locator('#open-settings').click(); await page.locator('#settings-payments').click(); }],
     ['how-verify', async () => { await page.locator('#profile-settings').click(); await page.locator('#open-settings').click(); await page.locator('#settings-verification').click(); }],
   ];
+  await tab(page, 'Reach');
+  await expect(page.locator('[data-explainer]')).toHaveCount(0);
+  const filters = page.locator('.reach-filter-review');
+  await filters.locator('summary').focus();await page.keyboard.press('Enter');
+  await expect(filters).toHaveAttribute('open','');
+  await page.keyboard.press(' ');await expect(filters).not.toHaveAttribute('open','');
   for (const [id, open] of pages) {
     await open();
     const box = page.locator(`[data-explainer="${id}"]`);

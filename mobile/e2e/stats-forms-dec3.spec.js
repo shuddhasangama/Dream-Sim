@@ -87,7 +87,8 @@ test.describe('Home › Stats editor', () => {
     const form = page.locator('#dashboard-stats-form');
     const chip = (name, value) => form.locator('label.chip-option', {has: page.locator(`input[name="${name}"][value="${value}"]`)});
     await expect(form.locator('[data-form-section]').first()).toBeVisible();
-    await expect(form.locator('.form-progress')).toBeVisible();
+    // The compact Stats editor deliberately has no completion counter.
+    await expect(form.locator('.form-progress')).toHaveCount(0);
     // Never married (the preview member): children is not asked, with a short note.
     await expect(form.locator('[data-has-children]')).toBeHidden();
     await expect(form.locator('[data-never-married-note]')).toBeVisible();
