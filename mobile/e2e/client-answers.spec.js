@@ -4,16 +4,15 @@ import {signInMember, signUpWithCode} from './fixtures/auth.js';
 
 async function signIn(page){await page.goto('/');await signInMember(page);}
 
-test('answer 1: Travel together plan and pillars of your own on Custom',async({page})=>{
+test('Custom keeps the four supported pillars without a free-text pillar',async({page})=>{
  await page.goto('/');await page.getByRole('button',{name:'Sign up',exact:true}).click();await signUpWithCode(page);
- await expect(page.getByRole('button',{name:'Travel together',exact:true})).toBeVisible();
  await page.getByRole('button',{name:'Customise your plan',exact:true}).click();
- await page.getByLabel('Name a pillar of your own').fill('Faith');
- await page.getByRole('button',{name:'Add pillar',exact:true}).click();
- await expect(page.locator('.signup-own-pillars')).toContainText('Faith');
- await page.getByLabel('Name a pillar of your own').fill('faith');
- await page.getByRole('button',{name:'Add pillar',exact:true}).click();
- await expect(page.getByRole('alert')).toContainText('already listed');
+ await expect(page.getByLabel('Name a pillar of your own')).toHaveCount(0);
+ await expect(page.getByRole('button',{name:'Add pillar',exact:true})).toHaveCount(0);
+ await expect(page.locator('.signup-pillar-tile')).toHaveCount(4);
+ await page.locator('input[data-signup-pillar="Travel together"]').check();
+ await page.getByRole('button',{name:'Continue to Stats'}).click();
+ await expect(page.getByRole('heading',{name:'Step 2 of 4 · Stats'})).toBeVisible();
 });
 
 test('answer 4: Chemistry shows how many activities are sorted against the minimum of 4',async({page})=>{

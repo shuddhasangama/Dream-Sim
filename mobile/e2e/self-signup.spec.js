@@ -1,3 +1,4 @@
+import {openChemistryActivity} from './fixtures/chemistry.js';
 import {test,expect} from '@playwright/test';
 import {readFileSync} from 'node:fs';
 const fixture=JSON.parse(readFileSync(new URL('./fixtures/signup-options.json',import.meta.url),'utf8'));
@@ -24,7 +25,7 @@ test('fresh signup uses the three-city Stats form and resumes the saved step',as
  await page.screenshot({path:'../outputs/self-signup-stats.png',fullPage:true});
  await page.evaluate(()=>window.restartSignup());await expect(page.getByRole('heading',{name:'Step 3 of 4 · Chemistry'})).toBeVisible();
  // 451efb5: each activity is a collapsible row; open it like a member before answering.
- for(const activity of ['Cooking','Hiking','Tennis','Yoga']){const row=page.locator('details.activity-row').filter({has:page.locator('.activity-name',{hasText:new RegExp('^'+activity+'$')})});if(!(await row.evaluate(d=>d.open)))await row.locator('summary').click();await page.locator('label.bucket-pick').filter({has:page.locator('input[name="act__'+activity+'"][value=good]')}).click();}
+ for(const activity of ['Cooking','Hiking','Tennis','Yoga']){const row=page.locator('details.activity-row').filter({has:page.locator('.activity-name',{hasText:new RegExp('^'+activity+'$')})});await openChemistryActivity(page,row);await page.locator('label.bucket-pick').filter({has:page.locator('input[name="act__'+activity+'"][value=good]')}).click();}
  await page.getByRole('button',{name:'Save chemistry',exact:true}).click();await expect(page.getByText('Saved.',{exact:true})).toBeVisible();
  await page.getByRole('button',{name:'Continue to Verification'}).click();await expect(page.getByRole('heading',{name:'Step 4 of 4 · Verification'})).toBeVisible();
  await page.getByRole('button',{name:'Previous step'}).click();await page.getByRole('button',{name:'Previous step'}).click();await expect(page.locator('[name=city]')).toHaveValue('Delhi');await expect(page.locator('[name=age]')).toHaveValue('35');

@@ -69,6 +69,9 @@ for (const width of [320, 375, 414]) {
       const btn = (key) => page.locator(`[data-step-go="${key}"]`);
       for (const key of ['payment', 'digilocker', 'face', 'avatar', 'checks']) expect((await btn(key).boundingBox()).height).toBeGreaterThanOrEqual(44);
       await expect(btn('face')).toHaveAttribute('aria-disabled', 'true');
+      // aria-disabled steps intentionally explain their prerequisite on a tap.
+      // A forced click skips stability checks: wait for layout before targeting it.
+      await btn('face').scrollIntoViewIfNeeded();
       await btn('face').click({force: true});
       await expect(page.locator('#verify-step-note')).toHaveText('Live face check is locked. Opens after DigiLocker.');
       await btn('digilocker').click();

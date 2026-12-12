@@ -1,16 +1,18 @@
+import {openChemistryActivity, openChemistryGroup} from './fixtures/chemistry.js';
 import {test,expect} from '@playwright/test';
 import {signUpWithCode} from './fixtures/auth.js';
 // 451efb5 (2026-11-23): each activity is a collapsible row, one open at a time.
 // Open a row the way a member does (tap its name) before using its controls.
 async function openActivity(page,name){
  const row=page.locator('details.activity-row').filter({has:page.locator('.activity-name',{hasText:new RegExp('^'+name+'$')})});
- if(!(await row.evaluate(d=>d.open)))await row.locator('summary').click();
+ await openChemistryActivity(page,row);
 }
 test('own Chemistry answers and partner indifference survive saving; four custom limit',async({page})=>{
  await page.goto('/');await page.getByRole('button',{name:'Sign up',exact:true}).click();
  await signUpWithCode(page);
  await page.getByRole('button',{name:'Family',exact:true}).click();await page.getByRole('button',{name:'Continue to Stats'}).click();await page.getByRole('button',{name:'Continue to Chemistry'}).click();
  await openActivity(page,'Hiking');await page.locator('input[name=partner_any][value=Hiking]').check();
+ await openChemistryGroup(page,page.locator('#custom-activity'));
  for(const name of ['Marathon running','Singing','Chess','Gardening']){
   await page.locator('#custom-activity').fill(name);await page.getByRole('button',{name:'Add activity',exact:true}).click();
   await openActivity(page,name);await page.locator('label.bucket-pick').filter({has:page.locator('input[name="act__'+name+'"][value=good]')}).click();

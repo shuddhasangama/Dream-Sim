@@ -84,6 +84,10 @@ for (const width of [320, 375, 414]) {
       for (const [key, name] of [['reach', 'REACH'], ['week', 'Week'], ['guru', 'Guru'], ['stats', 'Stats'], ['chemistry', 'Chemistry'], ['verify', 'Verification'], ['settings', 'Settings']]) {
         await link(page, 'dhashu://' + key);
         await check(page, name, results);
+        if (key === 'reach') {
+          await page.locator('.reach-filter-review > summary').click();
+          await check(page, 'REACH expanded', results);
+        }
       }
       await page.locator('#settings-payments').click();
       await expect(page.locator('#payments-title')).toBeVisible();

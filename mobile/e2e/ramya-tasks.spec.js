@@ -1,3 +1,4 @@
+import {openChemistryActivity} from './fixtures/chemistry.js';
 // Ramya tasks 1-11 in the preview app (mocked API) at 320, 375 and 414 px.
 import {test, expect} from '@playwright/test';
 import {readFileSync} from 'node:fs';
@@ -79,14 +80,14 @@ for (const width of [320, 375, 414]) {
       expect(await noOverflow(page)).toBe(true);
     });
 
-    test('bug-zero: REACH explains a zero in plain words with one-tap fixes', async ({page}) => {
+    test('REACH keeps the zero count concise and offers manual filter review', async ({page}) => {
       await wrapPreview(page); await page.goto('/'); await page.evaluate(() => { window.__zero = true; });
       await signInMember(page);
       await page.locator('.p-tabbar').getByRole('button', {name: 'Reach', exact: true}).click();
-      const reason = page.locator('[data-zero-reason="filters_too_narrow"]');
-      await expect(reason).toContainText('none fit your filters and theirs');
-      await expect(reason.getByRole('button', {name: 'Finish verification'})).toBeVisible();
-      await reason.getByRole('button', {name: 'Loosen distance'}).click();
+      await expect(page.locator('[data-zero-reason]')).toHaveCount(0);
+      await expect(page.locator('[data-reach-headline]')).toHaveText('0 people available');
+      await page.locator('.reach-filter-review > summary').click();
+      await page.getByRole('button',{name:'Adjust Distance',exact:true}).click();
       await expect(page.locator('.p-chip-sheet')).toBeVisible();
       expect(await noOverflow(page)).toBe(true);
     });
@@ -122,7 +123,7 @@ for (const width of [320, 375, 414]) {
       await page.locator('[data-open-editor=chemistry]').click();
       const row = page.locator('details.activity-row').first();
       await expect(row.locator('[data-activity-answer]')).toHaveText(/· (Already good|Want to improve|Maybe|Not for me|Choose your answer)/);
-      await row.locator('summary').click();
+      await openChemistryActivity(page,row);
       await expect(row.locator('.bucket-glyph').first()).toHaveText(/[A-Za-z]{3,}/);
       expect(await noOverflow(page)).toBe(true);
     });

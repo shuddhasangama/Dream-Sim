@@ -1,3 +1,4 @@
+import {openChemistryActivity} from './fixtures/chemistry.js';
 import {test, expect} from '@playwright/test';
 import {signInMember, signUpWithCode} from './fixtures/auth.js';
 
@@ -30,7 +31,7 @@ test('guided sign up verifies first, prefills and persists edits through all fou
   // vis-chem (2026-11-25): one Save, enabled only when something changed.
   await expect(page.getByRole('button',{name:'Save chemistry'})).toBeDisabled();
   const unanswered=page.locator('details.activity-row').filter({hasText:'Choose your answer'}).first();
-  await unanswered.locator('summary').click();
+  await openChemistryActivity(page,unanswered);
   await unanswered.locator('label.bucket-pick').filter({has:page.locator('input[value=improve]')}).click();
   await page.getByRole('button',{name:'Save chemistry'}).click();
   await expect(page.getByText('Saved.',{exact:true})).toBeVisible();
@@ -57,7 +58,7 @@ test('walkthrough is available before login; login goes directly to dashboard',a
   await expect.poll(()=>video.evaluate(v=>v.currentTime)).toBeGreaterThan(0);
   await video.evaluate(v=>v.pause());
   await enter(page,false);
-  await expect(page.getByRole('heading',{name:/^Preview, your profile is/})).toBeVisible();
+  await expect(page.getByRole('heading',{name:/^Preview$/})).toBeVisible();
   await expect(page.locator('.signup-intro')).toHaveCount(0);
 });
 
@@ -77,7 +78,7 @@ test('invalid stats stay on the step and preserve the entered value for correcti
   await expect(page.getByRole('heading',{name:'Step 1 of 4 · Vision'})).toBeVisible();
 });
 
-for(const [key,label,kids] of [['grow','Family',true],['two','Together',false],['explore','Travel together',false]])test(`signup offers ${label} with live pillar preview`,async({page})=>{
+for(const [key,label,kids] of [['grow','Family',true],['two','2together',false],['explore','Travel together',false]])test(`signup offers ${label} with live pillar preview`,async({page})=>{
  await enter(page);await page.getByRole('button',{name:label,exact:true}).click();
  await expect(page.locator('[data-signup-plan="'+key+'"]')).toHaveAttribute('aria-pressed','true');
  await expect(page.locator('[data-signup-pillar="Kids"]')).toBeChecked({checked:kids});
@@ -86,9 +87,9 @@ for(const [key,label,kids] of [['grow','Family',true],['two','Together',false],[
 });
 test('signup needs an explicit plan and custom choices have no history or duplicate travel toggle',async({page})=>{
  await enter(page);await expect(page.locator('#tester-login')).toHaveCount(0);await expect(page.locator('.verify-pill')).toHaveCount(0);
- await page.getByRole('button',{name:'Continue to Stats'}).click();await expect(page.getByRole('alert')).toContainText('Choose your Together Plan');
+ await page.getByRole('button',{name:'Continue to Stats'}).click();await expect(page.getByRole('alert')).toContainText('Choose your Twogether plan');
  await page.getByRole('button',{name:'Customise your plan',exact:true}).click();   // 056139e labelawait expect(page.locator('[data-signup-choice]:checked')).toHaveCount(1);await expect(page.getByText('Travel together (optional)',{exact:true})).toHaveCount(0);
- await page.getByRole('button',{name:'Family',exact:true}).click();await page.getByRole('button',{name:'Together',exact:true}).click();await expect(page.locator('[data-signup-pillar="Kids"]')).not.toBeChecked();
+ await page.getByRole('button',{name:'Family',exact:true}).click();await page.getByRole('button',{name:'2together',exact:true}).click();await expect(page.locator('[data-signup-pillar="Kids"]')).not.toBeChecked();
  await page.getByRole('button',{name:'Travel together',exact:true}).click();await expect(page.locator('[data-signup-pillar="Cohabitate"]')).not.toBeChecked();
 });
 for(const width of [320,390])test(`focus panel aligns plans and pillars at ${width}px`,async({page})=>{

@@ -97,10 +97,9 @@ test('navigation: the floating tab bar, no back button between primary tabs, and
   await tabbar(page).getByRole('button',{name:'Home'}).click();
   await expect(page.getByRole('heading',{name:/^Preview$/})).toBeVisible();
 
-  // Home's own "Next up" card is a second way into Week, not a separate
-  // mechanism — it should land on the same screen.
-  await page.locator('#p-next-up').click();
-  await expect(page.getByText('This week',{exact:true})).toBeVisible();
+  // The compact status follows the current action: this fixture needs Stats.
+  await page.locator('#home-next-step').click();
+  await expect(page.locator('#dashboard-stats-form')).toBeVisible();
 });
 
 test('the avatar sheet holds Sign out plus any stage-gated surface the tab bar has no room for',async({page})=>{
@@ -262,12 +261,12 @@ test('Week: a "Today" action returns from any other day, and the day label never
   await expect(page.locator('.p-day-btn').nth(0)).toHaveClass(/is-selected/);
 });
 
-test('Home: "Next up" reflects the real journey state (including a waiting-on-partner state with no clock time), not a fabricated deadline (design-review finding)',async({page})=>{
+test('Home: compact status shows the next required action without a countdown',async({page})=>{
   await signIn(page);
-  // The base fixture's next_action already has a real destination — the
-  // card is tappable and its time (if any) is today's, never invented.
-  await expect(page.locator('#p-next-up')).toBeVisible();
-  await expect(page.locator('.p-next-up-title')).toHaveText('Your next chapter starts here');
+  await expect(page.locator('.home-status strong')).toHaveText('Complete Stats');
+  await expect(page.locator('.home-status > span')).toHaveText('Review and save your choices.');
+  await expect(page.locator('.home-status')).not.toContainText(/in \d+ days|\d+ hours/);
+  await expect(page.locator('#p-next-up')).toHaveCount(0);
 });
 
 test('Guru: quick replies answer from the same guidance response the dashboard reads, never nudging escalation',async({page})=>{
@@ -291,7 +290,7 @@ test('Guru: quick replies answer from the same guidance response the dashboard r
 
 });
 
-test('Home: three rings reflect real Vision/Stats/Chemistry progress, and each opens its own existing edit flow',async({page})=>{
+test('Home: compact Vision/Stats/Chemistry sections retain edit and persistence flows',async({page})=>{
   await signIn(page);
 
   // Stage stepper — the D·R·E·M indicator, now Home-only (§ Global changes).
@@ -304,10 +303,11 @@ test('Home: three rings reflect real Vision/Stats/Chemistry progress, and each o
   // plus any ONE more already satisfies every rule), so a smaller valid
   // choice must never read as an unfinished profile.
   await expect(page.locator('[data-ring="vision"] .h-ring-icon svg.icon-vision')).toHaveCount(1);
-  await expect(page.locator('.p-detail-summary')).toContainText('Custom');
+  await expect(page.locator('.p-detail-summary')).toHaveCount(0);
   await expect(page.locator('.p-detail-title')).toHaveText('Vision');
   await expect(page.locator('.p-fact-tile',{hasText:'Intimacy'})).toContainText('Emotional');
-  await page.locator('[data-open-editor]').click(); // "Finish vision →"
+  await page.locator('[data-open-editor]').click();
+  await page.locator('[data-profile-details=vision] > summary').click();
   // dec3 (owner, 3 Dec: no dead buttons; behaviour replaced): outside Reality Check, with nothing left to add,
   // neither panel is shown; one line says when a change can be declared.
   await expect(page.locator('.vision-editor')).toHaveCount(0);
@@ -363,7 +363,7 @@ test('REACH: hero ring, filter chips, and the picker sheet for a slider (road-fi
 
   // 056139e (2026-11-23, Brand Meadows): the hero ring became a count block —
   // the same two numbers (mutual matches, members who fit) in new places.
-  await expect(page.locator('.reach-review-heading .p-eyebrow')).toHaveText('REACH');
+  await expect(page.locator('.reach-review-heading .p-eyebrow')).toHaveText('REACH — Reality Check');
   await expect(page.locator('[data-reach-headline]')).toHaveText('1 person available');
   await expect(page.locator('.reach-review-heading')).not.toContainText('6 fit your filters');
 
@@ -396,16 +396,14 @@ test('REACH: hero ring, filter chips, and the picker sheet for a slider (road-fi
   await page.locator('[data-close-sheet]').first().click();
   await expect(sheet).toHaveCount(0);
 
-  // Nationality/Religion are sensitive levers — never a visible "yours"
-  // badge in Pulse's clean chip design, but still marked for a screen
-  // reader and never offered a picker sheet (no widen-suggestion exists).
+  // This legacy fixture has no partner_choices; its nationality stays Any/Set.
+  // Current partner multiselect and persistence are covered in reach-multiselect.spec.js.
   await expect(chipTap(page,'nationality')).toHaveAttribute('aria-label',/yours — never suggested/);
   await expect(chipSheetButton(page,'nationality')).toHaveCount(0);
-
-  // Bulk action, de-emphasized but still present and functional.
-  await expect(page.getByText('4 set to Any')).toBeVisible();
   await page.getByRole('button',{name:'Any for everything'}).click();
-  await expect(page.getByText(/set to Any/)).toContainText('13 set to Any');
+  await expect(page.locator('.filter-chip.is-active')).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'Put them back',exact:true})).toBeVisible();
+
 });
 
 test('REACH: Kids is one merged three-way chip, adjustable from its own sheet (round3-fixes-spec.md §4.2)',async({page})=>{
@@ -439,9 +437,13 @@ test('Stats: verified group and self-declared fields, existing children, editabl
   const form = page.locator('#dashboard-stats-form');
   const verifiedGroup = form.locator('[data-group="verified"]');
   // dec3 phone fixes (owner, 3 Dec; deliberately changed): short single-choice lists are radio chips, so count the
-  // distinct field names (still the five verified fields), not the inputs.
-  expect(new Set(await verifiedGroup.locator('[name]').evaluateAll((els) => els.map((e) => e.name))).size).toBe(5);
-  for (const k of ['age','education','nationality','profession','income_band']) expect(await verifiedGroup.locator(`[name="${k}"]`).count()).toBeGreaterThanOrEqual(1);   // dec3 phone fixes (owner, 3 Dec; deliberately changed): a chip group has one radio per option
+  // distinct field names from the synthetic fixture, not the individual radio inputs.
+  // Preserve the synthetic API's grouping, except the intentionally removed duplicate profession.
+  // This fixture does not establish which BGV services are operational.
+  expect([...new Set(await verifiedGroup.locator('[name]').evaluateAll(els => els.map(e => e.name)))].sort()).toEqual(['age','education','income_band','nationality']);
+  await expect(form.locator('[name=profession],[name=share_verification_summary]')).toHaveCount(0);
+  await expect(form.locator('[name=employment_category]').first()).toBeVisible();
+  for (const k of ['age','education','nationality','income_band']) expect(await verifiedGroup.locator(`[name="${k}"]`).count()).toBeGreaterThanOrEqual(1);   // dec3 phone fixes (owner, 3 Dec; deliberately changed): a chip group has one radio per option
   await expect(form.locator('[data-group="declared"] [name="age"]')).toHaveCount(0);
   await expect(page.getByText('Editing a verified field re-opens its BGV check.')).toHaveCount(1);
 
@@ -711,6 +713,9 @@ test('Vision: four pillars only, additive Add Detail, and Declare a Change gated
   await page.locator('[data-ring="vision"]').click();
   await page.locator('[data-open-editor]').click();
 
+  const details=page.locator('[data-profile-details=vision]');
+  await expect(details).not.toHaveAttribute('open','');
+  await details.locator(':scope > summary').click();
   // §7.1: the explanatory copy, and no Relocation/Career anywhere.
   // 451efb5 (2026-11-23): curated Vision — only Intimacy carries detail now.
   await expect(page.getByText('Emotional intimacy is required on Family, Together and Travel together, and optional on Custom.',{exact:false})).toBeVisible();

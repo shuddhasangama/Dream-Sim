@@ -1,3 +1,4 @@
+import {openChemistryActivity} from './fixtures/chemistry.js';
 import {test,expect} from '@playwright/test';
 import {signUpWithCode} from './fixtures/auth.js';
 // 14c61fd (2026-11-05) moved the face comparison from the avatar screen into the
@@ -15,7 +16,7 @@ async function openVerification(page){
  await page.getByRole('button',{name:'Continue to Chemistry'}).click();
  // vis-chem: Save is enabled only after an edit — answer one activity, then save.
  const unanswered=page.locator('details.activity-row').filter({hasText:'Choose your answer'}).first();
- await unanswered.locator('summary').click();
+ await openChemistryActivity(page,unanswered);
  await unanswered.locator('label.bucket-pick').filter({has:page.locator('input[value=improve]')}).click();
  await page.getByRole('button',{name:'Save chemistry',exact:true}).click();await expect(page.getByText('Saved.',{exact:true})).toBeVisible();
  await page.getByRole('button',{name:'Continue to Verification'}).click();await expect(page.getByRole('heading',{name:'Step 4 of 4 · Verification'})).toBeVisible();
@@ -28,6 +29,7 @@ test('avatar flow shows separate face comparison without blocking the test journ
  await expect(step).toContainText('Live face check');
  await expect(step).toHaveAttribute('aria-disabled','true');
  await expect(page.locator('#verification-face')).toHaveCount(0);
+ await step.scrollIntoViewIfNeeded();
  await step.click({force:true});
  await expect(page.locator('#verify-step-note')).toHaveText('Live face check is locked. Opens after DigiLocker.');
  await expect(page.locator('#face-match-start')).toHaveCount(0);
