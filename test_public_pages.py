@@ -11,7 +11,7 @@ import brand
 import public_pages
 
 ROOT = Path(__file__).resolve().parent
-MARK = 'M15 8h13a24 24 0 0 1 0 48H15V8zm9 9v30h4a15 15 0 0 0 0-30z'
+WORDMARK = '/static/dhashu-wordmark-20261209.png'
 FOOTER_LINKS = ('href="/privacy">Privacy policy</a>', 'href="/refund-policy">Refund policy</a>',
                 'href="/delete-account">Delete your account</a>')
 PUBLIC_TEMPLATES = ('delete_account_info', 'refund_policy', 'invite', 'app_return', 'pay_checkout', 'signin', 'signup',
@@ -33,9 +33,11 @@ class SharedLookTests(unittest.TestCase):
     def check_shared(self, text, name):
         self.assertIn('/static/public.css', text, name)
         self.assertNotIn('/static/pay.css', text, name)
-        self.assertIn(MARK, text, name)                                     # the same mark in the header and footer
-        self.assertEqual(text.count(MARK), 2, name)
-        self.assertIn('<b>DhaShu</b>', text, name)
+        marks = re.findall(r'<img\b[^>]*class="site-wordmark"[^>]*>', text)
+        self.assertEqual(len(marks), 2, name)  # approved wordmark in header and footer
+        for mark in marks:
+            self.assertIn(f'src="{WORDMARK}"', mark, name)
+            self.assertIn('alt="DhaShu"', mark, name)
         for link in FOOTER_LINKS:
             self.assertIn(link, text, name)
         self.assertIn('Start with truth. Build with trust.', text, name)
@@ -238,7 +240,14 @@ class PrivacyPageTests(unittest.TestCase):
         page = r.get_data(as_text=True)
         self.assertIn('<a href="/delete-account">How account deletion works</a>', page)
         self.assertNotIn('railway.app', page)
-        self.assertNotRegex(page, r'(?i)<script|<style|\sstyle=|\son[a-z]+=|fonts\.googleapis|fonts\.gstatic|share-card|<img')
+        self.assertNotRegex(page, r'(?i)<script|<style|\sstyle=|\son[a-z]+=|fonts\.googleapis|fonts\.gstatic|share-card')
+        images = re.findall(r'<img\b[^>]*>', page, flags=re.I)
+        self.assertEqual(len(images), 2)
+        for image in images:
+            self.assertIn(f'src="{WORDMARK}"', image)
+            self.assertIn('class="site-wordmark"', image)
+            self.assertIn('alt="DhaShu"', image)
+        self.assertNotRegex(public_pages.clean('<img src="https://x/y.png">'), r'(?i)<img')
         self.assertIn('Privacy Policy | DhaShu', page)
 
     def test_cleaner_drops_scripts_styles_handlers_and_outside_resources(self):

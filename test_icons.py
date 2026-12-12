@@ -4,9 +4,11 @@
 - Every icon is 24 px grid line art in currentColor (no hard-coded colour), decorative (aria-hidden).
 - No emoji or the old symbol icons in the app, web templates or admin code that renders screens.
 - The favicon / notification icon is the brand mark (D + coral dot), not generated art."""
+import base64
 import re
 import unittest
 from pathlib import Path
+from xml.etree import ElementTree
 
 import web_icons
 from tools import sync_icons
@@ -80,9 +82,18 @@ class IconSetTests(unittest.TestCase):
         self.assertIn('data-icon="success"', plan)          # the plan check is the shared icon
 
     def test_favicon_and_notification_icon_are_the_brand_mark(self):
-        mark = 'M15 8h13a24 24 0 0 1 0 48H15V8zm9 9v30h4a15 15 0 0 0 0-30z'
-        self.assertIn(mark, (ROOT / 'static' / 'favicon.svg').read_text(encoding='utf-8'))
-        self.assertIn('#ed7658', (ROOT / 'static' / 'favicon.svg').read_text(encoding='utf-8'))
+        # The approved wordmark supplies the web favicon's cropped D; Android
+        # retains its existing monochrome notification vector.
+        favicon = ElementTree.parse(ROOT / 'static' / 'favicon.svg').getroot()
+        crop = favicon.find('{http://www.w3.org/2000/svg}svg')
+        self.assertIsNotNone(crop)
+        self.assertEqual(crop.get('viewBox'), '44 34 136 160')
+        image = crop.find('{http://www.w3.org/2000/svg}image')
+        self.assertIsNotNone(image)
+        prefix, encoded = image.get('href').split(',', 1)
+        self.assertEqual(prefix, 'data:image/png;base64')
+        self.assertEqual(base64.b64decode(encoded, validate=True),
+                         (ROOT / 'static' / 'dhashu-wordmark-20261209.png').read_bytes())
         drawable = (ROOT / 'mobile' / 'android' / 'app' / 'src' / 'main' / 'res' / 'drawable' / 'ic_stat_dhashu.xml').read_text(encoding='utf-8')
         self.assertIn('M15,8h13a24,24 0,0 1,0 48H15V8z', drawable)
         manifest = (ROOT / 'mobile' / 'android' / 'app' / 'src' / 'main' / 'AndroidManifest.xml').read_text(encoding='utf-8')
