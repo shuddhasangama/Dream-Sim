@@ -82,11 +82,17 @@ class WaitlistTests(unittest.TestCase):
 
     def test_public_waitlist_with_secure_auth_enabled(self):
         import auth
+        import abuse_guard
         app=Flask(__name__);app.secret_key='test-only-secret-with-more-than-32-characters'
+        abuse_guard.register(app)
         with patch.dict(os.environ,{'AUTH_ENABLED':'1','AUTH_PUBLIC_ORIGIN':'https://backend.example','SECRET_KEY':app.secret_key}), patch('auth_delivery.configured',return_value=True):
             auth.register_auth(app,lambda:self.conn)
         waitlist_api.register(app,lambda:self.conn)
         client=app.test_client()
+        preflight=client.options('/public/waitlist',headers={'Origin':'https://dhashu.com',
+            'Access-Control-Request-Method':'POST','Access-Control-Request-Headers':'content-type'})
+        self.assertEqual(preflight.status_code,204)
+        self.assertEqual(preflight.headers['Access-Control-Allow-Origin'],'https://dhashu.com')
         with patch('auth_sessions.throttle',return_value=True):
             result=client.post('/public/waitlist',json=self.entry(),headers={'Origin':'https://dhashu.com'})
         self.assertEqual(result.status_code,201)
@@ -96,3 +102,36 @@ class WaitlistTests(unittest.TestCase):
         # Nearby routes and ordinary browser writes retain the global boundary.
         self.assertEqual(client.post('/public/waitlist/other',headers={'Origin':'https://dhashu.com'}).status_code,403)
         self.assertEqual(client.post('/calendar/availability',headers={'Origin':'https://dhashu.com'}).status_code,403)
+
+    def test_browser_preflight_uses_only_the_waitlist_origin_policy(self):
+        import abuse_guard
+        app=Flask(__name__)
+        abuse_guard.register(app)
+        waitlist_api.register(app,lambda:self.conn)
+        client=app.test_client()
+        with patch.dict(os.environ, {'DHASHU_CORS_ORIGINS':'https://mobile.example',
+                                    'WAITLIST_ALLOWED_ORIGINS':'https://dhashu.com,https://www.dhashu.com'}):
+            for origin in ('https://dhashu.com','https://www.dhashu.com'):
+                for path,method in (('/public/waitlist','POST'),('/public/waitlist/config','GET')):
+                    preflight=client.options(path,headers={'Origin':origin,
+                        'Access-Control-Request-Method':method,'Access-Control-Request-Headers':'content-type'})
+                    self.assertEqual(preflight.status_code,204)
+                    self.assertEqual(preflight.headers['Access-Control-Allow-Origin'],origin)
+                    self.assertEqual(preflight.headers['Access-Control-Allow-Headers'],'Content-Type')
+                with patch('auth_sessions.throttle',return_value=True):
+                    saved=client.post('/public/waitlist',json=self.entry(),headers={'Origin':origin})
+                self.assertEqual(saved.status_code,201)
+                self.assertEqual(saved.headers['Access-Control-Allow-Origin'],origin)
+            # Even a globally permitted app origin cannot write to the waitlist.
+            for origin in ('https://mobile.example','https://untrusted.example','null'):
+                for method in ('POST','OPTIONS'):
+                    denied=client.open('/public/waitlist',method=method,json=self.entry(),headers={
+                        'Origin':origin,'Access-Control-Request-Method':'POST'})
+                    self.assertEqual(denied.status_code,403)
+                    self.assertNotIn('Access-Control-Allow-Origin',denied.headers)
+            # The website gets no access to nearby routes or authenticated APIs.
+            for path in ('/public/waitlist/other','/api/v1/me'):
+                denied=client.options(path,headers={'Origin':'https://dhashu.com',
+                    'Access-Control-Request-Method':'POST'})
+                self.assertEqual(denied.status_code,403)
+            self.assertEqual(self.conn.execute('SELECT count(*) FROM "WaitlistEntry"').fetchone()[0],1)

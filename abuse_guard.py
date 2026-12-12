@@ -80,6 +80,13 @@ def cors_origins():
     return {o.strip().rstrip('/') for o in os.environ.get('DHASHU_CORS_ORIGINS', '').split(',') if o.strip()}
 
 
+def route_owns_cors():
+    # These exact public routes enforce WAITLIST_ALLOWED_ORIGINS themselves.
+    # Do not broaden the authenticated API's origin list to permit website signups.
+    return request.endpoint == 'waitlist' and request.path in (
+        '/public/waitlist', '/public/waitlist/config')
+
+
 def client_key():
     """Salted hash of the client address: usable as a key, useless as personal data."""
     salt = os.environ.get('SECRET_KEY', 'dhashu-local')
@@ -162,7 +169,8 @@ def register(app):
             event('body_too_large', size=request.content_length)
             return _error(413, 'payload_too_large', 'This request is too large.')
         origin = request.headers.get('Origin')
-        if request.method == 'OPTIONS' and origin and request.headers.get('Access-Control-Request-Method'):
+        if (request.method == 'OPTIONS' and origin and request.headers.get('Access-Control-Request-Method')
+                and not route_owns_cors()):
             if origin.rstrip('/') not in cors_origins():
                 return _error(403, 'origin_not_allowed', 'This origin is not allowed.')
             return app.response_class(status=204)
@@ -192,7 +200,7 @@ def register(app):
     @app.after_request
     def abuse_after(response):
         origin = request.headers.get('Origin')
-        if origin and origin.rstrip('/') in cors_origins():
+        if origin and origin.rstrip('/') in cors_origins() and not route_owns_cors():
             response.headers['Access-Control-Allow-Origin'] = origin.rstrip('/')
             response.headers['Vary'] = 'Origin'
             if request.method == 'OPTIONS':
