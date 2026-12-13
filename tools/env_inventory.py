@@ -42,6 +42,10 @@ PURPOSE = {
     'SIGNZY_ENV': 'preproduction or production.',
     'SIGNZY_PRODUCTION_ENABLED': 'Must be 1 to call Signzy production.',
     'OPENAI_API_KEY': 'OpenAI: Guru replies and avatar images only.',
+    'GOOGLE_PLACES_API_KEY': 'Restricted server key for Places API (New). Set on the web service only.',
+    'DHASHU_PLACES_TIER': 'Text Search field set and billing tier. Choose pro or enterprise. Unset disables searches.',
+    'DHASHU_PLACES_DAILY_LIMIT': 'Maximum Places attempts per IST day across the database, including retries. Default 180, maximum 499, zero pauses calls.',
+    'DHASHU_PLACES_DETAILS': 'Set to pro for on-demand Place Details lookups. Off by default.',
     'DHASHU_GURU_ENABLED': 'Guru conversations on/off.',
     'DHASHU_GURU_AI_ENABLED': 'Guru AI replies (off = guided answers).',
     'DHASHU_GURU_MODEL': 'OpenAI model for Guru.',
@@ -88,6 +92,8 @@ def service_of(path: Path) -> str:
         return 'admin'
     if rel.startswith('tools/'):
         return 'tools (run by hand)'
+    if rel in ('places_search.py', 'suggest_restaurants.py'):
+        return 'web'
     if rel in ('bgv_worker.py', 'provider_jobs.py'):
         return 'worker'
     return 'web + worker'

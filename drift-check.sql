@@ -771,7 +771,13 @@ WITH expected(table_name, column_name) AS (VALUES
   ('ManualBookingHistory','revision'),
   ('ManualBookingHistory','payload_json'),
   ('ManualBookingHistory','created_by'),
-  ('ManualBookingHistory','created_at')
+  ('ManualBookingHistory','created_at'),
+  ('RestaurantSuggestion','id'),
+  ('RestaurantSuggestion','revision'),
+  ('RestaurantSuggestion','searched_at'),
+  ('RestaurantSuggestion','payload_json'),
+  ('PlacesDailyUsage','id'),
+  ('PlacesDailyUsage','attempts')
 )
 SELECT e.table_name, e.column_name,
        CASE WHEN t.table_name IS NULL THEN 'TABLE MISSING' ELSE 'COLUMN MISSING' END AS problem

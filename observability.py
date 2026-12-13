@@ -144,7 +144,7 @@ def install_log_masking():
 
 
 # ── Sentry ──────────────────────────────────────────────────────────────
-_SENSITIVE_HEADERS = {'authorization', 'cookie', 'set-cookie', 'x-forwarded-for', 'x-real-ip', 'cf-connecting-ip'}
+_SENSITIVE_HEADERS = {'x-goog-api-key', 'google_places_api_key', 'authorization', 'cookie', 'set-cookie', 'x-forwarded-for', 'x-real-ip', 'cf-connecting-ip'}
 
 
 def _scrub_value(value):

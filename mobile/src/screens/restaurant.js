@@ -1,7 +1,10 @@
-// Simulation-only restaurant selection. All prices and states come from server.
+// Manual inventory, self-booked suggestions and the separate simulator.
+import {suggestionsPanel, bindSuggestions, updateRestaurant} from './suggestions.js';
+import {expectExternal} from '../appLock.js';
 import {dietLabel} from '../choiceLabels.js';   // next-fixes item 8
 export function restaurantPanel(r, safe) {
   if (!r) return '';
+  if (r.mode === 'suggest') return suggestionsPanel(r, safe, googleMapsUrl);
   if (r.mode === 'manual') return manualPanel(r, safe);
   const money = (amount, currency, exponent = 2) => safe(new Intl.NumberFormat(undefined, { style:'currency', currency }).format(amount / (10 ** exponent)));
   const action = (key, text) => `<button type="button" class="secondary restaurant-action" data-action="${key}">${text}</button>`;
@@ -34,15 +37,17 @@ export function restaurantPanel(r, safe) {
 }
 
 export function bindRestaurant(root, ctx) {
+  if (ctx.data?.restaurant?.mode === 'suggest') bindSuggestions(root, ctx);
   root.querySelectorAll('[data-restaurant-map]').forEach(button => button.addEventListener('click', () => ctx.run(async () => {
     const url = button.dataset.restaurantMap;
     if (!googleMapsUrl(url)) return;
+    expectExternal('maps');
     if (ctx.payments?.browser?.open) await ctx.payments.browser.open({url});
     else window.open(url, '_blank', 'noopener,noreferrer');
   })));
   root.querySelector('#restaurant-refresh')?.addEventListener('click', () => ctx.run(async () => {
     const restaurant = await ctx.session.get(`/api/v1/date-plans/${encodeURIComponent(ctx.data.id)}/restaurant`);
-    ctx.patch({...ctx.data, restaurant});
+    updateRestaurant(ctx, restaurant);
   }));
   root.querySelectorAll('.restaurant-action').forEach(button => button.addEventListener('click', () => ctx.run(async () => {
     const path = `/api/v1/date-plans/${encodeURIComponent(ctx.data.id)}/restaurant`;

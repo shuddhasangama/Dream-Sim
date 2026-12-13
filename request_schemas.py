@@ -32,7 +32,7 @@ List = Annotated[list, Field(max_length=500)]
 FIELD_TYPES = {
     # identifiers and short strings
     **{name: Id for name in (
-        'request_id', 'session_id', 'proposal_id', 'candidate_id', 'memory_id', 'quote_id', 'question_key',
+        'request_id', 'session_id', 'proposal_id', 'candidate_id', 'memory_id', 'quote_id', 'place_id', 'question_key',
         'consent_version', 'action', 'step', 'stage', 'topic', 'pillar', 'product', 'reference', 'channel',
         'decision', 'choice', 'operation', 'template', 'preset', 'scope', 'meal_slot', 'response', 'type',
         'key', 'stance', 'strategy', 'category', 'document_sha256', 'gender', 'city')},

@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en-IN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DhaShu • Restaurant pilot and setup</title>
+<style>
+*{box-sizing:border-box}body{background:#f8f6f2;color:#16233b;margin:0;font:16px/1.55 system-ui,sans-serif}
+main{max-width:880px;margin:24px auto;padding:32px;background:white;border-radius:18px}
+header{border-bottom:3px solid #d96746;padding-bottom:18px}h1,h2{line-height:1.18;letter-spacing:-.025em}
+h1{font-size:clamp(29px,5vw,44px);margin:10px 0}h2{font-size:24px;margin:30px 0 12px}
+strong{font-weight:650}small,footer{color:#525e71}small{font-weight:700;letter-spacing:.09em}
+a{color:#125e71;text-underline-offset:3px}aside{background:#edf6f3;padding:14px 18px;border-radius:9px}
+table{width:100%;font-size:15px;border-collapse:collapse}th,td{text-align:left;vertical-align:top;padding:11px;border-bottom:1px solid #ddd}
+th{background:#18263e;color:#fff}li{margin:9px 0}ol,ul{padding-left:23px}code,pre{font: .92em/1.5 Consolas,monospace;overflow-wrap:anywhere}
+pre{white-space:pre-wrap;background:#f0f2f6;padding:14px;border-radius:8px}footer{margin-top:26px;border-top:1px solid #ddd;padding-top:14px;font-size:14px}
+@media(max-width:620px){main{margin:0;padding:16px}td,th{font-size:13px;padding:6px}table{table-layout:fixed}}
+@media print{body{background:white;font-size:11pt}main{margin:0;padding:0}h2,h1{break-after:avoid}tr,aside,pre{break-inside:avoid}a{color:inherit}th{background:white;color:inherit}#setup{break-before:page}}
+</style>
+<main>
+<header><small>DHASHU &nbsp; / &nbsp; BENGALURU PILOT &nbsp; / &nbsp; 13 DEC 2026</small>
+<h1>Restaurant suggestions for two</h1>
+Admin tables come first. When none fit, members can find a restaurant, agree together and book it themselves. Google Maps is the fallback.</header>
+<h2>1 &nbsp; Choose how much to check</h2>
+<table><thead><tr><th>Text Search</th><th>Pro</th><th>Enterprise</th></tr></thead><tbody>
+<tr><td>What members get</td><td>Up to five operational places in Google relevance order. Requests a minimum rating of 4.0.</td><td>Up to five operational places with a rating of at least 4.0, 50+ reviews and regular hours covering the date time.</td></tr>
+<tr><td>Budget</td><td>The query includes a shared budget. Members check the price.</td><td>Checks overlap with a shared per-person band. Unknown prices show as approximate. Known matches rank first, then rating and review count.</td></tr>
+<tr><td>Monthly free events, eligible India billing</td><td>35,000</td><td>7,000</td></tr>
+<tr><td>First paid rate per 1,000</td><td>US$9.60</td><td>US$10.50</td></tr>
+<tr><td>500 requests/day for 30 days</td><td>Within the allowance</td><td>US$84 before tax and currency conversion</td></tr>
+</tbody></table>
+<p>Figures assume an unused allowance for that SKU across the billing account. India pricing depends on billing <em>and</em> primary usage in India. Verify eligibility in Billing. Standard global free allowances are 5,000 Pro and 1,000 Enterprise, followed by US$32 and US$35 per 1,000 respectively.</p>
+<aside><strong>Recommendation for review</strong> &nbsp; Run 20 Enterprise samples first if eligible. Only Enterprise measures the availability of hours and prices. Start with a staging limit of 25 attempts per day, allowing five retries. An ongoing cap of 180/day allows at most 5,580 attempts in 31 days per database. Multiple environments or outside callers can use the same Google allowance.</aside>
+<p>Both versions use shared neighbourhoods, shared cuisines, both diets and shared budget bands. If no budget overlaps, members get a Maps link. Searches relax cuisine first, then expand to the city, skipping duplicate queries. Google treats location and diet words as search hints. Confirm dietary needs and holiday hours directly. A restaurant suggestion never guarantees a table.</p>
+<p><strong>What the partner sees</strong> &nbsp; Google names and addresses appear only in the current display. Returning members see numbered places with direct Maps links. An optional “Show name and address” button requests Place Details Pro on demand. Its separate India allowance is 35,000 monthly events, then US$5.10 per 1,000 at the first paid rate. Leave it off for the first sample. No phone number is requested.</p>
+<h2 id="setup">2 &nbsp; Prepare an isolated Railway service</h2>
+<ol>
+<li>In <a href="https://railway.com/dashboard">Railway</a>, open <strong>faithful-miracle → Settings → Environments</strong>. Create an <strong>Empty Environment</strong> named <code>staging</code>. Confirm the top bar says staging before every change.</li>
+<li>Add a new PostgreSQL service named <code>Postgres</code> in staging. Add a GitHub service for <code>shuddhasangama/Dream-Sim</code>, select branch <code>codex/places-pilot</code> and name it <code>Dream-Sim</code>. Use the repository root. Keep it private for these 20 searches. No production variables, customer records or worker are needed.</li>
+<li>Add <code>DATABASE_URL</code> using Railway’s variable reference to <code>${{Postgres.DATABASE_URL}}</code> in the same staging environment. Set the pre-deploy command to <code>python -m alembic upgrade head</code> for this fresh database. For this API-only pilot set the custom start command to <code>sleep infinity</code>. This keeps a private container available for the console without starting sign-in, web traffic or background jobs. Remove any HTTP health check for this private test container.</li>
+<li>Open <strong>Dream-Sim → Settings → Networking → Static Outbound IPs</strong>. Enable if available, deploy and copy every outbound IPv4 address shown for this staging service. Use these for Google. The production IP list may differ.</li>
+</ol>
+<h2>3 &nbsp; Set up Google Cloud</h2>
+<ol>
+<li>Use a company Google account with <a href="https://myaccount.google.com/security">two-step verification</a>. Create <a href="https://console.cloud.google.com/projectcreate">dhashu-places</a> under the company organisation. Google may assign a different unique project ID.</li>
+<li>In <a href="https://console.cloud.google.com/billing">Billing</a>, link the company billing account or create one using accurate India business and card details. Check the applied pricing before scaling.</li>
+<li>In <a href="https://console.cloud.google.com/apis/library/places.googleapis.com">API Library</a> enable <strong>Places API (New)</strong>. Under <a href="https://console.cloud.google.com/apis/credentials">Credentials</a> create a staging API key. Restrict it to Places API (New) and the staging server’s outbound IPs. If static IPs are unavailable, keep the API restriction and review the exposure before using the key. An app limit cannot control use of a copied key elsewhere.</li>
+<li>Under Places API (New) → Quotas &amp; System Limits, review Text Search. Set a 500/day ceiling if a daily quota is offered. Google documents per-minute limits per method. Do not enter 500/minute as a substitute for 500/day.</li>
+<li>In Billing → Budgets &amp; alerts, scope a ₹1,000 monthly budget to this project, add 50%, 90% and 100% alerts and check recipients. Alerts do not stop charges.</li>
+</ol>
+<h2>4 &nbsp; Run the sample after choosing a tier</h2>
+<p>In Railway → staging → Dream-Sim → Variables, paste the key privately as <code>GOOGLE_PLACES_API_KEY</code>. Keep it out of Git, screenshots, chat, mobile build variables and command lines. Set the following values. Replace the first value with exactly <code>pro</code> or <code>enterprise</code> only after review.</p>
+<pre>DHASHU_PLACES_TIER=&lt;your choice&gt;
+DHASHU_PLACES_DAILY_LIMIT=25
+DHASHU_PLACES_DETAILS=off
+DHASHU_RESTAURANT_MODE=disabled</pre>
+<p>Deploy staged changes. Open a shell <strong>inside the running staging Dream-Sim container</strong> using Railway’s SSH option. If using PowerShell, use the SSH command copied from that staging service. A local PowerShell API request uses your laptop’s IP and will fail with a Railway-only key. The following commands run inside the container at the repository root.</p>
+<pre>python -m alembic current
+python -m tools.places_pilot --count 20</pre>
+<p>Confirm revision <code>0023_restaurant_suggestions</code>, your tier and 20 sample queries. This preview sends nothing. When ready, run the first live sample.</p>
+<pre>python -m tools.places_pilot --start 1 --count 1 --send</pre>
+<p>Check the response and Billing → Reports, grouped by SKU. Billing data can lag. Verify Text Search Pro or Enterprise matches the chosen setting, even if the cost is zero. If the sample works, run the remaining 19.</p>
+<pre>python -m tools.places_pilot --start 2 --count 19 --send</pre>
+<p>The sample requests five results each for Indiranagar, Koramangala, Jayanagar, HSR Layout and Whitefield across four cuisines. It checks Saturday dinner at 7:30 pm IST and a budget under ₹800/person. Record the number of searches with a shortlist and the hours/price coverage for each run. Sum counts before dividing. A 403 usually warrants checking API enablement, billing and the service IP list. For a 429, check quota. For a daily limit, wait until midnight IST or review the cap. Each retry counts. Resume at the failed sample with <code>--start</code> and an adjusted <code>--count</code>.</p>
+<h2>5 &nbsp; Test the app, then decide on release</h2>
+<ol>
+<li>For app testing, replace the private start command with <code>python service_entrypoint.py</code>. Configure a staging HTTPS domain, <code>DHASHU_PROCESS_ROLE=web</code>, a fresh <code>SECRET_KEY</code> of at least 32 characters, <code>AUTH_ENABLED=1</code>, <code>AUTH_PUBLIC_ORIGIN</code> matching that HTTPS origin and staging SMS configuration (<code>MSG91_AUTH_KEY</code> and <code>MSG91_TEMPLATE_ID</code>). Use separate staging credentials and two authorised test members with verified Dating profiles. Do not enable production test bypasses.</li>
+<li>Set <code>DHASHU_RESTAURANT_MODE=manual,suggest</code> on the staging web service. The alternate <code>suggest</code> mode skips new admin offers. To test inventory, deploy the admin on the same staging database using its own admin configuration and matching mode. Only the web service needs the Google key. After the sample, check remaining daily capacity. Optional name lookup requires <code>DHASHU_PLACES_DETAILS=pro</code>.</li>
+<li>Build Android and iOS test versions in Codemagic from the pilot branch with <code>VITE_API_BASE_URL</code> pointing to the staging web origin. Check a published matching slot first. It should appear without a Google request. On a different plan with no eligible table, try matching picks, different picks, re-picking and a booking note. Use Refresh status on the partner device. Confirm the Maps fallback and that no deposit or admin confirmation appears for a self-booking.</li>
+<li>Review costs, attribution, privacy disclosures, Google terms links and pilot results. Only after release approval, merge, apply the additive schema update using the existing production migration method, deploy web and admin, and release both mobile builds. Set a separate production key restricted to current Dream-Sim production outbound IPs. Set the reviewed tier, cap and mode. Existing apps cannot show the new screens. No BGV worker changes are required.</li>
+<li>Monitor Admin → Date bookings for daily attempts and Google Billing for actual charges. One search per pair’s date every ten minutes may involve up to three distinct queries, each with a single retry on HTTP 5xx. On-demand details share the cap. To pause new Google calls while keeping existing selections visible, set <code>DHASHU_PLACES_DAILY_LIMIT=0</code>. Keep the schema and saved choices.</li>
+</ol>
+<footer>Reference &nbsp;
+<a href="https://developers.google.com/maps/billing-and-pricing/pricing-india">India pricing</a> ·
+<a href="https://developers.google.com/maps/billing-and-pricing/pricing">Global pricing</a> ·
+<a href="https://developers.google.com/maps/documentation/places/web-service/text-search">Text Search fields</a> ·
+<a href="https://developers.google.com/maps/documentation/places/web-service/policies">Storage and attribution</a> ·
+<a href="https://developers.google.com/maps/documentation/places/web-service/usage-and-billing">Quotas</a> ·
+<a href="https://docs.cloud.google.com/billing/docs/how-to/budgets">Budgets</a> ·
+<a href="https://docs.railway.com/environments">Railway environments</a> ·
+<a href="https://docs.railway.com/networking/static-outbound-ips">Outbound IPs</a> ·
+<a href="https://docs.railway.com/cli/ssh">Railway SSH</a></footer>
+</main></html>

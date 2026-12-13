@@ -33,7 +33,7 @@ def _id(scope_id, uid):
 def view(conn, uid, lid):
     active = planning.pair(conn, uid, lid)
     import manual_restaurants
-    if manual_restaurants.enabled():
+    if manual_restaurants.modes():
         # Manual matching uses each member's saved preferences and admin rules.
         # Do not apply the provider adapter's mandatory shared-cuisine gate.
         return None
@@ -120,7 +120,7 @@ def update(conn, uid, lid, body):
 def freeze(conn, uid, lid, pid, day, meal):
     """Called inside the date-confirmation transaction, BEFORE saving DatePlan."""
     import manual_restaurants
-    if manual_restaurants.enabled():
+    if manual_restaurants.modes():
         return manual_restaurants.snapshot(conn, uid, lid, pid, day, meal)
     current = view(conn, uid, lid)
     if current is None:

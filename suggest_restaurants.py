@@ -1,0 +1,263 @@
+"""Pair-scoped suggestions. No reservations, payments or stored Google content beyond IDs."""
+import json
+import os
+import time
+
+from flask import g, jsonify, request
+
+import auth_sessions
+import db
+import manual_restaurants as manual
+import member_crypto
+import places_search as places
+import planning_service as planning
+from api_contract import ApiError, json_object
+
+COOLDOWN = 600
+
+
+def enabled():
+    return 'suggest' in manual.modes()
+
+
+def details_enabled():
+    return (os.getenv('DHASHU_PLACES_DETAILS') == 'pro' and bool(places.tier())
+            and bool(os.getenv('GOOGLE_PLACES_API_KEY', '').strip()) and daily_limit() > 0)
+
+
+def daily_limit():
+    try:
+        return min(499, max(0, int(os.getenv('DHASHU_PLACES_DAILY_LIMIT', '180'))))
+    except ValueError:
+        return 0
+
+
+def charge(conn):
+    # One conditional write across every process/replica, including fallback and retry.
+    today = manual.now().date().isoformat()
+    limit = daily_limit()
+    if not limit:
+        raise places.Unavailable('daily_limit')
+    with auth_sessions.transaction(conn):
+        result = auth_sessions.sql(conn, """
+            INSERT INTO "PlacesDailyUsage" (id, attempts) VALUES (?, 1)
+            ON CONFLICT (id) DO UPDATE SET attempts = "PlacesDailyUsage".attempts + 1
+            WHERE "PlacesDailyUsage".attempts < ?
+        """, (today, limit))
+        if result.rowcount != 1:
+            raise places.Unavailable('daily_limit')
+
+
+def load(conn, pid):
+    row = db.fetch_one(conn, 'RestaurantSuggestion', id=pid)
+    if not row:
+        return {'revision': 0, 'searched_at': 0, 'state': 'ready', 'ids': [], 'votes': {}}
+    return {**json.loads(row['payload_json']), 'revision': row['revision'], 'searched_at': row['searched_at']}
+
+
+def save(conn, pid, data):
+    planning.save(conn, 'RestaurantSuggestion', {
+        'id': pid, 'revision': data['revision'], 'searched_at': data['searched_at'],
+        'payload_json': json.dumps({k: v for k, v in data.items() if k not in ('revision', 'searched_at')})})
+
+
+def has_choice(data):
+    return bool(data.get('votes')) or data['state'] in ('chosen', 'booked')
+
+
+def committed(conn, pid):
+    return has_choice(load(conn, pid))
+
+
+def context(conn, uid, pid):
+    pair, plan = planning.owned_plan(conn, uid, pid)
+    saved = db.fetch_one(conn, 'BookingSnapshot', dateplan_id=pid)
+    snap = json.loads(saved['payload_json']) if saved else {}
+    if snap.get('mode') != 'manual' or db.fetch_one(conn, 'DateResolution', dateplan_id=pid):
+        manual.fail('Suggestions are unavailable for this date.', True)
+    when = places.local_time(plan['datetime'], snap['timezone'])
+    if when <= manual.now() or db.fetch_one(conn, 'ManualRestaurantAllocation', id=pid):
+        manual.fail('Refresh your date plan.', True)
+    data = load(conn, pid)
+    if manual.enabled() and not has_choice(data) and manual.options(conn, snap['preferences'], plan['datetime'], plan['meal']):
+        manual.fail('A table is available. Refresh to see it.', True)
+    return data, snap, when, 'a' if uid == pair['user_a'] else 'b'
+
+
+def view(data, snap, role, cards=()):
+    state = data['state']
+    remaining = max(0, data['searched_at'] + COOLDOWN - int(time.time()))
+    if state == 'searching' and not remaining:
+        state = 'unavailable'
+    selected = data.get('selected')
+    query = 'restaurants in ' + snap['city'] + ', India'
+    try:
+        query = places.queries(snap)[0][0]
+    except ValueError:
+        pass
+    fresh = {c['place_id']: c for c in cards}
+    def option(pid):
+        last = data.get('lookups', {}).get(role, {}).get(pid, 0)
+        return {'can_load': details_enabled() and last + COOLDOWN <= int(time.time()),
+                'place_id': pid, 'number': data['ids'].index(pid) + 1,
+                'maps_url': places.maps_url('restaurant in ' + snap['city'], pid), **fresh.get(pid, {})}
+    return {'mode': 'suggest', 'state': state, 'revision': data['revision'],
+            'my_choice': data['votes'].get(role), 'selected': option(selected) if selected else None,
+            'options': [] if selected else [option(pid) for pid in data['ids']],
+            'note': member_crypto.open_quiet(data.get('note', ''), ''), 'tier': data.get('tier', places.tier()),
+            'maps_url': places.maps_url(query), 'retry_after': remaining,
+            'can_search': bool(not remaining and not has_choice(data) and places.tier()
+                               and os.getenv('GOOGLE_PLACES_API_KEY', '').strip() and daily_limit())}
+
+
+def for_client(conn, uid, pid):
+    """Preserve allocated tables, then prefer admin stock until the first vote."""
+    prior = manual.view(conn, uid, pid)
+    if prior['selected'] or not prior['date_open']:
+        return prior if manual.enabled() or prior['selected'] else None
+    if manual.enabled() and prior['options'] and not committed(conn, pid):
+        return prior
+    try:
+        data, snap, _, role = context(conn, uid, pid)
+    except ApiError as exc:
+        if exc.status == 409:
+            return None
+        raise
+    return view(data, snap, role)
+
+
+def check_revision(data, body):
+    if type(body['revision']) is not int or body['revision'] != data['revision']:
+        manual.fail('Your options changed. Refresh the date plan.', True)
+
+
+def search(conn, uid, pid, body):
+    # Claim before I/O. Network calls never hold the couple or quota locks.
+    with planning.transition(conn, uid, pid=pid):
+        data, snap, when, _ = context(conn, uid, pid)
+        check_revision(data, body)
+        if has_choice(data):
+            manual.fail('Finish choosing from your shared list.', True)
+        now = int(time.time())
+        if now < data['searched_at'] + COOLDOWN:
+            raise ApiError('rate_limited', 'A search was already made. Refresh your shared list.', 429)
+        level = places.tier()
+        version = data['revision'] + 1
+        data = {'revision': version, 'searched_at': now, 'state': 'searching',
+                'tier': level, 'ids': [], 'votes': {}}
+        save(conn, pid, data)
+    cards = []
+    try:
+        queries, budgets = places.queries(snap)
+        if not budgets:
+            raise places.Unavailable('no_common_budget')
+        deadline = time.monotonic() + 12
+        for query in queries:
+            raw = places.search_text(query, level, lambda: charge(conn), deadline)
+            cards = places.shortlist(raw, level, when, budgets)
+            if cards:
+                break
+        state = 'options' if cards else 'empty'
+    except (places.Unavailable, ValueError):
+        state = 'unavailable'
+    with planning.transition(conn, uid, pid=pid):
+        data, snap, _, role = context(conn, uid, pid)
+        if data['revision'] != version or data['state'] != 'searching':
+            manual.fail('Refresh your shared list.', True)
+        data.update(state=state, ids=[c['place_id'] for c in cards])
+        save(conn, pid, data)
+        return view(data, snap, role, cards)
+
+
+def decide(conn, uid, pid, body, action):
+    with planning.transition(conn, uid, pid=pid):
+        data, snap, _, role = context(conn, uid, pid)
+        check_revision(data, body)
+        if action == 'choose':
+            if data['state'] not in ('options', 'different', 'waiting'):
+                manual.fail('Refresh your shared list.', True)
+            place = body['place_id']
+            if place not in data['ids']:
+                manual.fail('Choose a restaurant from this list.')
+            # A revision denotes a round. Both screens may submit the same revision.
+            votes = data['votes']
+            votes[role] = place
+            if len(votes) == 1:
+                data['state'] = 'waiting'
+            else:
+                data['revision'] += 1
+                if votes['a'] == votes['b']:
+                    data.update(state='chosen', selected=place)
+                else:
+                    data.update(state='different', votes={})
+        else:
+            if data['state'] != 'chosen':
+                manual.fail('Both of you must choose the same restaurant first.', True)
+            note = body.get('note', '')
+            if (not isinstance(note, str) or len(note) > 160 or member_crypto.is_sealed(note.strip())
+                    or any(ord(c) < 32 for c in note)):
+                manual.fail('Use a single line of up to 160 characters.')
+            data.update(state='booked', note=member_crypto.seal(note.strip()), revision=data['revision'] + 1)
+        save(conn, pid, data)
+        return view(data, snap, role)
+
+
+def lookup(conn, uid, pid, body):
+    if not details_enabled():
+        raise ApiError('not_found', 'Restaurant details are off.', 404)
+    place = body['place_id']
+    with planning.transition(conn, uid, pid=pid):
+        data, _, _, role = context(conn, uid, pid)
+        check_revision(data, body)
+        if place not in data['ids'] or (data.get('selected') and place != data['selected']):
+            manual.fail('Choose a restaurant from this list.')
+        times = data.setdefault('lookups', {}).setdefault(role, {})
+        now = int(time.time())
+        if now < times.get(place, 0) + COOLDOWN:
+            raise ApiError('rate_limited', 'Open Google Maps to see this restaurant.', 429)
+        times[place] = now
+        save(conn, pid, data)
+    try:
+        cards = [places.details(place, lambda: charge(conn))]
+    except places.Unavailable:
+        cards = []
+    data, snap, _, role = context(conn, uid, pid)
+    check_revision(data, body)
+    result = view(data, snap, role, cards)
+    result['details_unavailable'] = not cards
+    return result
+
+
+def register(api, get_db):
+    def member():
+        if not enabled():
+            raise ApiError('not_found', 'Restaurant suggestions are off.', 404)
+        if request.headers.get('X-DhaShu-Booking-Version') != '2':
+            raise ApiError('update_required', 'Update DhaShu to see suggestions.', 426)
+        return g.api_user['user_id']
+
+    @api.post('/date-plans/<pid>/restaurant/suggestions/search')
+    def suggestion_search(pid):
+        uid = member()
+        body = json_object(required={'revision'})
+        response = jsonify(search(get_db(), uid, pid, body))
+        response.headers['Cache-Control'] = 'private, no-store'
+        return response
+
+    @api.post('/date-plans/<pid>/restaurant/suggestions/details')
+    def suggestion_details(pid):
+        uid = member()
+        body = json_object(required={'revision', 'place_id'})
+        return jsonify(lookup(get_db(), uid, pid, body))
+
+    @api.post('/date-plans/<pid>/restaurant/suggestions/choose')
+    def suggestion_choose(pid):
+        uid = member()
+        body = json_object(required={'revision', 'place_id'})
+        return jsonify(decide(get_db(), uid, pid, body, 'choose'))
+
+    @api.post('/date-plans/<pid>/restaurant/suggestions/booked')
+    def suggestion_booked(pid):
+        uid = member()
+        body = json_object(required={'revision'}, optional={'note'})
+        return jsonify(decide(get_db(), uid, pid, body, 'booked'))

@@ -1,0 +1,191 @@
+"""Google Text Search (New). Return display data only for the current request."""
+import http.client
+import json
+import os
+import time
+from datetime import datetime
+from urllib.parse import quote, urlencode
+from zoneinfo import ZoneInfo
+
+import locale_defaults
+import neighbourhood_catalog
+from restaurant_preferences import CUISINES, DIETS, identifiers
+
+PRO_MASK = 'places.id,places.displayName,places.formattedAddress,places.businessStatus,places.attributions'
+DETAILS_MASK = 'id,displayName,formattedAddress,businessStatus,attributions'
+ENTERPRISE_MASK = PRO_MASK + ',places.rating,places.userRatingCount,places.regularOpeningHours,places.priceRange'
+BANDS = locale_defaults.budget_bands_for('Bangalore')
+BOUNDS = [(0, 800), (800, 2000), (2000, 4500), (4500, float('inf'))]
+
+
+class Unavailable(Exception):
+    """Deliberately excludes provider bodies, credentials and query strings."""
+
+
+def tier():
+    value = os.getenv('DHASHU_PLACES_TIER', '').strip().lower()
+    return value if value in ('pro', 'enterprise') else None
+
+
+def maps_url(query, place_id=None):
+    params = {'api': 1, 'query': query}
+    if place_id:
+        params['query_place_id'] = place_id
+    return 'https://www.google.com/maps/search/?' + urlencode(params)
+
+
+def preferences(snap):
+    def values(s, field):
+        v = s.get(field)
+        return v if isinstance(v, list) else [v] if v else []
+
+    a, b = snap['preferences']
+    areas = set(values(a, 'neighbourhoods')) & set(values(b, 'neighbourhoods'))
+    local = [p['name'] for p in neighbourhood_catalog.choices(snap['city_code']) if p['id'] in areas]
+    budgets = [i for i, band in enumerate(BANDS) if all(band in values(p, 'budget') for p in (a, b))]
+    cuisines = set.intersection(*(identifiers(values(p, 'cuisine'), CUISINES) for p in (a, b)))
+    diets = identifiers([p.get('diet') for p in (a, b)], DIETS) - {'unrestricted'}
+    return local, budgets, sorted(cuisines), sorted(diets)
+
+
+def queries(snap):
+    areas, budgets, cuisines, diets = preferences(snap)
+    price = ' or '.join(BANDS[i].split(' · ')[-1] for i in budgets)
+    def build(food, neighbourhoods):
+        words = ' '.join(diets + food + ['restaurants']).replace('_', ' ')
+        where = ', '.join([' or '.join(neighbourhoods), snap['city'], 'India']).lstrip(', ')
+        return f'{words} in {where}' + (f', INR {price} per person' if price else '')
+    return list(dict.fromkeys([build(cuisines, areas), build([], areas), build([], [])])), budgets
+
+
+def search_text(query, level, charge, deadline, size=20):
+    key = os.getenv('GOOGLE_PLACES_API_KEY', '').strip()
+    if not key or level not in ('pro', 'enterprise'):
+        raise Unavailable('configuration')
+    body = json.dumps({'textQuery': query, 'pageSize': size, 'minRating': 4.0,
+                       'includedType': 'restaurant', 'strictTypeFiltering': True,
+                       'regionCode': 'IN', 'languageCode': 'en'})
+    mask = PRO_MASK if level == 'pro' else ENTERPRISE_MASK
+    payload = _request('POST', '/v1/places:searchText', body, mask, key, charge, deadline)
+    if not isinstance(payload.get('places', []), list):
+        raise Unavailable('format')
+    return payload.get('places', [])
+
+
+def details(place_id, charge):
+    key = os.getenv('GOOGLE_PLACES_API_KEY', '').strip()
+    if not key or place_id in ('.', '..'):
+        raise Unavailable('configuration')
+    payload = _request('GET', '/v1/places/' + quote(place_id, safe=''), None, DETAILS_MASK,
+                       key, charge, time.monotonic() + 11)
+    if payload.get('id') != place_id:
+        raise Unavailable('format')
+    cards = shortlist([payload], 'pro', None, [])
+    if not cards:
+        raise Unavailable('place_unavailable')
+    return cards[0]
+
+
+def _request(method, path, body, mask, key, charge, deadline):
+    headers = {'Content-Type': 'application/json', 'X-Goog-Api-Key': key, 'X-Goog-FieldMask': mask}
+    for attempt in range(2):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise Unavailable('timeout')
+        charge()  # every actual attempt counts, including server-error retries
+        client = http.client.HTTPSConnection('places.googleapis.com', timeout=min(5, remaining))
+        try:
+            client.request(method, path, body, headers)
+            response = client.getresponse()
+            if 500 <= response.status < 600 and not attempt:
+                continue
+            if response.status != 200:
+                raise Unavailable('http_' + str(response.status))
+            payload = json.loads(response.read(1048576))
+            if not isinstance(payload, dict):
+                raise Unavailable('format')
+            return payload
+        except (OSError, http.client.HTTPException, ValueError):
+            raise Unavailable('transport') from None
+        finally:
+            client.close()
+
+
+def local_time(plan_time, zone):
+    dt = datetime.fromisoformat(plan_time)
+    tz = ZoneInfo(zone)
+    return dt.astimezone(tz) if dt.tzinfo else dt.replace(tzinfo=tz)
+
+
+def open_at(hours, when):
+    """Google uses Sunday=0. Closing time is exclusive, including week wrap."""
+    def minute(point):
+        d, h, m = point['day'], point.get('hour', 0), point.get('minute', 0)
+        if any(type(v) is not int for v in (d, h, m)) or not (0 <= d < 7 and 0 <= h < 24 and 0 <= m < 60):
+            raise ValueError
+        return d * 1440 + h * 60 + m
+
+    target = ((when.weekday() + 1) % 7) * 1440 + when.hour * 60 + when.minute
+    periods = hours.get('periods') if isinstance(hours, dict) else None
+    if not isinstance(periods, list):
+        return False
+    for period in periods:
+        try:
+            start = minute(period['open'])
+            if 'close' not in period:
+                if start == 0 and len(periods) == 1:
+                    return True
+                continue
+            end = minute(period['close'])
+            if (target - start) % 10080 < (end - start) % 10080:
+                return True
+        except (KeyError, TypeError, ValueError, AttributeError):
+            continue
+    return False
+
+
+def price_match(price, budgets):
+    """None means unavailable. Google gives a range, not an exact meal price."""
+    def amount(money):
+        if money['currencyCode'] != 'INR':
+            raise ValueError
+        return int(money.get('units', 0)) + int(money.get('nanos', 0)) / 1e9
+    try:
+        low = amount(price['startPrice'])
+        high = amount(price['endPrice']) if price.get('endPrice') else float('inf')
+        if low < 0 or low > high:
+            return None
+        return any(low < BOUNDS[i][1] and high >= BOUNDS[i][0] for i in budgets)
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return None
+
+
+def shortlist(places, level, when, budgets):
+    result = {}
+    for p in places:
+        if not isinstance(p, dict) or p.get('businessStatus') != 'OPERATIONAL':
+            continue
+        pid, label = p.get('id'), p.get('displayName')
+        name = label.get('text') if isinstance(label, dict) else None
+        if not isinstance(pid, str) or not pid or len(pid) > 256 or not isinstance(name, str) or not name.strip():
+            continue
+        attrs = p.get('attributions')
+        card = {'place_id': pid, 'name': name, 'address': p.get('formattedAddress') or '',
+                'attributions': [{'provider': a['provider'], 'providerUri': a.get('providerUri')}
+                                 for a in (attrs if isinstance(attrs, list) else [])
+                                 if isinstance(a, dict) and a.get('provider')]}
+        if level == 'enterprise':
+            rating, count = p.get('rating'), p.get('userRatingCount')
+            if type(rating) not in (float, int) or not 4 <= rating <= 5 or type(count) is not int or count < 50:
+                continue
+            if not open_at(p.get('regularOpeningHours'), when):
+                continue
+            price = price_match(p.get('priceRange'), budgets)
+            if price is False:
+                continue
+            card.update(rating=rating, reviews=count, approximate=price is None)
+        result.setdefault(pid, card)
+    cards = list(result.values())
+    if level == 'enterprise':
+        cards.sort(key=lambda c: (c['approximate'], -c['rating'], -c['reviews']))
+    return cards[:5]

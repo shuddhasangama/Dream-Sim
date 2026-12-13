@@ -1497,3 +1497,14 @@ CREATE TABLE IF NOT EXISTS "ManualBookingHistory" (
  created_at BIGINT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_manual_allocation_slot ON "ManualRestaurantAllocation" (slot_id);
+
+CREATE TABLE IF NOT EXISTS "RestaurantSuggestion" (
+ id TEXT PRIMARY KEY,
+ revision INTEGER NOT NULL,
+ searched_at BIGINT NOT NULL,
+ payload_json TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS "PlacesDailyUsage" (
+ id TEXT PRIMARY KEY,
+ attempts INTEGER NOT NULL CHECK (attempts >= 0)
+);

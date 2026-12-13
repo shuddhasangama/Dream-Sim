@@ -14,12 +14,16 @@ import billing_catalog
 import planning_service as service
 import booking_coordination
 import restaurant_service
+import suggest_restaurants
+import manual_restaurants
 import async_rehearsal
 import identity_capture
 from api_contract import ApiError, allowlist, json_object
 
 
 def register(api, get_db, get_clock, slot_datetime, agreement_context):
+    suggest_restaurants.register(api, get_db)
+
     def uid():
         return g.api_user['user_id']
 
@@ -60,7 +64,6 @@ def register(api, get_db, get_clock, slot_datetime, agreement_context):
         stats = db.load_json_field(db.fetch_one(get_db(), 'User', id=uid())['stats_json'], {})
         partner_stats = db.load_json_field(db.fetch_one(get_db(), 'User', id=other)['stats_json'], {})
         plan = service.current_plan(get_db(), lid)
-        import manual_restaurants
         valid = slot_view(calendar_dating.valid_slots())
         overlap = slot_view(calendar_dating.compute_overlap(mine, theirs))
         if manual_restaurants.enabled():
@@ -81,12 +84,18 @@ def register(api, get_db, get_clock, slot_datetime, agreement_context):
                             # payments-verify: date mechanics, Rs 999 each; planning opens when both have paid.
                             'offer': __import__('pay_service').status(get_db(), uid(), 'date_mechanics', lid)}}
 
-    def restaurant_for_client(pid):
-        import manual_restaurants
-        # Older installed clients only understand the simulator. Never render a
-        # real manual selection inside their "Simulation" payment controls.
-        if manual_restaurants.enabled() and request.headers.get('X-DhaShu-Booking-Version') != '1':
-            return None
+    def restaurant_for_client(pid, *, standalone=False):
+        version = request.headers.get('X-DhaShu-Booking-Version')
+        if suggest_restaurants.enabled() and version == '2':
+            return suggest_restaurants.for_client(get_db(), uid(), pid)
+        if manual_restaurants.modes():
+            restaurant_service.owned(get_db(), uid(), pid)
+            # Older builds must never render the simulator for a real date.
+            if version not in ('1', '2') or not manual_restaurants.enabled() or (
+                    version == '1' and suggest_restaurants.committed(get_db(), pid)):
+                if standalone:
+                    raise ApiError('update_required', 'Update DhaShu to choose your restaurant.', 426)
+                return None
         return restaurant_service.view(get_db(), uid(), pid)
 
     def plan_view(pid):
@@ -130,10 +139,7 @@ def register(api, get_db, get_clock, slot_datetime, agreement_context):
 
     @api.get('/date-plans/<pid>/restaurant')
     def restaurant_view(pid):
-        import manual_restaurants
-        if manual_restaurants.enabled() and request.headers.get('X-DhaShu-Booking-Version') != '1':
-            raise ApiError('update_required', 'Update DhaShu to choose your restaurant.', 426)
-        return jsonify(restaurant_service.view(get_db(), uid(), pid))
+        return jsonify(restaurant_for_client(pid, standalone=True))
 
     @api.post('/date-plans/<pid>/restaurant/actions')
     def restaurant_action(pid):
