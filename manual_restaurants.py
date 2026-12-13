@@ -31,8 +31,14 @@ DEFAULTS = {'neighbourhood': 'optional', 'budget': 'required', 'cuisine': 'optio
 HOURS = {'breakfast': '09:00', 'lunch': '13:00', 'coffee': '17:00', 'dinner': '19:30'}
 
 
+def modes():
+    # The simulator can never be combined with real inventory or suggestions.
+    values = tuple(v.strip() for v in os.getenv('DHASHU_RESTAURANT_MODE', '').split(','))
+    return values if values in (('manual',), ('suggest',), ('manual', 'suggest')) else ()
+
+
 def enabled():
-    return os.getenv('DHASHU_RESTAURANT_MODE') == 'manual'
+    return 'manual' in modes()
 
 
 def now():
@@ -287,6 +293,9 @@ def select(conn, uid, pid, body):
             if json.loads(existing['payload_json'])['quote_id'] == body.get('quote_id'):
                 return view(conn, uid, pid)
             fail('Your date already has a selection. Refresh to see it.', True)
+        import suggest_restaurants
+        if suggest_restaurants.committed(conn, pid):
+            fail('You already started choosing a restaurant together. Refresh the date.', True)
         if body.get('revision') != 0:
             fail('Refresh the restaurant options.', True)
         saved = db.fetch_one(conn, 'BookingSnapshot', dateplan_id=pid)
@@ -338,6 +347,9 @@ def report(conn):
         allocations[-1].pop('payload_json')
     allocated = {r['id'] for r in allocations}
     demand = []
+    import suggest_restaurants
+    allocated.update(row['id'] for row in db.fetch_all(conn, 'RestaurantSuggestion')
+                     if suggest_restaurants.has_choice(json.loads(row['payload_json'])))
     for saved in db.fetch_all(conn, 'BookingSnapshot'):
         snap = json.loads(saved['payload_json'])
         if snap.get('mode') != 'manual' or saved['dateplan_id'] in allocated:
@@ -349,7 +361,9 @@ def report(conn):
         demand.append({'id': plan['id'], 'city': snap['city_code'], 'date_time': plan['datetime'], 'meal_slot': plan['meal'],
             'members': [active['user_a'], active['user_b']], 'preferences': snap['preferences'],
             'available_options': len(options(conn, snap['preferences'], plan['datetime'], plan['meal']))})
+    usage = db.fetch_one(conn, 'PlacesDailyUsage', id=now().date().isoformat())
     return {'mode': os.getenv('DHASHU_RESTAURANT_MODE', 'disabled'), 'cities': cities, 'defaults': DEFAULTS,
+        'places_attempts_today': usage['attempts'] if usage else 0,
         'rules': [{**r, 'rules': json.loads(r['payload_json'])} for r in db.fetch_all(conn, 'ManualBookingRule')],
         'slots': [{**r, **json.loads(r['payload_json'])} for r in db.fetch_all(conn, 'ManualRestaurantSlot')],
         'allocations': allocations, 'demand': demand, 'cuisines': CUISINES, 'diets': DIETS,

@@ -51,7 +51,7 @@ TABLES = {
     "MemberLockEvent",
     "DeletionRecord",
     "DeletedContactRetention",
-    "RestaurantBooking", "RestaurantEvent",
+    "RestaurantBooking", "RestaurantEvent", "RestaurantSuggestion", "PlacesDailyUsage",
     "BookingPreference", "BookingSnapshot",
     "ManualBookingRule", "ManualRestaurantSlot", "ManualRestaurantAllocation", "ManualBookingHistory",
     "BillingPurchase", "BillingEntitlement", "BillingEvent",

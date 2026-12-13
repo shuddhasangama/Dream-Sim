@@ -73,7 +73,7 @@ def purge(conn,*,apply=False,expected=240,protected=None):
         relations={c:['User'] for c in USER_COLUMNS};relations.update(SOFT)
         for child in tables:
             rel=dict(relations)
-            if child=='ManualRestaurantAllocation':rel['id']=['DatePlan']
+            if child in ('ManualRestaurantAllocation', 'RestaurantSuggestion'):rel['id']=['DatePlan']
             if child=='WaitlistAudit':rel['target_id']=['WaitlistEntry']
             if child=='BgvReview':rel['source_id']=['BgvAttempt','DigiLockerSession']
             for c,parents in rel.items():

@@ -32,6 +32,10 @@
     const current = data.cities.find(c => c.code === city) || data.cities[0]; city = current.code;
     root.append(explainer('How date bookings work', el('p', 'One unit is one table for two. Either member selects for the couple; the team then confirms with the restaurant. Published options are offered first-come-first-served. No automatic holds, releases, deposits or refunds run here. Closed dates remain allocated for manual follow-up.')));
     root.append(el('p', 'Service mode: ' + data.mode + ' · Rules apply to new selections. Existing selections keep their saved details.', 'note'));
+    if (data.places_attempts_today || data.mode.includes('suggest')) {
+      root.append(el('p', 'Google Places requests today (IST) · ' + (data.places_attempts_today || 0) +
+        '. Members book suggestions themselves. Only admin tables need confirmation here.', 'note'));
+    }
     const filter = el('div', undefined, 'filters');
     filter.append(select(data.cities.map(c => [c.code, c.name]), city, v => { city = v; area = ''; renderRestaurantAdmin(data); }),
       select([['', 'All neighbourhoods'], ...current.neighbourhoods.map(p => [p.id, p.name])], area, v => { area = v; renderRestaurantAdmin(data); }));

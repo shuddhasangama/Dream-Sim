@@ -14,7 +14,7 @@ import week_service
 # Children before parents. Profiles, contacts, BGV/identity evidence, billing
 # ledgers, private Guru notes and the shared simulation clock are preserved.
 TABLES = [
-    'RestaurantEvent', 'BookingSnapshot', 'RehearsalReady', 'RehearsalIntro', 'Signature', 'DateOutcome', 'DateFeedback',
+    'RestaurantEvent', 'RestaurantSuggestion', 'BookingSnapshot', 'RehearsalReady', 'RehearsalIntro', 'Signature', 'DateOutcome', 'DateFeedback',
     'DateResolution', 'JourneyAction', 'DateCharge', 'BookingPreference',
     'GateAsk', 'GateResponse', 'GateAnalysis', 'StageGate', 'ContactRequest',
     'HomeInvite', 'NextLevelThread', 'GuruDiscussion', 'Ceremony',
@@ -66,7 +66,7 @@ def reset(conn, number, *, apply=False, backup_dir='data/tester-reset-backups'):
                 linked = scopes & {r.get(k) for k in ('pair_id','lockin_id','dateplan_id','couple_id','scope_id')}
                 root = ((table == 'LockIn' and r['id'] in lockids) or
                         (table == 'Couple' and r['id'] in coupleids))
-                if own or linked or root:
+                if own or linked or root or (table == 'RestaurantSuggestion' and r['id'] in planids):
                     if table == 'Match' and {r['user_id'],r['candidate_id']} - ids:
                         raise ValueError('Match rows involve another profile; preserved for review')
                     selected[table].append(r)

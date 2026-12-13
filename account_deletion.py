@@ -239,6 +239,7 @@ def _clear_sides(conn, uid):
                     payload['cuisines'] = []
                     payload['budget_bands'] = []
                     sessions.sql(conn, 'UPDATE "BookingSnapshot" SET payload_json=? WHERE id=?', (json.dumps(payload), saved['id']))
+            sessions.sql(conn, 'DELETE FROM "RestaurantSuggestion" WHERE id=?', (plan['id'],))
             sessions.sql(conn, 'UPDATE "ManualRestaurantAllocation" SET selected_by=? WHERE id=? AND selected_by=?',
                          (tombstone_id(uid), plan['id'], uid))
     for couple in conn.execute(f'SELECT id, partner_a_id FROM "Couple" WHERE partner_a_id = {p} OR partner_b_id = {p}', (uid, uid)).fetchall():
