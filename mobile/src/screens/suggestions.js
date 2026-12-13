@@ -1,3 +1,5 @@
+import {icon} from '../icons.js';
+
 // The server shares place IDs only. Keep fresh display fields on the current screen.
 export function suggestionsPanel(r, safe, validMap) {
   const maps = (url, label) => validMap(url)
@@ -24,7 +26,7 @@ export function suggestionsPanel(r, safe, validMap) {
     return `<article class="card">
       <h3>Option ${safe(o.number)}${o.name ? ' · ' + safe(o.name) : ''}</h3>
       ${o.address ? `<p>${safe(o.address)}</p>` : ''}
-      ${o.rating ? `<p>${safe(o.rating)} ★ · ${safe(o.reviews)} reviews · ${o.approximate ? 'Price approx. · confirm with venue' : 'Price range overlaps your budget'}</p>` : ''}
+      ${o.rating ? `<p>${safe(o.rating)} ${icon('star', {filled:true, size:16})} · ${safe(o.reviews)} reviews · ${o.approximate ? 'Price approx. · confirm with venue' : 'Price range overlaps your budget'}</p>` : ''}
       ${providers.length ? `<p class="hint">${providers.join(' · ')}</p>` : ''}
       ${!o.name && o.can_load ? `<button type="button" class="secondary" data-suggest="details" data-place="${safe(o.place_id)}">Show name and address</button>` : ''}
       ${maps(o.maps_url, o.name ? 'Open Google Maps' : 'View restaurant on Google Maps')}
