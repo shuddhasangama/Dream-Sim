@@ -13,3 +13,26 @@ __pycache__
 *.p12
 *.mobileprovision
 *.enc
+
+# Gridlines sandbox evidence, including copies of generated files outside results.
+tools/gridlines/results/
+results/
+**/gridlines/**/results/
+**/gridlines/**/.env*
+**/gridlines/**/*.json*
+**/gridlines/**/*.jpg
+**/gridlines/**/*.jpeg
+**/gridlines/**/*.png
+**/latest-session.json*
+**/session-*.json*
+**/init-*.json*
+**/fetch-response-*.json*
+**/gridlines-*.json*
+**/raw-response*.json*
+**/saved-response*.json*
+**/profile-*.json*
+**/aadhaar-*.json*
+**/session-*-photo.*
+**/init-*-photo.*
+tools/gridlines/
+tests/gridlines/
