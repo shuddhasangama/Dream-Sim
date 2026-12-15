@@ -10,6 +10,7 @@ import * as personal from './personal.js';
 import { minimumFor } from './chemistry.js';
 import { arrivalText, waitingCountdown, countdownText } from './week.js';
 import { statusChip } from '../ui/chip.js';
+import { isCleared } from '../cleared.js';
 let personalData=null, personalOwner=null;
 // Home (design_handoff_app_ui_pulse/README.md, option "1a Pulse"): replaces
 // the old Dashboard screen's presentation. Same data, same edit flows —
@@ -163,7 +164,7 @@ export function partCompletion(key, ctx) {
 export function nextStep(ctx) {
   const parts = PARTS.map((p) => ({ ...p, ...partCompletion(p.key, ctx) }));
   const gap = parts.find((p) => p.state === 'progress' || p.state === 'todo');
-  const verified = ctx.journey?.user?.bgv_status === 'verified';
+  const verified = isCleared(ctx.journey?.user);   // nothing to finish while background checks are switched off
   if (!gap && !verified && parts.every((p) => p.state === 'done')) return { key: 'verify', title: 'Finish verification', body: 'Your profile is complete. Verify once to start receiving matches.' };
   if (gap) return { key: gap.key, title: gap.next, body: `${gap.label}: ${gap.line}.` };
   return null;

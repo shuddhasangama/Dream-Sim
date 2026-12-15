@@ -38,12 +38,15 @@ PUBLIC = {
     'pay_checkout': 'hosted Razorpay checkout: a signed, 30-minute token for ONE purchase of ONE member; no card data reaches us',
     'pay_verify': 'checkout signature check for the token purchase only (HMAC + payment fetch, rate limited)',
     'pay_outcome': 'closed / failed attempt for the token purchase only; never grants',
+    'pay_payu_return': 'where PayU sends the browser back: signed token names ONE purchase; the result is confirmed with PayU server-side, the post alone grants nothing',
+    'pay_link': 'payment link made by the owner in the admin: random single-purchase token, expires, can be withdrawn; opens that checkout only',
     'refund_policy': 'public Refund & cancellation policy page, no data',
     'favicon': 'browser tab icon (a static image), no data',
     'privacy_policy': 'public privacy policy page (docs/privacy-source.html), cacheable, no data',
 }
 SERVER_TO_SERVER = {
     '/billing/webhooks/razorpay': 'Razorpay webhook, raw-body HMAC',
+    '/api/v1/payments/payu/webhook': 'PayU webhook: reverse hash, then confirmed with the PayU API; idempotent',
     '/public/waitlist': 'public waitlist, origin allow-list + consent + rate limit',
 }
 # 404 whenever secure sign-in is on (simulation and local tools).
@@ -58,7 +61,10 @@ ADMIN_PUBLIC = {'/healthz', '/', '/robots.txt', '/favicon.ico', '/api/login', '/
 ADMIN_OWNER = {'/api/reports/markets', '/api/markets/readiness', '/api/reports/activities', '/api/activities/review',
                '/api/members/lock', '/api/members/unlock', '/api/reports/deletions', '/api/reports/problems',
                '/api/reports/guru', '/api/reports/signzy', '/api/signzy/resume', '/api/guru/test-ai',
-               '/api/reports/payments', '/api/payments/refund', '/api/reports/resets', '/api/verification/reset'}
+               '/api/reports/payments', '/api/payments/refund', '/api/payments/search', '/api/payments/settings', '/api/payments/provider',
+               '/api/payments/bgv', '/api/payments/credentials', '/api/payments/credentials/remove', '/api/payments/test-connection',
+               '/api/payments/detail/<purchase_id>', '/api/payments/refresh', '/api/payments/links', '/api/payments/links/withdraw', '/api/payments/webhooks',
+               '/api/reports/resets', '/api/verification/reset'}
 
 
 def member_class(rule):

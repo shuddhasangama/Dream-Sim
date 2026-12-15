@@ -15,7 +15,10 @@ export async function load(session, params = {}) {
 }
 
 const ICON = '<svg class="success-icon" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="21" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="m15 24.5 6 6 12-13" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-const CONTINUE = {verification: 'Continue verification', date_mechanics: 'Back to date planning', relationship_entry: 'Back to your relationship step',
+const STOPPED = '<svg class="pay-state-icon is-stopped" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="21" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="m17 17 14 14M31 17 17 31" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>';
+const WAITING = '<span class="pay-state-icon is-waiting" aria-hidden="true"><i></i><i></i><i></i></span>';
+const PICTURE = {failed: STOPPED, cancelled: STOPPED, checkout: WAITING, pending: WAITING};
+const CONTINUE = {late_cancellation: 'Back to payments', verification: 'Continue verification', date_mechanics: 'Back to date planning', relationship_entry: 'Back to your relationship step',
   engagement_marriage: 'Back to your checkpoint', guru: 'Open Guru'};
 
 export function render({data, safe, busy = false}) {
@@ -31,7 +34,7 @@ export function render({data, safe, busy = false}) {
       ${data.purchase_id && v.state !== 'not_required' ? `<button type="button" class="secondary" id="pay-receipt" data-purchase="${safe(data.purchase_id)}">View receipt</button>` : ''}
       <button type="button" class="primary" id="pay-continue">${safe(CONTINUE[data.product] || 'Continue')}</button></section>`;
   }
-  const status = v.title ? `<p class="pay-state is-${['failed'].includes(v.state) ? 'attention' : 'wait'}" role="status"><strong>${safe(v.title)}</strong><br>${safe(v.body)}</p>` : '';
+  const status = v.title ? `<p class="pay-state is-${['failed', 'unknown'].includes(v.state) ? 'attention' : 'wait'}" role="status">${PICTURE[v.state] || ''}<strong>${safe(v.title)}</strong><br>${safe(v.body)}</p>` : '';
   const action = v.action === 'pay' ? `<button type="button" class="primary" id="pay-start" ${busy ? 'disabled' : ''}>${v.state === 'failed' || v.state === 'cancelled' ? 'Try again' : 'Pay ' + safe(price)}</button>`
     : v.action === 'check' ? `<button type="button" class="secondary" id="pay-check" ${busy ? 'disabled' : ''}>${v.state === 'checkout' ? 'I have finished paying' : 'Check again'}</button>`
     : v.action === 'continue' ? `<button type="button" class="primary" id="pay-continue">${safe(CONTINUE[data.product] || 'Continue')}</button>`
@@ -61,7 +64,16 @@ export function bind(root, ctx) {
     patch(fresh); rerender?.();
   };
   const reload = async (polls = 0) => {
-    const next = await load(session, params);
+    let next;
+    try {
+      // Back from the secure window: the server asks the payment gateway itself, so a payment that went
+      // through just before the window closed is never shown as cancelled.
+      if (data.state === 'checkout' && data.purchase_id) await payments.refresh(session, data.purchase_id);
+      next = await load(session, params);
+    } catch (error) {
+      if (error?.status === 401) throw error;
+      update({...data, state: 'unknown'}); return;
+    }
     // Closed the secure window without paying: nothing was charged, say so calmly.
     if (data.state === 'checkout' && next.state === 'not_paid') next.state = 'cancelled';
     update(next, {polls});
@@ -78,7 +90,7 @@ export function bind(root, ctx) {
   });
   root.querySelector('#pay-start')?.addEventListener('click', startPayment);
   root.querySelector('#pay-check')?.addEventListener('click', () => run(async () => {
-    if (data.purchase_id) update({...data, ...(await payments.refresh(session, data.purchase_id))}); else await reload();
+    if (data.purchase_id && data.state !== 'checkout') update({...data, ...(await payments.refresh(session, data.purchase_id))}); else await reload();
   }));
   root.querySelector('#pay-continue')?.addEventListener('click', () => {
     if (params.returnTo && ctx.navDepth > 1) goBack(); else navigateTo(params.returnTo || 'dashboard', params.returnParams);
@@ -104,6 +116,12 @@ export function bind(root, ctx) {
 export async function onReturn(ctx) {
   if (!ctx?.data) return;
   stopPolling();
-  ctx.patch(await load(ctx.session, ctx.params || {}));
+  const was = ctx.data;
+  let next;
+  try { next = await load(ctx.session, ctx.params || {}); }
+  catch (error) { if (error?.status === 401) throw error; next = {...was, state: 'unknown'}; }
+  if (was.state === 'checkout' && next.state === 'not_paid') next.state = 'cancelled';
+  if (!payments.settled(was.state) && payments.settled(next.state) && next.state !== 'not_required') ctx.payments?.haptic?.('success');
+  ctx.patch(next);
   ctx.rerender?.();
 }

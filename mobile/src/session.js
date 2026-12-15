@@ -83,7 +83,8 @@ export class Session {
     if (typeof path !== 'string') throw new ApiError('Invalid API path.');
     const [pathname, query] = path.split('?');
     const pagingQuery = (/^\/api\/v1\/[a-z]+\/users$/.test(pathname) && /^page=[0-9]+$/.test(query||''))
-      || (pathname === '/api/v1/discovery' && /^(?:passed_page|proposals_page)=[0-9]+(?:&(?:passed_page|proposals_page)=[0-9]+)*$/.test(query||''));
+      || (pathname === '/api/v1/discovery' && /^(?:passed_page|proposals_page)=[0-9]+(?:&(?:passed_page|proposals_page)=[0-9]+)*$/.test(query||''))
+      || (/^\/api\/v1\/payments\/offer\/[a-z_]+$/.test(pathname) && /^reference=(?:[A-Za-z0-9_:|.-]|%3A|%7C){1,200}$/.test(query||''));   // which date or couple a payment is for
     if (query !== undefined && (method !== 'GET' || !pagingQuery))
       throw new ApiError('Invalid API path.');
     let decoded;

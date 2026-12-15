@@ -1,0 +1,33 @@
+{% extends "public_base.html" %}
+{# Where a hosted checkout ends. The state shown is the server's own (pay_service.payu_return), never the
+   browser's. The app reads it again when it opens; this link only names the payment. #}
+{% set state = result.state %}
+{% set done = state in ('paid', 'already_paid', 'waiting_for_match') %}
+{% set stopped = state in ('failed', 'cancelled', 'not_paid') %}
+{% set shown = 'paid' if state == 'already_paid' else 'cancelled' if state == 'not_paid' else state %}
+{% block meta %}<meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer">{% endblock %}
+{% block title %}DhaShu · Payment{% endblock %}
+{% block body_class %}pay-page{% endblock %}
+{% block main %}
+<main class="pay-shell" id="pay-return" data-back="dhashu://pay/return?purchase={{ result.purchase_id or '' }}&amp;state={{ shown }}">
+  <section class="pay-card pay-outcome" role="status" aria-live="polite">
+    {% if result.test_payment %}<p class="pay-test" role="note">Test payment · no real money moved</p>{% endif %}
+    {% if done %}
+      <svg class="pay-mark is-done" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="21"/><path d="m15 24.5 6 6 12-13"/></svg>
+      <h1>Payment confirmed</h1>
+      <p>{{ result.label }}. {% if state == 'waiting_for_match' %}This step opens once your match has paid their share.{% else %}You can carry on in DhaShu.{% endif %}</p>
+    {% elif stopped %}
+      <svg class="pay-mark is-stopped" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="21"/><path d="m17 17 14 14M31 17 17 31"/></svg>
+      <h1>{{ 'Payment did not go through' if state == 'failed' else 'Payment cancelled' }}</h1>
+      <p>{{ 'You have not been charged. If your bank shows a deduction, it is returned automatically. You can try again in DhaShu.' if state == 'failed' else 'Nothing was charged. You can try again in DhaShu whenever you like.' }}</p>
+    {% else %}
+      <span class="pay-mark is-waiting" aria-hidden="true"></span>
+      <h1>Confirming your payment</h1>
+      <p>Your bank is still confirming this payment. Do not pay again: DhaShu updates by itself, usually within a few minutes.</p>
+    {% endif %}
+    <a class="pay-button" id="pay-back" href="dhashu://pay/return?purchase={{ result.purchase_id or '' }}&amp;state={{ shown }}">Back to DhaShu</a>
+  </section>
+  <p class="pay-links"><a href="{{ links.refund_policy }}">Refund &amp; cancellation policy</a></p>
+</main>
+{% endblock %}
+{% block scripts %}<script src="/static/pay-return.js" nonce="{{ csp_nonce() }}"></script>{% endblock %}

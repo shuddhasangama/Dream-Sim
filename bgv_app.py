@@ -105,6 +105,7 @@ def view(conn, uid):
             'overall_approval': 'Separate BGV review required; these checks do not unlock matching.'}
 
 def submit(conn, uid, body):
+    __import__('bgv_switch').require_on()
     cfg = config()
     try:
         rid = str(uuid.UUID(body['request_id']))

@@ -173,7 +173,7 @@ PLAIN = {'complete': 'complete', 'outcome_unknown': 'outcome unknown', 'needs_re
          'creating': 'starting', 'retrieving': 'retrieving', 'reset': 'reset by an admin', 'expired': 'expired', 'queued': 'queued', 'unknown': 'outcome unknown',
          'abandoned': 'not finished by the member', 'failed': 'could not finish (member can try again)'}
 PRODUCTS = {'verification': 'Verification', 'guru': 'Guru', 'date_mechanics': 'Date mechanics', 'relationship_entry': 'Relationship entry',
-            'engagement_marriage': 'Engagement and marriage'}
+            'engagement_marriage': 'Engagement and marriage', 'late_cancellation': 'Late cancellation'}
 
 
 def _plain(state):

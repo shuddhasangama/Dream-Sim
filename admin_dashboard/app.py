@@ -103,6 +103,8 @@ def create_app():
     def get_db():
         if 'admin_db' not in g:
             g.admin_db=db.get_connection(os.getenv('ADMIN_LOCAL_DB_PATH',db.DEFAULT_DB_PATH))
+            import platform_settings
+            platform_settings.refresh(g.admin_db)      # the live gateway / BGV switches and saved keys
         return g.admin_db
 
     @app.teardown_appcontext
@@ -658,12 +660,41 @@ def create_app():
             security.audit(get_db(), g.admin['admin_id'], 'restaurant_' + action, 'restaurants')
         return jsonify(manual_restaurants.report(get_db()))
 
+    PAYMENT_FILTERS = ('status', 'product', 'mode', 'provider', 'from', 'to')
+
+    @app.post('/api/payments/search')
+    def payments_search():
+        # The same list for one member (id, phone, email or full name). A POST, so the text is never in an
+        # address or a log; the audit records only that a search happened.
+        if owner_only(): return owner_only()
+        import admin_payments
+        from api_contract import ApiError
+        body = request.get_json(silent=True)
+        if type(body) is not dict or set(body) - {*PAYMENT_FILTERS, 'q'} or any(not isinstance(v, str) for v in body.values()):
+            return jsonify(error='Invalid search.'), 400
+        if not auth_sessions.throttle(get_db(), ['admin-search:' + auth_sessions.digest(g.admin['admin_id'])], 60, 60):
+            return jsonify(error='Too many searches. Wait a minute and try again.', code='rate_limited'), 429
+        try:
+            text = reports.search_text(body.get('q', ''))
+            filters = {k: body[k] for k in PAYMENT_FILTERS if body.get(k)}
+            if text:
+                names = reports.name_matches(get_db(), text)
+                filters['members'] = {r['user_id'] for r in reports.users(get_db(), text, 1, '', '', names)['rows']}
+            result = admin_payments.listing(get_db(), filters)
+        except ValueError:
+            return jsonify(error='Invalid search.'), 400
+        except ApiError as exc:
+            return api_error(exc)
+        with auth_sessions.transaction(get_db()):
+            security.audit(get_db(), g.admin['admin_id'], 'report_search', 'payments')
+        return jsonify({**result, 'generated_at': int(time.time())})
+
     @app.get('/api/reports/payments')
     def payments_report():
         if owner_only(): return owner_only()
         import admin_payments
         from api_contract import ApiError
-        filters = {k: request.args[k] for k in ('status', 'product', 'mode') if request.args.get(k)}
+        filters = {k: request.args[k] for k in PAYMENT_FILTERS if request.args.get(k)}
         try:
             result = admin_payments.listing(get_db(), filters)
         except ApiError as exc:
@@ -705,13 +736,16 @@ def create_app():
         if owner_only(): return owner_only()
         body = request.get_json(silent=True)
         if not body_keys(body, {'purchase_id', 'reason'}):
-            return jsonify(error='Choose a payment. A reason is optional (up to 1,000 characters).'), 400
+            # full-control: 'amount' (paise, a partial refund) and 'request_id' (the same refund if it is sent twice) are optional
+            extra = {k: body[k] for k in ('amount', 'request_id') if type(body) is dict and k in body}
+            if not extra or not body_keys({k: v for k, v in body.items() if k not in extra}, {'purchase_id', 'reason'}):
+                return jsonify(error='Choose a payment. A reason is optional (up to 1,000 characters).'), 400
         if not auth_sessions.throttle(get_db(), ['admin-refund:' + auth_sessions.digest(g.admin['admin_id'])], 10, 600):
             return jsonify(error='Please wait a few minutes before refunding again.'), 429
         import admin_payments
         from api_contract import ApiError
         try:
-            result = admin_payments.refund(get_db(), body['purchase_id'], body.get('reason'), g.admin['admin_id'])
+            result = admin_payments.refund(get_db(), body['purchase_id'], body.get('reason'), g.admin['admin_id'], body.get('amount'), body.get('request_id'))
         except ApiError as exc:
             with auth_sessions.transaction(get_db()):
                 security.audit(get_db(), g.admin['admin_id'], 'payment_refund_refused', 'payments')
@@ -814,6 +848,9 @@ def create_app():
                 return False
             auth_sessions.sql(get_db(), 'UPDATE "AdminIdentity" SET last_totp_counter=? WHERE id=?', (counter, row['id']))
         return True
+
+    from . import payment_routes
+    payment_routes.register(app, get_db, owner_only, fresh_totp)
 
     def rules_payload():
         import verification_rules as vr
@@ -1348,12 +1385,12 @@ def create_app():
         elif kind == 'payments':
             import admin_payments
             from api_contract import ApiError
-            chosen = {k: request.args[k] for k in ('status', 'product', 'mode') if request.args.get(k)}
+            chosen = {k: request.args[k] for k in PAYMENT_FILTERS if request.args.get(k)}
             try:
                 rows = admin_payments.listing(get_db(), chosen)['payments']
             except ApiError as exc:
                 return api_error(exc)
-            headers = ['receipt_number', 'member', 'product', 'amount_rupees', 'currency', 'mode', 'status', 'payment_reference', 'started_at', 'paid_at', 'refund_reason']
+            headers = ['receipt_number', 'member', 'product', 'amount_rupees', 'currency', 'mode', 'provider', 'status', 'payment_reference', 'started_at', 'paid_at', 'refund_reason']
             for r in rows:
                 r['amount_rupees'] = f"{int(r['amount'] or 0) / 100:.2f}"
             filters = [f'{k}:{v}' for k, v in chosen.items()]

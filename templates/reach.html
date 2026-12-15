@@ -17,7 +17,9 @@
      the screen says which number it is currently showing rather than
      letting the drop read as something going wrong. #}
   <div class="micro reach-scope">
-    {% if counting_unverified %}
+    {% if not verification_required %}
+      Counting every member you could be matched with.
+    {% elif counting_unverified %}
       Counting everyone here — verified and not yet verified — so you can see the place.
       Once you are verified this narrows to people you could actually be matched with.
     {% else %}

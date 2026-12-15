@@ -10,6 +10,7 @@ import launch_cities
 import neighbourhood_catalog
 import profile_choices
 import stats_edit
+import bgv_switch
 from bgv_app import Protection
 from api_contract import ApiError,json_object
 
@@ -53,7 +54,8 @@ def state(conn,uid):
         gender=stats.get('gender',''),city=stats.get('city',''),health=stats.get('health_shared',{}))
     skills=db.load_json_field(user['skills_json'],{})
     step=0 if stats.get('vision_schema_version')!=2 else 1 if not stats.get('signup_stats_saved') else 2 if len(skills.get('activities',{}))<onboarding.MIN_SORTED else 3
-    return {'version':VERSION,'modern':modern,'next_step':step,'submitted':bool(stats.get('signup_submitted')),'admitted':user['bgv_status']=='verified' and user['journey_state']=='dating',
+    return {'version':VERSION,'modern':modern,'next_step':step,'submitted':bool(stats.get('signup_submitted')),'admitted':bgv_switch.cleared(user['bgv_status']) and user['journey_state']=='dating',
+        'verification_required':bgv_switch.enabled(),
         'identity_confirmed':bool(identity),'age_discrepancy':bool(stats.get('identity_age_discrepancy')),'values':values,'options':options()}
 
 def save_stats(conn,uid,body):
@@ -142,13 +144,25 @@ def save_stats(conn,uid,body):
         if not modern:
             payload['identity_claims']=Protection().seal({'name':(body['name'] or '').strip(),'dob':body['dob']})
         draft.update(payload_json=json.dumps(payload),revision=draft['revision']+1);db.insert_row(conn,'EnrollmentDraft',draft)
-    import signup_markets
-    signup_markets.ensure(conn,uid)
+    if bgv_switch.enabled():   # the market's verification plan is only needed for checks
+        import signup_markets
+        signup_markets.ensure(conn,uid)
     return state(conn,uid)
+
+def admit_without_checks(conn,uid):
+    """BGV off (bgv_switch): a submitted sign-up goes straight to the live app as 'skipped', never 'verified'.
+    Idempotent; a check that already came back 'unverifiable' is left for support."""
+    marks=','.join('?' for _ in bgv_switch.SKIPPABLE)
+    with auth_sessions.transaction(conn):
+        auth_sessions.sql(conn,"UPDATE \"User\" SET bgv_status=?,journey_state=? WHERE id=? AND journey_state IN ('onboarding','dating') AND bgv_status IN ("+marks+")",
+            (bgv_switch.SKIPPED,'dating',uid,*bgv_switch.SKIPPABLE))
 
 def reconcile(conn,uid):
     user,stats=parts(conn,uid)
     if stats.get('signup_version')!=VERSION or not stats.get('signup_submitted') or user['bgv_status']=='verified':return
+    if not bgv_switch.enabled():
+        if user['bgv_status']!=bgv_switch.SKIPPED:admit_without_checks(conn,uid)
+        return
     import verified_identity,liveness_secure_service,verification_payment
     identity=verified_identity.owner_identity(conn,uid)
     if not identity or identity['age']<18 or not verification_payment.view(conn,uid)['can_begin']:return
@@ -167,7 +181,9 @@ def reconcile(conn,uid):
     member=verification_rules.member_states(conn,[{**user,'stats_json':json.dumps(stats)}])[uid]
     if verification_rules.blocking(rules,stats,member['states'],member['final_approved']):return
     with auth_sessions.transaction(conn):
-        changed=auth_sessions.sql(conn,'UPDATE "User" SET bgv_status=?,journey_state=? WHERE id=? AND journey_state=?',('verified','dating',uid,'onboarding'))
+        # A member admitted while BGV was off ('skipped') is verified where they are in the journey.
+        changed=auth_sessions.sql(conn,'''UPDATE "User" SET bgv_status=?,journey_state=CASE WHEN journey_state='onboarding' THEN 'dating' ELSE journey_state END
+            WHERE id=? AND (journey_state='onboarding' OR bgv_status='skipped') AND bgv_status<>'verified' ''',('verified',uid))
         if getattr(changed,'rowcount',0)==1:
             # quick-fixes bug 5: remember when the member was approved, for "Approved <date>" on Verification.
             import timestamps
@@ -179,9 +195,10 @@ def reconcile(conn,uid):
 def complete(conn,uid):
     snapshot=state(conn,uid)
     if not snapshot['modern'] or snapshot['next_step']<3:raise ApiError('signup_incomplete','Complete Vision, Stats and Chemistry first.',409)
-    import verification_payment
-    verification_payment.require_paid(conn,uid)
-    if not snapshot['identity_confirmed']:raise ApiError('identity_required','Complete Aadhaar verification first.',409)
+    if bgv_switch.enabled():
+        import verification_payment
+        verification_payment.require_paid(conn,uid)
+        if not snapshot['identity_confirmed']:raise ApiError('identity_required','Complete Aadhaar verification first.',409)
     with auth_sessions.transaction(conn):
         user,stats=parts(conn,uid);stats['signup_submitted']=True
         user.update(stats_json=json.dumps(stats),bgv_status='pending' if user['bgv_status']=='declared' else user['bgv_status']);db.insert_row(conn,'User',user)

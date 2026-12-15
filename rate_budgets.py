@@ -35,7 +35,8 @@ GROUPS = {
     'member_default': (('/api/v1/',), None, (600, 60), (300, 60)),
 }
 READS = None   # set below (abuse_guard._Window: thread-safe fixed windows in memory)
-EXEMPT = ('/api/v1/auth/', '/api/v1/health', '/api/v1/ready', '/api/v1/dev/', '/billing/webhooks/', '/static/')
+EXEMPT = ('/api/v1/auth/', '/api/v1/health', '/api/v1/ready', '/api/v1/dev/', '/billing/webhooks/',
+          '/api/v1/payments/payu/webhook', '/static/')
 
 
 def _reads():

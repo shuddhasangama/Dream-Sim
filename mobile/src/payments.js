@@ -5,7 +5,7 @@ import {expectExternal} from './appLock.js';   // quick-fixes item 14: hand-offs
 import {dateTime} from './dates.js';  // bgv-results: one date format everywhere (en-IN, IST)
 import {Browser} from '@capacitor/browser';
 
-export const PRODUCTS = ['verification', 'date_mechanics', 'relationship_entry', 'engagement_marriage', 'guru'];
+export const PRODUCTS = ['verification', 'date_mechanics', 'relationship_entry', 'engagement_marriage', 'guru', 'late_cancellation'];
 export const PENDING_POLL_MS = 4000;
 export const PENDING_POLL_LIMIT = 30;          // 2 minutes, then "Check again" (never a stuck spinner)
 
@@ -42,8 +42,10 @@ export const STATES = {
   paid: {title: 'Paid', body: 'Thank you. Your payment is confirmed.', action: 'continue'},
   already_paid: {title: 'Already paid', body: 'You have already paid for this. Nothing more to pay.', action: 'continue'},
   waiting_for_match: {title: 'Waiting for your match', body: 'You have paid your share. This opens as soon as your match pays theirs. We have let them know.', action: 'continue'},
-  failed: {title: 'Payment did not go through', body: 'Nothing was charged. You can try again, or use another payment method.', action: 'pay'},
+  failed: {title: 'Payment did not go through', body: 'You have not paid. If your bank shows a deduction, it is returned automatically. Try again, or use another payment method.', action: 'pay'},
   cancelled: {title: 'Payment cancelled', body: 'No problem. Nothing was charged. You can try again whenever you are ready.', action: 'pay'},
+  // Back in the app, but the result could not be read (no network). Never called cancelled: money may have moved.
+  unknown: {title: 'We could not check your payment', body: 'Check your connection, then tap Check again. Please do not pay a second time until this is confirmed.', action: 'check'},
   unavailable: {title: 'Payments are not open yet', body: 'You cannot pay for this yet. We will show it here as soon as it opens.', action: 'back'},
   not_required: {title: 'Nothing to pay', body: 'Payments are switched off in this test, so this step is open.', action: 'continue'},
   timeout: {title: 'Still confirming', body: 'Your payment is taking longer than usual. If you were charged, it will show here within a few minutes.', action: 'check'},
@@ -62,7 +64,7 @@ export async function start({session, product, reference, key, apiOrigin, browse
   if (reference) body.reference = reference;
   const result = await session.post('/api/v1/payments/orders', body);
   if (result?.state === 'checkout' && result.checkout_path) {
-    expectExternal('razorpay');
+    expectExternal(result.provider === 'payu' ? 'payu' : 'razorpay');   // the backend chooses the gateway; the app follows
     await browser.open({url: checkoutUrl(apiOrigin, result.checkout_path), presentationStyle: 'popover', toolbarColor: '#FCFBF9'});
   }
   return result;

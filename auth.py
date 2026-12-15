@@ -252,14 +252,26 @@ def start_challenge(conn, channel, destination, kind, signup=False):
             sessions.sql(conn, 'UPDATE "AuthChallenge" SET consumed_at = ? WHERE account_id = ? AND channel = ? AND consumed_at IS NULL',
                          (sessions.now(), account['id'], channel))
         sessions.sql(conn, '''INSERT INTO "AuthChallenge"
-            (id, account_id, channel, destination, provider_sid, kind, expires_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?)''',
+            (id, account_id, channel, destination, provider_sid, kind, expires_at, signup)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)''',
             (sessions.digest(raw), account['id'] if account else None, channel,
-             destination, provider_sid, kind, sessions.now() + CHALLENGE_SECONDS))
+             destination, provider_sid, kind, sessions.now() + CHALLENGE_SECONDS, int(bool(signup))))
     return {'challenge_id': raw, 'expires_in': CHALLENGE_SECONDS, 'message': GENERIC_SENT}, None
 
 
+ACCOUNT_EXISTS = 'You already have a DhaShu account with this number. Sign in to continue where you left off.'
+
+
+def _proved(row, code):
+    """The mark left on a sign-up challenge whose code was right but whose number already has an account."""
+    return 'proved:' + key('signup-code:' + row['id'] + ':' + code)
+
+
 def verify_challenge(conn, challenge, code, kind):
+    """A session, None (wrong or expired code), or {'account_exists': True}: the code of a SIGN-UP was right
+    but the number already has an account. Only someone holding that phone ever learns this; the request
+    step still answers the same for every number. Sending the same code again (the app's "Sign in"
+    button) signs in to that account without another SMS."""
     if not sessions.valid_token(challenge) or not isinstance(code, str) or not re.fullmatch(r'[0-9]{4,10}', code):
         return None
     if not sessions.throttle(conn, [key('check-ip:' + (client_ip.client_ip(request)))], 30, 600):
@@ -278,7 +290,7 @@ def verify_challenge(conn, challenge, code, kind):
     if not sessions.throttle(conn, [key('check-contact:' + row['destination'])], CHECK_CONTACT_DAY, 86400):
         return None
     try:
-        approved = auth_delivery.check(row['provider_sid'], code)
+        approved = hmac.compare_digest(row['provider_sid'], _proved(row, code)) if row['signup'] == 2 else auth_delivery.check(row['provider_sid'], code)
     except auth_delivery.DeliveryUnavailable:
         current_app.logger.warning('OTP verification unavailable')
         return None
@@ -296,6 +308,7 @@ def verify_challenge(conn, challenge, code, kind):
             matches=accounts_for_phone(conn,row['destination'])
             if len(matches)>1 or matches and not matches[0]['auth_enabled']:return None
             if matches:account=matches[0]
+            elif row['signup']==2:return None      # that account was deleted meanwhile
             else:
                 import self_signup
                 account=self_signup.create_account(conn,row['destination'])
@@ -303,6 +316,9 @@ def verify_challenge(conn, challenge, code, kind):
         else:
             account=sessions.sql(conn,'SELECT * FROM "Account" WHERE id=?'+suffix,(row['account_id'],)).fetchone()
         if not account or not account['auth_enabled'] or normalize(row['channel'],account[row['channel']],stored=True)!=row['destination']:return None
+        if row['signup']==1 and (row['account_id'] is not None or matches):
+            sessions.sql(conn,'UPDATE "AuthChallenge" SET signup=2,account_id=?,provider_sid=? WHERE id=? AND consumed_at IS NULL',(account['id'],_proved(row,code),row['id']))
+            return {'account_exists':True}
         redeemed=sessions.sql(conn,'UPDATE "AuthChallenge" SET consumed_at=? WHERE id=? AND consumed_at IS NULL AND expires_at>? RETURNING account_id',(sessions.now(),row['id'],sessions.now())).fetchone()
         if not redeemed:return None
         verified_column = 'verified_email' if row['channel'] == 'email' else 'verified_phone'
@@ -364,6 +380,11 @@ def register_auth(app, get_db):
         # Exact provider webhook only: authenticated by raw-body HMAC in billing_api.
         # Browser origin/session checks do not apply to server-to-server delivery.
         if request.path == '/billing/webhooks/razorpay' and request.method == 'POST':
+            return None
+        # PayU: its webhook (authenticated by PayU's hash, then confirmed with PayU's API) and the
+        # browser it sends back by a cross-site form post. The return is named by a signed token and
+        # reads no session; the payment is always confirmed server-side (pay_service.payu_return).
+        if request.method == 'POST' and (request.path == '/api/v1/payments/payu/webhook' or request.path.startswith('/pay/payu/return/')):
             return None
         # The public waitlist owns its origin allowlist, consent and rate limit.
         # It accepts website interest only; it cannot create accounts/sessions.
@@ -484,6 +505,8 @@ def register_auth(app, get_db):
         if error:
             return error
         result = verify_challenge(get_db(), body['challenge_id'], body['code'], 'mobile')
+        if result and result.get('account_exists'):
+            return failure(ACCOUNT_EXISTS, 409, 'account_exists')
         return jsonify(result) if result else failure('Code is invalid or expired. Request a new code.', 401, 'invalid_code')
 
     @app.post('/api/v1/auth/refresh')

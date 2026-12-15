@@ -1,5 +1,5 @@
 // dec3 batch (Settings): Verified badge row, and tap the avatar to make a new one (preview, Save, Cancel,
-// once-a-day). The preview mock stands in for the server (avatar_service.regenerate); no provider call.
+// once every 30 days). The preview mock stands in for the server (avatar_service.regenerate); no provider call.
 import {test, expect} from '@playwright/test';
 import {signInMember} from './fixtures/auth.js';
 
@@ -76,11 +76,12 @@ test('make a new avatar: Cancel keeps the current one', async ({page}) => {
   await expect(page.locator('#settings-avatar img')).toHaveAttribute('src', before);
 });
 
-test('once a day: the sheet says when the next one is possible and offers no new run', async ({page}) => {
+test('once every 30 days: the sheet says when the next one is possible, offers no new run, and opens an email to support', async ({page}) => {
   await settings(page, 'limited');
   await page.locator('#settings-avatar').click();
   const sheet = page.getByRole('dialog', {name: 'Make a new avatar'});
-  await expect(sheet).toContainText('once a day');
+  await expect(sheet).toContainText('once every 30 days');
+  await expect(sheet.getByRole('link', {name: 'Request to Customer Support'})).toHaveAttribute('href', /^mailto:hello@dhashu\.com\?subject=Request%3A%20new%20avatar&body=/);
   await expect(sheet.getByRole('button', {name: 'Make new options'})).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);

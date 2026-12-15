@@ -127,6 +127,7 @@ def _https(name: str, default=None):
 
 
 def app_config() -> dict:
+    import bgv_switch
     import brand
     import public_pages
     origin = os.getenv('AUTH_PUBLIC_ORIGIN', '').rstrip('/')
@@ -139,6 +140,7 @@ def app_config() -> dict:
         'privacy_url': public_pages.privacy_url(),
         'terms_url': public_pages.terms_url(),
         'support_email': brand.SUPPORT_EMAIL,
+        'verification_required': bgv_switch.enabled(),      # off: the app must not promise verified members
         'delete_account_url': (origin + '/delete-account') if origin.startswith('https://') else None,
     }
 

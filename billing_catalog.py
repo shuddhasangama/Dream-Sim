@@ -6,6 +6,9 @@ from api_contract import ApiError
 # payments-verify (owner decision): the ONE place prices live. Each member pays their own
 # share. Change an amount here (or with DHASHU_BILLING_PRICES_JSON) and every pay screen,
 # order and receipt follows; the app never sends or stores an amount of its own.
+# The late-cancellation PENALTY (2026-09-04 user rule, placeholder amount): charged after the
+# fact, never a gate. It lives here so this file is the only price list.
+LATE_CANCELLATION = 99900
 PRODUCTS = {
     'verification': {'amount': 199900, 'label': 'Verification', 'scope': 'user',
                      'unlocks': 'Opens DigiLocker, the live face check and your background checks.'},
@@ -18,10 +21,10 @@ PRODUCTS = {
     'engagement_marriage': {'amount': 199900, 'label': 'Engagement + Marriage',
                             'scope': 'couple', 'both_pay': True, 'future_dependency': 'active_guru',
                             'unlocks': 'Opens the engagement and marriage checkpoints once you have both paid.'},
+    # Payable only by the member who was charged (DateCharge), for that one cancelled date.
+    'late_cancellation': {'amount': LATE_CANCELLATION, 'label': 'Late cancellation', 'scope': 'charge',
+                          'unlocks': 'Settles the fee for a confirmed date you cancelled less than 24 hours before it.'},
 }
-# The late-cancellation PENALTY (2026-09-04 user rule, placeholder amount): charged after the
-# fact, never a gate. It lives here so this file is the only price list.
-LATE_CANCELLATION = 99900
 # The older 'sandbox' / 'live_pilot' modes only (testers): a Rs 1 test charge. Never used in 'test' or 'live'.
 SANDBOX_TEST_AMOUNT = 100
 # prd-pricing (Option A): one Guru entitlement, whatever store sold it. Today only Razorpay
@@ -194,6 +197,11 @@ def startup_check(environ=None):
     if value == 'disabled':
         return None
     problems = []
+    chosen = str(env.get('DHASHU_PAYMENT_PROVIDER', '')).strip().lower()
+    if chosen not in ('', 'razorpay', 'payu'):
+        problems.append('DHASHU_PAYMENT_PROVIDER must be razorpay or payu')
+    if env.get('PAYU_TEST_MERCHANT_KEY') and env.get('PAYU_TEST_MERCHANT_KEY') == env.get('PAYU_MERCHANT_KEY'):
+        problems.append('PAYU_TEST_MERCHANT_KEY must not be the live PayU key')
     key = env.get('RAZORPAY_KEY_ID', '')
     wanted = key_prefix(value)
     if key and not key.startswith(wanted):
@@ -202,7 +210,8 @@ def startup_check(environ=None):
     if production(env):
         if value == 'sandbox':
             problems.append('Razorpay TEST keys / sandbox mode are not allowed in production (use DHASHU_BILLING_MODE=test)')
-        if value in ('test', 'live', 'live_pilot'):
+        # With PayU as the configured gateway Razorpay only sells Guru, so it may be left unset.
+        if value in ('test', 'live', 'live_pilot') and (chosen != 'payu' or key):
             if not key:
                 problems.append('RAZORPAY_KEY_ID must be a ' + ('test' if wanted == 'rzp_test_' else 'live') + ' key (' + wanted + '...)')
             if not env.get('RAZORPAY_KEY_SECRET'):

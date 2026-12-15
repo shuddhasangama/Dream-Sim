@@ -16,11 +16,16 @@ Web (no member session; a short-lived signed token names ONE purchase of ONE mem
     POST /pay/verify/<token>      same checks as the app verify route
     POST /pay/outcome/<token>     closed / failed attempt
     GET  /refund-policy           public Refund & cancellation policy (draft for approval)
+    GET  /pay/link/<token>        a payment link made by an owner in Admin -> the same hosted checkout
+    POST /pay/payu/return/<token> PayU sends the browser back here (also GET when it is cancelled)
+    POST /api/v1/payments/payu/webhook   PayU notifications (payu_webhook)
+
+PayU's hosted checkout is opened by the same /pay/checkout/<token> page: it posts a signed form to PayU.
 """
 import os
 import re
 
-from flask import g, jsonify, render_template, request
+from flask import g, jsonify, redirect, render_template, request
 
 import auth_sessions
 import pay_service as service
@@ -146,6 +151,48 @@ def register_web(app, get_db):
             response.headers['Cache-Control'] = 'no-store'
             return response
 
+    import payu_webhook
+    payu_webhook.register(app, get_db)
+
+    def origin():
+        return app.config.get('AUTH_PUBLIC_ORIGIN') or request.host_url.rstrip('/')
+
+    def payu_page(options, token):
+        row = service.from_token(get_db(), token)
+        kind, found = service.payu_launch(get_db(), row, origin() + '/pay/payu/return/' + token)
+        if kind == 'state':
+            return return_page(found)
+        url, fields = found
+        response = page('pay_payu.html', offer=options, action=url, fields=fields, links=service.links())
+        import security_headers
+        # Only this page may post to PayU, and only to PayU. The rest of the policy is unchanged.
+        response.headers['Referrer-Policy'] = 'strict-origin'      # PayU may check which site sent the member; never the path
+        response.headers['Content-Security-Policy'] = security_headers.html_policy(security_headers.nonce(), "'self' https://*.payu.in")
+        return response
+
+    def return_page(result):
+        return page('pay_return.html', result=result, links=service.links())
+
+    @app.get('/pay/link/<token>')
+    def pay_link(token):
+        import payment_links
+        try:
+            return redirect(payment_links.open_link(get_db(), token))
+        except ApiError as exc:
+            return page('pay_checkout.html', 404 if exc.status == 404 else 200, error=exc.message, options=None,
+                        offer=None, token='', links=service.links())
+
+    @app.route('/pay/payu/return/<token>', methods=['GET', 'POST'])
+    def pay_payu_return(token):
+        try:
+            row = service.from_token(get_db(), token, leeway=service.RETURN_SECONDS)
+            _limit(get_db(), 'verify', row['user_id'])
+            fields = request.form.to_dict(flat=True) if request.method == 'POST' and len(request.form) <= 200 else {}
+            return return_page(service.payu_return(get_db(), row, fields))
+        except ApiError as exc:
+            return page('pay_checkout.html', exc.status if exc.status in (404, 429) else 200, error=exc.message, options=None,
+                        offer=None, token='', links=service.links())
+
     @app.get('/pay/checkout/<token>')
     def pay_checkout(token):
         try:
@@ -153,6 +200,12 @@ def register_web(app, get_db):
             options = service.create_order(get_db(), row['user_id'], row['product'],
                                            None if row['product'] in ('verification', 'guru') else row['reference_id'],
                                            row['idempotency_key'] or ('page-' + row['id']))
+            if options.get('checkout_path'):        # the order may be a newer one than this link's
+                token = options['checkout_path'].rsplit('/', 1)[1]
+            if options['state'] == 'checkout' and options['provider'] == 'payu':
+                return payu_page(options, token)
+            if options['state'] == 'pending':
+                return return_page(options)
         except ApiError as exc:
             return page('pay_checkout.html', 404 if exc.status == 404 else 200, error=exc.message, options=None,
                         offer=None, token=token, links=service.links())

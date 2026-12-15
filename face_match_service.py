@@ -138,7 +138,7 @@ def register(api,get_db):
  def face_match_read():return jsonify(view(get_db(),actor()))
  @api.post('/profile/face-match')
  def face_match_request():
-  uid=actor();queue(get_db(),uid,json_object(required={'consent','consent_version'}));return jsonify(view(get_db(),uid))
+  uid=actor();__import__('bgv_switch').require_on();queue(get_db(),uid,json_object(required={'consent','consent_version'}));return jsonify(view(get_db(),uid))
  @api.get('/profile/liveness')
  def hosted_face_read():
   import liveness_secure_service as hosted
@@ -146,14 +146,14 @@ def register(api,get_db):
  @api.post('/profile/liveness')
  def hosted_face_request():
   import liveness_secure_service as hosted
-  uid=actor();hosted.queue_create(get_db(),uid,json_object(required={'consent','consent_version'}));hosted.run_inline(get_db(),uid);return jsonify(hosted.view(get_db(),uid))
+  uid=actor();__import__('bgv_switch').require_on();hosted.queue_create(get_db(),uid,json_object(required={'consent','consent_version'}));hosted.run_inline(get_db(),uid);return jsonify(hosted.view(get_db(),uid))
  @api.post('/profile/liveness/complete')
  def hosted_face_complete():
   import liveness_secure_service as hosted
-  uid=actor();body=json_object(required={'session_id'})
+  uid=actor();__import__('bgv_switch').require_on();body=json_object(required={'session_id'})
   hosted.queue_get(get_db(),uid,body['session_id']);hosted.run_inline(get_db(),uid);return jsonify(hosted.view(get_db(),uid))   # dec3 A5: match at once
  @api.post('/profile/liveness/retry')
  def hosted_face_retry():
   # payments-verify B5: after "did not match", up to 3 new captures per day, tips first.
   import liveness_secure_service as hosted
-  uid=actor();hosted.retry(get_db(),uid,json_object(required={'consent','consent_version','tips_read'}));hosted.run_inline(get_db(),uid);return jsonify(hosted.view(get_db(),uid))
+  uid=actor();__import__('bgv_switch').require_on();hosted.retry(get_db(),uid,json_object(required={'consent','consent_version','tips_read'}));hosted.run_inline(get_db(),uid);return jsonify(hosted.view(get_db(),uid))

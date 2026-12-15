@@ -24,6 +24,9 @@ def refuse_bypass():
         raise ApiError('payment_bypass','Test mode: payments are off, so there is nothing to pay.',409)
 
 def view(conn,uid):
+    import bgv_switch
+    if not bgv_switch.enabled():   # nothing to verify, so nothing to pay
+        return {'required':False,'enabled':False,'can_begin':True,'state':'verification_off'}
     if catalog.payment_bypass():return dict(BYPASS)
     mode=catalog.mode()
     if mode=='disabled':return {'required':False,'enabled':False,'can_begin':True}

@@ -93,11 +93,45 @@ def scope(conn, uid, product, reference):
         if not couple or uid not in (couple['partner_a_id'], couple['partner_b_id']):
             raise ApiError('not_found', 'Couple not found.', 404)
         return reference
+    if product == 'late_cancellation':
+        charge(conn, uid, reference)
+        return reference
     raise ApiError('unknown_product', 'Unknown product.')
+
+
+def charge(conn, uid, reference):
+    """The member's own late-cancellation charge for this date (anyone else's is 'not found')."""
+    row = db.fetch_one(conn, 'DateCharge', dateplan_id=reference) if isinstance(reference, str) and reference else None
+    if not row or row['user_id'] != uid:
+        raise ApiError('not_found', 'There is no fee to pay for this date.', 404)
+    return row
+
+
+def amount_due(conn, uid, product, reference):
+    """Paise for this purchase: the catalogue price, or for a late cancellation the amount recorded
+    when the date was cancelled (a later price change never alters an existing charge)."""
+    if product != 'late_cancellation':
+        return catalog.amount(product)
+    recorded = int(round(float(charge(conn, uid, reference)['amount_inr']) * 100))
+    return recorded if recorded >= 100 else catalog.amount(product)
+
+
+def settle_charge(conn, row, status):
+    """Keep DateCharge in step with its purchase ('paid', or 'refunded' once all of it went back)."""
+    if row['product'] == 'late_cancellation':
+        sql(conn, 'UPDATE "DateCharge" SET status=? WHERE dateplan_id=? AND user_id=?', (status, row['scope_id'], row['user_id']))
+
+
+def gateway_for(row):
+    """The gateway that made this purchase, whichever one is active now."""
+    import payment_gateway
+    return payment_gateway.by_name(row['provider']) if row['provider'] == 'payu' else payment_gateway.RazorpayGateway(Razorpay())
 
 
 def quote(conn, uid, product, reference, channel):
     provider = catalog.route(channel)
+    if product == 'late_cancellation':
+        raise ApiError('app_checkout_required', 'Pay this fee from Settings in the app.', 409)
     price = catalog.price(uid, product)
     scoped = scope(conn, uid, product, reference)
     pid = uuid.uuid4().hex
@@ -199,12 +233,13 @@ def legacy_entitled(conn, uid, purpose, scoped):
         return entitled(conn,uid,'relationship_entry',scoped)
     if purpose == 'guru':
         return entitled(conn,uid,'guru',uid)
-    if purpose in ('verification', 'relationship_entry', 'engagement_marriage'):
+    if purpose in ('verification', 'relationship_entry', 'engagement_marriage', 'late_cancellation'):
         return entitled(conn,uid,purpose,scoped)
     return False
 
 
-FEE_PURPOSES = ('availability', 'agreement', 'stage_gate', 'guru', 'verification', 'relationship_entry', 'engagement_marriage')
+FEE_PURPOSES = ('availability', 'agreement', 'stage_gate', 'guru', 'verification', 'relationship_entry', 'engagement_marriage',
+                'late_cancellation')
 
 
 def fee_satisfied(conn, uid, purpose, scoped):
@@ -224,11 +259,15 @@ def apply_payment(conn, row, payment, paid_until=None):
         raise ApiError('payment_mismatch', 'Payment does not match the saved purchase.', 409)
     if not payment.get('id'):
         raise ApiError('payment_mismatch', 'Missing payment reference.', 409)
-    if payment.get('amount_refunded',0):
+    import billing_refunds
+    back = payment.get('amount_refunded') or 0
+    if back and not (back < row['amount'] and back <= billing_refunds.refunded(conn, row['id'], ('processed', *billing_refunds.OPEN))):
+        # (A partial refund the owner made here is already recorded and keeps access.)
         # Reconcile dashboard refunds even if the refund webhook was missed.
         # Partial refunds need an explicit entitlement policy: conservatively suspend access.
         update(conn,row['id'],status='refunded',refund_status='processed',payment_id=payment['id'])
         sql(conn,'UPDATE "BillingEntitlement" SET active=0 WHERE purchase_id=?',(row['id'],))
+        settle_charge(conn, row, 'refunded')
         return
     if row['refund_status'] != 'none':
         return  # late capture notifications never restore refunded access
@@ -247,8 +286,39 @@ def apply_payment(conn, row, payment, paid_until=None):
     update(conn, row['id'], status=status, payment_status='captured', payment_id=payment['id'], paid_until=expiry,
            last_outcome=None, last_error_code=None, **extra)
     grant(conn, get(conn, row['id']))
+    settle_charge(conn, row, 'paid')
     if first_capture:
+        _flag_duplicate(conn, row)
         _push_partner_paid(conn, row)
+
+
+def _flag_duplicate(conn, row):
+    """Two captured payments for one step (an old checkout page finished after a new one): nothing more
+    is granted and nothing is refunded automatically; the owner is told and can refund one in Admin."""
+    others = [r for r in db.fetch_all(conn, 'BillingPurchase', user_id=row['user_id'], product=row['product'], scope_id=row['scope_id'], mode=row['mode'])
+              if r['id'] != row['id'] and r['payment_status'] == 'captured' and r['refund_status'] == 'none']
+    if others and row['product'] != 'guru':
+        update(conn, row['id'], last_error_code='DUPLICATE_PAYMENT')
+        import alerts
+        alerts.emit('duplicate_payment', provider=row['provider'])
+
+
+def settle(conn, uid, pid, payments):
+    """Apply what a gateway reports for one purchase. Money is only ever credited by apply_payment."""
+    with transaction(conn, uid):
+        for payment in sorted(payments, key=lambda p: p.get('status') == 'captured'):
+            fresh = get(conn, pid)
+            state = payment.get('status')
+            if state == 'captured':
+                apply_payment(conn, fresh, payment, payment.get('paid_until'))
+            elif fresh['payment_status'] == 'captured':
+                continue
+            elif state == 'authorized':
+                update(conn, pid, payment_status='authorized', payment_id=payment['id'], last_outcome=None, last_error_code=None)
+            elif state == 'pending':
+                update(conn, pid, last_outcome='pending', last_error_code=None)
+            elif state == 'failed':
+                update(conn, pid, last_outcome='cancelled' if payment.get('cancelled') else 'failed', last_error_code=_safe_code(payment.get('error_code')))
 
 
 # push batch: on a pair product, the partner hears "your match has paid their share" (no names,
@@ -277,6 +347,13 @@ def reconcile(conn, uid, pid):
         raise ApiError('environment_mismatch', 'Use the original billing environment.', 409)
     if not row['provider_id']:
         return public(row)  # ambiguous create: operations must locate the receipt; NEVER retry create
+    if row['provider'] == 'payu':
+        if row['payment_status'] == 'captured':
+            import billing_refunds
+            billing_refunds.refresh(conn, pid)
+        else:
+            settle(conn, uid, pid, gateway_for(row).status(row))
+        return public(get(conn, pid, uid))
     gateway = Razorpay()
     if row['refund_id']:
         result = gateway.call('GET', 'refunds/'+row['refund_id'])
@@ -306,37 +383,82 @@ def reconcile(conn, uid, pid):
 
 
 def apply_refund(conn, row, refund):
+    import billing_refunds
+    notes = refund.get('notes') if isinstance(refund.get('notes'), dict) else {}
+    known = billing_refunds.find(conn, row['id'], refund.get('id'), notes.get('refund_token'))
+    if known and refund.get('payment_id') == row['payment_id']:
+        billing_refunds.apply(conn, row, known, refund)
+        return
     if refund.get('payment_id') != row['payment_id'] or refund.get('amount') != row['amount']:
         raise ApiError('refund_mismatch', 'Refund does not match this purchase.', 409)
     status = refund.get('status')
     if status == 'processed':
         update(conn, row['id'], status='refunded', refund_status='processed', refund_id=refund['id'])
         sql(conn, 'UPDATE "BillingEntitlement" SET active=0 WHERE purchase_id=?', (row['id'],))
+        settle_charge(conn, row, 'refunded')
     elif status in ('pending', 'failed') and row['refund_status'] != 'processed':
         update(conn, row['id'], refund_status=status, refund_id=refund['id'])
 
 
-def refund(conn, pid, reason=None, actor=None):
-    """Operations-only entry point (CLI and the owner's Admin › Payments). Full one-time
-    refunds; never exposed to a member. reason/actor are kept on the purchase for the audit."""
-    gateway = Razorpay()
-    owner = get(conn, pid)['user_id']
+def refund(conn, pid, reason=None, actor=None, amount=None, key=None):
+    """Operations-only entry point (CLI and the owner's Admin › Payments). Full (amount=None) or partial
+    one-time refunds through the gateway that took the payment; never exposed to a member. reason/actor
+    are kept for the audit. key makes a repeated request the same refund (billing_refunds)."""
+    import billing_refunds
+    saved = get(conn, pid)
+    gateway = gateway_for(saved)        # credentials checked before anything is reserved
+    owner = saved['user_id']
     with transaction(conn, owner):
         row = get(conn,pid)
         if row['mode'] != catalog.mode() or row['product'] == 'guru':
             raise ApiError('refund_unavailable', 'Use provider operations for subscription refunds.', 409)
-        if row['payment_status'] != 'captured' or row['refund_status'] != 'none':
-            raise ApiError('refund_unavailable', 'Refund is unavailable or already requested.', 409)
-        update(conn,pid,refund_status='requested',
-               **({'refund_reason': reason[:300]} if reason else {}), **({'refund_actor': actor[:128]} if actor else {}))
-    try:
-        result = gateway.call('POST','payments/'+row['payment_id']+'/refund', {'amount':row['amount'], 'notes':{'purchase_id':pid}})
+        entry, new = billing_refunds.reserve(conn, row, amount, reason, actor, key)
+    if new:
+        # If the answer is lost, 'requested' stays: operations check the status, never submit another refund.
+        result = gateway.refund(row, entry)
         with transaction(conn, owner):
-            apply_refund(conn,get(conn,pid),result)
-    except Exception:
-        # Requested remains durable; operations must reconcile, not submit another refund.
-        raise
+            billing_refunds.apply(conn, get(conn,pid), entry, result)
+        if result.get('status') == 'failed':
+            raise ApiError('refund_failed', 'The payment gateway refused this refund. Nothing was returned to the member.', 409)
     return public(get(conn,pid))
+
+
+SWEEP_LIMIT = 10
+
+
+def sweep(conn, now=None):
+    """Worker, every few minutes: payments the member started and never came back from (a closed tab, a
+    lost webhook) and refunds still open are looked up with their gateway. Reads only at the provider."""
+    import logging
+    if catalog.mode() not in catalog.CHECKOUT_MODES:
+        return 0
+    now = int(now or time.time())
+    waiting = sql(conn, '''SELECT id, user_id FROM "BillingPurchase" WHERE provider='payu' AND mode=? AND status='checkout_ready'
+                           AND payment_status IN ('unpaid','authorized') AND (last_outcome IS NULL OR last_outcome='pending')
+                           AND created_at>? AND updated_at<? ORDER BY updated_at LIMIT ?''',
+                  (catalog.mode(), now - 2 * 86400, now - 600, SWEEP_LIMIT)).fetchall()
+    open_refunds = sql(conn, '''SELECT DISTINCT r.purchase_id AS id, p.user_id AS user_id FROM "BillingRefund" r JOIN "BillingPurchase" p ON p.id=r.purchase_id
+                                WHERE r.status IN ('requested','pending') AND p.mode=? AND r.updated_at<? AND r.created_at>? LIMIT ?''',
+                       (catalog.mode(), now - 3600, now - 30 * 86400, SWEEP_LIMIT)).fetchall()
+    conn.commit()
+    done = 0
+    for kind, found in (('payment', waiting), ('refund', open_refunds)):
+        for item in found:
+            item = dict(item)
+            try:
+                if kind == 'payment':
+                    with transaction(conn, item['user_id']):
+                        update(conn, item['id'])            # the next pass takes the others first
+                    reconcile(conn, item['user_id'], item['id'])
+                else:
+                    import billing_refunds
+                    if not billing_refunds.refresh(conn, item['id']):
+                        with transaction(conn, item['user_id']):
+                            sql(conn, '''UPDATE "BillingRefund" SET updated_at=? WHERE purchase_id=? AND status IN ('requested','pending')''', (now, item['id']))
+                done += 1
+            except ApiError as error:
+                logging.getLogger('dhashu.billing').warning('%s sweep: code=%s', kind, error.code)
+    return done
 
 
 def cancel_subscription(conn, uid, pid):
@@ -352,7 +474,7 @@ def cancel_subscription(conn, uid, pid):
 
 
 EVENT_ID = re.compile(r'[A-Za-z0-9_]{1,64}')
-_CODE = re.compile(r'[A-Z_]{1,64}')
+_CODE = re.compile(r'[A-Z0-9_]{1,64}')
 
 
 def _safe_code(value):

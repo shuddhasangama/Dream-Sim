@@ -73,7 +73,15 @@ class SelfSignupTests(RouteTestCase):
         self.assertEqual(self.client.get('/api/v1/profile',headers=h).json['data']['user_id'],uid)
         self.assertEqual(self.client.get('/api/v1/profile',headers=other_headers).json['data']['user_id'],other)
         with patch.object(auth_sessions,'throttle',return_value=True):
-            again,again_headers=self.signup('+919000000001')
+            # A second sign-up with the same number is blocked once the code is right; the same code then signs in.
+            challenge=self.client.post('/api/v1/auth/signup/request',json={'channel':'phone','destination':'+919000000001'}).json['data']['challenge_id']
+            verify=lambda:self.client.post('/api/v1/auth/verify',json={'challenge_id':challenge,'code':'123456'})
+            blocked=verify()
+            self.assertEqual((blocked.status_code,blocked.json['error']['code']),(409,'account_exists'))
+            signed_in=verify()
+        self.assertEqual(signed_in.status_code,200)
+        again_headers={'Authorization':'Bearer '+signed_in.json['data']['access_token']}
+        again=self.client.get('/api/v1/profile',headers=again_headers).json['data']['user_id']
         self.assertEqual(again,uid)
         self.assertEqual(self.client.get('/api/v1/profile',headers=again_headers).json['data']['user_id'],uid)
         self.assertEqual(len([a for a in db.fetch_all(self.conn,'Account') if a.get('phone')=='+919000000001']),1)

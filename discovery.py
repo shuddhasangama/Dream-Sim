@@ -246,7 +246,7 @@ def require_date_ready(conn, a, b, cycle):
     date_preferences.require(conn, a['user_id'], 'accept a match')
     import signup_verification, verification_payment
     for user in (a,b):
-        if user['bgv_status']!='verified' or user['journey_state']!='dating':
+        if not __import__('bgv_switch').cleared(user['bgv_status']) or user['journey_state']!='dating':
             raise ApiError('verification_required', 'Both profiles must complete verification before a date.', 409)
         if not market(conn,user['city'])['ready']:
             raise ApiError('city_not_ready', 'Discovery is open. Dates will open when local services are ready.', 409)
@@ -259,7 +259,7 @@ def require_date_ready(conn, a, b, cycle):
 def preview(user):
     # Deliberately no name, photo, phone, exact DOB or BGV evidence here.
     return dict(id=user['user_id'], age=user['stats'].get('age'), city=user.get('city'),
-        verification='Verified' if user['bgv_status']=='verified' else 'Unverified',
+        verification='Verified' if user['bgv_status']=='verified' else 'Unverified',matchable=__import__('bgv_switch').cleared(user['bgv_status']),
         pillars=[v['key'] for v in user.get('visions',[])])
 
 
@@ -290,7 +290,7 @@ def snapshot(conn, uid, cycle, passed_page=1, proposals_page=1):
         if compatible(conn,user,member(conn,other),cycle):
             proposals.append(dict(id=row['id'],profile=preview(member(conn,other)),expires_at=row['expires_at'],
                 confirmed=bool(row['confirm_a'] if uid==row['user_a'] else row['confirm_b'])))
-    code='signup_incomplete' if not complete(user) else 'city_waitlist' if not status['discovery'] else 'allocated' if unavailable(conn,uid,cycle) else 'city_not_ready' if not status['ready'] else 'verification_pending' if user['bgv_status']!='verified' else 'ready'
+    code='signup_incomplete' if not complete(user) else 'city_waitlist' if not status['discovery'] else 'allocated' if unavailable(conn,uid,cycle) else 'city_not_ready' if not status['ready'] else 'verification_pending' if not __import__('bgv_switch').cleared(user['bgv_status']) else 'ready'
     messages={'signup_incomplete':'Complete Vision, age, gender, city and Chemistry to explore.',
         'city_waitlist':'Your city is on the waitlist. We will open discovery when it is ready.',
         'allocated':'You already have a date-cycle allocation. Continue with your date preferences and availability.',
@@ -302,7 +302,7 @@ def snapshot(conn, uid, cycle, passed_page=1, proposals_page=1):
         passed_page=passed_page, passed_has_more=passed_result['has_more'],
         proposals_page=proposals_page, proposals_has_more=len(proposal_rows)>20,
         empty_message='No mutual match this time. We will check again when new compatible people become available.',
-        cycle=cycle,quota=QUOTA,reset_timezone='Asia/Kolkata',date_ready=status['ready'] and user['bgv_status']=='verified',
+        cycle=cycle,quota=QUOTA,reset_timezone='Asia/Kolkata',date_ready=status['ready'] and __import__('bgv_switch').cleared(user['bgv_status']),
         prepare_request={'path':'/api/v1/discovery/prepare','body':{}} if code not in ('signup_incomplete','city_waitlist','allocated') else None)
 
 

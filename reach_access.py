@@ -11,8 +11,9 @@ def visible(viewer, candidate):
     """Client answer 5 (2026-11-27), the one visibility rule for REACH counts, match lists
     and weekly matching: an unverified member sees verified AND unverified members; a
     verified member sees ONLY verified members."""
-    if (viewer or {}).get('bgv_status') == 'verified':
-        return (candidate or {}).get('bgv_status') == 'verified'
+    import bgv_switch   # BGV off: members whose checks were skipped count on both sides
+    if bgv_switch.cleared((viewer or {}).get('bgv_status')):
+        return bgv_switch.cleared((candidate or {}).get('bgv_status'))
     return True
 LOCK_REASON='REACH is paused while matches are being reviewed or a date/debrief is in progress. It reopens when no candidates remain or you return to the pool.'
 
@@ -43,7 +44,7 @@ def state(conn,user,clock):
         if closed_pair or row['action']=='pass' or candidate in unavailable:
             continue
         person=db.fetch_one(conn,'User',id=candidate)
-        if not person or person['bgv_status']!='verified' or person['journey_state']!='dating':
+        if not person or not __import__('bgv_switch').cleared(person['bgv_status']) or person['journey_state']!='dating':
             continue
         their=db.fetch_one(conn,'Match',user_id=candidate,candidate_id=uid,week=row['week'])
         if their and their['action']=='pass':

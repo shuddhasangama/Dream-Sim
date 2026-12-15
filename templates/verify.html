@@ -25,7 +25,7 @@
   <div class="section-label">Payment</div>
   <div class="hint" style="margin-bottom:10px;">
     Verification requires a one-time payment{% if pay_test %} (test mode — no real money moves){% endif %}.
-    Paid securely through Razorpay — DhaShu never sees your card, UPI or bank details.
+    Paid securely through our payment partner — DhaShu never sees your card, UPI or bank details.
   </div>
   <form method="post" action="{{ url_for('verify_pay') }}">
     <button type="submit" class="btn-primary">Pay ₹{{ '{:,}'.format(pay_amount // 100) }} to begin verification</button>

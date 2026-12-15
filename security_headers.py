@@ -27,7 +27,7 @@ def nonce():
     return g.csp_nonce
 
 
-def html_policy(script_nonce):
+def html_policy(script_nonce, form_action="'self'"):
     report = os.environ.get('DHASHU_CSP_REPORT_URI', '')
     extra = ['report-uri ' + report] if report.startswith('https://') and ' ' not in report and ';' not in report else []
     return '; '.join(extra + [
@@ -40,7 +40,7 @@ def html_policy(script_nonce):
         "frame-src https://api.razorpay.com https://checkout.razorpay.com",
         "frame-ancestors 'none'",
         "base-uri 'self'",
-        "form-action 'self'",
+        'form-action ' + form_action,
         "object-src 'none'",
     ])
 

@@ -30,7 +30,7 @@ class Phase4ContractTests(unittest.TestCase):
             example=re.sub(r'\{[^}]+\}','example-id',path)
             for method,operation in methods.items():
                 endpoint,_=adapter.match('/api/v1'+example,method=method.upper())
-                self.assertTrue(endpoint.startswith(('api_v1.', 'auth_')))
+                self.assertTrue(endpoint.startswith(('api_v1.', 'auth_')) or endpoint == 'payu_webhook')   # PayU calls it, not a member
                 self.assertTrue('200' in operation['responses'] or '202' in operation['responses'])
                 self.assertIn('401',operation['responses'])
                 operations.append(operation['operationId'])

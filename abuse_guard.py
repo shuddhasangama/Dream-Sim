@@ -61,7 +61,7 @@ CATEGORIES = {
     'upload': (UPLOAD_PATHS, 20, 3600),
     'ai': (('/api/v1/guru/', '/api/v1/profile/avatar/generate'), 30, 3600),
 }
-JSON_EXEMPT = ('/api/v1/webhooks/',)   # the Razorpay webhook lives at /billing/webhooks/razorpay (not /api/v1)
+JSON_EXEMPT = ('/api/v1/webhooks/', '/api/v1/payments/payu/webhook')   # the Razorpay webhook lives at /billing/webhooks/razorpay (not /api/v1)
 ENUMERATION_LIMIT, ENUMERATION_WINDOW = 50, 600
 
 
@@ -230,7 +230,7 @@ def register(app):
 # -- sec-peruser: per-member write limits -------------------------------------
 WRITE_METHODS = frozenset({'POST', 'PUT', 'PATCH', 'DELETE'})
 MEMBER_WINDOW_SECONDS = 60
-MEMBER_EXEMPT_PREFIXES = ('/api/v1/auth/', '/api/v1/dev/', '/billing/webhooks/', '/public/', '/static/')
+MEMBER_EXEMPT_PREFIXES = ('/api/v1/auth/', '/api/v1/dev/', '/billing/webhooks/', '/api/v1/payments/payu/webhook', '/pay/payu/return/', '/public/', '/static/')
 MEMBER_EXEMPT_PATHS = {'/signin'}
 
 

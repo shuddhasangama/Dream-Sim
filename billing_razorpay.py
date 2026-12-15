@@ -9,12 +9,13 @@ import urllib.request
 from urllib.error import HTTPError, URLError
 from api_contract import ApiError
 import billing_catalog
+import gateway_settings
 
 
 class Razorpay:
     def __init__(self):
-        self.key = os.getenv('RAZORPAY_KEY_ID', '')
-        self.secret = os.getenv('RAZORPAY_KEY_SECRET', '')
+        self.key = gateway_settings.value('razorpay', 'key_id')      # saved in Admin, else the environment
+        self.secret = gateway_settings.value('razorpay', 'key_secret')
         prefix = billing_catalog.key_prefix()
         if not self.key.startswith(prefix) or not self.secret:
             raise ApiError('gateway_configuration', 'Matching Razorpay credentials are required.', 503)
@@ -55,6 +56,14 @@ class Razorpay:
             'quantity': 1, 'customer_notify': 1, 'notes': {'purchase_id': purchase['id']}})
 
 
+def ping(environment):
+    """Admin's connection test: one read with the live or the test keys. Nothing is created or charged."""
+    client = Razorpay.__new__(Razorpay)
+    client.key = gateway_settings.value('razorpay', 'key_id', environment)
+    client.secret = gateway_settings.value('razorpay', 'key_secret', environment)
+    return isinstance(client.call('GET', 'orders?count=1').get('items'), list)
+
+
 GURU_CLOSED = 'guru_subscriptions_closed'
 GURU_CLOSED_MESSAGE = 'Guru subscriptions are opening soon. We will let you know as soon as you can subscribe.'
 
@@ -74,7 +83,7 @@ Razorpay.read_plan = _read_plan
 def plan_setting():
     """RAZORPAY_GURU_PLAN_ID: the Razorpay plan for Guru (monthly, interval 1, the catalogue
     amount in INR). RAZORPAY_GURU_TEST_PLAN_ID is read as the older name for the same thing."""
-    plan_id = os.getenv('RAZORPAY_GURU_PLAN_ID') or os.getenv('RAZORPAY_GURU_TEST_PLAN_ID', '')
+    plan_id = gateway_settings.value('razorpay', 'guru_plan_id')
     if not plan_id.startswith('plan_') or not plan_id.replace('_', '').isalnum():
         raise ApiError('plan_required', 'Configure the monthly Guru plan.', 503)
     return plan_id
@@ -87,7 +96,7 @@ def _hmac(secret, message):
 def checkout_signature_valid(provider_id, payment_id, signature, subscription=False):
     """Razorpay Standard Checkout signature, checked with the KEY secret in constant time.
     Orders sign "order_id|payment_id"; subscriptions sign "payment_id|subscription_id"."""
-    secret = os.getenv('RAZORPAY_KEY_SECRET', '')
+    secret = gateway_settings.value('razorpay', 'key_secret')
     if not secret or not isinstance(signature, str) or not signature:
         return False
     message = (payment_id + '|' + provider_id) if subscription else (provider_id + '|' + payment_id)
@@ -95,7 +104,7 @@ def checkout_signature_valid(provider_id, payment_id, signature, subscription=Fa
 
 
 def verify_webhook(raw, signature):
-    secret = os.getenv('RAZORPAY_WEBHOOK_SECRET', '')
+    secret = gateway_settings.value('razorpay', 'webhook_secret')
     if not secret or not signature or not hmac.compare_digest(
             hmac.new(secret.encode(), raw, hashlib.sha256).hexdigest(), signature):
         raise ApiError('invalid_signature', 'Invalid payment notification.', 401)

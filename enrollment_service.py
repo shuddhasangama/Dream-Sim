@@ -143,7 +143,9 @@ def write(conn, uid, revision, section=None, body=None):
             stats = forms.validate_stats(draft['stats'])['stats']
             built = forms.build_user_row(uid, draft['stats']['city'].strip(), draft['stats']['gender'], stats,
                 forms.build_visions(**draft['vision']), draft['activities'])
-            save(conn, 'User', {**user, **built, 'bgv_status': 'pending'})
+            import bgv_switch
+            waiting = {'bgv_status': 'pending'} if bgv_switch.enabled() else {'bgv_status': bgv_switch.SKIPPED, 'journey_state': 'dating'}
+            save(conn, 'User', {**user, **built, **waiting})
             row.update(completed_at=str(auth_sessions.now()), revision=revision+1)
             # Do not persist exact salary after submission; only the derived band.
             draft['stats'].pop('salary', None)

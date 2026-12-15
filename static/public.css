@@ -233,3 +233,20 @@ body.public-page{margin:0;padding:0;background:var(--paper);color:var(--brand-ch
 }
 
 .site-wordmark{display:block;width:150px;max-width:100%;height:auto;border-radius:3px}
+/* Hosted checkout (PayU): opening dots, and the confirmed / stopped / waiting marks. */
+.pay-opening{display:flex;align-items:center;justify-content:center;gap:10px}
+.pay-dots{display:none;gap:5px}.pay-opening .pay-dots{display:inline-flex}
+.pay-dots i{width:7px;height:7px;border-radius:50%;background:#9E4F35;animation:pay-dot 1s ease-in-out infinite}
+.pay-dots i:nth-child(2){animation-delay:.15s}.pay-dots i:nth-child(3){animation-delay:.3s}
+.pay-outcome{text-align:center}
+.pay-mark{display:block;width:72px;height:72px;margin:4px auto 16px;color:#9E4F35}
+svg.pay-mark{fill:none;stroke:currentColor;stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round}
+.pay-mark circle{stroke-dasharray:132;animation:pay-draw-ring .45s ease-out both}
+.pay-mark path{stroke-width:3.5;stroke-dasharray:44;animation:pay-draw-mark .3s .38s ease-out both}
+.pay-mark.is-stopped{color:#7A2E1C}
+.pay-mark.is-waiting{box-sizing:border-box;border:3px solid #F3DFD5;border-top-color:#9E4F35;border-radius:50%;animation:pay-spin .9s linear infinite}
+@keyframes pay-dot{0%,100%{opacity:.3;transform:none}40%{opacity:1;transform:translateY(-3px)}}
+@keyframes pay-draw-ring{from{stroke-dashoffset:132}to{stroke-dashoffset:0}}
+@keyframes pay-draw-mark{from{stroke-dashoffset:44}to{stroke-dashoffset:0}}
+@keyframes pay-spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.pay-dots i,.pay-mark circle,.pay-mark path{animation:none}.pay-mark.is-waiting{animation-duration:4s}}

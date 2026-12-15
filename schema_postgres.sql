@@ -41,7 +41,7 @@ CREATE TABLE IF NOT EXISTS "User" (
                           'exiting', 'cooloff', 're-entry'
                       )),
     bgv_status        TEXT NOT NULL DEFAULT 'declared' CHECK (bgv_status IN (
-                          'declared', 'pending', 'verified', 'partially_verified', 'unverifiable'
+                          'declared', 'pending', 'verified', 'partially_verified', 'unverifiable', 'skipped'
                       )),
     consent_version   TEXT,
     stats_json        TEXT NOT NULL DEFAULT '{}',
@@ -848,7 +848,9 @@ CREATE TABLE IF NOT EXISTS "AuthChallenge" (
     kind TEXT NOT NULL CHECK (kind IN ('web', 'mobile')),
     expires_at BIGINT NOT NULL,
     attempts INTEGER NOT NULL DEFAULT 0,
-    consumed_at BIGINT
+    consumed_at BIGINT,
+    -- 1 = a sign-up code, 2 = the code was right but the number already has an account (sign in instead).
+    signup INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_authchallenge_expiry ON "AuthChallenge" (expires_at);
 
@@ -1217,6 +1219,66 @@ CREATE TABLE IF NOT EXISTS "GuruAccessGrant" (
     ended_notified_at BIGINT
 );
 CREATE INDEX IF NOT EXISTS idx_guru_grant_user ON "GuruAccessGrant" (user_id, starts_at);
+-- Admin > Payments (2026-12): gateway keys saved by an owner. protected_value is Fernet-encrypted
+-- (DHASHU_GATEWAY_ENCRYPTION_KEY) and is never returned to any page after it is saved.
+CREATE TABLE IF NOT EXISTS "GatewayCredential" (
+    id              TEXT PRIMARY KEY,
+    gateway         TEXT NOT NULL,
+    environment     TEXT NOT NULL,
+    field           TEXT NOT NULL,
+    protected_value TEXT NOT NULL,
+    updated_by      TEXT NOT NULL,
+    updated_at      BIGINT NOT NULL
+);
+-- One row per refund asked for, written BEFORE the gateway is called, so a lost answer is never
+-- answered with a second refund. token is the id the gateway sees.
+CREATE TABLE IF NOT EXISTS "BillingRefund" (
+    id                 TEXT PRIMARY KEY,
+    purchase_id        TEXT NOT NULL REFERENCES "BillingPurchase"(id),
+    provider           TEXT NOT NULL,
+    token              TEXT NOT NULL UNIQUE,
+    amount             INTEGER NOT NULL CHECK (amount > 0),
+    status             TEXT NOT NULL,
+    provider_refund_id TEXT,
+    reason             TEXT,
+    actor              TEXT,
+    created_at         BIGINT NOT NULL,
+    updated_at         BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_billing_refund_purchase ON "BillingRefund" (purchase_id, created_at);
+-- Every gateway notification and how it was answered. Codes only: no payload, signature or member data.
+CREATE TABLE IF NOT EXISTS "PaymentWebhookLog" (
+    id          TEXT PRIMARY KEY,
+    provider    TEXT NOT NULL,
+    kind        TEXT NOT NULL,
+    outcome     TEXT NOT NULL,
+    http_status INTEGER NOT NULL,
+    purchase_id TEXT,
+    received_at BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_payment_webhook_log ON "PaymentWebhookLog" (received_at);
+-- A payment link an owner made for one member. id is the SHA-256 of the link's token; the token
+-- itself is shown once and never stored.
+CREATE TABLE IF NOT EXISTS "PaymentLink" (
+    id           TEXT PRIMARY KEY,
+    user_id      TEXT NOT NULL REFERENCES "User"(id),
+    product      TEXT NOT NULL,
+    reference_id TEXT,
+    purchase_id  TEXT,
+    created_by   TEXT NOT NULL,
+    created_at   BIGINT NOT NULL,
+    expires_at   BIGINT NOT NULL,
+    revoked_at   BIGINT
+);
+CREATE INDEX IF NOT EXISTS idx_payment_link_user ON "PaymentLink" (user_id, created_at);
+-- One person, one account: keyed hashes of a confirmed Aadhaar identity (never the number, name or date).
+CREATE TABLE IF NOT EXISTS "IdentityFingerprint" (
+    id         TEXT PRIMARY KEY,
+    user_id    TEXT NOT NULL REFERENCES "User"(id),
+    kind       TEXT NOT NULL,
+    created_at BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_identity_fingerprint_user ON "IdentityFingerprint" (user_id);
 CREATE TABLE IF NOT EXISTS "AppSetting" (
     key         TEXT PRIMARY KEY,
     value       TEXT NOT NULL,
@@ -1332,7 +1394,10 @@ CREATE TABLE IF NOT EXISTS "AvatarJob" (
  id TEXT PRIMARY KEY REFERENCES "User"(id), state TEXT NOT NULL,
  protected_selfie TEXT, selfie_sha256 TEXT, protected_options TEXT, protected_selected TEXT,
  selected_index INTEGER, consent_version TEXT, consent_at TEXT,
- created_at TEXT NOT NULL, updated_at TEXT NOT NULL, expires_at TEXT NOT NULL
+ created_at TEXT NOT NULL, updated_at TEXT NOT NULL, expires_at TEXT NOT NULL,
+ regenerations INTEGER NOT NULL DEFAULT 0,
+ last_run_at TEXT,
+ protected_previous TEXT
 );
 
 CREATE TABLE IF NOT EXISTS "FaceImageLease" (

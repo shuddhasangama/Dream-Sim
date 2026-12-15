@@ -5,6 +5,7 @@ import * as avatarScreen from './avatar.js';
 import * as verificationPayment from '../verificationPayment.js';
 import * as payCard from '../ui/payCard.js';
 import {dateTime} from '../dates.js';
+import {checksOff} from '../cleared.js';
 import {createHaptics} from '../ui/haptics.js';
 // payments-verify B4: back from DigiLocker (dhashu://verify/digilocker, after Allow OR Cancel):
 // ask the server for the result once, so the step updates on its own. The return link is not
@@ -140,7 +141,9 @@ export function liveLine(data){
   const parts=[part('Court record check',['individual_search','individual_result']),part('FIR check',['fir_search','fir_result']),part('Employment',['current_employer'])].filter(Boolean);
   return parts.some(p=>p.endsWith('searching…'))?parts.join(' · '):'';
 }
-export function render({data,safe,busy=false}) {
+export function render({data,safe,busy=false,journey}) {
+  if(checksOff(journey?.user))return `<section class="intro"><span class="eyebrow">VERIFICATION</span><h1 id="verify-title" tabindex="-1">Nothing to do right now</h1></section>
+    <section class="card"><p>DhaShu is not asking members to verify at the moment, so every part of the app is open to you. If that changes, we will ask you here first.</p></section>`;
   if(!data)return skeleton();
   const s=data.digilocker?.session, identity=s?.identity, bundle=data.bundle||{};
   const faceReady=data.face?.operation==='liveness_secure' && data.face?.state==='matched';

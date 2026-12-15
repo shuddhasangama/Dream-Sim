@@ -185,7 +185,10 @@ def view(conn, uid):
         if restored:
             item['message']=SERVICE_RESTORED_MESSAGE   # never the old pause message once it is resolved
         elif state!='complete' and row.get('protected_result'):
-            issue=Protection().open(row['protected_result']).get('provider_issue',{})
+            opened=Protection().open(row['protected_result']);issue=opened.get('provider_issue',{})
+            if opened.get('duplicate_identity'):
+                import identity_guard
+                item.update(message=identity_guard.MESSAGE,error_code='duplicate_identity')
             if issue: item.update(message=issue.get('user_message'),error_code=issue.get('error_code'))
         result['session'] = item
     result.update(member_view(result))
@@ -237,6 +240,8 @@ def member_view(result):
             'provider_paused': paused, 'retry_after': retry_after}
 
 def create(conn, uid, body):
+    import bgv_switch
+    bgv_switch.require_on()
     import verification_payment
     verification_payment.require_paid(conn,uid)
     cfg = configuration(uid)
@@ -385,6 +390,8 @@ def projection(body, today=None):
             'adult':age >= 18, 'current_address_verified':False}
 
 def complete(conn, uid, sid, body):
+    import bgv_switch
+    bgv_switch.require_on()
     cfg = configuration(uid)
     if body.get('consent_completed') is not True:
         raise ApiError('validation_error', 'Complete OTP and document consent in DigiLocker first.')
@@ -444,7 +451,7 @@ def complete(conn, uid, sid, body):
     elif summary.get('error_code'):
         protected=protection.seal({'provider_issue':summary,**provider_detail(evidence)})
         state='outcome_unknown' if summary.get('http_status') is None else 'unavailable'
-    photo=None
+    photo=None; duplicate=False
     if state=='complete' and row['consent_version'] in PHOTO_VERSIONS:
         from signzy.document_photo import reference
         found=reference(evidence[0]['provider_response']['json'])
@@ -454,10 +461,35 @@ def complete(conn, uid, sid, body):
         # retrieved) is not a failed check: no cooldown, so "Try again" works at once. The
         # daily link limit (DAILY_LINK_LIMIT) still applies.
         extra={'cooldown_until':None} if state=='not_confirmed' else {}
+        if state=='complete':
+            # One person, one account: this Aadhaar identity must not already belong to another member.
+            import identity_guard
+            prints=identity_guard.fingerprints(identity,cfg.environment,uid_reference(evidence[0]['provider_response']['json']))
+            if not identity_guard.claim(conn,uid,prints):
+                duplicate=True;state='needs_review';photo=None
+                protected=protection.seal({'duplicate_identity':True})      # nothing else about it is kept
         update(conn, sid, state=state, protected_result=protected,protected_photo=photo,**extra)
         if state=='complete':
             import verified_identity
             verified_identity.apply(conn,uid,sid,identity,cfg.environment)
+    if duplicate:
+        import identity_guard
+        raise ApiError('duplicate_identity',identity_guard.MESSAGE,409)
+
+
+def uid_reference(body):
+    """The provider's (masked) Aadhaar reference, wherever it sits in the answer; None when absent. Only
+    identity_guard hashes it: it is never stored, logged or returned."""
+    stack=[body];seen=0
+    while stack and seen<200:
+        item=stack.pop();seen+=1
+        if isinstance(item,dict):
+            for key,value in item.items():
+                if str(key).lower() in ('uid','maskedaadhaar','aadhaarnumber','maskedaadhaarnumber') and isinstance(value,(str,int)):
+                    return str(value)[:64]
+            stack.extend(item.values())
+        elif isinstance(item,list):stack.extend(item[:20])
+    return None
 
 
 def _job_run(conn, job):

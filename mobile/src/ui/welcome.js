@@ -11,6 +11,11 @@ export const SLIDES = [
     icon: '<rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M8 3v4M16 3v4M3.5 10h17"/><path d="M12 13.2c-1-1.3-3-0.6-2.6 1 .3 1.1 2.6 2.6 2.6 2.6s2.3-1.5 2.6-2.6c.4-1.6-1.6-2.3-2.6-1z"/>'},
 ];
 
+// While background checks are switched off on the server (app config verification_required: false) the app must
+// not promise verified members.
+export const UNCHECKED_SLIDE = {title: 'Your privacy first', body: 'Your phone number is never shown, and your name stays hidden from a match until after your first date. You can report or block anyone.', icon: SLIDES[1].icon};
+export const slidesFor = (checksOff) => checksOff ? SLIDES.map((s, i) => (i === 1 ? UNCHECKED_SLIDE : s)) : SLIDES;
+
 export function seen(store) {
   try { return store?.getItem(SEEN_FLAG) === '1'; } catch { return true; }   // storage blocked: never trap the member
 }
@@ -44,8 +49,8 @@ export function bindSlides(root, {prefix, count, index, onIndex, onDone}) {
   root.querySelector(`#${prefix}-next`)?.addEventListener('click', () => (index >= count - 1 ? onDone() : onIndex(index + 1)));
 }
 
-export function render(index, safe) {
-  return renderSlides({slides: SLIDES, index, safe, label: 'How DhaShu works', eyebrow: 'HOW DHASHU WORKS', prefix: 'welcome'});
+export function render(index, safe, {checksOff = false} = {}) {
+  return renderSlides({slides: slidesFor(checksOff), index, safe, label: 'How DhaShu works', eyebrow: 'HOW DHASHU WORKS', prefix: 'welcome'});
 }
 
 export function bind(root, {index, onIndex, onDone}) {

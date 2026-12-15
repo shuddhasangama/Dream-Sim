@@ -26,6 +26,8 @@ DEFAULTS = {
     'readiness': 'City readiness changed by the owner',
     'approve': 'Approved by the owner after review',
     'rules': 'Verification rules changed by the owner',
+    'provider': 'Payment gateway changed by the owner',
+    'bgv_switch': 'Verification switch changed by the owner',
 }
 TOO_LONG = 'Keep the reason to 1,000 characters or fewer.'
 NOT_TEXT = 'The reason must be text.'

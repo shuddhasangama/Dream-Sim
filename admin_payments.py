@@ -1,14 +1,30 @@
 """payments-verify A5: Admin › Payments (owner only; every view and action audited by the
 admin app). Members appear by an opaque id; no card data, UPI ids, keys, signatures or
-provider text are ever read or returned. Refunds are full refunds with a reason; the
-entitlement is removed on refund (billing_service.apply_refund)."""
+provider text are ever read or returned. Refunds carry a reason and are full or partial; the
+entitlement is removed once everything is refunded (billing_refunds). The switches, keys, links and
+the webhook log are in payment_admin."""
+import re
+from datetime import datetime, timedelta, timezone
+
 import billing_catalog as catalog
 import billing_service
 import db
 from api_contract import ApiError
 
 FILTER = {'status': {'paid', 'refunded', 'pending', 'failed', 'cancelled', 'not_completed'},
-          'product': set(catalog.PRODUCTS), 'mode': set(catalog.MODES)}
+          'product': set(catalog.PRODUCTS), 'mode': set(catalog.MODES), 'provider': {'razorpay', 'payu', 'google_play', 'apple'}}
+IST = timezone(timedelta(hours=5, minutes=30))
+
+
+def _day(value, end=False):
+    """The first second (or, for end, the last) of an India-time day written YYYY-MM-DD."""
+    try:
+        if not re.fullmatch(r'20[0-9]{2}-[0-9]{2}-[0-9]{2}', value):
+            raise ValueError
+        start = datetime.strptime(value, '%Y-%m-%d').replace(tzinfo=IST)
+    except (ValueError, TypeError):
+        raise ApiError('validation_error', 'Choose a valid date.') from None
+    return int(start.timestamp()) + (86399 if end else 0)
 
 
 def _status(row):
@@ -18,7 +34,7 @@ def _status(row):
         return 'refund_pending'
     if row['payment_status'] == 'captured':
         return 'cancelled' if row['product'] == 'guru' and row['status'] == 'cancelled' else 'paid'
-    if row['payment_status'] == 'authorized' or row['status'] in ('creating', 'reconciling'):
+    if row['payment_status'] == 'authorized' or row['status'] in ('creating', 'reconciling') or row['last_outcome'] == 'pending':
         return 'pending'
     if row['last_outcome'] == 'failed':
         return 'failed'
@@ -37,12 +53,20 @@ def _phone(conn, uid, cache):
 
 
 def listing(conn, filters=None):
-    filters = filters or {}
+    filters = dict(filters or {})
+    first, last, members = filters.pop('from', None), filters.pop('to', None), filters.pop('members', None)     # members: user ids
+    first, last = _day(first) if first else None, _day(last, end=True) if last else None
+    if first and last and first > last:
+        raise ApiError('validation_error', 'The From date is after the To date.')
     for key, value in filters.items():
         if key not in FILTER or value not in FILTER[key]:
             raise ApiError('validation_error', 'Unknown filter.')
     rows = [r for r in db.fetch_all(conn, 'BillingPurchase') if r['status'] not in ('quoted', 'create_failed')]
     out, phones = [], {}
+    partial = {}
+    for r in db.fetch_all(conn, 'BillingRefund'):
+        if r['status'] == 'processed':
+            partial[r['purchase_id']] = partial.get(r['purchase_id'], 0) + r['amount']
     for r in sorted(rows, key=lambda r: (r['created_at'], r['id']), reverse=True):
         state = _status(r)
         if filters.get('status') and filters['status'] != state:
@@ -51,11 +75,17 @@ def listing(conn, filters=None):
             continue
         if filters.get('mode') and filters['mode'] != r['mode']:
             continue
+        if filters.get('provider') and filters['provider'] != r['provider']:
+            continue
+        if (first and r['created_at'] < first) or (last and r['created_at'] > last) or (members is not None and r['user_id'] not in members):
+            continue
         out.append({'id': r['id'], 'member': r['user_id'], 'phone': _phone(conn, r['user_id'], phones), 'product': r['product'], 'amount': r['amount'], 'currency': r['currency'],
                     'mode': r['mode'], 'test_payment': r['mode'] != 'live', 'status': state, 'created_at': r['created_at'],
                     'updated_at': r['updated_at'], 'paid_until': r['paid_until'] if r['product'] == 'guru' else None,
                     'subscription_status': r.get('subscription_status') if r['product'] == 'guru' else None,
-                    'refund_reason': r.get('refund_reason'),
+                    'refund_reason': r.get('refund_reason'), 'provider': r['provider'],
+                    'refunded_amount': partial.get(r['id'], r['amount'] if state == 'refunded' else 0),
+                    'duplicate': r.get('last_error_code') == 'DUPLICATE_PAYMENT',
                     'can_refund': state == 'paid' and r['product'] != 'guru' and r['mode'] == catalog.mode(),
                     # admin-fixes: the member's receipt, as the admin sees it (no card or UPI details)
                     'receipt': state in ('paid', 'refunded', 'cancelled'), 'receipt_number': receipt_number(r),
@@ -80,9 +110,9 @@ def listing(conn, filters=None):
     last = db.fetch_all(conn, 'BillingEvent')
     webhook_at = max((r['received_at'] for r in last if r.get('received_at')), default=None)
     return {'payments': out, 'paid_totals': totals, 'summary': summary,
-            'rule': 'One card per payment. Started = order created; Paid = Razorpay confirmed. Totals add the payments listed, test and live apart.', 'mode': catalog.mode(), 'test_mode': catalog.mode() != 'live',
+            'rule': 'One card per payment. Started = order created; Paid = the gateway confirmed. Totals add the payments listed, test and live apart.', 'mode': catalog.mode(), 'test_mode': catalog.mode() != 'live',
             'webhook_last_received_at': webhook_at, 'results': len(out),
-            'webhook_hint': None if webhook_at else 'No Razorpay webhook has arrived yet. In Razorpay › Webhooks, point a webhook at /billing/webhooks/razorpay with RAZORPAY_WEBHOOK_SECRET, then make a test payment.',
+            'webhook_hint': None if webhook_at else 'No payment webhook has arrived yet. In Razorpay › Webhooks, point a webhook at /billing/webhooks/razorpay with RAZORPAY_WEBHOOK_SECRET; in PayU, at /api/v1/payments/payu/webhook.',
             'abuse_24h': payment_guard.counters(conn)}
 
 
@@ -109,7 +139,7 @@ def refund_note(row, state):
         return 'Only a completed payment can be refunded.'
     if row['product'] == 'guru':
         return "Guru subscriptions are cancelled from the member's app, not refunded here."
-    return f'Paid in {row["mode"]} mode; billing is now in {catalog.mode()} mode, so it is refunded from the Razorpay dashboard.'
+    return f'Paid in {row["mode"]} mode; billing is now in {catalog.mode()} mode, so it is refunded from the gateway dashboard.'
 
 
 def receipt(conn, purchase_id):
@@ -125,11 +155,21 @@ def receipt(conn, purchase_id):
     return {**result, 'payment_reference': masked_reference(result.get('payment_reference')), 'member': row['user_id']}
 
 
-def refund(conn, purchase_id, reason, actor):
+def refund(conn, purchase_id, reason, actor, amount=None, key=None):
     if not isinstance(purchase_id, str) or not 1 <= len(purchase_id) <= 64:
         raise ApiError('validation_error', 'Choose a payment.')
     # quick-fixes bug 3 (owner, 2 Dec): optional reason, default stored when empty, at most 1,000 characters.
     import admin_reason
     reason = admin_reason.clean(reason, 'refund')
-    result = billing_service.refund(conn, purchase_id, reason=reason, actor=actor)
-    return {'id': purchase_id, 'refund_status': result['refund_status'], 'status': result['status']}
+    if amount is not None and (type(amount) is not int or amount <= 0):
+        raise ApiError('validation_error', 'Enter the amount to refund.')
+    if key is not None and not (isinstance(key, str) and re.fullmatch(r'[a-f0-9]{32}', key)):
+        raise ApiError('validation_error', 'Start the refund again.')
+    row = db.fetch_one(conn, 'BillingPurchase', id=purchase_id)
+    if row and (row['product'] == 'guru' or row['provider'] not in ('razorpay', 'payu')):
+        raise ApiError('refund_unavailable', "Subscriptions are cancelled from the member's app, not refunded here.", 409)
+    result = billing_service.refund(conn, purchase_id, reason=reason, actor=actor, amount=amount, key=key)
+    import billing_refunds
+    entries = billing_refunds.rows(conn, purchase_id)
+    return {'id': purchase_id, 'refund_status': result['refund_status'] if result['refund_status'] != 'none' else entries[-1]['status'], 'status': result['status'],
+            'refunded_amount': sum(r['amount'] for r in entries if r['status'] == 'processed')}

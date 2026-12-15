@@ -4,6 +4,8 @@ import time
 import db
 import bgv_app
 import bgv_bundle
+import bgv_switch
+import platform_settings
 import avatar_service
 import face_image_lease
 import face_match_service
@@ -18,7 +20,9 @@ import push_service  # noqa: F401 — registers the push_send job kind (push bat
 def avatar_step():
     """Own connection: a slow image call must not block legal/identity checks."""
     conn=db.acquire()
-    try:return avatar_service.work_one(conn)
+    try:
+        platform_settings.refresh(conn)
+        return avatar_service.work_one(conn)
     finally:db.release(conn)
 
 
@@ -56,16 +60,20 @@ def _guru_reminders(conn):
 def bgv_step(once=False):
     conn=db.acquire()
     try:
+        platform_settings.refresh(conn)
         face_image_lease.purge(conn)
-        bgv_bundle.schedule(conn)
-        processed=liveness_secure_service.work_one(conn)
-        processed=face_match_service.work_one(conn) or processed
+        checks=bgv_switch.enabled()   # off: nothing is queued or sent to the provider; queued work waits
+        processed=False
+        if checks:
+            bgv_bundle.schedule(conn)
+            processed=liveness_secure_service.work_one(conn)
+            processed=face_match_service.work_one(conn) or processed
         if once:processed=avatar_service.work_one(conn) or processed
         processed=provider_jobs.work_one(conn) or processed   # perf-worker: background provider calls
-        _signzy_recheck(conn)
+        if checks:_signzy_recheck(conn)
         _exit_deadlines(conn)
         _guru_reminders(conn)
-        return bgv_app.work_one(conn) or processed
+        return (bgv_app.work_one(conn) if checks else False) or processed
     finally:db.release(conn)
 
 
@@ -82,7 +90,8 @@ def avatar_loop(stop):
 def run(once=False):
     from concurrent.futures import ThreadPoolExecutor
     from threading import Event
-    bgv_app.config()
+    if bgv_switch.environment_default():
+        bgv_app.config()          # BGV on: refuse to start without a usable configuration, as before
     if once:
         print('Processed one request.' if bgv_step(once=True) else 'No queued requests.')
         return
@@ -113,6 +122,18 @@ def loop(stop, step=None, idle=5):
         if not processed:stop.wait(idle)
 
 
+def _payment_sweep(conn):
+    # Unfinished PayU payments and open refunds are looked up with their gateway (reads only).
+    try:
+        import payu_webhook
+        platform_settings.refresh(conn)
+        billing_service.sweep(conn)
+        payu_webhook.prune(conn)
+    except Exception as error:
+        import logging
+        logging.error('Payment sweep failed: %s',type(error).__name__)
+
+
 def check_stuck():
     import alerts
     conn=None
@@ -120,6 +141,10 @@ def check_stuck():
         conn=db.acquire()
         alerts.check_stuck_jobs(conn)
         account_deletion.apply_retention(conn)   # feat-purge: security records past retention
+        _payment_sweep(conn)
+        if bgv_switch.enabled():
+            import identity_guard
+            identity_guard.backfill(conn)
     except Exception as error:
         import logging
         logging.error('Stuck-job check failed: %s',type(error).__name__)

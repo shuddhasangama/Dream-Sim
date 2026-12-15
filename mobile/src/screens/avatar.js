@@ -24,7 +24,16 @@ export function render({data,safe,busy,embedded=false}){
  <div class="avatar-options">${(data.options||[]).map((src,i)=>`<div><img src="${safe(src)}" alt="Avatar option ${i+1}"><button type="button" data-avatar-accept="${i}">${data.selected===i?'Selected':'Choose avatar '+(i+1)}</button></div>`).join('')}</div>
  ${data.avatar?.photo?`<h2>Your selected avatar</h2><img class="profile-portrait" src="${safe(data.avatar.photo)}" alt="Your selected avatar"><p>Visible on your profile and to matches</p>`:''}
  ${embedded?'':`<button type="button" id="avatar-refresh" class="secondary" ${busy?'disabled':''}>${busy?'Checking…':'Refresh avatar status'}</button>`}
- ${!['not_started','queued','submitting','deleted'].includes(data.state)?'<details><summary>Remove avatar and private images</summary><p>This removes your avatar from your profile and matches. It does not reset the one-run allowance or recall processing by OpenAI.</p><button type="button" id="avatar-delete" class="secondary">Remove my avatar images</button></details>':''}</section>${embedded?'':`<details class="card"><summary>Face verification · ${safe(data.face?.state==='matched'?'Matched':'Pending')}</summary>${data._faceError?'<p>Face status unavailable. Refresh to try again.</p>':faceMatch.render(data.face,safe)}</details>`}`;
+ ${data.avatar?.photo?(data.can_delete_previous?'<details><summary>Delete my old avatar</summary><p>Your new avatar stays on your profile. The old one is removed for good.</p><button type="button" id="avatar-delete" class="secondary">Delete my old avatar</button></details>':'<p class="hint">You can make a new avatar in Settings. Your old one can be deleted once the new one is saved.</p>'):!['not_started','queued','submitting','deleted'].includes(data.state)?'<details><summary>Remove avatar and private images</summary><p>This removes your avatar from your profile and matches. It does not reset the one-run allowance or recall processing by OpenAI.</p><button type="button" id="avatar-delete" class="secondary">Remove my avatar images</button></details>':''}</section>${embedded?'':`<details class="card"><summary>Face verification · ${safe(data.face?.state==='matched'?'Matched':'Pending')}</summary>${data._faceError?'<p>Face status unavailable. Refresh to try again.</p>':faceMatch.render(data.face,safe)}</details>`}`;
+}
+// One new selfie for a new avatar (Settings): camera, then the square crop. null: the member backed out.
+export async function takeSelfie(takePhoto=options=>(expectExternal('picker'),Camera.getPhoto(options)),crop=src=>cropper.open(src),permit=cameraPermission){
+ if(!(await permit()))throw Error('Camera permission denied');
+ const image=await takePhoto({...captureOptions});
+ if(!image.dataUrl)throw Error('No usable image');
+ const cropped=await crop(image.dataUrl);
+ if(cropped&&cropped.length>2_800_000)throw Error('Photo too large');
+ return cropped||null;
 }
 export function captureError(error){
  const text=String(error?.message||error||'').toLowerCase();

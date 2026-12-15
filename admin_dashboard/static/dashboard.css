@@ -461,13 +461,13 @@ button.vchip:hover{border-color:var(--accent)}
 .pay-times{margin:0;font-size:13px}
 button.danger-outline{background:#fff;color:var(--bad);border:1.5px solid var(--bad)}
 button.danger-outline:hover{background:#FBEFEC}
-.receipt-toggle .chev{display:inline-block;width:16px;height:16px;background:var(--chevron) no-repeat center/16px 16px;transition:transform .2s ease}
-.receipt-toggle[aria-expanded="true"] .chev{transform:rotate(180deg)}
+.receipt-toggle .chev,.details-toggle .chev{display:inline-block;width:16px;height:16px;background:var(--chevron) no-repeat center/16px 16px;transition:transform .2s ease}
+.receipt-toggle[aria-expanded="true"] .chev,.details-toggle[aria-expanded="true"] .chev{transform:rotate(180deg)}
 /* CI #97: fade only. The 4 px slide put a transform on the panel while it opened, and a transformed 44 px button
    measures 43.9999 px (float rounding) on slower machines; with no transform it is always exactly 44 px. */
 .receipt-panel{transition:opacity .2s ease}
 .receipt-panel.is-opening{opacity:0}
-@media (prefers-reduced-motion:reduce){.receipt-toggle .chev,.receipt-panel{transition:none}}
+@media (prefers-reduced-motion:reduce){.receipt-toggle .chev,.details-toggle .chev,.receipt-panel{transition:none}}
 @media print{body.printing-receipt *{visibility:hidden}body.printing-receipt .print-target,body.printing-receipt .print-target *{visibility:visible}body.printing-receipt .print-target{position:absolute;left:0;top:0;width:100%}body.printing-receipt .print-target button{display:none}}
 
 /* bgv-results: Marketing polish */
@@ -912,3 +912,29 @@ body{font-family:'DM Sans',Arial,sans-serif}
 .restaurant-editor{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.restaurant-editor>h3,.restaurant-editor>fieldset,.restaurant-editor>p{grid-column:1/-1}.restaurant-editor label{display:block}.restaurant-editor input:not([type=checkbox]),.restaurant-editor select{width:100%;box-sizing:border-box}.restaurant-editor fieldset{display:flex;flex-wrap:wrap;gap:12px;border:1px solid var(--line);border-radius:12px;padding:14px}.restaurant-editor .checkbox-row{display:flex;align-items:center;gap:6px}.restaurant-editor input[type=checkbox]{width:auto}.restaurant-priorities{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}.restaurant-priorities label{display:flex;flex-direction:column;gap:6px}.restaurant-priorities input{max-width:100px}@media(max-width:700px){.restaurant-editor{grid-template-columns:1fr}}
 
 .admin-wordmark{display:block;width:140px;max-width:100%;height:auto;border-radius:4px}.login-brand{flex-wrap:wrap}.login-brand .admin-wordmark{width:180px}.admin-rail-mark{display:none}@media(min-width:1024px){body.nav-rail .admin-wordmark{display:none}body.nav-rail .admin-rail-mark{display:block}}
+/* Payments: tabs, details with a timeline, links, webhook log, gateways and switches. */
+#report .pay-tabs{flex-wrap:wrap}
+.pay-tab-body{animation:admin-in .18s ease-out both}
+.pay-field{display:grid;gap:6px;font-weight:600;font-size:13px;min-width:0}
+.pay-field .note{font-weight:400}
+.pay-field input{width:100%;max-width:360px;min-height:44px}
+.pay-field input.rules-code{max-width:220px}
+.pay-form .reason-error,.pay-detail .reason-error{margin-top:10px}
+.pay-detail h4{margin:14px 0 6px;font-size:15px}
+.pay-timeline{list-style:none;margin:0;padding:0 0 0 6px}
+.pay-timeline li{position:relative;display:grid;gap:2px;padding:0 0 12px 22px;border-left:2px solid var(--line)}
+.pay-timeline li:last-child{border-left-color:transparent;padding-bottom:0}
+.pay-timeline li::before{content:'';position:absolute;left:-7px;top:5px;width:12px;height:12px;border-radius:50%;background:#CDBFB6}
+.pay-timeline li.is-ok::before{background:var(--success-solid)}
+.pay-timeline li.is-bad::before{background:var(--danger)}
+.pay-timeline span,.pay-refunds .muted{font-size:13px}
+.pay-refunds{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.pay-refunds li{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px}
+.pay-new-link input{flex:1 1 320px;min-height:44px}
+.pay-link h3{margin:0 0 4px;font-size:17px}
+.pay-endpoint{overflow-wrap:anywhere}
+.pay-key-list{display:grid;grid-template-columns:minmax(110px,auto) 1fr;gap:6px 14px;margin:0;font-size:14px}
+.pay-key-list dt{font-weight:600}.pay-key-list dd{margin:0;color:var(--muted)}
+.pay-key-form{flex-direction:column;align-items:stretch}
+@media (max-width:560px){#report .pay-tabs .rules-tab{flex:1 1 45%}.pay-key-list{grid-template-columns:1fr;gap:2px}.pay-key-list dd{margin-bottom:8px}}
+@media (prefers-reduced-motion:reduce){.pay-tab-body{animation:none}}

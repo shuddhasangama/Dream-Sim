@@ -15,6 +15,8 @@ Events:
   payment_webhook_failure the Razorpay webhook refused or failed a delivery
                           (billing_api.webhook_failure; reason=code, status=...);
                           duplicate deliveries are a silent success, never an alert
+  duplicate_payment       one step was paid twice (two gateways or two tabs): refund one
+  payment_dispute         PayU reported a dispute or chargeback; answer it in the PayU dashboard
   abuse_spike             emitted by request-abuse protection (c-api-abuse)
 """
 from __future__ import annotations

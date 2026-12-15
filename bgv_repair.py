@@ -401,8 +401,9 @@ def board(conn, now=None, can_act=False):
     progress (no action needed) and summary counts. Distinct members, plain words, no provider text."""
     import time as _time
     now = int(now or _time.time())
-    users = [dict(r) for r in auth_sessions.sql(conn, 'SELECT id, stats_json, bgv_status, journey_state FROM "User" WHERE journey_state = ? OR bgv_status = ?',
-                                                ('onboarding', 'verified')).fetchall()]
+    users = [dict(r) for r in auth_sessions.sql(conn, 'SELECT id, stats_json, bgv_status, journey_state FROM "User" WHERE journey_state = ? OR bgv_status IN (?, ?)',
+                                                # let in while checks were off: they verify once checks are back on
+                                                ('onboarding', 'verified', 'skipped' if __import__('bgv_switch').enabled() else 'verified')).fetchall()]
     needs, progress = [], []
     counts = {'verified_today': 0, 'waiting_for_team': 0, 'members_turn': 0, 'working': 0, 'failed': 0, 'waiting_for_signzy': 0}
     day_start = now - (now + 19800) % 86400                       # midnight IST

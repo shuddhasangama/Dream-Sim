@@ -52,7 +52,7 @@ def city_open(conn, city) -> bool:
 
 def reason(conn, user: dict[str, Any], now) -> dict[str, Any]:
     stats = user.get('stats') or {}
-    if user.get('bgv_status') != 'verified':
+    if not __import__('bgv_switch').cleared(user.get('bgv_status')):
         why = 'not_verified'
     elif not city_open(conn, user.get('city') or stats.get('city')):   # from_user_row lifts city out of stats
         why = 'city_not_ready'

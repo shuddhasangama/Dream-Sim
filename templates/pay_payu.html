@@ -1,0 +1,26 @@
+{% extends "public_base.html" %}
+{# PayU hosted checkout: this page posts the server's signed fields to PayU and nothing else. The amount
+   is inside the signature, so changing a field here only makes PayU refuse it. No key or salt is usable
+   from this page: the salt never leaves the server. #}
+{% block meta %}<meta name="robots" content="noindex,nofollow"><meta name="referrer" content="strict-origin">{% endblock %}
+{% block title %}DhaShu · Secure payment{% endblock %}
+{% block body_class %}pay-page{% endblock %}
+{% block main %}
+<main class="pay-shell" id="pay-payu">
+  <section class="pay-card" id="pay-card">
+    {% if offer.test_payment %}<p class="pay-test" role="note">Test payment · no real money moves</p>{% endif %}
+    <h1>{{ offer.label }}</h1>
+    <p class="pay-amount">₹{{ '{:,}'.format((offer.amount or 0) // 100) }}</p>
+    <p class="pay-unlocks">{{ offer.unlocks }}</p>
+    <p class="pay-status pay-opening" id="pay-status" role="status" aria-live="polite"><span class="pay-dots" aria-hidden="true"><i></i><i></i><i></i></span><span id="pay-status-text">Opening PayU secure checkout…</span></p>
+    <form id="pay-form" method="post" action="{{ action }}" accept-charset="utf-8">
+      {% for name, value in fields.items() %}<input type="hidden" name="{{ name }}" value="{{ value }}">
+      {% endfor %}<button class="pay-button" id="pay-open" type="submit">Pay securely</button>
+    </form>
+    <a class="pay-button pay-secondary" id="pay-back" href="dhashu://pay/return?purchase={{ offer.purchase_id or '' }}&amp;state=cancelled">Back to DhaShu</a>
+    <p class="pay-hint">UPI, cards and netbanking are handled by PayU. DhaShu never sees or stores your card, UPI or bank details.</p>
+  </section>
+  <p class="pay-links"><a href="{{ links.refund_policy }}">Refund &amp; cancellation policy</a>{% if links.terms %} · <a href="{{ links.terms }}">Terms</a>{% endif %}{% if links.privacy %} · <a href="{{ links.privacy }}">Privacy</a>{% endif %}</p>
+</main>
+{% endblock %}
+{% block scripts %}<script src="/static/pay-payu.js" nonce="{{ csp_nonce() }}"></script>{% endblock %}

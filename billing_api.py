@@ -83,6 +83,13 @@ def register_web(app,get_db,current_user):
             return 'Payment pilot is not enabled.',503
         return render_template('billing.html')
 
+    def _log(raw,outcome,status):
+        # The owner's webhook log: the event's own name and how it was answered, for signed deliveries only.
+        import json,payu_webhook
+        try:kind=str(json.loads(raw).get('event'))
+        except (ValueError,AttributeError):kind='unknown'
+        payu_webhook.record(get_db(),'razorpay',kind,outcome,status)
+
     @app.post('/billing/webhooks/razorpay')
     def billing_webhook():
         if request.content_length and request.content_length > 262144:
@@ -93,11 +100,13 @@ def register_web(app,get_db,current_user):
             import billing_razorpay
             billing_razorpay.verify_webhook(raw,request.headers.get('X-Razorpay-Signature',''))   # unsigned -> 401, nothing parsed
             reject_stale(raw)                                                                   # replayed old events -> 400
-            service.webhook(get_db(),raw,request.headers.get('X-Razorpay-Signature',''),       # an already-applied event
+            applied=service.webhook(get_db(),raw,request.headers.get('X-Razorpay-Signature',''),       # an already-applied event
                             request.headers.get('X-Razorpay-Event-Id'))                         # is a silent 200: no alert
+            _log(raw,applied or 'applied',200)
             return jsonify(received=True)
         except ApiError as exc:
             webhook_failure(exc.code, exc.status)
+            if exc.status>=500:_log(raw,exc.code,exc.status)
             if exc.code == 'invalid_signature':      # security 2.8: counted for the owner, codes only
                 import payment_guard
                 payment_guard.record(get_db(), None, 'webhook_signature_invalid')
@@ -107,11 +116,12 @@ def register_web(app,get_db,current_user):
             raise
 
 
-def webhook_failure(reason, status, error=None):
-    """mon-alerts integration point (sec-pay): every refused or failed Razorpay delivery.
+def webhook_failure(reason, status, error=None, provider=None):
+    """mon-alerts integration point (sec-pay): every refused or failed gateway delivery.
+    Razorpay deliveries carry no provider field, as before.
     Codes and status only, never the payload, signature or any member data."""
     import alerts
-    fields = {'reason': reason, 'status': status}
+    fields = {'reason': reason, 'status': status, **({'provider': provider} if provider else {})}
     if error:
         fields['error'] = error
     alerts.emit('payment_webhook_failure', **fields)

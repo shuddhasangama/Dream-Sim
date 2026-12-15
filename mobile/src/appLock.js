@@ -22,7 +22,7 @@ export const LOCK_AFTER_KEY = 'dhashu.appLock.after';
 export const LOCK_CHOICES = {immediately: 0, '1m': LOCK_AFTER_MS, '5m': 5 * 60_000};
 export const LOCK_CHOICE_LABELS = {immediately: 'Immediately', '1m': 'After 1 minute', '5m': 'After 5 minutes'};
 // How long an expected hand-off may keep DhaShu away without locking (one return only).
-export const EXTERNAL_WINDOWS = {digilocker: 10 * 60_000, facecheck: 10 * 60_000, razorpay: 10 * 60_000};
+export const EXTERNAL_WINDOWS = {digilocker: 10 * 60_000, facecheck: 10 * 60_000, razorpay: 10 * 60_000, payu: 15 * 60_000};
 export const EXTERNAL_DEFAULT_MS = 2 * 60_000;
 // BiometryType values from @capgo/capacitor-native-biometric (fingerprint, face, iris,
 // device credential = PIN/pattern/password fallback).

@@ -12,6 +12,11 @@
    "message": "The shared test timetable controls time here. Wait for the next step.",
    "action": "wait"
   },
+  "account_exists": {
+   "title": "You already have an account",
+   "message": "You already have a DhaShu account with this number. Sign in to continue where you left off.",
+   "action": "signin"
+  },
   "account_locked": {
    "title": "Your account is locked",
    "message": "For your safety this account is locked. Contact support and we will help you get back in.",
@@ -42,6 +47,11 @@
    "message": "Both of you need to finish the date alignment questions first.",
    "action": "go:week"
   },
+  "already_paid": {
+   "title": "Already paid",
+   "message": "You have already paid for this. Nothing more to pay.",
+   "action": "go:settings"
+  },
   "already_signed": {
    "title": "Already signed",
    "message": "Your signature is already recorded.",
@@ -60,6 +70,11 @@
   "answers_required": {
    "title": "Both answers needed",
    "message": "You both need to answer every selected question first.",
+   "action": "wait"
+  },
+  "app_checkout_required": {
+   "title": "Open this in the app",
+   "message": "Please finish this payment in the DhaShu app.",
    "action": "wait"
   },
   "app_session_required": {
@@ -87,6 +102,11 @@
    "message": "Choosing availability opens later in the week.",
    "action": "wait"
   },
+  "avatar_delete_locked": {
+   "title": "Make your new avatar first",
+   "message": "You can delete your old avatar after you have made and saved a new one.",
+   "action": "back"
+  },
   "avatar_disabled": {
    "title": "Avatars not available yet",
    "message": "Avatar creation is not switched on yet. Please check back soon.",
@@ -96,6 +116,11 @@
    "title": "Avatars already made",
    "message": "You have used your one avatar run. Refresh to see your two avatars.",
    "action": "refresh"
+  },
+  "avatar_regen_used_up": {
+   "title": "All new avatars used",
+   "message": "You have made all your new avatars. Contact support if you need another one.",
+   "action": "support"
   },
   "bgv_plan_required": {
    "title": "Verification not set up",
@@ -260,6 +285,11 @@
    "message": "Update the app to choose a pairing from daily discovery.",
    "action": "update"
   },
+  "duplicate_identity": {
+   "title": "This identity is already registered",
+   "message": "These identity details already belong to another DhaShu account. Sign in to that account, or contact support.",
+   "action": "support"
+  },
   "enrollment_closed": {
    "title": "Already submitted",
    "message": "Your profile has been submitted. Edit it from Home instead.",
@@ -400,6 +430,11 @@
    "title": "Guru is unavailable",
    "message": "Guru cannot open your history right now. Contact support if this continues.",
    "action": "support"
+  },
+  "idempotency_conflict": {
+   "title": "Please start again",
+   "message": "This request was already used for something else. Go back and try again.",
+   "action": "retry"
   },
   "identity_disabled": {
    "title": "Not available yet",
@@ -605,6 +640,11 @@
    "message": "This feature is not open for your account yet.",
    "action": "back"
   },
+  "not_confirmed": {
+   "title": "Not confirmed yet",
+   "message": "We could not confirm this yet. Wait a few minutes, then check again.",
+   "action": "wait"
+  },
   "not_found": {
    "title": "Not found",
    "message": "We could not find this. It may have been removed or changed.",
@@ -620,10 +660,20 @@
    "message": "This is still being prepared. Please try again in a moment.",
    "action": "retry"
   },
+  "nothing_to_pay": {
+   "title": "Nothing to pay",
+   "message": "There is nothing to pay here.",
+   "action": "back"
+  },
   "offline": {
    "title": "You are offline",
    "message": "Connect to the internet to continue. You are still signed in.",
    "action": "retry"
+  },
+  "origin_missing": {
+   "title": "Not available right now",
+   "message": "This is not available right now. Contact support if you need help.",
+   "action": "support"
   },
   "otp_delivery_failed": {
    "title": "We could not send the SMS",
@@ -684,6 +734,11 @@
    "title": "Payment not matched",
    "message": "We could not match this payment to your purchase. Contact support; you will not be charged twice.",
    "action": "support"
+  },
+  "payment_pending": {
+   "title": "Confirming your payment",
+   "message": "Your payment is still being confirmed. Please do not pay again. It updates on its own.",
+   "action": "wait"
   },
   "payment_required": {
    "title": "Payment needed",
@@ -781,6 +836,21 @@
    "message": "You have tried this several times. Please wait a few minutes, then try again.",
    "action": "wait",
    "useServerMessage": true
+  },
+  "refund_amount": {
+   "title": "Check the amount",
+   "message": "That amount cannot be refunded. Contact support if you need help.",
+   "action": "support"
+  },
+  "refund_failed": {
+   "title": "Refund did not go through",
+   "message": "The refund did not go through. Contact support and we will sort it out.",
+   "action": "support"
+  },
+  "refund_in_progress": {
+   "title": "Refund in progress",
+   "message": "A refund for this payment is already on its way.",
+   "action": "wait"
   },
   "throttled": {
    "title": "Too many tries",
@@ -1155,6 +1225,11 @@
    "action": "fix",
    "useServerMessage": true
   },
+  "verification_off": {
+   "title": "Nothing to do right now",
+   "message": "DhaShu is not asking members to verify at the moment.",
+   "action": "go:dashboard"
+  },
   "verification_payment_required": {
    "title": "Payment needed first",
    "message": "Complete the verification payment before your checks can begin.",
@@ -1202,14 +1277,14 @@
    "action": "wait"
   },
   "avatar_regen_limit": {
-   "title": "One new avatar a day",
-   "message": "You can make a new avatar once a day. Try again tomorrow.",
-   "action": "back"
+   "title": "One new avatar every 30 days",
+   "message": "You can make a new avatar once every 30 days. Ask support if you need one sooner.",
+   "action": "support"
   },
   "selfie_expired": {
-   "title": "Your photo has expired",
-   "message": "Your photo has expired. Take a new live face check to make a new avatar.",
-   "action": "go:verify"
+   "title": "Take a new selfie",
+   "message": "We removed your earlier selfie to protect your privacy. Take a new one to make a new avatar.",
+   "action": "go:settings"
   }
  }
 }

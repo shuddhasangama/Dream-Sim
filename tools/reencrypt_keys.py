@@ -30,7 +30,7 @@ REGISTRY = {
         ('DigiLockerSession', 'id', 'protected_result'),
         ('BgvAttempt', 'id', 'protected_evidence'), ('BgvReview', 'id', 'protected_note'),
         ('AvatarJob', 'id', 'protected_selfie'), ('AvatarJob', 'id', 'protected_options'),
-        ('AvatarJob', 'id', 'protected_selected'),
+        ('AvatarJob', 'id', 'protected_selected'), ('AvatarJob', 'id', 'protected_previous'),
         ('FaceImageLease', 'id', 'protected_images'),
         ('FaceMatchJob', 'id', 'protected_input'), ('FaceMatchJob', 'id', 'protected_result'),
         ('LivenessSession', 'id', 'protected_input'), ('LivenessSession', 'id', 'protected_session'),
@@ -40,6 +40,7 @@ REGISTRY = {
     'DHASHU_GURU_ENCRYPTION_KEY': [('GuruPrivate', 'id', 'payload'), ('GuruDiscussion', 'id', 'payload')],
     'DHASHU_IDENTITY_ENCRYPTION_KEY': [('IdentityCapture', 'id', 'image_ciphertext')],
     'ADMIN_TOTP_ENCRYPTION_KEY': [('AdminIdentity', 'id', 'protected_totp')],
+    'DHASHU_GATEWAY_ENCRYPTION_KEY': [('GatewayCredential', 'id', 'protected_value')],
     'DHASHU_DATA_ENCRYPTION_KEY': [],   # filled by sec-enc (member_crypto.FIELDS)
 }
 

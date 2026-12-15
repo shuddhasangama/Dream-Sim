@@ -59,7 +59,7 @@ def status(row, clock):
 
 def eligible_user(conn, uid):
     row = db.fetch_one(conn, 'User', id=uid)
-    if not row or row['journey_state'] != 'dating' or row['bgv_status'] != 'verified':
+    if not row or row['journey_state'] != 'dating' or not __import__('bgv_switch').cleared(row['bgv_status']):
         raise ApiError('matching_unavailable', 'Matching requires verified Dating profiles.', 403)
     import match_checks
     return match_checks.attach(conn,[from_user_row(row)])[0]

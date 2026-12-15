@@ -233,6 +233,7 @@ def get_db():
         # Schema DDL is not per request any more: once per process per database
         # (DHASHU_SCHEMA_INIT, see db.ensure_schema).
         db.ensure_schema(g.db)
+        __import__('platform_settings').refresh(g.db)   # owner's live switches (every few seconds at most)
     return g.db
 
 
@@ -607,7 +608,7 @@ def inject_globals():
         "demo_enabled": demo.is_enabled(),
         "demo_clock": demo.clock_view(get_clock()) if demo.is_enabled() else None,
         "payment_bypass": billing_catalog.payment_bypass(),
-        "needs_verification": bool(user) and user["bgv_status"] != "verified",
+        "needs_verification": bool(user) and not __import__('bgv_switch').cleared(user["bgv_status"]),
         "health_labels": __import__("profile_choices").HEALTH,
         "nav_links": disclosure.nav_for(reached, reach_locked=locked),
         "milestones": reached,
@@ -1134,7 +1135,7 @@ def reach_pool(user: dict) -> tuple[list[dict], bool]:
     """
     everyone = _reach_everyone(user)
     import reach_access   # client answer 5: one visibility rule (verified see only verified)
-    return [u for u in everyone if reach_access.visible(user, u)], user["bgv_status"] != "verified"
+    return [u for u in everyone if reach_access.visible(user, u)], not __import__('bgv_switch').cleared(user["bgv_status"])
 
 
 def _reach_everyone(user: dict) -> list[dict]:
@@ -1198,7 +1199,7 @@ def _zero_reason(user: dict, pool: list[dict], counts: dict, counting_unverified
     city = user.get("city")
     if not others or not any(u.get("city") == city for u in others):
         if not counting_unverified:
-            waiting = [u for u in _reach_everyone(user) if u["user_id"] != user["user_id"] and u.get("bgv_status") != "verified"
+            waiting = [u for u in _reach_everyone(user) if u["user_id"] != user["user_id"] and not __import__('bgv_switch').cleared(u.get("bgv_status"))
                        and u.get("city") == city]
             if waiting:
                 return {"code": "others_not_verified",
@@ -1287,6 +1288,7 @@ def reach():
         basic_choices=[c for c in choices if c["basic"]],
         more_choices=[c for c in choices if not c["basic"]],
         counting_unverified=counting_unverified,
+        verification_required=__import__('bgv_switch').enabled(),
         # Counted from what they actually switched, not from what they
         # happen not to hold. A brand-new user has never set a smoking
         # dealbreaker; telling them "5 set to Any" would be news to them.
@@ -1374,6 +1376,7 @@ def _reach_state(user_id: str) -> dict:
         "filters": filters,
         "sliders": _merge_sliders(build_sliders(fresh, pool), filters),
         "counting_unverified": counting_unverified,
+        "verification_required": __import__('bgv_switch').enabled(),
         "discovery": __import__("discovery").snapshot(get_db(),user_id,__import__("discovery").cycle_for(get_clock())) if __import__("discovery").enabled() else None,
         # round3-fixes-spec.md §4.3: the web route (below) has always
         # passed this to its template; the JSON API never did, so a
@@ -4038,6 +4041,8 @@ def verify_start():
     import verification_payment
     user = current_user()
     uid = user["user_id"]
+    if not __import__('bgv_switch').enabled():
+        return redirect(url_for("dashboard"))            # BGV is switched off: nothing to verify
     if not verification_payment.view(get_db(), uid).get("can_begin"):
         return redirect(url_for("verify_view"))          # payment required before BGV
     statuses = bgv.start_review(_verification_statuses(uid))
@@ -4053,7 +4058,7 @@ def verify_simulate():
     of bgv.simulate_provider_callback() stays as it is."""
     user = current_user()
     outcome = request.form.get("outcome", "all_pass")
-    if outcome not in bgv.OUTCOMES:
+    if outcome not in bgv.OUTCOMES or not __import__('bgv_switch').enabled():
         return redirect(url_for("verify_view"))
     statuses = bgv.simulate_provider_callback(_verification_statuses(user["user_id"]), outcome)
     _save_verification(user["user_id"], statuses)
@@ -4816,7 +4821,7 @@ def _mutually_open_pairs(limit: int = 25) -> list[dict]:
     drift from the rules the week machine uses.
     """
     pool = [u for u in load_pool()
-            if u["bgv_status"] == "verified" and u["journey_state"] == "dating"]
+            if __import__('bgv_switch').cleared(u["bgv_status"]) and u["journey_state"] == "dating"]
     locked = _active_lockin_ids()
     pairs = []
     for i, a in enumerate(pool):
@@ -4959,7 +4964,7 @@ def _api_match_view(user, row):
     if row['candidate_id'] in member_safety.blocked_ids(get_db(), user['user_id']):
         return result
     candidate = load_user(row['candidate_id'])
-    if candidate is None or candidate['bgv_status'] != 'verified':
+    if candidate is None or not __import__('bgv_switch').cleared(candidate['bgv_status']):
         return result
     shown = named_for(user['user_id'], candidate)
     result['candidate'] = {
@@ -5045,7 +5050,7 @@ def _api_week_state(user):
 
 
 def _api_journey_state(user):
-    if user.get('stats',{}).get('signup_version')==3 and user['stats'].get('signup_submitted') and user.get('bgv_status')!='verified':
+    if user.get('stats',{}).get('signup_version')==3 and user['stats'].get('signup_submitted') and user.get('bgv_status')!='verified':   # 'skipped' too: BGV switched back on re-checks it
         import self_signup
         self_signup.reconcile(get_db(),user['user_id'])
         user=from_user_row(db.fetch_one(get_db(),'User',id=user['user_id']))
@@ -5066,7 +5071,7 @@ def _api_journey_state(user):
     # Simulated testers may already carry the legacy "verified" milestone.
     # An explicitly assigned sandbox case must still expose its private Verify
     # screen; this does not alter the milestone or unlock any other account.
-    if os.getenv('DHASHU_BGV_POLICY_ENABLED')=='1':
+    if os.getenv('DHASHU_BGV_POLICY_ENABLED')=='1' and __import__('bgv_switch').enabled():
         pilot_user=db.fetch_one(get_db(),'User',id=user['user_id'])
         pilot_case=db.fetch_one(get_db(),'BgvCase',id=pilot_user.get('active_bgv_case_id')) if pilot_user and pilot_user.get('active_bgv_case_id') else None
         if pilot_case and pilot_case['user_id']==user['user_id'] and pilot_case['environment']=='preproduction':

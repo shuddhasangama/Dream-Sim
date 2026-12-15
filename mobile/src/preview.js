@@ -329,7 +329,7 @@ export function previewTransport() {
     // form by default (existing specs) and switches to the modern one with ?modern=1 or
     // window.__previewModernSignup, so the screens members actually see are tested too.
     const modernSignup=globalThis.__previewModernSignup||(typeof location!=='undefined'&&/[?&]modern=1\b/.test(location.search));
-    if(modernSignup&&(path==='/api/v1/signup/state'||path==='/api/v1/signup/state/lite'))return ok({modern:true,version:3,next_step:modernState.next_step,values:modernState.values,identity_confirmed:false,submitted:false});
+    if(modernSignup&&(path==='/api/v1/signup/state'||path==='/api/v1/signup/state/lite'))return ok({modern:true,version:3,verification_required:!globalThis.__previewChecksOff,next_step:modernState.next_step,values:modernState.values,identity_confirmed:false,submitted:false});
     if(path==='/api/v1/signup/state'||path==='/api/v1/signup/state/lite')return ok({modern:false,version:3,next_step:0});
     if(modernSignup&&path==='/api/v1/profile/vision/template'&&method==='PUT')modernState.next_step=Math.max(modernState.next_step,1);
     if(modernSignup&&path==='/api/v1/signup/stats'&&method==='PUT'){
@@ -337,7 +337,7 @@ export function previewTransport() {
       if(!body?.gender||!body?.city)return {status:400,data:{data:null,error:{code:'validation_error',message:'Choose your gender and city.'}}};
       modernState.values={...(body.fields||{}),age:body.age,gender:body.gender,city:body.city};
       modernState.next_step=Math.max(modernState.next_step,2);
-      return ok({modern:true,version:3,next_step:modernState.next_step,values:modernState.values});
+      return ok({modern:true,version:3,verification_required:!globalThis.__previewChecksOff,next_step:modernState.next_step,values:modernState.values});
     }
     if(path.startsWith('/api/v1/catalog/')){   // perf-static: public lists, ETag-revalidated like the server
       const lists={'signup-options':{cities:[{code:'BLR',name:'Bangalore',aliases:['Bengaluru'],enabled:true}],gender:['Woman','Man'],fields:{},ranges:{height_cm:[140,210]},neighbourhoods_by_city:{},health:{}},
@@ -352,8 +352,8 @@ export function previewTransport() {
     // payments-verify: preview payments (no gateway). window.__payPreview[product] sets the state a
     // test wants to see; an order opens nothing real. Prices mirror billing_catalog.py.
     if(path.startsWith('/api/v1/payments/')){
-      const prices={verification:199900,date_mechanics:99900,relationship_entry:99900,engagement_marriage:199900,guru:19900};
-      const labels={verification:'Verification',date_mechanics:'Date mechanics',relationship_entry:'Relationship entry',engagement_marriage:'Engagement + Marriage',guru:'Guru'};
+      const prices={verification:199900,date_mechanics:99900,relationship_entry:99900,engagement_marriage:199900,guru:19900,late_cancellation:99900};
+      const labels={late_cancellation:'Late cancellation fee',verification:'Verification',date_mechanics:'Date mechanics',relationship_entry:'Relationship entry',engagement_marriage:'Engagement + Marriage',guru:'Guru'};
       const store=globalThis.__payPreview||(globalThis.__payPreview={});
       const offer=(product,extra={})=>({product,label:labels[product],amount:prices[product],currency:'INR',recurring:product==='guru',period:product==='guru'?'month':null,
         both_pay:['date_mechanics','relationship_entry','engagement_marriage'].includes(product),test_payment:true,mode:'test',
@@ -363,10 +363,10 @@ export function previewTransport() {
       if(path==='/api/v1/payments/orders'&&method==='POST'){
         if(!prices[body?.product])return err('Unknown product.',400);
         if(['paid','already_paid'].includes(store[body.product]))return ok(offer(body.product,{state:'already_paid'}));
-        return ok(offer(body.product,{state:'checkout',checkout_path:'/pay/checkout/preview-token-'+'b'.repeat(24),checkout:{key:'rzp_test_preview'}}));
+        return ok(offer(body.product,{state:'checkout',checkout_path:'/pay/checkout/preview-token-'+'b'.repeat(24),...(globalThis.__payProvider==='payu'?{provider:'payu',checkout:{provider:'payu',description:labels[body.product]}}:{provider:'razorpay',checkout:{key:'rzp_test_preview'}})}));
       }
       if(/\/refresh$|\/outcome$/.test(path)){const product=Object.keys(store).find(k=>store[k])||'verification';return ok(offer(product));}
-      if(path==='/api/v1/payments/history')return ok({payments:(globalThis.__payHistory||[]),guru:globalThis.__guruAccess||{required:false,state:'open',locked:false},links:{refund_policy:'/refund-policy'}});
+      if(path==='/api/v1/payments/history')return ok({payments:(globalThis.__payHistory||[]),due:(globalThis.__payDue||[]),guru:globalThis.__guruAccess||{required:false,state:'open',locked:false},links:{refund_policy:'/refund-policy'}});
       if(path.startsWith('/api/v1/payments/receipts/'))return ok({receipt_number:'DS-AAAAAAAAAA',label:'Verification',amount:199900,currency:'INR',paid_at:1796000000,status:'paid',status_label:'Paid',payment_reference:'pay_preview',test_payment:true,tax_invoice:false,note:'Payment receipt. Not a tax invoice.',links:{refund_policy:'/refund-policy'}});
       if(path==='/api/v1/payments/guru/cancel'){globalThis.__guruAccess={...(globalThis.__guruAccess||{}),state:'cancelled_active',cancel_requested:true};return ok(globalThis.__guruAccess);}
       if(path==='/api/v1/payments/guru')return ok(globalThis.__guruAccess||{required:false,state:'open',locked:false});
@@ -378,14 +378,17 @@ export function previewTransport() {
     if (globalThis.__previewAvatarAccepted && !avatarPreview._seeded) {
       const pic=(c)=>'data:image/svg+xml,'+encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"><rect width="200" height="200" fill="${c}"/></svg>`);
       avatarPreview={...avatarPreview,_seeded:true,_pics:[pic('#d9b87c'),pic('#9E4F35')],state:'accepted',can_capture:false,can_generate:false,options:[],selected:0,
-        avatar:{photo:pic('#F3DFD5'),avatar:true,avatar_status:'Verification pending'},regenerating:false,can_regenerate:globalThis.__previewAvatarAccepted!=='limited',
-        regenerate_after:globalThis.__previewAvatarAccepted==='limited'?'2026-12-04T09:30:00+00:00':null,regenerate_consent_version:'avatar-regenerate-v1',
+        avatar:{photo:pic('#F3DFD5'),avatar:true,avatar_status:'Verification pending'},regenerating:false,can_regenerate:!['limited','selfie'].includes(globalThis.__previewAvatarAccepted),needs_selfie:globalThis.__previewAvatarAccepted==='selfie',
+        regenerations_used:1,regenerations_left:4,regenerations_max:5,regenerate_every_days:30,can_request_support:globalThis.__previewAvatarAccepted==='limited',support_email:'hello@dhashu.com',previous_avatar:null,can_delete_previous:false,
+        regenerate_after:globalThis.__previewAvatarAccepted==='limited'?'2026-12-04T09:30:00+00:00':null,regenerate_consent_version:'avatar-regenerate-v2',
         regenerate_consent_text:'Preview only: your stored selfie is used again for two new options. No real provider call in local preview.'};
     }
-    if (path === '/api/v1/profile/avatar/regenerate') {if(!body.consent||body.consent_version!=='avatar-regenerate-v1')return err('Confirm avatar consent first.',400);if(!avatarPreview.can_regenerate)return err('You can make a new avatar once a day. Try again tomorrow.',429);avatarPreview={...avatarPreview,state:'queued',regenerating:true,can_regenerate:false,options:[]};return ok(avatarPreview);}
+    if (path === '/api/v1/profile/avatar/regenerate') {if(!body.consent||body.consent_version!=='avatar-regenerate-v2')return err('Confirm avatar consent first.',400);if(!avatarPreview.can_regenerate)return err('You can make a new avatar once every 30 days. Contact support if you need it sooner.',429);avatarPreview={...avatarPreview,state:'queued',regenerating:true,can_regenerate:false,options:[]};return ok(avatarPreview);}
     if (path === '/api/v1/profile/avatar/keep') {avatarPreview={...avatarPreview,state:'accepted',regenerating:false,options:[]};return ok(avatarPreview);}
-    if (path === '/api/v1/profile/avatar/accept' && avatarPreview._seeded) {const i=body.index;if(avatarPreview.state!=='ready'||![0,1].includes(i))return err('Avatar options are not available.',409);avatarPreview={...avatarPreview,state:'accepted',regenerating:false,selected:i,avatar:{...avatarPreview.avatar,photo:avatarPreview.options[i]},options:[]};return ok(avatarPreview);}
+    if (path === '/api/v1/profile/avatar/accept' && avatarPreview._seeded) {const i=body.index;if(avatarPreview.state!=='ready'||![0,1].includes(i))return err('Avatar options are not available.',409);avatarPreview={...avatarPreview,state:'accepted',regenerating:false,selected:i,previous_avatar:avatarPreview.avatar.photo,can_delete_previous:true,can_request_support:true,regenerations_used:2,regenerations_left:3,regenerate_after:'2027-01-14T09:30:00+00:00',avatar:{...avatarPreview.avatar,photo:avatarPreview.options[i]},options:[]};return ok(avatarPreview);}
     if (path === '/api/v1/profile/avatar' && method==='GET' && avatarPreview._seeded && avatarPreview.state==='queued') {const ready={...avatarPreview,state:'ready',options:avatarPreview._pics};avatarPreview=ready;return ok({...ready,state:'submitting',options:[]});}
+    if (path === '/api/v1/profile/avatar' && method==='DELETE' && avatarPreview._seeded) {if(!avatarPreview.can_delete_previous)return err('You can delete your old avatar after you have made and saved a new one.',409);avatarPreview={...avatarPreview,previous_avatar:null,can_delete_previous:false};return ok(avatarPreview);}
+    if (path === '/api/v1/profile/avatar/selfie' && avatarPreview._seeded) {avatarPreview={...avatarPreview,needs_selfie:false,can_regenerate:true};return ok(avatarPreview);}
     if (path === '/api/v1/profile/avatar') {if(method==='DELETE')avatarPreview={...avatarPreview,state:'deleted',can_capture:false,options:[],avatar:{}};return ok(avatarPreview);}
     if (path === '/api/v1/profile/avatar/selfie') {if(!avatarPreview.can_capture)return err('One run only.',409);avatarPreview={...avatarPreview,state:'draft',can_generate:true};return ok(avatarPreview);}
     if (path === '/api/v1/profile/avatar/generate') {if(!body.consent||!avatarPreview.can_generate)return err('Consent and selfie required.',400);avatarPreview={...avatarPreview,state:'queued',can_capture:false,can_generate:false,message:'Preview only: generation queued. No image provider is called.'};return ok(avatarPreview);}
@@ -398,6 +401,8 @@ export function previewTransport() {
     // Refresh-token rotation, like the server: a signed-in preview member gets new tokens.
     if (path.endsWith('/auth/refresh')) return active ? ok({access_token:'preview-access',refresh_token:'preview-refresh',expires_in:900}) : {status:401,data:{data:null,error:{code:'authentication_required',message:'Sign in to continue.'}}};
     if (path.endsWith('/auth/verify')) {
+      // Sign-up with a number that already has an account (auth.py): the same code, sent again, signs in.
+      if (globalThis.__previewAccountExists) { globalThis.__previewAccountExists=false; return {status:409,data:{error:{code:'account_exists',message:'You already have a DhaShu account with this number. Sign in to continue where you left off.'},data:null}}; }
       if (body.code !== '123456') return {status:401,data:{error:{code:'invalid_code',message:'Preview code is 123456.'},data:null}};   // same code as the real server (auth.py)
       active=true;
       return ok({access_token:'preview-access',refresh_token:'preview-refresh',expires_in:900});
@@ -445,7 +450,7 @@ export function previewTransport() {
 
     if (path.endsWith('/journey/status')) return ok({
       ...(deletionDue ? {account_deletion:{due_at:deletionDue}} : {}),
-      user:{user_id:'preview-user',display_name:'Preview profile',journey_state:userJourneyState,bgv_status:'verified'},
+      user:{user_id:'preview-user',display_name:'Preview profile',journey_state:userJourneyState,...(globalThis.__previewChecksOff?{bgv_status:'skipped',cleared:true}:{bgv_status:'verified'})},
       stage_indicator:{show:true,current:userJourneyState,label:userJourneyState==='dating'?'Dating':'Relationship',stages:[
         {key:'dating',label:'Dating',state:userJourneyState==='dating'?'current':'done'},{key:'relationship',label:'Relationship',state:userJourneyState==='relationship'?'current':'todo'},
         {key:'engaged',label:'Engaged',state:'todo'},{key:'married',label:'Married',state:'todo'}]},

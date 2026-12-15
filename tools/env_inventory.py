@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parent.parent
 DOC = ROOT / 'docs' / 'ENVIRONMENT.md'
 SKIP_PARTS = {'.venv', 'node_modules', 'Claude outputs', 'dev-reports', 'mobile', 'migrations', '__pycache__', 'load_test'}
 READ = re.compile(r"""(?P<how>os\.environ\.get|os\.environ\.setdefault|os\.getenv|environ\.get|getenv|env\.get|_setting\(\s*env\s*,|os\.environ\[|environ\[)\(?\s*['"](?P<name>[A-Z][A-Z0-9_]{2,})['"]\s*(?P<rest>[,)\]])""")
-SECRET = re.compile(r'(KEY|SECRET|TOKEN|PASSWORD|PASSWD|DSN|PRIVATE|CREDENTIAL|SERVICE_ACCOUNT)')
+SECRET = re.compile(r'(KEY|SALT|SECRET|TOKEN|PASSWORD|PASSWD|DSN|PRIVATE|CREDENTIAL|SERVICE_ACCOUNT)')
 
 # The settings people actually set, in plain words. Anything not listed falls back to its group.
 PURPOSE = {
@@ -30,6 +30,17 @@ PURPOSE = {
     'DHASHU_BILLING_MODE': 'disabled / sandbox / test / live_pilot / live (see docs/PAYMENTS.md).',
     'DHASHU_PAYMENT_BYPASS': 'Development bypass for paid steps; refused with live billing.',
     'DHASHU_BGV_AUTO_RESULT_RECHECKS': 'Automatic court/FIR result look-ups for up to 30 min (default 10; 0 turns them off).',
+    'DHASHU_BGV_ENABLED': 'Master switch for background checks: 1 = on, 0 or unset = off (members are let in as "skipped"). Admin > Payments > Gateways & switches overrides it.',
+    'DHASHU_PAYMENT_PROVIDER': 'The gateway for one-time payments: razorpay (default) or payu. Admin > Payments overrides it. Guru always stays on Razorpay.',
+    'DHASHU_PAY_PUBLIC_ORIGIN': 'Admin service: the https origin of the web service, used in payment links (falls back to AUTH_PUBLIC_ORIGIN).',
+    'DHASHU_GATEWAY_ENCRYPTION_KEY': 'Encrypts gateway keys saved from the admin (Fernet key). The same value on web, worker and admin.',
+    'PAYU_MERCHANT_KEY': 'PayU live merchant key. Server only.',
+    'PAYU_MERCHANT_SALT': 'PayU live salt: signs and checks every PayU message. Server only, never in the app.',
+    'PAYU_MERCHANT_ID': 'PayU merchant id (MID).',
+    'PAYU_CLIENT_ID': 'PayU OAuth client id. Server only (kept for PayU APIs that need it; not used by checkout).',
+    'PAYU_CLIENT_SECRET': 'PayU OAuth client secret. Server only (kept for PayU APIs that need it; not used by checkout).',
+    'PAYU_TEST_MERCHANT_KEY': 'PayU test merchant key, used in test and sandbox modes.',
+    'PAYU_TEST_MERCHANT_SALT': 'PayU test salt. Server only.',
     'RAZORPAY_KEY_ID': 'Razorpay key id (rzp_test_… or rzp_live_…).',
     'RAZORPAY_KEY_SECRET': 'Razorpay key secret.',
     'RAZORPAY_WEBHOOK_SECRET': 'Verifies Razorpay webhooks (16+ characters).',
@@ -74,7 +85,7 @@ PURPOSE = {
     'RAILWAY_ENVIRONMENT': 'Set by Railway; "production" turns the production guards on.',
 }
 GROUPS = [  # (prefix, purpose) for names not listed above
-    ('SIGNZY_', 'Signzy (identity and background checks).'), ('RAZORPAY_', 'Razorpay payments.'),
+    ('SIGNZY_', 'Signzy (identity and background checks).'), ('RAZORPAY_', 'Razorpay payments.'), ('PAYU_', 'PayU payments.'),
     ('MSG91_', 'MSG91 SMS codes.'), ('TWILIO_', 'Twilio SMS (fallback provider).'),
     ('DHASHU_GURU_', 'Guru.'), ('DHASHU_AVATAR_', 'AI avatar.'), ('DHASHU_PUSH_', 'Push notifications.'),
     ('DHASHU_BILLING_', 'Billing.'), ('DHASHU_PAY', 'Payments.'), ('DHASHU_DIGILOCKER', 'DigiLocker.'),

@@ -456,7 +456,7 @@ def members(conn, query='', page=1, at=None, per_page=50):
             how = 'subscription'
         else:
             how = 'free_access'          # a gift that has ended or was removed
-        if user.get('bgv_status') != 'verified':
+        if not __import__('bgv_switch').cleared(user.get('bgv_status')):
             status = 'verification pending'
         elif how == 'free_access':
             status = 'active' if gift else 'ended'

@@ -8,8 +8,9 @@ import {skeleton} from './ui/skeleton.js';
 import {confirmAction, PRESETS} from './ui/confirmSheet.js';
 import { editableFieldsForm, changedFields, fieldErrorsFromServer, fieldsEqual, withSubmittedValues, bindStatsForm } from './statsFields.js';
 import { optionLabel } from './choiceLabels.js';   // next-fixes item 8
+import {isCleared} from './cleared.js';
 
-export const needsSignup = user => !!user && ['onboarding','dating'].includes(user.journey_state) && user.bgv_status !== 'verified';
+export const needsSignup = user => !!user && ['onboarding','dating'].includes(user.journey_state) && !isCleared(user);
 
 export const SIGNUP_STEPS = ['Vision', 'Stats', 'Chemistry', 'Verification'];
 
@@ -51,6 +52,9 @@ export function restoreDraft(inputs, draft) {
 }
 
 export function createSignup({session, run, safe, finish, getBusy=()=>false, later=()=>{}, helpers=()=>({})}) {
+  // Background checks switched off on the server: sign-up is Vision, Stats, Chemistry, then straight into the app.
+  let checks = true;
+  const steps = () => checks ? SIGNUP_STEPS : SIGNUP_STEPS.slice(0, 3);
   let step = 0, data = null, dirty = false, error = '', draft = [], goTurn = false;
   let visionDraft = null, modern=false, reachData=null, showingReach=false, pausedNote='', submitRetryAt=0;
   // signup-pay: the pay screen runs INSIDE sign-up (the member never sees Home or the tab bar).
@@ -71,7 +75,7 @@ export function createSignup({session, run, safe, finish, getBusy=()=>false, lat
   function navigateTo(key, params) {
     return run(async () => {
       if (key === 'pay') { paying = {params: {...(params || {}), returnTo: 'verify'}, data: await payScreen.load(session, params || {})}; stepNote = ''; return; }
-      if (key in STEP_KEYS) { await openStep(STEP_KEYS[key]); return; }
+      if (key in STEP_KEYS) { await openStep(Math.min(STEP_KEYS[key], steps().length - 1)); return; }
       if (key === 'payments') { h().notice?.('Your receipt is saved. You can see it in Settings › Payments once sign-up is finished.'); return; }
       if (paying) { await openStep(3); return; }
       throw new Error('Finish creating your profile first. This opens after sign-up.');
@@ -124,7 +128,7 @@ export function createSignup({session, run, safe, finish, getBusy=()=>false, lat
     }
     dirty = false; error = ''; draft = [];
     if(step===0&&!visionDraft){const kept=signupDraft.load(member(),0);if(kept?.vision){visionDraft=kept.vision;data={...data,_signupVision:kept.vision};dirty=true;stepNote='Restored the answers you had not saved yet.';}}
-    if (step === 2) prefetchVerification();                           // the step before Verification
+    if (step === 2 && checks) prefetchVerification();                           // the step before Verification
   }
   function ctx() {
     const x = h();
@@ -148,10 +152,10 @@ export function createSignup({session, run, safe, finish, getBusy=()=>false, lat
       return `<li class="${i<at?'is-complete':''}${locked?' is-locked':''}"><button type="button" class="signup-step-btn" data-signup-go="${i}" ${current?'aria-current="step"':''} ${locked?'aria-disabled="true"':''} aria-label="Step ${i+1}, ${label}. ${state}"><span class="signup-step-number">${i<at?'<i class="icon-slot" data-icon="check" aria-hidden="true"></i>':i+1}</span><span>${label}</span></button></li>`;
     };
     return `<section class="card signup-intro" data-signup-step="${at}"><span class="eyebrow">CREATE YOUR PROFILE</span>
-        <h2>Step ${at + 1} of 4 · ${SIGNUP_STEPS[at]}</h2>
-        <p>Choose what matters to you, then complete your details and verification.</p>
-        <div class="signup-meter" role="progressbar" aria-label="Profile setup progress" aria-valuemin="1" aria-valuemax="4" aria-valuenow="${at + 1}" aria-valuetext="Step ${at + 1} of 4, ${SIGNUP_STEPS[at]}"><span class="w${at}"></span></div>
-        <ol class="signup-progress">${SIGNUP_STEPS.map(item).join('')}</ol>
+        <h2>Step ${at + 1} of ${steps().length} · ${SIGNUP_STEPS[at]}</h2>
+        <p>Choose what matters to you, then complete your details${checks?' and verification':''}.</p>
+        <div class="signup-meter" role="progressbar" aria-label="Profile setup progress" aria-valuemin="1" aria-valuemax="${steps().length}" aria-valuenow="${at + 1}" aria-valuetext="Step ${at + 1} of ${steps().length}, ${SIGNUP_STEPS[at]}"><span class="w${at}"></span></div>
+        <ol class="signup-progress${checks?'':' is-three'}">${steps().map(item).join('')}</ol>
         <p class="hint signup-step-note" role="status" aria-live="polite">${stepNote?safe(stepNote):''}</p></section>`;
   }
   async function goToStep(target, root) {
@@ -180,7 +184,7 @@ export function createSignup({session, run, safe, finish, getBusy=()=>false, lat
     },
     // dhashu://verify/digilocker during sign-up: stay in sign-up on step 4 and fetch the result.
     async onDigilockerReturn(params = {digilockerReturn: true}) { await openStep(3, params); },   // bgv-results 6c: DigiLocker or live face
-    async begin() { showingReach=false;reachData=null;step=0;data=null;visionDraft=null;paying=null;reached=0;stepNote='';lastPayState='';const status=await session.get('/api/v1/signup/state/lite');modern=!!status.modern;if(modern)step=status.next_step;await load(); },
+    async begin() { showingReach=false;reachData=null;step=0;data=null;visionDraft=null;paying=null;reached=0;stepNote='';lastPayState='';const status=await session.get('/api/v1/signup/state/lite');modern=!!status.modern;checks=status.verification_required!==false;if(modern)step=Math.min(status.next_step,steps().length-1);await load(); },
     // speed-verify Part B: the automatic signup -> Home handoff. On the Verification step the
     // poller asks the server (which re-checks every requirement itself) whether the member is
     // admitted. Once identity is confirmed it submits the signup the member already filled in,
@@ -229,8 +233,8 @@ export function createSignup({session, run, safe, finish, getBusy=()=>false, lat
         <div class="signup-actions">
           ${step>1?'<button id="signup-reach" type="button" class="secondary">Explore REACH</button>':''}
           ${step ? '<button id="signup-back" class="secondary" type="button">Previous step</button>' : ''}
-          ${step===1&&modern?'':`<button id="signup-next" class="primary" type="button">${step===3?'Check approval and continue':'Continue to '+SIGNUP_STEPS[step+1]}</button>`}
-          ${step<3?'<button id="signup-verification" class="secondary" type="button">Go to identity &amp; background checks</button>':'<p class="hint">Your profile stays in setup while verification is pending.</p>'}
+          ${step===1&&modern?'':`<button id="signup-next" class="primary" type="button">${step===3?'Check approval and continue':step===steps().length-1?'Finish and open DhaShu':'Continue to '+SIGNUP_STEPS[step+1]}</button>`}
+          ${!checks?'':step<3?'<button id="signup-verification" class="secondary" type="button">Go to identity &amp; background checks</button>':'<p class="hint">Your profile stays in setup while verification is pending.</p>'}
           ${step>0&&step<3?'<button id="signup-reload" class="text-button" type="button">Discard unsaved edits and reload this step</button>':''}
           <button id="signup-later" class="text-button" type="button">Save and continue later</button>
         </div>`;
@@ -321,7 +325,11 @@ export function createSignup({session, run, safe, finish, getBusy=()=>false, lat
           catch(e){data={...data,_error:e.message};return;}
         }
         if (dirty) { error = 'Save your edits before continuing, or discard them using the link below.'; return; }
-        if (step + delta === 4) { await finish(); return; }
+        if (step + delta === steps().length) {
+          // Checks off: submitting the profile is the last step. The server refuses it while anything is missing.
+          if (!checks && modern) await session.post('/api/v1/signup/complete', {});
+          await finish(); return;
+        }
         const previous = step;
         step += delta;
         try { await load(); } catch (e) { step = previous; throw e; }

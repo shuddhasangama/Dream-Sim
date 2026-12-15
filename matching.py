@@ -457,8 +457,9 @@ def eligible_candidates(
     `locked_in_ids`/`recent_match_ids` are plain sets the CALLER computes
     from persisted LockIn/Match rows — keeps this function DB-free and
     unit-testable like everything else in this module."""
-    if user["bgv_status"] != "verified":
-        return []          # weekly matches open at verification (a date needs both verified)
+    import bgv_switch
+    if not bgv_switch.cleared(user["bgv_status"]):
+        return []          # weekly matches open at verification (a date needs both cleared; see bgv_switch)
     import reach_access    # client answer 5: one visibility rule
     return [
         c

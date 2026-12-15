@@ -4,6 +4,7 @@
 export const MOMENTS = {
   signup_submitted: {title: 'Profile submitted', body: 'Thank you. Your identity and background checks are next. We will show your progress on the Verification step.', action: 'See verification', nav: 'verify', haptic: 'medium'},
   verified: {title: 'You are verified', body: 'Your checks are complete. Your weekly matches can now start.', action: 'Go to Home', nav: 'dashboard', haptic: 'medium'},
+  welcome: {title: 'Welcome to DhaShu', body: 'Your profile is ready. Your weekly matches can now start.', action: 'Go to Home', nav: 'dashboard', haptic: 'medium'},
   lock_in: {title: 'It is a match', body: 'You both said yes. Choose your date preferences and a shared time next.', action: 'Plan your date', nav: 'week', haptic: 'medium'},
   back_to_matching: {title: 'Welcome back', body: 'Your cool-off has ended and you are back in matching. Go gently; your next matches arrive with the weekly round.', action: 'Go to Home', nav: 'dashboard', haptic: 'medium'},
   date_confirmed: {title: 'Your date is confirmed', body: 'You will both see the time and place in Week. Enjoy getting to know each other.', action: 'See your date', nav: 'week', haptic: 'medium'},
@@ -17,7 +18,9 @@ export function detect(prev, next) {
   const a = prev?.journey, b = next?.journey;
   if (!a || !b) return null;
   if (a.user?.bgv_status !== 'verified' && b.user?.bgv_status === 'verified') return 'verified';
-  if (!a.user?.signup_submitted && b.user?.signup_submitted && b.user?.bgv_status !== 'verified') return 'signup_submitted';
+  // Background checks are switched off: the member is in, but never called verified.
+  if (a.user?.cleared === false && b.user?.cleared && b.user?.bgv_status !== 'verified') return 'welcome';
+  if (!a.user?.signup_submitted && b.user?.signup_submitted && !b.user?.cleared && b.user?.bgv_status !== 'verified') return 'signup_submitted';
   if (!eligible(a, 'calendar') && eligible(b, 'calendar')) return 'lock_in';
   const was = prev?.week?.date_plan?.status, now = next?.week?.date_plan?.status;
   if (prev?.week && was !== 'confirmed' && now === 'confirmed') return 'date_confirmed';

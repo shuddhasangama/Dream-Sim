@@ -75,6 +75,7 @@ import * as forms from './ui/forms.js';
 import * as otpInput from './ui/otpInput.js';   // quick-fixes item 12: real code cells
 import * as realLife from './realLife.js';               // forms C12-C14: calendar, directions, local reminders                   // forms batch: keys, Next/Done, clear, counters, checks, errors            // security: per-install id for device-bound sessions
 import * as payScreen from './screens/pay.js';            // payments-verify: one pay screen for every paid step
+import {isCleared, checksOff} from './cleared.js';
 import * as paymentsScreen from './screens/payments.js';  // payments-verify: Settings › Payments
 import * as versionCheck from './ui/versionCheck.js';
 import * as permissions from './ui/permissions.js';
@@ -125,6 +126,8 @@ let connection='online';
 const session = new Session(transport,vault,undefined,{cookieAuth:localProxy,onState:state=>{connection=state;render();}});
 const root = document.querySelector('#app');
 installHeightSync(root);   // client answer 6: cm and feet/inches stay in step while typing
+// Sign-up with a number that already has an account: the code was right, so the same code signs in (auth.py).
+let existingAccount='';
 let challenge=null, phone='', busy=false, message='', journey=null, profile=null;
 // Emulator dev build only: the local-harness user picker (devLogin.js). Stays
 // null in every other build; Vite removes the import and all uses below.
@@ -335,6 +338,7 @@ function buildCtx() {
       version: appInfo.version, build: appInfo.build, config: appConfig, support: errors.SUPPORT_EMAIL,
       avatarPhoto: journey?.own_avatar?.photo || null, displayName: journey?.user?.display_name || '',
       verified: journey?.user?.bgv_status === 'verified',   // dec3: Settings shows the Verified badge
+      cleared: isCleared(journey?.user), checksOff: checksOff(journey?.user),
       lockAvailable: !!(lockAvailable && appLock), lockEnabled: !!appLock?.isEnabled?.(), lockAfter: appLock?.lockAfter?.() || 'immediately',
       setLockAfter: (choice) => { if (appLock?.setLockAfter(choice)) { message = 'Lock DhaShu: ' + (LOCK_CHOICE_LABELS[choice] || '').toLowerCase() + '.'; messageKind = 'info'; render(); } },   // quick-fixes item 14
       pushAvailable: pushOs === 'granted' && !!pushServer.enabled,
@@ -433,7 +437,7 @@ function render() {
   if (resumeCovered && signedIn) { root.innerHTML = renderSplash(); return; }
   // ui-ux 2: welcome slides before sign-in / sign-up, first launch only.
   if (!signedIn && welcomeOpen && !challenge && !passwordSetup) {
-    root.innerHTML = welcome.render(welcomeIndex, safe);
+    root.innerHTML = welcome.render(welcomeIndex, safe, {checksOff: appConfig?.verification_required === false});
     welcome.bind(root, {index: welcomeIndex,
       onIndex: (i) => { welcomeIndex = i; focusAfterRender = '#welcome-title'; render(); },
       onDone: () => { welcome.markSeen(globalThis.localStorage); welcomeOpen = false; welcomeIndex = 0; render(); }});
@@ -506,7 +510,9 @@ function render() {
       const code=String(fields.get('code')||'').trim();
       run(async()=>{
         const signingUp=authIntent==='signup';
-        await session.verify(challenge,code);challenge=null;screenDirty=false;
+        try{await session.verify(challenge,code);}
+        catch(error){if(error?.code!=='account_exists')throw error;existingAccount=code;clearStep();return;}
+        challenge=null;screenDirty=false;
         if(signingUp&&inviteCode){   // link the new account to its waitlist place; never blocks sign-up
           try{await session.redeemInvite(inviteCode);message='Your invite is linked to your account.';inviteCode='';}
           catch(error){message=error.message+' You can keep signing up.';}
@@ -534,7 +540,13 @@ function render() {
         setTimeout(clearStep,10000);});
     }
   });
-  root.querySelector('#change')?.addEventListener('click',()=>{challenge=null;message='';render();});
+  root.querySelector('#change')?.addEventListener('click',()=>{challenge=null;existingAccount='';message='';render();});
+  root.querySelector('#existing-signin')?.addEventListener('click',()=>run(async()=>{
+    const code=existingAccount;
+    try{await session.verify(challenge,code);}
+    catch(error){if(error?.status&&error.status<500&&error.status!==429){existingAccount='';challenge=null;authIntent='login';}throw error;}   // used or expired: the log-in screen
+    existingAccount='';challenge=null;screenDirty=false;authIntent='login';await load();await resumeSignup();
+  }));
   root.querySelectorAll('[data-auth-intent]').forEach(button=>button.addEventListener('click',()=>{
     phone = root.querySelector('input[name="phone"]')?.value || phone;
     authIntent=button.dataset.authIntent;codeLogin=false; message=''; render();
@@ -672,6 +684,7 @@ function renderTabBar(current, tabs) {
 // the moment the sheet opens (no flash of the old button). A tap closes the sheet and opens Verification directly
 // (its steps and the receipt); there is no popup in between.
 function verifyBadge(id, pending = 'Verify') {
+  if (checksOff(journey?.user)) return '';   // background checks are switched off: nothing to verify, and no badge either
   const verified = journey?.user?.bgv_status === 'verified';
   // dec3 phone fixes (CI #106): the button is the 44 px tap target itself (a transparent hit box); the 28 px pill
   // is drawn by the span inside it, so the header keeps its small chip and every visible button is >= 44 px tall.
@@ -806,7 +819,7 @@ async function signOutFromLock() {
 async function signOut(everywhere, {confirmed = false} = {}) {
   if (!confirmed && !(await confirmAction(everywhere ? PRESETS.signOutAll : PRESETS.signOut))) return;   // ui-ux 8
   run(async () => {
-    journey=null;profile=null;challenge=null;phone='';passwordSetup=false;codeLogin=false;signupActive=false;authIntent='login';screenDirty=false;formDirty=false;folds=newFolds();weekSummary=null;avatarSheetOpen=false;nav.resetTo('dashboard');
+    journey=null;profile=null;challenge=null;existingAccount='';phone='';passwordSetup=false;codeLogin=false;signupActive=false;authIntent='login';screenDirty=false;formDirty=false;folds=newFolds();weekSummary=null;avatarSheetOpen=false;nav.resetTo('dashboard');
     lastGood.clear();offlineKey=null;pendingLink=null;screenData=null;
     clearLocalReminders();   // forms C14: no reminders for a signed-out member
     signupDraft.clearAll();   // bug-setup: unsaved sign-up answers never outlive the session on this phone
@@ -887,6 +900,10 @@ function renderSignupPaused() {
     <button type="button" id="signup-paused-signout" class="secondary">Sign out for now</button></section></main>`;
 }
 function signin() {
+  if(challenge&&existingAccount)return `<section class="intro auth-hero"><span class="eyebrow">WELCOME BACK</span><h1>You already have an account</h1><p>This number is already registered with DhaShu, so a second account cannot be created.</p></section>
+    <section class="card" id="existing-account" role="status"><p>Sign in to continue where you left off. Your profile, matches and payments are all there.</p>
+    <button type="button" id="existing-signin" class="primary" ${busy?'disabled':''}>Sign in to my account <i class="icon-slot" data-icon="forward" aria-hidden="true"></i></button>
+    <button type="button" id="change" class="secondary" ${busy?'disabled':''}>Use a different number</button></section>`;
   const passwordLogin=authIntent==='login'&&!codeLogin&&!challenge;
   // dec3 phone fixes E3 (owner, 3 Dec): the welcome screen breathes: heading first, the Log in / Sign up switch, the
   // form card with its one primary button, then the ONE "How it works" fold below (it used to sit on top).
@@ -1331,7 +1348,7 @@ async function handleBack() {
     case 'close-sheet': avatarSheetOpen = false; render(); return action;
     case 'close-flow': deleteFlow = null; prefsFlow = null; render(); return action;
     case 'close-editor': root.querySelector('#p-close-editor')?.click(); return action;
-    case 'close-otp': challenge = null; message = ''; render(); return action;
+    case 'close-otp': challenge = null; existingAccount = ''; message = ''; render(); return action;
     case 'welcome-prev': welcomeIndex -= 1; render(); return action;
     case 'signup-prev': (root.querySelector('#signup-pay-back') || root.querySelector('#signup-reach-back') || root.querySelector('#signup-back'))?.click(); return action;
     case 'pop': await goBack(); return action;
@@ -1374,10 +1391,11 @@ function openLink(url) {
     if (route.kind === 'face-return') faceReturned();
     paymentHelpers.browser.close();
     const params = route.kind === 'face-return' ? {faceReturn: true} : {digilockerReturn: true};
-    if (booting || !journey) { pendingLink = route.kind !== 'pay-return' ? {kind: 'screen', key: 'verify', params} : null; return; }
+    if (booting || !journey) { pendingLink = route.kind !== 'pay-return' ? {kind: 'screen', key: 'verify', params} : {kind: 'screen', key: 'payments'}; return; }   // the app was closed while paying: show where the payment stands
     if (route.kind === 'pay-return') {
       if (signupActive) { signup.onPayReturn().then(() => render()).catch((e) => { message = errors.sentence(e); messageKind = 'error'; render(); }); return; }
-      if (nav.current.key === 'pay') payScreen.onReturn(buildCtx()).catch(() => {});
+      if (nav.current.key === 'pay') payScreen.onReturn(buildCtx()).catch((e) => { message = errors.sentence(e); messageKind = 'error'; render(); });
+      else navigateTo('payments');
       return;
     }
     // signup-pay: back from DigiLocker (or the live face check) during sign-up: stay in sign-up, step 4.

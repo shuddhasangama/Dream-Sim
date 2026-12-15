@@ -13,10 +13,10 @@ const PAGES = {
     ['Your date and Debrief', 'Meet at the weekend, then share how it went in the Debrief.'],
   ]}),
   // reach.js + app.reach_pool: counts are reciprocal, Stats-only filters, verified-only once you are verified.
-  reach: ({unverified}) => ({title: 'How REACH counts', chip: 'Live', steps: [
+  reach: ({unverified, checksOff}) => ({title: 'How REACH counts', chip: 'Live', steps: [
     ['Your filters', 'REACH uses your Stats filters only.'],
     ['Both ways', 'Someone is counted only when you fit what they are looking for too.'],
-    ['Who is counted', unverified ? 'Before you are verified, unverified members are included so you can see who is around.' : 'Only verified members are counted.'],
+    ['Who is counted', checksOff ? 'Every member you could be matched with.' : unverified ? 'Before you are verified, unverified members are included so you can see who is around.' : 'Only verified members are counted.'],
     ['Not a booking', 'It shows potential matches, not a reserved date. People who join Wednesday to Sunday join matching the next week.'],
   ]}),
   // chemistry.js minimumFor / chemistry_choices.validate.
@@ -53,7 +53,7 @@ const PAGES = {
   ]}),
   // payments.js.
   payments: () => ({title: 'How payments work', steps: [
-    ['Pay in the app', 'Verification, a date plan and Guru are paid through Razorpay.'],
+    ['Pay in the app', 'Verification, a date plan and Guru are paid in a secure window run by our payment partner.'],
     ['Receipts', 'Every payment appears in History with a receipt you can open or share.'],
     ['Refunds', 'See the refund and cancellation policy below.'],
   ]}),

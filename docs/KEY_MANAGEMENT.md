@@ -12,8 +12,9 @@ Losing a key means losing the data it encrypts, permanently. Read this section b
 | `DHASHU_IDENTITY_ENCRYPTION_KEY` | Identity capture images | `identity_capture` |
 | `ADMIN_TOTP_ENCRYPTION_KEY` | Admin authenticator secrets | `admin_dashboard/security` |
 | `DHASHU_DATA_ENCRYPTION_KEY` | Member fields (phone, photo, debrief, exit feedback, gate answers) | `member_crypto` (sec-enc) |
+| `DHASHU_GATEWAY_ENCRYPTION_KEY` | Payment gateway keys saved from the admin (`GatewayCredential`). Same value on web, worker and admin | `gateway_settings` |
 
-The following are **HMAC keys, not encryption keys**. Rotating one breaks every lookup, so they cannot be rotated with this procedure: `WAITLIST_HASH_KEY` and `DHASHU_BLIND_INDEX_KEY` (sec-enc). Change them only together with a full re-index.
+The following are **HMAC keys, not encryption keys**. Rotating one breaks every lookup, so they cannot be rotated with this procedure: `WAITLIST_HASH_KEY` and `DHASHU_BLIND_INDEX_KEY` (sec-enc; it also keys the one-person-one-account fingerprints, `identity_guard`). Change them only together with a full re-index.
 
 ## Settings for each key
 

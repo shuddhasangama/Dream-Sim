@@ -54,12 +54,16 @@ export function render({data, safe, busy = false}) {
       <p class="hint">${safe(r.note)}</p>
       <button type="button" class="secondary receipt-share" id="receipt-share" aria-describedby="receipt-share-note"><i class="icon-slot" data-icon="share" aria-hidden="true"></i> <span class="receipt-share-label">Share receipt</span></button>
       <div class="receipt-share-note" id="receipt-share-note" role="status" aria-live="polite" hidden></div></section>` : '';
+  // A late-cancellation fee the server says is still to pay. The amount is always the server's.
+  const due = (data.due || []).map((d) => `<li class="pay-due-item"><div><strong>${safe(d.label)}</strong>${d.reason ? `<p class="hint">${safe(d.reason)}</p>` : ''}</div>
+      <button type="button" class="primary" data-pay-due="${safe(d.product)}" data-reference="${safe(d.reference)}" ${busy ? 'disabled' : ''}>Pay ${safe(money(d.amount, d.currency))}</button></li>`).join('');
   const items = (data.payments || []).map((p) => `<li class="pay-history-item">
       <button type="button" class="settings-row" data-receipt="${safe(p.id)}" ${p.receipt ? '' : 'disabled'}>
         <span><strong>${safe(p.label)}</strong><small>${safe(when(p))} · ${safe(p.status_label)}${p.test_payment ? ' · Test' : ''}</small></span>
         <span class="pay-history-amount">${safe(money(p.amount, p.currency))}</span></button></li>`).join('');
   return `<section class="intro"><span class="eyebrow">SETTINGS</span><h1 id="payments-title" tabindex="-1">Payments</h1></section>
     ${receipt}
+    ${due ? `<section class="card" aria-labelledby="due-title"><h2 id="due-title">To pay</h2><ul class="pay-history">${due}</ul></section>` : ''}
     ${pageExplainer('payments', safe)}
     ${g ? `<section class="card" aria-labelledby="guru-sub-title"><h2 id="guru-sub-title">Guru subscription</h2>
       <p class="pay-state is-${g.tone}" role="status">${safe(g.text)}</p>
@@ -101,6 +105,7 @@ export function bind(root, ctx) {
       delete shareButton.dataset.busy; shareButton.disabled = false; shareButton.removeAttribute('aria-busy'); label.textContent = 'Share receipt';
     }
   });
+  root.querySelectorAll('[data-pay-due]').forEach((b) => b.addEventListener('click', () => navigateTo('pay', {product: b.dataset.payDue, reference: b.dataset.reference, returnTo: 'payments'})));
   root.querySelector('#guru-renew')?.addEventListener('click', () => navigateTo('pay', {product: 'guru', returnTo: 'guru'}));
   root.querySelector('#guru-cancel')?.addEventListener('click', async () => {
     const ok = await confirmAction({title: 'Cancel Guru?', body: 'No more monthly payments will be taken. Guru stays open until the end of the month you have paid for.', confirm: 'Cancel Guru', cancel: 'Keep Guru', danger: true});

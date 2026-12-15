@@ -68,6 +68,25 @@ Do this in the **Test mode** dashboard now, and again in **Live mode** at the sw
 - `frame-src https://api.razorpay.com https://checkout.razorpay.com`;
 - `connect-src https://*.razorpay.com`.
 
+## Two gateways: Razorpay and PayU
+
+`payment_gateway.PaymentGateway` is the one interface (`create_order`, `build_checkout`, `verify`, `refund`, `status`). `pay_service` never names a gateway. The gateway for **new one-time payments** is `DHASHU_PAYMENT_PROVIDER` (`razorpay` by default), overridden live in **Admin › Payments › Gateways & switches**. **Guru always stays on Razorpay.** A payment keeps the gateway it was opened with: an order under 30 minutes old is finished there, and its refunds go there too. If one step is ever paid twice, both payments are kept, the second is flagged and a `duplicate_payment` alert is raised, so it can be refunded.
+
+| Setting | Where | Notes |
+|---|---|---|
+| `DHASHU_PAYMENT_PROVIDER` | web, worker, admin | `razorpay` or `payu`. The admin choice wins. |
+| `PAYU_MERCHANT_KEY`, `PAYU_MERCHANT_SALT` | web, worker, admin | Live values, **server only**. Used only in `live`. |
+| `PAYU_TEST_MERCHANT_KEY`, `PAYU_TEST_MERCHANT_SALT` | web, worker, admin | Used in `test` and `sandbox`. The live key is refused there. |
+| `PAYU_MERCHANT_ID`, `PAYU_CLIENT_ID`, `PAYU_CLIENT_SECRET` | optional | Kept for PayU APIs that need them. Checkout does not use them. |
+| `DHASHU_GATEWAY_ENCRYPTION_KEY` | web, worker, admin (same value) | Needed to save gateway keys from the admin. A saved key wins over the variable and is never shown again. |
+| `DHASHU_PAY_PUBLIC_ORIGIN` | admin | The API's https origin, for payment links. |
+
+PayU checkout: the app opens the same `/pay/checkout/<token>` page in the in-app browser. The server signs the form (SHA-512) and the page posts it to PayU. PayU posts the browser back to `/pay/payu/return/<token>`; the reverse hash is checked and then PayU's `verify_payment` API is asked. **Only that answer grants anything**, after the amount, currency and transaction id match. PayU runs in `test`, `sandbox` and `live`; `live_pilot` is Razorpay only.
+
+PayU webhook: `POST https://<API host>/api/v1/payments/payu/webhook`, for successful, failed, refund and dispute events. Payment events need a valid reverse hash and are then confirmed with the API. PayU does not sign refund and dispute events, so they grant and change nothing by themselves: a refund event makes the server ask PayU for the refund's real state, and a dispute raises a `payment_dispute` alert. Repeated deliveries do nothing. Every delivery is listed in **Admin › Payments › Webhook log** (180 days, no personal data, no payload).
+
+Late-cancellation fees are payable on both gateways: Settings › Payments shows "To pay" (`late_cancellation`).
+
 ## Testing with Razorpay test mode (no real money)
 
 Use the Razorpay **Test mode** keys and dashboard. Test payment details (from Razorpay's documentation; check the current list there):
@@ -103,7 +122,9 @@ Walk-through:
 
 - **Admin › Payments** (owner only, audited):
   - list and filter payments by status, product and mode, with opaque member ids;
-  - refund in full, with a reason; the entitlement is removed and the step locks again;
+  - refund in full or in part, with a reason; after a full refund the entitlement is removed and the step locks again;
+  - open a payment's timeline, ask the gateway for its current state, and create or withdraw a payment link for a member;
+  - read the webhook log; switch gateway, switch background checks, save keys and test a connection (the switches and keys need a fresh authenticator code);
   - view the Guru subscription state.
 - **Admin › Verification resets** (owner only, audited): "Reset this step" for verification stuck as outcome unknown or stalled. Check with the provider first.
 - **CLI:** `python billing_admin.py status|reconcile|refund --purchase-id …` (refund needs `--apply`).

@@ -54,7 +54,8 @@ TABLES = {
     "RestaurantBooking", "RestaurantEvent", "RestaurantSuggestion", "PlacesDailyUsage",
     "BookingPreference", "BookingSnapshot",
     "ManualBookingRule", "ManualRestaurantSlot", "ManualRestaurantAllocation", "ManualBookingHistory",
-    "BillingPurchase", "BillingEntitlement", "BillingEvent",
+    "BillingPurchase", "BillingEntitlement", "BillingEvent", "BillingRefund",
+    "GatewayCredential", "PaymentWebhookLog", "PaymentLink", "IdentityFingerprint",
     "GuruPrivate", "GuruDiscussion",
     "IdentityCapture", "IdentityEvent",
     "ProfilePhoto",
@@ -496,6 +497,7 @@ def init_db(
         _commit(conn)
         enforce_unique_indexes(conn)
         widen_contact_channels(conn)
+        widen_bgv_status(conn)
         return
 
     path = Path(schema_path) if schema_path else SQLITE_SCHEMA_PATH
@@ -508,6 +510,7 @@ def init_db(
     _commit(conn)
     enforce_unique_indexes(conn)
     widen_contact_channels(conn)
+    widen_bgv_status(conn)
 
 
 _INDEX_LINE = re.compile(r"^\s*CREATE\s+(?:UNIQUE\s+)?INDEX\b.*;\s*$", re.IGNORECASE)
@@ -903,6 +906,49 @@ def load_json_field(value: str | None, default: Any = None) -> Any:
     if value is None:
         return default
     return json.loads(value)
+
+
+BGV_STATUSES = ('declared', 'pending', 'verified', 'partially_verified', 'unverifiable', 'skipped')
+
+
+def widen_bgv_status(conn):
+    """Let User.bgv_status also hold 'skipped' (bgv_switch) on a database made before it existed.
+    Once at startup, idempotent; only the CHECK changes, never a row."""
+    allowed = '(' + ', '.join("'" + value + "'" for value in BGV_STATUSES) + ')'
+    if _is_postgres_connection(conn):
+        query = ("SELECT conname, pg_get_constraintdef(oid) AS definition FROM pg_constraint "
+                 "WHERE conrelid=to_regclass('\"User\"') AND contype='c'")
+        def old_checks():
+            return [r for r in conn.execute(query).fetchall()
+                    if 'bgv_status' in r['definition'] and "'unverifiable'" in r['definition'] and "'skipped'" not in r['definition']]
+        if not old_checks():
+            _commit(conn)
+            return
+        with conn.transaction():
+            conn.execute('LOCK TABLE "User" IN ACCESS EXCLUSIVE MODE')
+            for row in old_checks():
+                name = '"' + row['conname'].replace('"', '""') + '"'
+                conn.execute('ALTER TABLE "User" DROP CONSTRAINT ' + name)
+                conn.execute('ALTER TABLE "User" ADD CONSTRAINT ' + name + ' CHECK (bgv_status IN ' + allowed + ')')
+        _commit(conn)
+        return
+    row = conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='User'").fetchone()
+    if not row or "'skipped'" in row['sql'] or "'unverifiable'" not in row['sql']:
+        return
+    # Nearly every table references User, so it is not rebuilt: SQLite's documented way to relax a
+    # CHECK is to edit its stored declaration (no row is read or written).
+    sql = re.sub(r"(bgv_status\s+IN\s*)\([^)]*\)", lambda found: found.group(1) + allowed, row['sql'])
+    if sql == row['sql']:
+        raise RuntimeError('Unrecognised User.bgv_status constraint; no changes made.')
+    _commit(conn)
+    version = conn.execute('PRAGMA schema_version').fetchone()[0]
+    conn.execute('PRAGMA writable_schema=ON')
+    try:
+        conn.execute("UPDATE sqlite_master SET sql=? WHERE type='table' AND name='User'", (sql,))
+        conn.execute(f'PRAGMA schema_version={int(version) + 1}')
+        _commit(conn)
+    finally:
+        conn.execute('PRAGMA writable_schema=OFF')
 
 
 def widen_contact_channels(conn):
