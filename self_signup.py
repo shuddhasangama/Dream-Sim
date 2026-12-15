@@ -1,4 +1,5 @@
 """Phone-verified, resumable launch signup. OTP/payment never approve BGV."""
+import launch_controls
 import json
 import uuid
 from datetime import date
@@ -54,7 +55,7 @@ def state(conn,uid):
     skills=db.load_json_field(user['skills_json'],{})
     step=0 if stats.get('vision_schema_version')!=2 else 1 if not stats.get('signup_stats_saved') else 2 if len(skills.get('activities',{}))<onboarding.MIN_SORTED else 3
     return {'version':VERSION,'modern':modern,'next_step':step,'submitted':bool(stats.get('signup_submitted')),'admitted':user['bgv_status']=='verified' and user['journey_state']=='dating',
-        'identity_confirmed':bool(identity),'age_discrepancy':bool(stats.get('identity_age_discrepancy')),'values':values,'options':options()}
+        'verification_paused':not launch_controls.bgv_enabled(),'identity_confirmed':bool(identity),'age_discrepancy':bool(stats.get('identity_age_discrepancy')),'values':values,'options':options()}
 
 def save_stats(conn,uid,body):
     modern_fields={'age','gender','city','fields','health'}
@@ -147,6 +148,7 @@ def save_stats(conn,uid,body):
     return state(conn,uid)
 
 def reconcile(conn,uid):
+    if not launch_controls.bgv_enabled():return
     user,stats=parts(conn,uid)
     if stats.get('signup_version')!=VERSION or not stats.get('signup_submitted') or user['bgv_status']=='verified':return
     import verified_identity,liveness_secure_service,verification_payment
@@ -180,8 +182,9 @@ def complete(conn,uid):
     snapshot=state(conn,uid)
     if not snapshot['modern'] or snapshot['next_step']<3:raise ApiError('signup_incomplete','Complete Vision, Stats and Chemistry first.',409)
     import verification_payment
-    verification_payment.require_paid(conn,uid)
-    if not snapshot['identity_confirmed']:raise ApiError('identity_required','Complete Aadhaar verification first.',409)
+    if launch_controls.bgv_enabled():
+        verification_payment.require_paid(conn,uid)
+        if not snapshot['identity_confirmed']:raise ApiError('identity_required','Complete Aadhaar verification first.',409)
     with auth_sessions.transaction(conn):
         user,stats=parts(conn,uid);stats['signup_submitted']=True
         user.update(stats_json=json.dumps(stats),bgv_status='pending' if user['bgv_status']=='declared' else user['bgv_status']);db.insert_row(conn,'User',user)

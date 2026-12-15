@@ -1,5 +1,6 @@
 import signzy_guard
 """One-shot sandbox face comparison; never grants liveness or dating eligibility."""
+import launch_controls
 import hashlib
 import os
 import secrets
@@ -14,7 +15,7 @@ from signzy.client import Client,Config
 VERSION='selfie-aadhaar-face-match-v1'
 CONSENT='I consent to sharing my latest saved original selfie and Aadhaar portrait with Signzy for face comparison. No generated avatar is used. This sandbox comparison does not establish liveness or overall account approval. One comparison is allowed; uncertain results require support review.'
 def stamp():return datetime.now(timezone.utc).isoformat()
-def enabled():return os.getenv('DHASHU_FACE_MATCH_ENABLED')=='1' and os.getenv('SIGNZY_ENV','preproduction')=='preproduction'
+def enabled():return launch_controls.bgv_enabled() and os.getenv('DHASHU_FACE_MATCH_ENABLED')=='1' and os.getenv('SIGNZY_ENV','preproduction')=='preproduction'
 def sources(conn,uid):
  selfie=db.fetch_one(conn,'AvatarJob',id=uid)
  if not selfie or not selfie.get('protected_selfie') or selfie['expires_at']<=stamp():selfie=None

@@ -1,5 +1,6 @@
 """Durable payment orchestration; provider IO never runs inside a DB transaction."""
 from contextlib import contextmanager
+import launch_controls
 import json
 import hashlib
 import os
@@ -97,6 +98,7 @@ def scope(conn, uid, product, reference):
 
 
 def quote(conn, uid, product, reference, channel):
+    launch_controls.require_checkout(product)
     provider = catalog.route(channel)
     price = catalog.price(uid, product)
     scoped = scope(conn, uid, product, reference)
@@ -123,6 +125,7 @@ def public(row):
 
 
 def checkout(conn, uid, pid, accept_recurring=False):
+    launch_controls.require_checkout(get(conn,pid,uid)["product"])
     gateway = Razorpay()  # validate credentials BEFORE reserving an attempt
     with transaction(conn, uid):
         row = get(conn, pid, uid)

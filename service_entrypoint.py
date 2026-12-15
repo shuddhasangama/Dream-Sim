@@ -55,6 +55,8 @@ def init_schema():
     return True
 
 def prepare_pilot():
+    import launch_controls
+    if not launch_controls.bgv_enabled():return
     uid=os.getenv('DHASHU_BGV_BOOTSTRAP_USER_ID')
     if not uid: return
     if os.getenv('SIGNZY_ENV')!='preproduction' or os.getenv('SIGNZY_PRODUCTION_ENABLED','0')!='0':

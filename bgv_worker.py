@@ -1,4 +1,5 @@
 """Run alongside the API using the same database and encryption key."""
+import launch_controls
 import argparse
 import time
 import db
@@ -61,11 +62,17 @@ def bgv_step(once=False):
         processed=liveness_secure_service.work_one(conn)
         processed=face_match_service.work_one(conn) or processed
         if once:processed=avatar_service.work_one(conn) or processed
-        processed=provider_jobs.work_one(conn) or processed   # perf-worker: background provider calls
-        _signzy_recheck(conn)
+        checks=launch_controls.bgv_enabled()
+        if checks:
+            processed=provider_jobs.work_one(conn) or processed
+            _signzy_recheck(conn)
+        else:
+            # Leave identity jobs queued. Continue account deletion, push and billing reconciliation.
+            kinds=set(provider_jobs.HANDLERS)-{'digilocker_create'}
+            if kinds:processed=provider_jobs.work_one(conn,kinds=kinds) or processed
         _exit_deadlines(conn)
         _guru_reminders(conn)
-        return bgv_app.work_one(conn) or processed
+        return (checks and bgv_app.work_one(conn)) or processed
     finally:db.release(conn)
 
 
@@ -82,7 +89,7 @@ def avatar_loop(stop):
 def run(once=False):
     from concurrent.futures import ThreadPoolExecutor
     from threading import Event
-    bgv_app.config()
+    if launch_controls.bgv_enabled():bgv_app.config()
     if once:
         print('Processed one request.' if bgv_step(once=True) else 'No queued requests.')
         return

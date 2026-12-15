@@ -31,7 +31,8 @@ class AvatarTests(RouteTestCase):
   service.accept(self.conn,'owner',1);self.assertEqual(service.public(self.conn,'owner')['avatar_status'],'Verification pending')
   self.assertEqual(service.public(self.conn,'other'),{})
   with self.assertRaises(ApiError):service.capture(self.conn,'owner',self.image)
-  service.clear(self.conn,'owner');self.assertEqual(service.public(self.conn,'owner'),{})
+  with self.assertRaises(ApiError):service.clear(self.conn,'owner')
+  self.assertEqual(service.public(self.conn,'owner')['photo'],self.image)
   with self.assertRaises(ApiError):service.capture(self.conn,'owner',self.image)
  def test_consent_and_duplicate_queue(self):
   service.capture(self.conn,'owner',self.image)

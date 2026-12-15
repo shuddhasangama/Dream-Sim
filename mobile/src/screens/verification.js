@@ -53,13 +53,14 @@ export async function load(session, params) {
 const FACE_WORK=['queued_create','creating','queued_get','retrieving'];
 const DOCUMENT_WORK=['creating','retrieving'];
 const CHECK_WORK=['queued','processing','result_available'];
-export function processing(data){return (DOCUMENT_WORK.includes(data?.digilocker?.session?.state)&&!data?.digilocker?.session?.recovery_required)||FACE_WORK.includes(data?.face?.state)||['queued','submitting'].includes(data?.avatar?.state)||(data?.results||[]).some(r=>CHECK_WORK.includes(r.state)&&!r.recovery_required);}
+export function processing(data){if(data?.verification_paused)return false;return (DOCUMENT_WORK.includes(data?.digilocker?.session?.state)&&!data?.digilocker?.session?.recovery_required)||FACE_WORK.includes(data?.face?.state)||['queued','submitting'].includes(data?.avatar?.state)||(data?.results||[]).some(r=>CHECK_WORK.includes(r.state)&&!r.recovery_required);}
 // dec3 (P0): "Verified" too early. The server may approve the member while the avatar is still being
 // made (or waiting for the member's pick); the app said "You are verified" and jumped Home, interrupting
 // the avatar step. While this is true nothing claims Verified and nothing leaves for Home.
 // Background checks are not part of it (they never hold the member back).
 export const AVATAR_HOLD=['queued','submitting','ready'];
 export function holdsHome(data){
+  if(data?.verification_paused)return false;
   const a=data?.avatar;
   // A NEW avatar being made from Settings (a.regenerating) never holds Home: the member already has one.
   return !!a&&!a.regenerating&&(AVATAR_HOLD.includes(a.state)||!!a._stagedSelfie)
@@ -142,6 +143,14 @@ export function liveLine(data){
 }
 export function render({data,safe,busy=false}) {
   if(!data)return skeleton();
+  if(data.verification_paused){
+    const title=data.verified?'Your verification':data.signup_submitted?'Profile submitted':'Verification paused';
+    const note=data.verified?'You remain verified. New checks are temporarily paused.':'Your saved answers are safe. Matching opens after verification resumes and you are approved.';
+    const a=data.avatar;
+    const setup=a?.enabled&&!a.avatar?.photo&&(a.can_capture||AVATAR_HOLD.includes(a.state));
+    const avatar=setup?`<section id="verification-avatar-body"><h2>Your avatar</h2>${avatarScreen.render({data:a,safe,busy,embedded:true})}</section>`:'';
+    return `<section class="intro"><h1>${title}</h1></section><section class="card"><p role="status">${note}</p><p>Verification payments are paused.</p></section>${avatar}`;
+  }
   const s=data.digilocker?.session, identity=s?.identity, bundle=data.bundle||{};
   const faceReady=data.face?.operation==='liveness_secure' && data.face?.state==='matched';
   const ageMismatch=identity&&Number.isInteger(bundle.declared_age)&&bundle.declared_age!==identity.age;
@@ -175,7 +184,7 @@ export function render({data,safe,busy=false}) {
   const finalRule=data.status?.final_approval||{};
   const row=(name,value,status,running=false,plain='')=>`<div class="bgv-row" data-keep="row-${safe(name)}"><div class="bgv-row-copy"><span class="bgv-label">${safe(name)}</span>${plain?`<div class="bgv-value">${safe(plain)}</div><div class="bgv-value hint">${safe(value)}</div>`:`<div class="bgv-value">${safe(value)}</div>`}</div>${badge(status,safe,running)}</div>`;
   const faceStatus=FACE_WORK.includes(data.face?.state)?'working':data.face?.state==='matched'?'done':['not_matched','expired'].includes(data.face?.state)?'attention':['unknown','outcome_unknown','unavailable'].includes(data.face?.state)?'team':['pending','awaiting_capture'].includes(data.face?.state)?'turn':identity?'turn':'locked';
-  const avatarStatus=data.avatar?.state==='accepted'?'done':['queued','submitting'].includes(data.avatar?.state)?'working':data.avatar?.state==='ready'||faceReady?'turn':'locked';
+  const avatarStatus=data.avatar?.regenerating||data.avatar?.state==='accepted'?'done':['queued','submitting'].includes(data.avatar?.state)?'working':data.avatar?.state==='ready'||faceReady?'turn':'locked';
   const list=steps(data), here=current(list);
   const keep=(key,html)=>here?.key===key?html:demote(html);
   const pay=data.payment?.flow==='checkout'?(data.payment.can_begin?'':payCard.render({...data.payment,product:'verification',both_pay:false},safe,{id:'verification-pay',title:'Verification payment',busy})):verificationPayment.render(data.payment,safe,busy);
@@ -310,8 +319,14 @@ export function advanceTo(root,key){
   return true;
 }
 // dec3 phone fixes C: arriving from "Go to identity & background checks": bring the member's own step into view, open.
-export function goToTurn(root,data){const here=current(steps(data||{}));return here&&['turn','attention'].includes(here.status)?advanceTo(root,here.key):false;}
+export function goToTurn(root,data){if(data?.verification_paused)return false;const here=current(steps(data||{}));return here&&['turn','attention'].includes(here.status)?advanceTo(root,here.key):false;}
 export function bind(root,ctx) {
+  if(ctx.data?.verification_paused){
+    const panel=root.querySelector('#verification-avatar-body');
+    if(panel)avatarScreen.bind(panel,{session:ctx.session,run:ctx.run,embedded:true,data:ctx.data.avatar,
+      patch:avatar=>ctx.patch({...ctx.data,avatar})});
+    return;
+  }
   const {session,run,patch}=ctx;
   if(ctx.busy)root.querySelectorAll?.('button,input,select,textarea').forEach(el=>{el.disabled=true;});
   const refresh=async()=>{
@@ -386,7 +401,7 @@ export function steps(data){
  const s=data.digilocker?.session, identity=!!s?.identity;
  const paid=!data.payment?.required||data.payment.can_begin;
  const face=data.face?.state, live=data.face?.operation==='liveness_secure'&&face==='matched';
- const avatar=data.avatar?.state, avatarDone=avatar==='accepted', avatarRunning=['queued','submitting'].includes(avatar);
+ const avatar=data.avatar?.state, avatarDone=!!data.avatar?.regenerating||avatar==='accepted', avatarRunning=!avatarDone&&['queued','submitting'].includes(avatar);
  const results=data.results||[];
  const doneState=r=>['verified','reviewed_satisfied','waived'].includes(r.state);
  const status=data.status&&!data.status.error?data.status:null;

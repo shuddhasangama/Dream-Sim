@@ -14,6 +14,35 @@ class SelfSignupTests(RouteTestCase):
     def setUp(self):
         super().setUp()
         for p in [patch.dict(app_module.app.config,{'AUTH_ENABLED':True}),patch.dict(os.environ,{'SIGNZY_ENV':'preproduction','DHASHU_BILLING_MODE':'disabled','SIGNZY_RECEIPT_ENCRYPTION_KEY':Fernet.generate_key().decode()}),patch.object(auth_delivery,'configured',return_value=True),patch.object(auth_delivery,'start',side_effect=lambda *args:'VE'+uuid.uuid4().hex),patch.object(auth_delivery,'check',return_value=True)]:p.start();self.addCleanup(p.stop)
+    @patch.dict(os.environ, {'DHASHU_BGV_ENABLED':'0','DHASHU_PAYMENTS_ENABLED':'0'})
+    def test_paused_signup_stays_pending_after_resume(self):
+        uid,h=self.signup()
+        def submit():
+            return self.client.post('/api/v1/signup/complete',headers=h,json={})
+        self.assertEqual(submit().status_code,409)
+        self.client.put('/api/v1/profile/vision/template',headers=h,json={'schema_version':2,'template':'explore','pillars':{'Intimacy':['Emotional'],'Travel together':[]}})
+        self.client.put('/api/v1/signup/stats',headers=h,json=self.stats())
+        picks={name:'good' for name in onboarding.ACTIVITIES[:4]}
+        self.client.put('/api/v1/profile/chemistry/activities',headers=h,json={'activities':picks})
+        result=submit()
+        self.assertEqual(result.status_code,200,result.json)
+        self.assertTrue(result.json['data']['submitted'])
+        self.assertFalse(result.json['data']['admitted'])
+        checks=self.client.get('/api/v1/verification/summary',headers=h).json['data']
+        self.assertTrue(checks['checks']['verification_paused'])
+        self.assertTrue(checks['checks']['signup_submitted'])
+        self.assertFalse(checks['payment']['can_begin'])
+        self.assertFalse(checks['status']['verified'])
+        with patch.dict(os.environ,{'DHASHU_BGV_ENABLED':'1'}):
+            self_signup.reconcile(self.conn,uid)
+            self.assertFalse(self_signup.state(self.conn,uid)['admitted'])
+            self.assertEqual(submit().status_code,409)
+        user=db.fetch_one(self.conn,'User',id=uid)
+        self.assertEqual(user['journey_state'],'onboarding')
+        self.assertNotEqual(user['bgv_status'],'verified')
+        self.assertFalse(db.fetch_all(self.conn,'BillingPurchase'))
+        self.assertFalse(db.fetch_all(self.conn,'BgvRequest'))
+
     def test_neighbourhood_catalogue_and_optional_signup_choices(self):
         import neighbourhood_catalog,launch_cities
         self.assertEqual(len(launch_cities.CITIES),11)

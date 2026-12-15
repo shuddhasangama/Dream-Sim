@@ -4,6 +4,7 @@ import signzy_guard
 Human confirmation requests retrieval; only the provider supplies identity data.
 Provider IO is outside transactions. Claimed calls are never automatically replayed.
 """
+import launch_controls
 import os
 import secrets
 import uuid
@@ -39,7 +40,7 @@ def cooling(row):
 
 def configuration(uid):
     try:
-        if os.getenv('DHASHU_DIGILOCKER_ENABLED') != '1':
+        if not launch_controls.bgv_enabled() or os.getenv('DHASHU_DIGILOCKER_ENABLED') != '1':
             raise ValueError()
         cfg = Config.from_env(); cfg.validate()
         # Sandbox identity must never silently become a live account approval.

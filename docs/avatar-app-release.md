@@ -1,3 +1,5 @@
+> For the current signup flow, monthly replacements, backups and release switches, see [Railway and avatar rollout](railway-avatar-launch.md). The notes below describe the original pilot.
+
 # Selfie-only avatars — 4 November 2026
 
 All authenticated testers may use Home → Your AI avatar. Capture the latest selfie, review it, explicitly consent to OpenAI processing, and request two options. Refresh status until ready, then choose one. Selection appears on the user's Home/profile, authorized opened match cards, Vision/Stats/Chemistry match panels and current-pair Vision context. Every avatar is labeled Verification pending. Signzy remains disconnected and no identity approval/matching gate changes.

@@ -378,13 +378,18 @@ export function previewTransport() {
     if (globalThis.__previewAvatarAccepted && !avatarPreview._seeded) {
       const pic=(c)=>'data:image/svg+xml,'+encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"><rect width="200" height="200" fill="${c}"/></svg>`);
       avatarPreview={...avatarPreview,_seeded:true,_pics:[pic('#d9b87c'),pic('#9E4F35')],state:'accepted',can_capture:false,can_generate:false,options:[],selected:0,
-        avatar:{photo:pic('#F3DFD5'),avatar:true,avatar_status:'Verification pending'},regenerating:false,can_regenerate:globalThis.__previewAvatarAccepted!=='limited',
-        regenerate_after:globalThis.__previewAvatarAccepted==='limited'?'2026-12-04T09:30:00+00:00':null,regenerate_consent_version:'avatar-regenerate-v1',
-        regenerate_consent_text:'Preview only: your stored selfie is used again for two new options. No real provider call in local preview.'};
+        avatar:{photo:pic('#F3DFD5'),avatar:true,avatar_status:'Verification pending'},regenerating:false,can_manage_avatar:true,avatar_revision:'preview-1',can_regenerate:globalThis.__previewAvatarAccepted!=='limited',
+        regenerate_after:globalThis.__previewAvatarAccepted==='limited'?'2026-12-04T09:30:00+00:00':null,regenerate_consent_version:'avatar-regenerate-v2',
+        regenerate_consent_text:'Preview only: your current avatar is used for two new options. No real provider call in local preview.'};
     }
-    if (path === '/api/v1/profile/avatar/regenerate') {if(!body.consent||body.consent_version!=='avatar-regenerate-v1')return err('Confirm avatar consent first.',400);if(!avatarPreview.can_regenerate)return err('You can make a new avatar once a day. Try again tomorrow.',429);avatarPreview={...avatarPreview,state:'queued',regenerating:true,can_regenerate:false,options:[]};return ok(avatarPreview);}
+    if (path === '/api/v1/profile/avatar/regenerate') {if(!body.consent||body.consent_version!=='avatar-regenerate-v2')return err('Confirm avatar consent first.',400);if(!avatarPreview.can_regenerate)return err('You can make a new avatar once every 30 days.',429);avatarPreview={...avatarPreview,state:'queued',regenerating:true,regenerate_after:new Date(Date.now()+30*86400000).toISOString(),can_regenerate:false,options:[]};return ok(avatarPreview);}
+    if (path === '/api/v1/profile/avatar/backup') {
+      const restore=body.action==='restore';
+      avatarPreview={...avatarPreview,backup_photo:restore?avatarPreview.avatar.photo:null,avatar:{...avatarPreview.avatar,photo:restore?avatarPreview.backup_photo:avatarPreview.avatar.photo}};
+      return ok(avatarPreview);
+    }
     if (path === '/api/v1/profile/avatar/keep') {avatarPreview={...avatarPreview,state:'accepted',regenerating:false,options:[]};return ok(avatarPreview);}
-    if (path === '/api/v1/profile/avatar/accept' && avatarPreview._seeded) {const i=body.index;if(avatarPreview.state!=='ready'||![0,1].includes(i))return err('Avatar options are not available.',409);avatarPreview={...avatarPreview,state:'accepted',regenerating:false,selected:i,avatar:{...avatarPreview.avatar,photo:avatarPreview.options[i]},options:[]};return ok(avatarPreview);}
+    if (path === '/api/v1/profile/avatar/accept' && avatarPreview._seeded) {const i=body.index;if(avatarPreview.state!=='ready'||![0,1].includes(i))return err('Avatar options are not available.',409);avatarPreview={...avatarPreview,state:'accepted',regenerating:false,selected:i,backup_photo:avatarPreview.avatar.photo,avatar:{...avatarPreview.avatar,photo:avatarPreview.options[i]},options:[]};return ok(avatarPreview);}
     if (path === '/api/v1/profile/avatar' && method==='GET' && avatarPreview._seeded && avatarPreview.state==='queued') {const ready={...avatarPreview,state:'ready',options:avatarPreview._pics};avatarPreview=ready;return ok({...ready,state:'submitting',options:[]});}
     if (path === '/api/v1/profile/avatar') {if(method==='DELETE')avatarPreview={...avatarPreview,state:'deleted',can_capture:false,options:[],avatar:{}};return ok(avatarPreview);}
     if (path === '/api/v1/profile/avatar/selfie') {if(!avatarPreview.can_capture)return err('One run only.',409);avatarPreview={...avatarPreview,state:'draft',can_generate:true};return ok(avatarPreview);}
