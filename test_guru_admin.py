@@ -200,23 +200,15 @@ class AdminGuruRouteTests(_Admin):
             data = self.client.get('/api/guru/admin').get_json()
         self.assertEqual(data['mode'], 'paid')
         self.assertIsNone(data['status']['subscriptions'])
-        self.assertIn('Check now', data['status']['reason'])
+        self.assertIn('Provider status', data['status']['reason'])
         self.assertEqual({m['user_id']: m['access_label'] for m in data['members']['rows']}, {'u2': 'Tester (env)'})
         self.assertEqual(data['members']['rows'][0]['status'], 'verification pending')
 
-    def test_check_now_caches_and_counts_toward_the_provider_limit(self):
+    def test_obsolete_generic_check_cannot_probe_the_gateway(self):
         self.login()
-        answers = {'orders?count=1': (200, {}), 'plans?count=1': (401, {})}
-        fake = lambda method, url, headers=None, body=None, timeout=None: next((v for k, v in answers.items() if url.endswith(k)), (404, {}))   # noqa: E731
-        with mock.patch.dict(os.environ, {'RAZORPAY_KEY_ID': 'rzp_test_x', 'RAZORPAY_KEY_SECRET': 's'}), mock.patch('provider_status._http', side_effect=fake):
-            r = self.post('/api/guru/status/check', {})
-            self.assertEqual(r.status_code, 200, r.get_json())
-            self.assertIs(r.get_json()['status']['subscriptions'], False)
-            self.assertIn('Subscriptions is off', r.get_json()['status']['reason'])
-            self.assertEqual(self.post('/api/guru/status/check', {}).status_code, 200)
-            self.assertEqual(self.post('/api/guru/status/check', {}).status_code, 429)     # the shared provider check limit
-        with mock.patch('provider_status._http', side_effect=AssertionError('cached')):
-            self.assertIs(self.client.get('/api/guru/admin').get_json()['status']['subscriptions'], False)
+        with mock.patch('provider_status.run') as probe:
+            self.assertEqual(self.post('/api/guru/status/check', {}).status_code, 409)
+            probe.assert_not_called()
 
     def test_switch_owner_only_csrf_reason_and_audit(self):
         self.login()

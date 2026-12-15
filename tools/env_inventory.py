@@ -90,6 +90,8 @@ GROUPS = [  # (prefix, purpose) for names not listed above
 
 def service_of(path: Path) -> str:
     rel = path.relative_to(ROOT).as_posix()
+    if rel == 'launch_controls.py':
+        return 'admin, web + worker'
     if rel.startswith('admin_dashboard/'):
         return 'admin'
     if rel.startswith('tools/'):

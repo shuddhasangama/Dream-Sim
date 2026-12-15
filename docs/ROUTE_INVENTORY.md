@@ -399,6 +399,7 @@ Totals: disabled-with-sign-in 12, member 193, member-web 113, public 21, server-
 | POST | `/api/providers/sentry-test` | admin: role section |
 | POST | `/api/providers/test-avatar` | admin: role section |
 | POST | `/api/providers/test-push` | admin: role section |
+| GET | `/api/providers/transactions/<provider>` | admin: role section |
 | GET | `/api/reports/<section>` | admin: role section |
 | GET | `/api/reports/activities` | admin: owner |
 | GET | `/api/reports/deletions` | admin: owner |

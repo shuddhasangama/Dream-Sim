@@ -16,6 +16,7 @@ Plain states only: never provider bodies, documents or member identity values.
 import json
 
 import auth_sessions
+import launch_controls
 import db
 from api_contract import ApiError
 
@@ -93,6 +94,8 @@ def recheck_options(conn, row, protection):
 
 def recheck_result(conn, uid, request_id, reason):
     import bgv_app
+    if not launch_controls.bgv_enabled():
+        raise ApiError('verification_paused', 'Background verification is paused.', 409)
     reason = _reason(reason, 'recheck')
     protection = bgv_app.Protection()
     with auth_sessions.transaction(conn):
@@ -248,6 +251,8 @@ def member_checks(conn, uid):
             shown = 'overdue'
         if req == 'off':
             nxt = 'Off in Verification rules: not run and never blocks'
+        elif not launch_controls.bgv_enabled() and (overdue or state == 'outcome_unknown'):
+            nxt = 'Background verification is paused.'
         elif overdue:
             actions = ['recheck']
             nxt = (OVERDUE[key] + '. Re-check result asks Signzy for it again: the paid search is not repeated'

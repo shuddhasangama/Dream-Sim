@@ -36,8 +36,7 @@ function data(path, search) {
   if (path.endsWith('/resets')) return {...g, rows: [{user_id: 'synthetic-member-1', step: 'fir_search', state: 'outcome_unknown', label: 'FIR search', provider: 'Signzy', resettable: false,
     why_not: 'The provider may already have run and charged this search.', next_action: 'Ask Signzy for the result', age_hours: 3}], history: []};
   if (path.endsWith('/providers')) return {...g, providers: ['signzy', 'razorpay', 'msg91', 'openai_text', 'openai_images', 'firebase', 'sentry'], owner_member_set: false};
-  if (path === '/api/providers/check') return {provider: 'razorpay', status: 'problem', latency_ms: 120, checked_at: now,
-    items: [{label: 'Keys valid', ok: true, detail: 'Razorpay accepted the keys.', fix: ''}, {label: 'Subscriptions enabled', ok: false, detail: 'Subscriptions is off in the Razorpay account (the plans API answered 401).', fix: 'Razorpay dashboard: ask Razorpay to enable Subscriptions on this account'}]};
+  if (path.startsWith('/api/providers/transactions/')) return {transactions: [], message: 'Waiting for a transaction reference.'};
   if (path.startsWith('/api/members/')) return {...g, account: {user_id: 'synthetic-member-1', phone: '•••• 0001', city: 'Bangalore', signup_flow: 'Current signup', journey_state: 'onboarding', bgv_status: 'declared', auth_enabled: true, last_seen_at: now},
     sessions: [{reference: 'abcdef123456', type: 'mobile', signed_in_at: now, status: 'Live'}], verification: [{step: 'digilocker', state: 'complete', detail: 'digilocker-screening-v3', updated_at: now}], payments: [], problems: []};
   if (path.endsWith('/guru')) return {...g, rows: [], ai_configured: true, model: 'gpt-5.4-mini'};
@@ -88,9 +87,8 @@ for (const width of [1280, 1024]) {
       await expect(page.locator('.launch-card')).toHaveCount(3);
       await page.locator(`#navigation button[data-section="providers"]`).click();
       await expect(page.locator('.provider-card')).toHaveCount(7);
-      await page.locator('.provider-card').nth(1).getByRole('button', {name: 'Check now'}).click();
-      await expect(page.locator('.provider-card').nth(1)).toContainText('Subscriptions is off in the Razorpay account');
-      await expect(page.locator('.provider-card').nth(1)).toContainText('Fix: Razorpay dashboard');
+      await expect(page.locator('.provider-card').nth(1).getByRole('button', {name: 'Check now'})).toBeDisabled();
+      await expect(page.locator('.provider-card').nth(1)).toContainText('Waiting for a transaction reference.');
       await page.locator(`#navigation button[data-section="markets"]`).click();
       // markets-admin (owner, 2 Dec; markup changed, same intent): the status now sits in the row's Status cell.
       await expect(page.locator('.market-state')).toHaveText('Not ready: needs Restaurants');

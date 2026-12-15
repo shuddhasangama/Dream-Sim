@@ -73,15 +73,14 @@ for (const width of [1280, 1024, 768]) {
   test.describe(`admin Guru at ${width} px`, () => {
     test.use({viewport: {width, height: 900}});
 
-    test('status strip, usage, chart, subscribers and members; Check now updates the strip', async ({page}, info) => {
+    test('status strip, usage, chart, subscribers and members; no general payment probe', async ({page}, info) => {
       const {state, errors} = await open(page, width);
       await expect(page.locator('.guru-strip')).toContainText('Razorpay Subscriptions: not checked');
       await expect(page.locator('.guru-strip')).toContainText('Guru plan: not set (RAZORPAY_GURU_PLAN_ID)');
       await expect(page.locator('.guru-strip')).toContainText('Billing mode: test');
-      await page.getByRole('button', {name: 'Check now'}).click();
-      await expect(page.locator('.guru-strip')).toContainText('Razorpay Subscriptions: off (plans API 401)');
-      await expect(page.locator('.guru-why')).toHaveText('Members cannot subscribe: Subscriptions is off in the Razorpay account.');
-      expect(state.posts.filter(([p]) => p === '/api/guru/status/check')).toHaveLength(1);
+      await expect(page.getByRole('button', {name: 'Check now'})).toHaveCount(0);
+      await expect(page.locator('.guru-strip')).toContainText('Provider status');
+      expect(state.posts.filter(([p]) => p === '/api/guru/status/check')).toHaveLength(0);
       await expect(page.locator('.guru-metric').filter({hasText: 'Messages, 7 days'}).locator('.metric')).toHaveText('180');
       await expect(page.locator('.guru-metric').filter({hasText: 'estimate'})).toContainText('₹64.5');
       await expect(page.locator('.guru-bar')).toHaveCount(14);

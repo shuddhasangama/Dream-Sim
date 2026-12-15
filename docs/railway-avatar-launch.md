@@ -1,20 +1,29 @@
 # DhaShu Android release controls
 
-## Railway rollout
+## One production rollout
 
-In `faithful-miracle` → `production`, set the following variables on **both Dream-Sim and bgv-worker**. Keep existing provider keys, encryption keys and billing mode intact.
+1. **Set the switches before merging.** In Railway, open `faithful-miracle` → `production` → each service → **Variables**. Apply the values below. Keep the existing secrets, database, provider modes and signing configuration. Missing launch switches preserve the old behaviour. The previous release does not enforce these new pauses.
 
-| Variable | Initial value | Effect |
-| --- | --- | --- |
-| `DHASHU_AVATAR_ENABLED` | `1` | Existing avatar service and worker are enabled. |
-| `DHASHU_BGV_ENABLED` | `0` | Pause new verification requests, identity provider work, member approval and verification charges. |
-| `DHASHU_PAYMENTS_ENABLED` | `0` | Pause new gateway checkouts for all products. |
+   | Variable | Dream-Sim | bgv-worker | dhashu-admin |
+   | --- | --- | --- | --- |
+   | `DHASHU_BGV_ENABLED` | `0` | `0` | `0` |
+   | `DHASHU_PAYMENTS_ENABLED` | `0` | `0` | `0` |
+   | `DHASHU_AVATAR_ENABLED` | `1` | `1` | Leave unchanged |
 
-1. Configure both services before releasing the code. Deploy the worker first so that it understands the new avatar consent version. Then deploy the API. Both need the same database and encryption key. The image provider key stays on the server.
-2. Build the new Android bundle in Codemagic from the same revision. Install it through the Play test track. Older clients can show obsolete daily limits or unavailable actions while the server enforces the new rules.
-3. With both pauses in effect, submit a test profile. Check that the account stays pending after reopening the app and that it cannot express interest or confirm a match. Existing verified accounts retain access. Confirm a verification order and an unrelated new checkout are both refused.
-4. Check avatar setup and Settings with the cases below. Check worker health and any previously pending payment callbacks. Pausing new checkouts leaves existing transactions, external links, subscriptions and reconciliation to their original gateway.
-5. Turn on each service only after the corresponding live provider work and end-to-end tests. Set the relevant switch to `1` on both services and redeploy. Return it to `0` to pause new work. An in-flight provider call can finish.
+2. **Merge once.** After GitHub checks pass, merge `codex/avatar-controls` into `master`. Record the resulting commit ID. If deployment is automatic, check the commit on all three Railway services. For manual deployments, deploy `bgv-worker` first, then `Dream-Sim` and `dhashu-admin` from the same commit. Wait for all three before testing. No new database migration is required.
+3. **Check the server.** Verify the web and admin health endpoints and worker logs. In **Admin → Provider status**, Signzy and Razorpay should show paused with **Check now** disabled. Opening this page and deploying the code do not initiate gateway or BGV availability checks while paused. Earlier payment transactions may still reconcile. Review pending callbacks separately.
+4. **Build once in Codemagic.** Select `master` at the merged commit and run **DhaShu Android Play Bundle** (`android-play`). Use the existing `dhashu-upload` signing identity. Confirm the build number is greater than the last version uploaded to Play. Download the signed release `.aab`.
+5. **Test against production.** Upload the bundle to the existing Google Play internal test track. Test both an upgrade and a clean install, including a phone that previously crashed at launch. Confirm a new profile can be submitted and remains pending after reopening, with interest and matching locked. Existing verified accounts keep access. Verify that new checkouts and verification requests are blocked. Use the avatar checks below.
+6. **Publish the tested bundle.** After the checks pass, promote the same build to the production track for review. Monitor launch crashes, worker failures and payment callbacks. Leave the two pause switches at `0` until the respective integrations are ready.
+
+## Owner transaction checks
+
+**Admin → Provider status** reads up to 20 transactions per provider, pending first, from the local database every 15 seconds while the page is visible. It shows the internal transaction reference, status, initiation time and last recorded lookup or job completion. The button enables when the selected record is eligible. Selecting **Check now** queues a status lookup on the worker. It never starts a paid search, checkout or refund. Existing worker automation is independent.
+
+- Signzy requires an existing court or FIR result linked to its original search, a readable sealed identifier, a pending state, a 60-second interval and fewer than five rechecks. Ambiguous results stay in the member review flow.
+- Razorpay requires an eligible pending order, subscription or refund with a stored gateway reference. A queued or running check or a job completed within 30 seconds blocks another request. The owner check limit also applies.
+- Before resuming, check `SIGNZY_ENV`, `DHASHU_BGV_APP_ENABLED`, the existing receipt encryption configuration and `DHASHU_BILLING_MODE` across the relevant services. Admin needs the same environment for the relevant records. Keep provider credentials on the server. Never paste secrets into the PR or Android app.
+- After provider approval and integration testing, change only the relevant pause switch to `1` on all three services and deploy those settings. Review queued work before resuming. Set it back to `0` to pause new work. A call already in progress may finish. No new Android build is required for a switch change alone.
 
 ## Switch behavior and handoff
 

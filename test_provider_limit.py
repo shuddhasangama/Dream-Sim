@@ -27,7 +27,7 @@ class ProviderLimitTests(_Admin):
         return {'Origin': 'http://localhost', 'X-CSRF-Token': self.csrf()}
 
     def check(self):
-        return self.client.post('/api/providers/check', json={'provider': 'signzy'}, headers=self.headers())
+        return self.client.post('/api/providers/check', json={'provider': 'sentry'}, headers=self.headers())
 
     def test_twenty_pass_the_next_is_refused_with_the_time_left_and_the_window_resets(self):
         start = auth_sessions.now()
@@ -41,7 +41,7 @@ class ProviderLimitTests(_Admin):
         with patch.object(auth_sessions, 'now', return_value=start + 601):          # a new window
             self.assertEqual(self.check().status_code, 200)
         audited = [r[0] for r in self.conn.execute('SELECT action FROM "AdminAudit" WHERE section=?', ('providers',)).fetchall()]
-        self.assertEqual(sum(a.startswith('provider_check_signzy_') for a in audited), 21)   # one row per check that ran
+        self.assertEqual(sum(a.startswith('provider_check_sentry_') for a in audited), 21)   # one row per check that ran
 
     def test_the_limit_is_per_admin_account(self):
         for _ in range(20):
