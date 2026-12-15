@@ -2,19 +2,22 @@
 
 ## One production rollout
 
-1. **Set the switches before merging.** In Railway, open `faithful-miracle` → `production` → each service → **Variables**. Apply the values below. Keep the existing secrets, database, provider modes and signing configuration. Missing launch switches preserve the old behaviour. The previous release does not enforce these new pauses.
+1. **Wait for the latest PR checks.** Once [PR #20](https://github.com/shuddhasangama/Dream-Sim/pull/20) is green, prepare the Railway changes immediately before merging. Coordinate with anyone else deploying production so that no other deployment or restart occurs in between.
+2. **Save settings without restarting the old worker.** In Railway, open `faithful-miracle` → `production` → each service → **Variables**. Use the existing BGV switch. Only `DHASHU_PAYMENTS_ENABLED` is new. Keep the existing secrets, provider modes and database. If the redundant `DHASHU_BGV_ENABLED` was added following the earlier instructions, remove it.
 
    | Variable | Dream-Sim | bgv-worker | dhashu-admin |
    | --- | --- | --- | --- |
-   | `DHASHU_BGV_ENABLED` | `0` | `0` | `0` |
+   | `DHASHU_BGV_APP_ENABLED` | `0` | `0` | `0` |
    | `DHASHU_PAYMENTS_ENABLED` | `0` | `0` | `0` |
    | `DHASHU_AVATAR_ENABLED` | `1` | `1` | Leave unchanged |
+   | `DHASHU_PAYMENT_BYPASS` | `0` or absent | `0` or absent | `0` or absent |
 
-2. **Merge once.** After GitHub checks pass, merge `codex/avatar-controls` into `master`. Record the resulting commit ID. If deployment is automatic, check the commit on all three Railway services. For manual deployments, deploy `bgv-worker` first, then `Dream-Sim` and `dhashu-admin` from the same commit. Wait for all three before testing. No new database migration is required.
-3. **Check the server.** Verify the web and admin health endpoints and worker logs. In **Admin → Provider status**, Signzy and Razorpay should show paused with **Check now** disabled. Opening this page and deploying the code do not initiate gateway or BGV availability checks while paused. Earlier payment transactions may still reconcile. Review pending callbacks separately.
-4. **Build once in Codemagic.** Select `master` at the merged commit and run **DhaShu Android Play Bundle** (`android-play`). Use the existing `dhashu-upload` signing identity. Confirm the build number is greater than the last version uploaded to Play. Download the signed release `.aab`.
-5. **Test against production.** Upload the bundle to the existing Google Play internal test track. Test both an upgrade and a clean install, including a phone that previously crashed at launch. Confirm a new profile can be submitted and remains pending after reopening, with interest and matching locked. Existing verified accounts keep access. Verify that new checkouts and verification requests are blocked. Use the avatar checks below.
-6. **Publish the tested bundle.** After the checks pass, promote the same build to the production track for review. Monitor launch crashes, worker failures and payment callbacks. Leave the two pause switches at `0` until the respective integrations are ready.
+   Keep the deprecated `DHASHU_FEES_WAIVED` at `0` or absent too. Check **Details** for unrelated changes. On Windows, [hold **Alt** while clicking **Deploy**](https://docs.railway.com/deployments/staged-changes) to save without redeploying. A normal Deploy can restart the previous worker, which requires BGV to be enabled. The running release continues with the old settings until replaced.
+3. **Merge once.** Merge `codex/avatar-controls` into `master`. Record the merge commit ID. Confirm that `bgv-worker`, `Dream-Sim` and `dhashu-admin` all deploy that commit. If any service needs manual deployment, deploy the latest `master` commit, starting with the worker. Avoid restarting an older deployment. No new database migration is required.
+4. **Check the server.** Verify the web and admin health endpoints and worker logs. In **Admin → Provider status**, Signzy and Razorpay should show paused with **Check now** disabled. Opening this page and deploying the code do not initiate gateway or BGV availability checks while paused. Earlier payment transactions may still reconcile. Review pending callbacks separately.
+5. **Build once in Codemagic.** Select `master` at the merged commit and run **DhaShu Android Play Bundle** (`android-play`). Use the existing `dhashu-upload` signing identity. Confirm the build number is greater than the last version uploaded to Play. Download the signed release `.aab`.
+6. **Test against production.** Upload the bundle to the existing Google Play internal test track. Test both an upgrade and a clean install, including a phone that previously crashed at launch. Confirm a new profile can be submitted and remains pending after reopening, with interest and matching locked. Existing verified accounts keep access. Verify that new checkouts and verification requests are blocked. Use the avatar checks below.
+7. **Publish the tested bundle.** After the checks pass, promote the same build to the production track for review. Monitor launch crashes, worker failures and payment callbacks. Leave the two pause switches at `0` until the respective integrations are ready.
 
 ## Owner transaction checks
 
@@ -27,7 +30,7 @@
 
 ## Switch behavior and handoff
 
-The two new controls are in `launch_controls.py`. Only `1` permits the underlying configuration. Missing variables preserve existing behavior. Explicit values other than `1` pause the corresponding feature. Scriptonet can migrate the controls to Admin here, keeping the same decision for web and worker.
+The existing `DHASHU_BGV_APP_ENABLED` and new `DHASHU_PAYMENTS_ENABLED` controls are in `launch_controls.py`. Only `1` permits the underlying configuration. Missing variables preserve existing behavior. Explicit values other than `1` pause the corresponding feature. Scriptonet can migrate the controls to Admin here, keeping the same decision for web and worker.
 
 The BGV pause covers DigiLocker, face checks, background screening and signup approval. A pending profile still needs the usual identity, age, face, payment and screening requirements after resumption. The pause never records a verification pass. Verification checkout needs both switches enabled. Other checkout products use the payment switch independently.
 

@@ -1196,14 +1196,49 @@
    "message": "The matching week has not started. We will let you know when it opens.",
    "action": "wait"
   },
+  "avatar_changed": {
+   "title": "Your avatar changed",
+   "message": "Refresh to see your current avatar and backup.",
+   "action": "refresh"
+  },
+  "avatar_required": {
+   "title": "Choose an avatar first",
+   "message": "Select one of your two options before requesting a replacement.",
+   "action": "go:settings"
+  },
+  "checkout_paused": {
+   "title": "Payments are paused",
+   "message": "New payments are temporarily unavailable. Please try again later.",
+   "action": "wait"
+  },
+  "checks_paused": {
+   "title": "Checks are paused",
+   "message": "Status checks are temporarily unavailable. Please try again later.",
+   "action": "wait"
+  },
+  "invalid_action": {
+   "title": "Choose an available option",
+   "message": "Refresh and select one of the available actions.",
+   "action": "refresh"
+  },
+  "no_backup": {
+   "title": "No previous avatar",
+   "message": "Your previous avatar will appear here after you save a replacement.",
+   "action": "back"
+  },
+  "verification_paused": {
+   "title": "Verification is paused",
+   "message": "You can submit your profile. Matching will be available after your verification is approved.",
+   "action": "wait"
+  },
   "avatar_not_ready": {
    "title": "Your avatar is on its way",
    "message": "Your avatar is still being made. Try again in a moment.",
    "action": "wait"
   },
   "avatar_regen_limit": {
-   "title": "One new avatar a day",
-   "message": "You can make a new avatar once a day. Try again tomorrow.",
+   "title": "New options every 30 days",
+   "message": "You can request two new options every 30 days. Check Settings for your next date.",
    "action": "back"
   },
   "selfie_expired": {

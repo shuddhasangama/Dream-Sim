@@ -14,7 +14,7 @@ class SelfSignupTests(RouteTestCase):
     def setUp(self):
         super().setUp()
         for p in [patch.dict(app_module.app.config,{'AUTH_ENABLED':True}),patch.dict(os.environ,{'SIGNZY_ENV':'preproduction','DHASHU_BILLING_MODE':'disabled','SIGNZY_RECEIPT_ENCRYPTION_KEY':Fernet.generate_key().decode()}),patch.object(auth_delivery,'configured',return_value=True),patch.object(auth_delivery,'start',side_effect=lambda *args:'VE'+uuid.uuid4().hex),patch.object(auth_delivery,'check',return_value=True)]:p.start();self.addCleanup(p.stop)
-    @patch.dict(os.environ, {'DHASHU_BGV_ENABLED':'0','DHASHU_PAYMENTS_ENABLED':'0'})
+    @patch.dict(os.environ, {'DHASHU_BGV_APP_ENABLED':'0','DHASHU_PAYMENTS_ENABLED':'0'})
     def test_paused_signup_stays_pending_after_resume(self):
         uid,h=self.signup()
         def submit():
@@ -33,7 +33,7 @@ class SelfSignupTests(RouteTestCase):
         self.assertTrue(checks['checks']['signup_submitted'])
         self.assertFalse(checks['payment']['can_begin'])
         self.assertFalse(checks['status']['verified'])
-        with patch.dict(os.environ,{'DHASHU_BGV_ENABLED':'1'}):
+        with patch.dict(os.environ,{'DHASHU_BGV_APP_ENABLED':'1'}):
             self_signup.reconcile(self.conn,uid)
             self.assertFalse(self_signup.state(self.conn,uid)['admitted'])
             self.assertEqual(submit().status_code,409)

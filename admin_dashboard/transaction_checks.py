@@ -17,7 +17,7 @@ PROVIDERS = ('signzy', 'razorpay')
 
 def paused(provider):
     if provider == 'signzy':
-        return not launch_controls.bgv_enabled() or os.getenv('DHASHU_BGV_APP_ENABLED') != '1'
+        return not launch_controls.bgv_app_configured()
     return not launch_controls.payments_enabled() or billing_catalog.mode() == 'disabled'
 
 

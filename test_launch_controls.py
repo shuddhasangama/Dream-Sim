@@ -17,7 +17,21 @@ from test_segment_efg_routes import RouteTestCase
 
 
 class CheckoutControls(TestCase):
-    @patch.dict(os.environ, {'DHASHU_PAYMENTS_ENABLED':'0','DHASHU_BGV_ENABLED':'1','DHASHU_BILLING_MODE':'live'})
+    def test_unset_keeps_legacy_signup_without_enabling_screening(self):
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertTrue(launch_controls.bgv_enabled())
+            self.assertFalse(launch_controls.bgv_app_configured())
+            with self.assertRaises(ApiError):
+                bgv_app.config()
+
+    @patch.dict(os.environ, {'DHASHU_BGV_APP_ENABLED': '0'})
+    def test_worker_can_start_while_screening_is_paused(self):
+        with patch.object(bgv_app, 'config') as config, patch.object(bgv_worker, 'bgv_step') as step:
+            bgv_worker.run(once=True)
+            config.assert_not_called()
+            step.assert_called_once_with(once=True)
+
+    @patch.dict(os.environ, {'DHASHU_PAYMENTS_ENABLED':'0','DHASHU_BGV_APP_ENABLED':'1','DHASHU_BILLING_MODE':'live'})
     def test_pause_all_checkout_entry_points(self):
         self.assertTrue(launch_controls.bgv_enabled())
         for call in [lambda: pay_service.create_order(None,'u','guru'),
@@ -30,7 +44,7 @@ class CheckoutControls(TestCase):
             with self.assertRaises(ApiError):
                 billing_service.checkout(None,'u','p')
 
-    @patch.dict(os.environ, {'DHASHU_BGV_ENABLED':'0','DHASHU_PAYMENTS_ENABLED':'1','DHASHU_BGV_APP_ENABLED':'1',
+    @patch.dict(os.environ, {'DHASHU_BGV_APP_ENABLED':'0','DHASHU_PAYMENTS_ENABLED':'1',
                              'DHASHU_LIVENESS_SECURE_ENABLED':'1','DHASHU_FACE_MATCH_ENABLED':'1'})
     def test_pause_checks_suppresses_verification_charges_only(self):
         self.assertTrue(launch_controls.payments_enabled('guru'))
@@ -44,7 +58,7 @@ class CheckoutControls(TestCase):
 
 
 class PausedWorker(RouteTestCase):
-    @patch.dict(os.environ, {'DHASHU_BGV_ENABLED':'0'})
+    @patch.dict(os.environ, {'DHASHU_BGV_APP_ENABLED':'0'})
     def test_keeps_avatar_and_non_identity_jobs_running(self):
         with (patch.object(bgv_worker.db,'acquire',return_value=self.conn),
               patch.object(bgv_worker.db,'release'),

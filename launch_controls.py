@@ -5,7 +5,14 @@ from api_contract import ApiError
 
 
 def bgv_enabled():
-    return os.getenv('DHASHU_BGV_ENABLED', '1') == '1'
+    # A missing value preserves legacy signup and independent identity settings.
+    # An explicit 0 pauses the full workflow, including the worker and approval.
+    return os.getenv('DHASHU_BGV_APP_ENABLED', '1') == '1'
+
+
+def bgv_app_configured():
+    # Direct screening still requires explicit opt-in, just as before this release.
+    return os.getenv('DHASHU_BGV_APP_ENABLED') == '1'
 
 
 def payments_enabled(product=None):

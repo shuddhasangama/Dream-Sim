@@ -27,7 +27,7 @@ PURPOSE = {
     'AUTH_ENABLED': 'Real sign-in. On unless set to 0, which only works with the local harness.',
     'AUTH_PUBLIC_ORIGIN': 'The public https origin of the web service (cross-site write check).',
     'DHASHU_PROCESS_ROLE': 'web, worker or admin: what service_entrypoint starts.',
-    'DHASHU_BGV_ENABLED': 'Set 0 to pause identity and background checks and verification checkout. Existing provider settings apply at 1 or when unset.',
+    'DHASHU_BGV_APP_ENABLED': 'Set 0 to pause identity, screening, approval and verification checkout. Set 1 to allow configured checks. Set explicitly on all three services.',
     'DHASHU_PAYMENTS_ENABLED': 'Set 0 to pause new checkouts. Existing billing mode applies at 1 or when unset.',
     'DHASHU_BILLING_MODE': 'disabled / sandbox / test / live_pilot / live (see docs/PAYMENTS.md).',
     'DHASHU_PAYMENT_BYPASS': 'Development bypass for paid steps; refused with live billing.',

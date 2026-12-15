@@ -50,7 +50,7 @@ class Protection:
         return json.loads(self.cipher.decrypt(data.encode()))
 
 def config():
-    if not launch_controls.bgv_enabled() or os.getenv('DHASHU_BGV_APP_ENABLED') != '1':
+    if not launch_controls.bgv_app_configured():
         raise ApiError('verification_unavailable', 'Verification checks are not enabled yet.', 503)
     try:
         cfg = Config.from_env()
@@ -103,8 +103,9 @@ def view(conn, uid):
     paused=not launch_controls.bgv_enabled()
     pause_info={}
     if paused:
-        user=db.fetch_one(conn,'User',id=uid)
-        pause_info={'verification_paused':True,'signup_submitted':bool(db.load_json_field(user['stats_json'],{}).get('signup_submitted'))}
+        user = db.fetch_one(conn, 'User', id=uid) or {}
+        stats = db.load_json_field(user.get('stats_json'), {}) or {}
+        pause_info = {'verification_paused': True, 'signup_submitted': bool(stats.get('signup_submitted'))}
     return {**pause_info, 'enabled': enabled, 'environment': environment, 'consent_version': VERSION,
             'consent_text': CONSENT, 'checks': available_checks, 'result_labels':RESULT_LABELS, 'results': [item for item in latest.values() if item['operation'] not in RESULTS.values() or not item.get('parent_request_id') or item['parent_request_id']==latest.get((next(op for op,result in RESULTS.items() if result==item['operation']),item['environment']),{}).get('id')],
             'bundle': __import__('bgv_bundle').view(conn,uid),

@@ -13,7 +13,7 @@ from test_bgv_repair import Base, ENV, Member
 class TransactionChecks(Base):
     def setUp(self):
         super().setUp()
-        env = patch.dict(os.environ, {**ENV, 'DHASHU_BGV_ENABLED': '1', 'DHASHU_PAYMENTS_ENABLED': '1',
+        env = patch.dict(os.environ, {**ENV, 'DHASHU_PAYMENTS_ENABLED': '1',
                                       'DHASHU_BILLING_MODE': 'test'})
         env.start()
         self.addCleanup(env.stop)
@@ -56,7 +56,7 @@ class TransactionChecks(Base):
             self.assertEqual(self.post(key).status_code, 400)
             self.assertEqual(self.post(key, 'unknown').status_code, 404)
         refs = {'signzy': self.pending(), 'razorpay': self.purchase()}
-        with patch.dict(os.environ, {'DHASHU_BGV_ENABLED': '0', 'DHASHU_PAYMENTS_ENABLED': '0'}):
+        with patch.dict(os.environ, {'DHASHU_BGV_APP_ENABLED': '0', 'DHASHU_PAYMENTS_ENABLED': '0'}):
             for key, ref in refs.items():
                 self.assertEqual(self.report(key), [])
                 self.assertEqual(self.post(key, ref).status_code, 409)
