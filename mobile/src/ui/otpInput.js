@@ -27,10 +27,11 @@ export function isComplete(value, length = DEFAULT_LENGTH) {
 const esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 // The markup. Keep the label outside (a <label for=id>) so screen readers and getByLabel find the input.
-export function render({id, name = 'code', length = DEFAULT_LENGTH, describedBy = '', error = false, disabled = false, enterkeyhint = 'go', extraAttrs = ''} = {}) {
+// autofill=false: manual entry only (no SMS autofill), used after the app closed on this phone's code field.
+export function render({id, name = 'code', length = DEFAULT_LENGTH, describedBy = '', error = false, disabled = false, enterkeyhint = 'go', extraAttrs = '', autofill = true} = {}) {
   const cells = Array.from({length}, (_, i) => `<span class="otp-cell" data-otp-cell="${i}"></span>`).join('');
   return `<div class="otp${error ? ' is-error' : ''}" data-otp data-otp-length="${length}">`
-    + `<input id="${esc(id)}" name="${esc(name)}" class="otp-input" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]*"`
+    + `<input id="${esc(id)}" name="${esc(name)}" class="otp-input" type="text" inputmode="numeric" autocomplete="${autofill ? 'one-time-code' : 'off'}" pattern="[0-9]*"`
     + ` maxlength="${length}" minlength="${length}" enterkeyhint="${esc(enterkeyhint)}" required spellcheck="false" autocapitalize="off" autocorrect="off"`
     + `${describedBy ? ` aria-describedby="${esc(describedBy)}"` : ''}${error ? ' aria-invalid="true"' : ''}${disabled ? ' disabled' : ''} ${extraAttrs}>`
     + `<div class="otp-cells" aria-hidden="true">${cells}</div></div>`;

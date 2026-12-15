@@ -6,7 +6,7 @@ import { Session, classify } from './session.js';
 import { previewTransport } from './preview.js';
 import { resolveApiConfig } from './apiConfig.js';
 import { sameOriginTransport } from './localTransport.js';
-import { startMonitoring } from './monitoring.js';
+import { startMonitoring, breadcrumb, markStep, clearStep, takeUnfinishedStep } from './monitoring.js';
 import { supportLine } from './config.js';
 import { installHeightSync } from './heightUnits.js';
 import * as datePrefs from './datePreferences.js';
@@ -114,6 +114,7 @@ const vault = native ? {
 const transport = preview ? previewTransport() : localProxy ? sameOriginTransport() : async (path,method,data,token,extra={}) => {
   if (!native || apiConfig.kind !== 'remote') throw new Error('Please use the installed DhaShu app.');
   const device = deviceId();
+  breadcrumb('http', {method, path: String(path).split('?')[0]});   // signup native-crash fix
   return CapacitorHttp.request({url:API+path,method,data,headers:{'Content-Type':'application/json','X-DhaShu-Booking-Version': '2',...extra,...(device?{'X-DhaShu-Device':device}:{}),...(token?{Authorization:`Bearer ${token}`}:{})},
     // speed-verify Part B: DigiLocker link creation and retrieval wait up to 20 s for the provider
     // on the server; the app waits longer, so it never reports a timeout for a call that then succeeds.
@@ -133,6 +134,12 @@ let authIntent='login', signupActive=false, screenDirty=false, clockPending=fals
 // prd-waitlist: an invite code from the link (?invite= or /invite/CODE) or typed at sign-up.
 let inviteCode=(()=>{try{const q=new URLSearchParams(location.search).get('invite');const m=location.pathname.match(/\/invite\/([A-Za-z0-9-]{5,20})/);return (q||m?.[1]||'').slice(0,20);}catch{return '';}})();
 let inviteCity='';
+// Signup native-crash fix (OnePlus 8 Pro / Android 11): the app closed natively on the SMS-code step. If the last
+// start ended during that step, this phone gets manual code entry from now on (no SMS autofill on the field).
+const OTP_MANUAL_KEY='dhashu.otpManual';
+const unfinishedStep=takeUnfinishedStep();
+if(unfinishedStep==='otp-code'){try{localStorage.setItem(OTP_MANUAL_KEY,'1');}catch{}}
+const otpManual=(()=>{try{return localStorage.getItem(OTP_MANUAL_KEY)==='1';}catch{return unfinishedStep==='otp-code';}})();
 if(inviteCode)authIntent='signup';
 let signupPaused='';   // ui-ux 3: "Save and continue later" -> the step name, shown on a short screen
 // signup-pay: sign-up embeds Verification (pay card, policy links, DigiLocker, face, avatar), so it
@@ -227,7 +234,7 @@ for (const verb of ['post', 'put', 'patch', 'delete']) {
   };
 }
 const toast=createToast(document);
-const haptics=createHaptics({native});
+const haptics=createHaptics({native,available:()=>{try{return Capacitor.isPluginAvailable('Haptics');}catch{return false;}},before:kind=>breadcrumb('haptics',{kind})});   // signup native-crash fix
 leaveGuard.onError((error) => errors.reportCrash(error, 'leave-guard'));   // 4 Dec: a throwing guard is reported, never blocks a tap
 forms.onInvalid(() => haptics.error());   // dec3 phone fixes: a form that fails validation gets one short error haptic
 bindOneOpen(document);   // dec3 phone fixes E1
@@ -491,7 +498,7 @@ function render() {
   const form=root.querySelector('#signin-form');
   // forms A2: the code field takes any pasted text, keeps digits only and submits itself at 6 digits.
   const codeField=challenge?form?.querySelector('input[name="code"]'):null;
-  codeField?.addEventListener('input',()=>{const digits=codeField.value.replace(/\D/g,'').slice(0,6);if(digits!==codeField.value)codeField.value=digits;codeField.closest('form')?.querySelector('[role="alert"]')?.remove();if(digits.length===6&&!busy)form.requestSubmit();});
+  codeField?.addEventListener('input',()=>{const digits=codeField.value.replace(/\D/g,'').slice(0,6);if(digits!==codeField.value)codeField.value=digits;codeField.closest('form')?.querySelector('[role="alert"]')?.remove();if(digits)clearStep();if(digits.length===6&&!busy)form.requestSubmit();});
   form?.addEventListener('submit', e=>{
     e.preventDefault(); if(busy)return;
     const fields=new FormData(form);
@@ -513,11 +520,18 @@ function render() {
       catch(error) { message=error.message; render(); return; }
       if(authIntent==='login'&&!codeLogin){const password=String(fields.get('password')||'');run(async()=>{await session.passwordLogin(phone,password);await load();await resumeSignup();});}
       else run(async()=>{
-        if(authIntent==='signup'){
-          inviteCode=String(fields.get('invite')||'').trim();
-          if(inviteCode){const ok=await session.checkInvite(inviteCode);inviteCity=ok.city||'';}   // an invalid code stops here, with its message
-        }
-        const result=authIntent==='signup'?await session.requestCode(phone,true):await session.recoveryCode(phone);challenge=result.challenge_id;message='If delivery is available for this contact, a code will arrive shortly.'+(inviteCity?` Invite accepted for ${inviteCity}.`:'');});
+        // Signup native-crash fix: kept until the code screen has been up a while (or a digit is typed), so a
+        // native close on this step is known at the next start (-> manual code entry).
+        markStep('otp-code');
+        try{
+          if(authIntent==='signup'){
+            inviteCode=String(fields.get('invite')||'').trim();
+            if(inviteCode){const ok=await session.checkInvite(inviteCode);inviteCity=ok.city||'';}   // an invalid code stops here, with its message
+          }
+          const result=authIntent==='signup'?await session.requestCode(phone,true):await session.recoveryCode(phone);challenge=result.challenge_id;message='If delivery is available for this contact, a code will arrive shortly.'+(inviteCity?` Invite accepted for ${inviteCity}.`:'');
+        }catch(error){clearStep();throw error;}
+        breadcrumb('otp-field',{autofill:!otpManual});   // next: the code field is focused (keyboard + SMS autofill)
+        setTimeout(clearStep,10000);});
     }
   });
   root.querySelector('#change')?.addEventListener('click',()=>{challenge=null;message='';render();});
@@ -879,7 +893,7 @@ function signin() {
   return `<section class="intro auth-hero"><span class="eyebrow">A LITTLE CLOSER</span><h1>${challenge?'Check your messages':'Welcome to<br>DhaShu.'}</h1><p>${challenge?'Enter your verification code.':authIntent==='signup'?'Start with your own phone number.':'Sign in with your password.'}</p></section>
     ${!challenge?`<div class="auth-options" role="group" aria-label="Choose how to enter"><button type="button" class="${authIntent==='login'?'primary':'secondary'}" data-auth-intent="login">Log in</button><button type="button" class="${authIntent==='signup'?'primary':'secondary'}" data-auth-intent="signup">Sign up</button></div>`:''}
     <form id="signin-form" class="card">${!challenge?`<label for="phone-country">Country code</label><select id="phone-country" name="country">${countryOptions()}</select>`:''}<label for="credential">${challenge?'Verification code':authIntent==='signup'?'Phone number':'Phone number'}</label>
-    ${challenge?otpInput.render({id:'credential',describedBy:'otp-hint',error:!!(message&&messageKind==='error')})+'<p class="hint" id="otp-hint">Enter the 6-digit code from the SMS. It fills in by itself when your phone offers it.</p>':`<input id="credential" name="phone" type="tel" autocomplete="username" maxlength="32" inputmode="tel" required placeholder="10-digit mobile number" value="${safe(phone.startsWith('+91')?phone.slice(3):phone)}">`}
+    ${challenge?otpInput.render({id:'credential',describedBy:'otp-hint',error:!!(message&&messageKind==='error'),autofill:!otpManual})+'<p class="hint" id="otp-hint">Enter the 6-digit code from the SMS.'+(otpManual?'':' It fills in by itself when your phone offers it.')+'</p>':`<input id="credential" name="phone" type="tel" autocomplete="username" maxlength="32" inputmode="tel" required placeholder="10-digit mobile number" value="${safe(phone.startsWith('+91')?phone.slice(3):phone)}">`}
     ${passwordLogin?'<label>Password<input name="password" type="password" autocomplete="current-password" maxlength="128" required></label>':''}
     ${!challenge&&authIntent==='signup'?`<label for="invite-code">Invite code (optional)</label><input id="invite-code" name="invite" type="text" autocomplete="off" autocapitalize="characters" maxlength="20" placeholder="ABCDE-23456" value="${safe(inviteCode)}"><p class="hint">From your waitlist invite. Leave it empty if you don’t have one.</p>`:''}
     <button class="primary" ${busy?'disabled':''}>${challenge||passwordLogin?'Sign in':authIntent==='signup'?'Send SMS code':'Send recovery code'} <i class="icon-slot" data-icon="forward" aria-hidden="true"></i></button>
@@ -1403,7 +1417,7 @@ if (preview || import.meta.env.DEV) window.__dhashuBack = handleBack;
 render();
 hideNativeSplash();   // ui-ux 1: the in-app splash is on screen now
 // mon-sentry: crash reporting only when the build sets VITE_SENTRY_DSN (no-op otherwise).
-if(import.meta.env.VITE_SENTRY_DSN)startMonitoring().catch(()=>{});
+if(import.meta.env.VITE_SENTRY_DSN)startMonitoring().then(()=>{if(unfinishedStep)errors.reportCrash(new Error('App closed during native step: '+unfinishedStep),'native:'+unfinishedStep);}).catch(()=>{});
 // Emulator dev build only (see devLogin.js); removed from all other builds.
 async function loadDevUsers(){
   if(import.meta.env.MODE!=='emulator'||!devLogin)return;
