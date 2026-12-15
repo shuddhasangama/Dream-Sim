@@ -25,6 +25,10 @@ for (const width of [1280, 1024, 768]) {
         if (!settled && OWN_SPECS.has(s)) { test.info().annotations.push({type: 'note', description: `${s}: content not settled with the shared mock`}); continue; }
         expect(settled, `${s}: page did not finish loading`).toBe(true);
         await page.waitForTimeout(450);                                           // count-up finished
+        if (s === 'providers') {
+          await expect(page.locator('[data-provider="signzy"]')).toContainText('Checks paused');
+          await expect(page.locator('[data-provider="razorpay"] .provider-result')).toContainText('purchase123');
+        }
         const text = await page.locator('main').innerText();
         expect(text, `${s}: bad text`).not.toMatch(BAD_TEXT);
         if (!RAW_ALLOWED.has(s)) expect(text, `${s}: raw code`).not.toMatch(RAW_CODES);

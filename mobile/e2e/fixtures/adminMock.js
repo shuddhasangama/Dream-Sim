@@ -74,6 +74,11 @@ export function data(path, search, state) {
   if (path.endsWith('/sessions')) return {...g, rows: [{reference: 'abcdef123450', user_id: 'su_member0', type: 'mobile', status: 'Access valid', signed_in_at: now, access_expires_at: now, expires_at: now + 86400, revoked_at: null, account_last_active_at: now}], has_more: false, total: 1, statuses: ['Access valid'], notes: []};
   if (path.endsWith('/markets')) return {...g, markets: [{id: 'BLR', name: 'Bangalore', discovery: true, verification: true, payments: true, restaurants: false, support: true, paused: false}]};
   if (path.endsWith('/activities')) return {...g, suggestions: []};
+  if (path === '/api/providers/transactions/signzy') return {transactions: [], message: 'Checks paused in this environment.'};
+  if (path === '/api/providers/transactions/razorpay') return {transactions: [{
+    transaction_id: 'purchase123', label: 'guru', status: 'checkout_ready / unpaid',
+    initiated_at: now - 300, last_checked_at: null, enabled: true, reason: ''
+  }], message: ''};
   if (path.endsWith('/signzy')) return {...g, backoff_minutes: [5, 15, 60], rows: []};
   if (path.endsWith('/providers')) return {...g, providers: ['signzy', 'razorpay'], owner_member_set: false};
   if (path.endsWith('/guru')) return {...g, rows: [], ai_configured: true, model: 'gpt-5.4-mini'};

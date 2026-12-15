@@ -36,6 +36,7 @@ function api(path, search, state) {
   if (path === '/api/session') return {email: 'owner@example.test', role: 'owner', sections: SECTIONS, csrf: 'synthetic', payment_mode: 'Test payments'};
   if (path === '/api/reports/providers') return {...g, providers: PROVIDERS, owner_member_set: true, check_limit: 20, check_window_minutes: 10, avatar_test_limit: 5};
   if (path === '/api/providers/levels') { state.levelsCalls += 1; return {...g, levels: LEVELS, last: {razorpay: {status: 'waiting_client', level: 'waiting_client', level_label: 'Waiting for client', tone: 'blue', checked_at: now - 7200}}}; }
+  if (path === '/api/providers/transactions/signzy' && state.malformed) return {rows: []};
   if (path === '/api/providers/transactions/signzy') return state.resultReady
     ? {transactions: [{transaction_id: 'local-result', label: 'FIR result', status: 'pending', initiated_at: now, enabled: true}]}
     : {transactions: [], message: 'Checks paused in this environment.'};
@@ -91,6 +92,26 @@ async function open(page, {path = '/admin-preview'} = {}) {
   await expect(page.locator('#workspace')).toBeVisible();
   return {errors, state};
 }
+
+test('an invalid response disables a previously available check until recovery', async ({page}) => {
+  await page.clock.install();
+  const {state} = await open(page, {path: '/admin-preview?s=providers'});
+  const card = page.locator('.provider-card[data-provider="signzy"]');
+  const check = card.getByRole('button', {name: 'Check now'});
+  await expect(card).toContainText('Checks paused');
+  state.resultReady = true;
+  await page.clock.fastForward(16000);
+  await expect(check).toBeEnabled();
+  state.malformed = true;
+  await page.clock.fastForward(16000);
+  await expect(card).toContainText('Transaction status unavailable');
+  await expect(card).not.toContainText('local-result');
+  await expect(check).toBeDisabled();
+  state.malformed = false;
+  await page.clock.fastForward(16000);
+  await expect(check).toBeEnabled();
+  expect(state.checks).toBe(0);
+});
 
 test('a new result enables Check now without a provider request', async ({page}) => {
   await page.clock.install();

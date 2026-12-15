@@ -80,6 +80,12 @@
       try {
         const data = await api('/api/providers/transactions/' + provider);
         if (request !== version) return;
+        if (!Array.isArray(data?.transactions) || !data.transactions.every(item =>
+          typeof item?.transaction_id === 'string' && item.transaction_id.trim() &&
+          typeof item.label === 'string' && typeof item.status === 'string' &&
+          typeof item.enabled === 'boolean')) {
+          throw new Error('Transaction status unavailable. The list will refresh automatically.');
+        }
         const previous = picker.value;
         rows = data.transactions;
         picker.hidden = !rows.length;
@@ -98,7 +104,7 @@
         show(data.message);
       } catch (error) {
         if (request !== version) return;
-        rows = []; picker.hidden = true; show(error.message);
+        rows = []; picker.replaceChildren(); picker.hidden = true; show(error.message);
       }
     }
     button.addEventListener('click', async () => {
