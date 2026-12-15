@@ -912,7 +912,7 @@ BGV_STATUSES = ('declared', 'pending', 'verified', 'partially_verified', 'unveri
 
 
 def widen_bgv_status(conn):
-    """Let User.bgv_status also hold 'skipped' (bgv_switch) on a database made before it existed.
+    """Let User.bgv_status also hold 'skipped' (launch_controls) on a database made before it existed.
     Once at startup, idempotent; only the CHECK changes, never a row."""
     allowed = '(' + ', '.join("'" + value + "'" for value in BGV_STATUSES) + ')'
     if _is_postgres_connection(conn):

@@ -63,7 +63,7 @@ ADMIN_OWNER = {'/api/reports/markets', '/api/markets/readiness', '/api/reports/a
                '/api/reports/guru', '/api/reports/signzy', '/api/signzy/resume', '/api/guru/test-ai',
                '/api/reports/payments', '/api/payments/refund', '/api/payments/search', '/api/payments/settings', '/api/payments/provider',
                '/api/payments/bgv', '/api/payments/credentials', '/api/payments/credentials/remove', '/api/payments/test-connection',
-               '/api/payments/detail/<purchase_id>', '/api/payments/refresh', '/api/payments/links', '/api/payments/links/withdraw', '/api/payments/webhooks',
+               '/api/payments/detail/<purchase_id>', '/api/payments/links', '/api/payments/links/withdraw', '/api/payments/webhooks',
                '/api/reports/resets', '/api/verification/reset'}
 
 

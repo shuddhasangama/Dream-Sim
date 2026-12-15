@@ -153,7 +153,7 @@ def action(conn,uid,lid,action,body,clock,today):
             if not all(gate[k] for k in ('exclusivity_ack_a','exclusivity_ack_b','consent_a','consent_b','biometric_a','biometric_b')):
                 raise ApiError('agreement_required','Both partners must acknowledge exclusivity and complete entry agreements.',409)
             for user in (pair['user_a'],pair['user_b']):
-                if db.fetch_one(conn,'User',id=user)['journey_state']!='dating' or not __import__('bgv_switch').cleared(db.fetch_one(conn,'User',id=user)['bgv_status']):
+                if db.fetch_one(conn,'User',id=user)['journey_state']!='dating' or not __import__('launch_controls').cleared(db.fetch_one(conn,'User',id=user)['bgv_status']):
                     raise ApiError('stage_conflict','Both verified partners must still be Dating.',409)
             if db.fetch_one(conn,'Couple',id=cid):raise ApiError('existing_couple','An existing couple requires its re-entry flow.',409)
             result=journey.enter_relationship(conn,cid,pair['user_a'],pair['user_b'],lockin_id=lid,gate=gate,

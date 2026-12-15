@@ -52,9 +52,10 @@ def cache(conn,row):
 
 def purge_expired(conn):
     import db
-    protection=Protection();removed=0
+    protection=None;removed=0
     for row in db.fetch_all(conn,'DigiLockerSession'):
         if not row.get('protected_photo'):continue
+        if protection is None:protection=Protection()
         photo=protection.open(row['protected_photo'])
         if not photo.get('image_base64') or not photo.get('image_expires_at') or datetime.fromisoformat(photo['image_expires_at'])>datetime.now(timezone.utc):continue
         for key in ('image_base64','mime_type','image_sha256'):photo.pop(key,None)

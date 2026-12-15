@@ -1,5 +1,6 @@
 import signzy_guard
 """One-shot sandbox face comparison; never grants liveness or dating eligibility."""
+import launch_controls
 import hashlib
 import os
 import secrets
@@ -14,7 +15,7 @@ from signzy.client import Client,Config
 VERSION='selfie-aadhaar-face-match-v1'
 CONSENT='I consent to sharing my latest saved original selfie and Aadhaar portrait with Signzy for face comparison. No generated avatar is used. This sandbox comparison does not establish liveness or overall account approval. One comparison is allowed; uncertain results require support review.'
 def stamp():return datetime.now(timezone.utc).isoformat()
-def enabled():return os.getenv('DHASHU_FACE_MATCH_ENABLED')=='1' and os.getenv('SIGNZY_ENV','preproduction')=='preproduction'
+def enabled():return launch_controls.bgv_enabled() and os.getenv('DHASHU_FACE_MATCH_ENABLED')=='1' and os.getenv('SIGNZY_ENV','preproduction')=='preproduction'
 def sources(conn,uid):
  selfie=db.fetch_one(conn,'AvatarJob',id=uid)
  if not selfie or not selfie.get('protected_selfie') or selfie['expires_at']<=stamp():selfie=None
@@ -138,7 +139,7 @@ def register(api,get_db):
  def face_match_read():return jsonify(view(get_db(),actor()))
  @api.post('/profile/face-match')
  def face_match_request():
-  uid=actor();__import__('bgv_switch').require_on();queue(get_db(),uid,json_object(required={'consent','consent_version'}));return jsonify(view(get_db(),uid))
+  uid=actor();launch_controls.refuse_when_skipped();queue(get_db(),uid,json_object(required={'consent','consent_version'}));return jsonify(view(get_db(),uid))
  @api.get('/profile/liveness')
  def hosted_face_read():
   import liveness_secure_service as hosted
@@ -146,14 +147,14 @@ def register(api,get_db):
  @api.post('/profile/liveness')
  def hosted_face_request():
   import liveness_secure_service as hosted
-  uid=actor();__import__('bgv_switch').require_on();hosted.queue_create(get_db(),uid,json_object(required={'consent','consent_version'}));hosted.run_inline(get_db(),uid);return jsonify(hosted.view(get_db(),uid))
+  uid=actor();launch_controls.refuse_when_skipped();hosted.queue_create(get_db(),uid,json_object(required={'consent','consent_version'}));hosted.run_inline(get_db(),uid);return jsonify(hosted.view(get_db(),uid))
  @api.post('/profile/liveness/complete')
  def hosted_face_complete():
   import liveness_secure_service as hosted
-  uid=actor();__import__('bgv_switch').require_on();body=json_object(required={'session_id'})
+  uid=actor();launch_controls.refuse_when_skipped();body=json_object(required={'session_id'})
   hosted.queue_get(get_db(),uid,body['session_id']);hosted.run_inline(get_db(),uid);return jsonify(hosted.view(get_db(),uid))   # dec3 A5: match at once
  @api.post('/profile/liveness/retry')
  def hosted_face_retry():
   # payments-verify B5: after "did not match", up to 3 new captures per day, tips first.
   import liveness_secure_service as hosted
-  uid=actor();__import__('bgv_switch').require_on();hosted.retry(get_db(),uid,json_object(required={'consent','consent_version','tips_read'}));hosted.run_inline(get_db(),uid);return jsonify(hosted.view(get_db(),uid))
+  uid=actor();launch_controls.refuse_when_skipped();hosted.retry(get_db(),uid,json_object(required={'consent','consent_version','tips_read'}));hosted.run_inline(get_db(),uid);return jsonify(hosted.view(get_db(),uid))

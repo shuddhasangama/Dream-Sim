@@ -194,7 +194,7 @@ export function createSignup({session, run, safe, finish, getBusy=()=>false, lat
       if(this.holdHome())return 'stay';   // dec3 (P0): never leave while the avatar (or face / DigiLocker) is still running
       const st=await session.get('/api/v1/signup/state/lite');
       if(st.admitted)return 'home';
-      if(st.modern&&st.next_step>=3&&st.identity_confirmed&&!st.submitted&&now>=submitRetryAt){
+      if(!st.verification_paused&&st.modern&&st.next_step>=3&&st.identity_confirmed&&!st.submitted&&now>=submitRetryAt){
         submitRetryAt=now+60000;   // a refused submit (e.g. payment not confirmed yet) is retried once a minute at most
         try{const after=await session.post('/api/v1/signup/complete',{});if(after?.admitted)return 'home';}catch(error){if(error?.status===401)throw error;}
       }
@@ -233,7 +233,7 @@ export function createSignup({session, run, safe, finish, getBusy=()=>false, lat
         <div class="signup-actions">
           ${step>1?'<button id="signup-reach" type="button" class="secondary">Explore REACH</button>':''}
           ${step ? '<button id="signup-back" class="secondary" type="button">Previous step</button>' : ''}
-          ${step===1&&modern?'':`<button id="signup-next" class="primary" type="button">${step===3?'Check approval and continue':step===steps().length-1?'Finish and open DhaShu':'Continue to '+SIGNUP_STEPS[step+1]}</button>`}
+          ${(step===1&&modern)||(step===3&&data?.verification_paused&&data.signup_submitted)?'':`<button id="signup-next" class="primary" type="button">${step===3?(data?.verification_paused?'Submit profile':'Check approval and continue'):step===steps().length-1?'Finish and open DhaShu':'Continue to '+SIGNUP_STEPS[step+1]}</button>`}
           ${!checks?'':step<3?'<button id="signup-verification" class="secondary" type="button">Go to identity &amp; background checks</button>':'<p class="hint">Your profile stays in setup while verification is pending.</p>'}
           ${step>0&&step<3?'<button id="signup-reload" class="text-button" type="button">Discard unsaved edits and reload this step</button>':''}
           <button id="signup-later" class="text-button" type="button">Save and continue later</button>
@@ -325,6 +325,11 @@ export function createSignup({session, run, safe, finish, getBusy=()=>false, lat
           catch(e){data={...data,_error:e.message};return;}
         }
         if (dirty) { error = 'Save your edits before continuing, or discard them using the link below.'; return; }
+        if (step + delta === 4 && data?.verification_paused) {
+          const saved = await session.post('/api/v1/signup/complete', {});
+          data = {...data, signup_submitted: saved.submitted};
+          return;
+        }
         if (step + delta === steps().length) {
           // Checks off: submitting the profile is the last step. The server refuses it while anything is missing.
           if (!checks && modern) await session.post('/api/v1/signup/complete', {});

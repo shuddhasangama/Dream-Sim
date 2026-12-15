@@ -14,6 +14,7 @@ import time
 import billing_catalog as catalog
 import billing_service as billing
 import db
+import launch_controls
 import pay_service
 import planning_service as planning
 from api_contract import ApiError
@@ -59,6 +60,7 @@ def create(conn, uid, product, hours, actor):
         raise ApiError('validation_error', 'Choose how long the link works: 1 hour, 1 day, 3 days or 7 days.')
     if catalog.payment_bypass() or catalog.mode() not in catalog.CHECKOUT_MODES:
         raise ApiError('billing_disabled', 'Payments are not switched on, so a link would not work.', 409)
+    launch_controls.require_checkout(product)
     if not db.fetch_one(conn, 'User', id=uid):
         raise ApiError('not_found', 'Member not found.', 404)
     base = origin()

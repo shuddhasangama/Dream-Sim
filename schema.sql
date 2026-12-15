@@ -1401,9 +1401,7 @@ CREATE TABLE IF NOT EXISTS "AvatarJob" (
  protected_selfie TEXT, selfie_sha256 TEXT, protected_options TEXT, protected_selected TEXT,
  selected_index INTEGER, consent_version TEXT, consent_at TEXT,
  created_at TEXT NOT NULL, updated_at TEXT NOT NULL, expires_at TEXT NOT NULL,
- regenerations INTEGER NOT NULL DEFAULT 0,
- last_run_at TEXT,
- protected_previous TEXT
+ regenerations INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS "FaceImageLease" (

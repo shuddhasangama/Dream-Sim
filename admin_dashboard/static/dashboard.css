@@ -938,3 +938,6 @@ body{font-family:'DM Sans',Arial,sans-serif}
 .pay-key-form{flex-direction:column;align-items:stretch}
 @media (max-width:560px){#report .pay-tabs .rules-tab{flex:1 1 45%}.pay-key-list{grid-template-columns:1fr;gap:2px}.pay-key-list dd{margin-bottom:8px}}
 @media (prefers-reduced-motion:reduce){.pay-tab-body{animation:none}}
+
+.provider-card .transaction-picker { max-width: 100%; min-width: 0; }
+.provider-card .provider-result { overflow-wrap: anywhere; }

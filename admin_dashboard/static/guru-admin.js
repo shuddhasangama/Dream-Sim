@@ -1,6 +1,6 @@
 'use strict';
 // guru-admin (owner, 2 Dec 12:11): Admin › Guru. Subscriptions status (from the last cached Provider
-// status check; "Check now" runs it and counts toward the provider check limit), the Paid / Free
+// status check), the Paid / Free
 // switch, counts-only usage with a 14-day chart, subscribers, members with Guru access (masked,
 // searchable, CSV) and free-access gifts. Owner only; the server audits every write. Never message
 // text. Uses the shared helpers from dashboard.js (el, iel, api, toast, fail, busyButton, countUp,
@@ -40,14 +40,8 @@
     chips.append(chip(s.guru_mode === 'free_for_all' ? 'Guru: free for everyone' : `Guru: paid (${data.price_label})`, s.guru_mode === 'free_for_all' ? 'warn' : 'ok'));
     const why = el('p', s.reason, 'guru-why'); why.setAttribute('role', 'status');
     const when = el('p', s.checked_at ? 'Last checked ' + date(s.checked_at) : 'Not checked yet.', 'note');
-    const check = iel('button', 'eye', 'Check now', 'quiet'); check.type = 'button';
-    check.addEventListener('click', async () => {
-      const done = busyButton(check, 'Checking…');
-      try { const r = await api('/api/guru/status/check', {method: 'POST', body: '{}'}); data.status = r.status; toast('Checked'); render(reportRoot, data); }
-      catch (error) { done(); fail(error); }
-    });
-    const head = el('div', undefined, 'guru-head'); head.append(el('h2', 'Subscriptions'), check);
-    card.append(head, chips, why, when, el('p', 'Check now asks Razorpay once and counts toward the provider check limit. Opening this page never calls a provider.', 'note'));
+    const head = el('div', undefined, 'guru-head'); head.append(el('h2', 'Subscriptions'));
+    card.append(head, chips, why, when, el('p', 'To refresh an existing subscription, select its transaction in Provider status under Razorpay.', 'note'));
     root.append(card);
   }
 

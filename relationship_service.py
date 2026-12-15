@@ -12,7 +12,7 @@ def couple(conn,uid,cid,exiting=False):
     import member_safety
     member_safety.require_unblocked(conn,row['partner_a_id'],row['partner_b_id'])
     user=db.fetch_one(conn,'User',id=uid)
-    if not exiting and (user['journey_state']!=row['stage'] or not __import__('bgv_switch').cleared(user['bgv_status'])):
+    if not exiting and (user['journey_state']!=row['stage'] or not __import__('launch_controls').cleared(user['bgv_status'])):
         raise ApiError('stage_unavailable','An active verified relationship is required.',403)
     return row
 
@@ -155,7 +155,7 @@ def advance(conn,uid,cid,source,clock,today):
         info=checkpoint_state(conn,uid,cid,source)
         for who in (row['partner_a_id'],row['partner_b_id']):
             actor=db.fetch_one(conn,'User',id=who)
-            if actor['journey_state']!=source or not __import__('bgv_switch').cleared(actor['bgv_status']):raise ApiError('stage_conflict','Both verified partners must still be in this stage.',409)
+            if actor['journey_state']!=source or not __import__('launch_controls').cleared(actor['bgv_status']):raise ApiError('stage_conflict','Both verified partners must still be in this stage.',409)
             check=checkpoint_state(conn,who,cid,source)
             if not check['my_complete'] or not check['payment']['satisfied']:raise ApiError('mutual_consent_required','Both partners must complete this checkpoint and its prerequisites.',409)
         result=journey.advance_stage(conn,cid,True,True,today=today,biometric_a=True,biometric_b=True)
@@ -322,7 +322,7 @@ def exit_action(conn,uid,cid,eid,action,body,clock,today):
         elif action=='reentry':
             if not journey.check_cooloff(conn,eid,today)['cooloff_over']:raise ApiError('cooloff_active','Wait until the recorded cool-off ends.',409)
             user=db.fetch_one(conn,'User',id=uid)
-            if user['journey_state'] not in ('cooloff','re-entry') or not __import__('bgv_switch').cleared(user['bgv_status']):raise ApiError('reentry_unavailable','Re-entry requires your verified, closed exit.',409)
+            if user['journey_state'] not in ('cooloff','re-entry') or not __import__('launch_controls').cleared(user['bgv_status']):raise ApiError('reentry_unavailable','Re-entry requires your verified, closed exit.',409)
             # Never move the other partner back into matching on this request.
             user['journey_state']='dating';db.insert_row(conn,'User',user)
         else:raise ApiError('not_found','Unknown exit action.',404)

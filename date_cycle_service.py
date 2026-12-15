@@ -55,7 +55,7 @@ def save_submission(conn, uid, pid, payload):
 
 def mutable(conn, uid, pair, plan, clock, epoch, *, feedback=True, allow_closed=False):
     actor = db.fetch_one(conn, 'User', id=uid)
-    if not actor or not __import__('bgv_switch').cleared(actor['bgv_status']) or actor['journey_state'] != 'dating':
+    if not actor or not __import__('launch_controls').cleared(actor['bgv_status']) or actor['journey_state'] != 'dating':
         raise ApiError('feedback_unavailable', 'A verified Dating profile is required.', 403)
     if receipt(conn, plan['id']) or pair['status'] != 'active' or plan['status'] != 'confirmed':
         raise ApiError('state_conflict', 'This date is not open for changes.', 409)
@@ -254,7 +254,7 @@ def agree_next_step(conn,uid,pid,choice,clock):
                 return
             raise ApiError('state_conflict','This next step has already been resolved.',409)
         actor=db.fetch_one(conn,'User',id=uid)
-        if not actor or actor['journey_state']!='dating' or not __import__('bgv_switch').cleared(actor['bgv_status']):
+        if not actor or actor['journey_state']!='dating' or not __import__('launch_controls').cleared(actor['bgv_status']):
             raise ApiError('feedback_unavailable','A verified Dating profile is required.',403)
         state=next_step_state(conn,uid,pid)
         if not state or choice not in state['options']:

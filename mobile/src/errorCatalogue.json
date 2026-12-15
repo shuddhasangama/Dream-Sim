@@ -102,11 +102,6 @@
    "message": "Choosing availability opens later in the week.",
    "action": "wait"
   },
-  "avatar_delete_locked": {
-   "title": "Make your new avatar first",
-   "message": "You can delete your old avatar after you have made and saved a new one.",
-   "action": "back"
-  },
   "avatar_disabled": {
    "title": "Avatars not available yet",
    "message": "Avatar creation is not switched on yet. Please check back soon.",
@@ -1271,20 +1266,55 @@
    "message": "The matching week has not started. We will let you know when it opens.",
    "action": "wait"
   },
+  "avatar_changed": {
+   "title": "Your avatar changed",
+   "message": "Refresh to see your current avatar and backup.",
+   "action": "refresh"
+  },
+  "avatar_required": {
+   "title": "Choose an avatar first",
+   "message": "Select one of your two options before requesting a replacement.",
+   "action": "go:settings"
+  },
+  "checkout_paused": {
+   "title": "Payments are paused",
+   "message": "New payments are temporarily unavailable. Please try again later.",
+   "action": "wait"
+  },
+  "checks_paused": {
+   "title": "Checks are paused",
+   "message": "Status checks are temporarily unavailable. Please try again later.",
+   "action": "wait"
+  },
+  "invalid_action": {
+   "title": "Choose an available option",
+   "message": "Refresh and select one of the available actions.",
+   "action": "refresh"
+  },
+  "no_backup": {
+   "title": "No previous avatar",
+   "message": "Your previous avatar will appear here after you save a replacement.",
+   "action": "back"
+  },
+  "verification_paused": {
+   "title": "Verification is paused",
+   "message": "You can submit your profile. Matching will be available after your verification is approved.",
+   "action": "wait"
+  },
   "avatar_not_ready": {
    "title": "Your avatar is on its way",
    "message": "Your avatar is still being made. Try again in a moment.",
    "action": "wait"
   },
   "avatar_regen_limit": {
-   "title": "One new avatar every 30 days",
-   "message": "You can make a new avatar once every 30 days. Ask support if you need one sooner.",
+   "title": "New options every 30 days",
+   "message": "You can request two new options every 30 days. Ask support if you need them sooner.",
    "action": "support"
   },
   "selfie_expired": {
-   "title": "Take a new selfie",
-   "message": "We removed your earlier selfie to protect your privacy. Take a new one to make a new avatar.",
-   "action": "go:settings"
+   "title": "Your photo has expired",
+   "message": "Your photo has expired. Take a new live face check to make a new avatar.",
+   "action": "go:verify"
   }
  }
 }

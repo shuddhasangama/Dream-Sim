@@ -1,5 +1,6 @@
 """Durable payment orchestration; provider IO never runs inside a DB transaction."""
 from contextlib import contextmanager
+import launch_controls
 import json
 import hashlib
 import os
@@ -129,6 +130,7 @@ def gateway_for(row):
 
 
 def quote(conn, uid, product, reference, channel):
+    launch_controls.require_checkout(product)
     provider = catalog.route(channel)
     if product == 'late_cancellation':
         raise ApiError('app_checkout_required', 'Pay this fee from Settings in the app.', 409)
@@ -157,6 +159,7 @@ def public(row):
 
 
 def checkout(conn, uid, pid, accept_recurring=False):
+    launch_controls.require_checkout(get(conn,pid,uid)["product"])
     gateway = Razorpay()  # validate credentials BEFORE reserving an attempt
     with transaction(conn, uid):
         row = get(conn, pid, uid)
@@ -580,11 +583,41 @@ def request_reconcile(conn, uid, pid):
     return public(get(conn, pid, uid)) | {'job': job_id}
 
 
+ADMIN_REFRESH = 'admin-check:'
+
+
+def refreshable(row):
+    """Only status reads for identified purchases and refunds in this environment."""
+    if (not launch_controls.payments_enabled(row['product']) or row['provider'] not in ('razorpay', 'payu')
+            or row['mode'] == 'disabled' or row['mode'] != catalog.mode()):
+        return False
+    prefix = 'ds' if row['provider'] == 'payu' else 'sub_' if row['product'] == 'guru' else 'order_'
+    if not re.fullmatch(prefix + '[A-Za-z0-9_]+', row.get('provider_id') or ''):
+        return False
+    if row.get('open_refunds'):                 # full or partial, recorded in BillingRefund (either gateway)
+        return bool(row['payment_status'] == 'captured' and row.get('payment_id'))
+    if row['refund_status'] != 'none':
+        return bool(row['refund_status'] == 'pending' and row.get('payment_id')
+                    and re.fullmatch('rfnd_[A-Za-z0-9_]+', row.get('refund_id') or ''))
+    return (row['status'] == 'checkout_ready' and row['payment_status'] in ('unpaid', 'authorized')
+            and not row.get('refund_id'))
+
+
 def _reconcile_job(conn, job):
     row = db.fetch_one(conn, 'BillingPurchase', id=job['ref'])
     conn.commit()                       # end the read; no transaction is held during provider calls
     if not row or row['user_id'] != job['user_id'] or row['mode'] != catalog.mode() or not row['provider_id']:
         return                          # gone, foreign, other environment or never created: nothing to ask
+    import billing_refunds
+    row['open_refunds'] = sum(r['status'] in billing_refunds.OPEN for r in billing_refunds.rows(conn, row['id']))
+    conn.commit()
+    # A queued owner refresh may have been overtaken by a pause or a callback.
+    # Normal reconciliation of existing obligations remains independent.
+    if job.get('idempotency_key', '').startswith(ADMIN_REFRESH) and not refreshable(row):
+        return
+    if row['open_refunds']:
+        billing_refunds.refresh(conn, row['id'])
+        return
     reconcile(conn, row['user_id'], row['id'])
 
 

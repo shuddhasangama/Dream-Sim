@@ -17,7 +17,8 @@ from admin_dashboard import audit_view
 
 ROOT = pathlib.Path(__file__).resolve().parent
 # Concrete examples of every dynamic action shape the code builds (prefix + value).
-SAMPLES = ['report_view', 'report_search', 'provider_check_msg91_restricted', 'provider_check_razorpay_waiting_client', 'provider_check_openai_text_ok',
+SAMPLES = ['transaction_refresh_signzy', 'transaction_refresh_razorpay',
+           'report_view', 'report_search', 'provider_check_msg91_restricted', 'provider_check_razorpay_waiting_client', 'provider_check_openai_text_ok',
            'provider_check_openai_images_not_configured', 'provider_test_push_sent', 'provider_sentry_test_sent', 'provider_sentry_test_not_sent',
            'provider_avatar_test_ok', 'guru_ai_test_ok', 'guru_ai_test_failed', 'verification_reset_digilocker', 'verification_reset_liveness',
            'bgv_review_satisfied', 'bgv_review_not_satisfied', 'bgv_review_waived', 'bgv_review_invalid', 'bgv_review_waived_refused',

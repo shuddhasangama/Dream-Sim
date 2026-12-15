@@ -76,11 +76,11 @@ def register(app, get_db, owner_only, fresh_totp):
     @app.post('/api/payments/bgv')
     def payment_bgv():
         if owner_only(): return owner_only()
-        body = body_of({'enabled', 'code'}, {'reason'})
+        body = body_of({'mode', 'code'}, {'reason'})
         if body is None:
-            return refuse('Choose on or off and enter your authenticator code.')
+            return refuse('Choose on, paused or off and enter your authenticator code.')
         return confirmed(body, 'bgv_switch_changed', lambda: payment_admin.set_bgv(
-            get_db(), body['enabled'], admin_reason.clean(body.get('reason'), 'bgv_switch'), g.admin['admin_id']))
+            get_db(), body['mode'], admin_reason.clean(body.get('reason'), 'bgv_switch'), g.admin['admin_id']))
 
     @app.post('/api/payments/credentials')
     def payment_credentials():
@@ -123,14 +123,6 @@ def register(app, get_db, owner_only, fresh_totp):
             return refuse(exc.message, exc.status, exc.code)
         audit('payment_detail_view')
         return jsonify(value)
-
-    @app.post('/api/payments/refresh')
-    def payment_refresh():
-        if owner_only(): return owner_only()
-        body = body_of({'purchase_id'})
-        if body is None:
-            return refuse('Choose a payment.')
-        return change('payment_status_checked', lambda: payment_admin.refresh_status(get_db(), body['purchase_id']))
 
     @app.get('/api/payments/links')
     def payment_links_list():

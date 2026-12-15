@@ -10,12 +10,12 @@ import logging
 import time
 
 import auth_sessions
-import bgv_switch
 import billing_catalog as catalog
 import billing_refunds
 import billing_service as billing
 import db
 import gateway_settings
+import launch_controls
 import payment_links
 import platform_settings
 from api_contract import ApiError
@@ -59,7 +59,7 @@ def settings(conn):
                          'webhook_path': WEBHOOK_PATHS[gateway], 'webhook_url': origin + WEBHOOK_PATHS[gateway] if origin else None})
     return {'mode': mode, 'environment': gateway_settings.environment(mode), 'provider': gateway_settings.provider(),
             'provider_source': 'admin' if platform_settings.stored(platform_settings.PROVIDER_KEY) else 'server',
-            'bgv_enabled': bgv_switch.enabled(), 'bgv_source': 'admin' if platform_settings.stored(platform_settings.BGV_KEY) else 'server',
+            'payments_enabled': launch_controls.payments_enabled(), 'bgv_mode': launch_controls.bgv_mode(), 'bgv_source': 'admin' if platform_settings.stored(platform_settings.BGV_KEY) else 'server',
             'storage_ready': gateway_settings.storage_ready(), 'gateways': gateways, 'links_ready': bool(origin),
             'provider_history': _setting(conn, platform_settings.PROVIDER_KEY, emails), 'bgv_history': _setting(conn, platform_settings.BGV_KEY, emails)}
 
@@ -82,19 +82,20 @@ def set_provider(conn, gateway, reason, actor):
     return {'provider': gateway_settings.provider()}
 
 
-def set_bgv(conn, enabled, reason, actor):
-    """The BGV master switch. OFF lets members who finished sign-up in now ('skipped', never 'verified');
-    ON asks them to verify. Verified members are never changed."""
-    if type(enabled) is not bool:
-        raise ApiError('validation_error', 'Choose on or off.')
+def set_bgv(conn, mode, reason, actor):
+    """The owner's live choice for the one BGV switch (launch_controls). 'skip' lets members who finished
+    sign-up in now ('skipped', never 'verified'); 'on' and 'paused' lock them again until they verify.
+    Verified members are never changed."""
+    if not isinstance(mode, str) or mode not in launch_controls.MODES:
+        raise ApiError('validation_error', 'Choose on, paused or off.')
     platform_settings.refresh(conn, force=True)
-    if enabled == bgv_switch.enabled() and platform_settings.stored(platform_settings.BGV_KEY):
-        raise ApiError('no_change', 'Verification is already ' + ('on.' if enabled else 'off.'), 409)
-    if enabled:
+    if mode == launch_controls.bgv_mode() and platform_settings.stored(platform_settings.BGV_KEY):
+        raise ApiError('no_change', 'Verification is already ' + {'on': 'on.', 'paused': 'paused.', 'skip': 'off.'}[mode], 409)
+    if mode == launch_controls.ON:
         _require_bgv_ready()
-    _store(conn, platform_settings.BGV_KEY, 'on' if enabled else 'off', actor, reason)
-    log.info('bgv master switch changed to %s', 'on' if enabled else 'off')
-    return {'bgv_enabled': bgv_switch.enabled(), 'members_admitted': _reconcile_members(conn)}
+    _store(conn, platform_settings.BGV_KEY, mode, actor, reason)
+    log.info('bgv master switch changed to %s', mode)
+    return {'bgv_mode': launch_controls.bgv_mode(), 'members_admitted': _reconcile_members(conn)}
 
 
 def _require_bgv_ready():
@@ -230,7 +231,7 @@ def detail(conn, purchase_id):
     return {'id': row['id'], 'member': row['user_id'], 'product': row['product'], 'amount': row['amount'], 'mode': row['mode'], 'status': state,
             'provider': row['provider'], 'provider_name': gateway_name(row), 'provider_reference': admin_payments.masked_reference(row['provider_id']),
             'payment_reference': admin_payments.masked_reference(row['payment_id']), 'refunds': refunds, 'refundable': remaining,
-            'refunded': sum(r['amount'] for r in refunds if r['status'] == 'processed'), 'can_refresh': row['mode'] == catalog.mode() and bool(row['provider_id']) and row['provider'] in gateway_settings.GATEWAYS,
+            'refunded': sum(r['amount'] for r in refunds if r['status'] == 'processed'), **_check(conn, row),
             'duplicate': row['last_error_code'] == 'DUPLICATE_PAYMENT', 'events': sorted((e for e in events if e['at']), key=lambda e: e['at'])}
 
 
@@ -247,14 +248,14 @@ def _row(conn, purchase_id):
     return row
 
 
-def refresh_status(conn, purchase_id):
-    """Ask the gateway again (payment and refunds). Reads only at the gateway."""
-    row = _row(conn, purchase_id)
-    if row['payment_status'] == 'captured' and row['provider'] in gateway_settings.GATEWAYS and db.fetch_all(conn, 'BillingRefund', purchase_id=row['id']):
-        billing_refunds.refresh(conn, row['id'])
-    else:
-        billing.reconcile(conn, row['user_id'], row['id'])
-    return detail(conn, purchase_id)
+def _check(conn, row):
+    """May the owner ask the gateway about this payment now? Same rule and queue as Provider status."""
+    from admin_dashboard import transaction_checks
+    if row['provider'] not in gateway_settings.GATEWAYS or transaction_checks.paused(row['provider']):
+        return {'can_refresh': False, 'check_note': ''}
+    found = transaction_checks.rows(conn, row['provider'], row['id'])
+    item = transaction_checks.describe(conn, row['provider'], found[0]) if found else {'enabled': False, 'reason': ''}
+    return {'can_refresh': item['enabled'], 'check_note': '' if item['reason'] == transaction_checks.NOTHING_PENDING else item['reason']}
 
 
 # ── payment links ────────────────────────────────────────────────────────────

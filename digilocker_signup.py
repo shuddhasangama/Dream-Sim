@@ -4,6 +4,7 @@ import signzy_guard
 Human confirmation requests retrieval; only the provider supplies identity data.
 Provider IO is outside transactions. Claimed calls are never automatically replayed.
 """
+import launch_controls
 import os
 import secrets
 import uuid
@@ -39,7 +40,7 @@ def cooling(row):
 
 def configuration(uid):
     try:
-        if os.getenv('DHASHU_DIGILOCKER_ENABLED') != '1':
+        if not launch_controls.bgv_enabled() or os.getenv('DHASHU_DIGILOCKER_ENABLED') != '1':
             raise ValueError()
         cfg = Config.from_env(); cfg.validate()
         # Sandbox identity must never silently become a live account approval.
@@ -240,8 +241,7 @@ def member_view(result):
             'provider_paused': paused, 'retry_after': retry_after}
 
 def create(conn, uid, body):
-    import bgv_switch
-    bgv_switch.require_on()
+    launch_controls.refuse_when_skipped()
     import verification_payment
     verification_payment.require_paid(conn,uid)
     cfg = configuration(uid)
@@ -390,8 +390,7 @@ def projection(body, today=None):
             'adult':age >= 18, 'current_address_verified':False}
 
 def complete(conn, uid, sid, body):
-    import bgv_switch
-    bgv_switch.require_on()
+    launch_controls.refuse_when_skipped()
     cfg = configuration(uid)
     if body.get('consent_completed') is not True:
         raise ApiError('validation_error', 'Complete OTP and document consent in DigiLocker first.')

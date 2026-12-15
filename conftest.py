@@ -44,8 +44,6 @@ os.environ.pop("DHASHU_LOCAL_HARNESS", None)
 # must never reach Signzy, so the suite keeps the worker-only path; test_dec3_signzy_credits.py turns it on with a
 # fake client to test the inline run itself.
 os.environ["DHASHU_LIVENESS_INLINE"] = "0"
-# bgv_switch: background verification is OFF by default this release. The suite describes the behaviour with it on.
-os.environ["DHASHU_BGV_ENABLED"] = "1"
 
 _TRACKED: list[tuple[str, sqlite3.Connection]] = []
 _REAL_CONNECT = sqlite3.connect

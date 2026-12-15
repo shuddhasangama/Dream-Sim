@@ -19,7 +19,7 @@ def register(api,get_db,get_clock,epoch):
         peer='b' if role=='a' else 'a'
         other=pair['user_b'] if role=='a' else pair['user_a']
         their=service.submission(get_db(),other,pid)
-        eligible=plan['status']=='confirmed' and pair['status']=='active' and not done and __import__('bgv_switch').cleared(g.api_user['bgv_status']) and g.api_user['journey_state']=='dating'
+        eligible=plan['status']=='confirmed' and pair['status']=='active' and not done and __import__('launch_controls').cleared(g.api_user['bgv_status']) and g.api_user['journey_state']=='dating'
         return {'plan_id':pid,'status':plan['status'],'clock_mode':'simulation','opens_at':times['opens_at'],
             'feedback_open':eligible and times['open'] and not times['closed'], 'cancellable':eligible and not times['started'],
             'cancellation':dateplan.cancellation(times['notice_hours'],payments.fee(payments.CANCELLATION)['amount_inr']),

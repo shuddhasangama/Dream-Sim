@@ -36,7 +36,19 @@ function api(path, search, state) {
   if (path === '/api/session') return {email: 'owner@example.test', role: 'owner', sections: SECTIONS, csrf: 'synthetic', payment_mode: 'Test payments'};
   if (path === '/api/reports/providers') return {...g, providers: PROVIDERS, owner_member_set: true, check_limit: 20, check_window_minutes: 10, avatar_test_limit: 5};
   if (path === '/api/providers/levels') { state.levelsCalls += 1; return {...g, levels: LEVELS, last: {razorpay: {status: 'waiting_client', level: 'waiting_client', level_label: 'Waiting for client', tone: 'blue', checked_at: now - 7200}}}; }
-  if (path === '/api/providers/check') { state.checks += 1; return {...CHECKS[state.lastBody.provider], checked_at: now}; }
+  if (path === '/api/providers/transactions/signzy' && state.malformed) return {rows: []};
+  if (path === '/api/providers/transactions/signzy') return state.resultReady
+    ? {transactions: [{transaction_id: 'local-result', label: 'FIR result', status: 'pending', initiated_at: now, enabled: true}]}
+    : {transactions: [], message: 'Checks paused in this environment.'};
+  if (path === '/api/providers/transactions/razorpay') return {transactions: [{
+    transaction_id: '12345678901234567890123456789012', label: 'guru', status: state.refresh ? 'captured' : 'unpaid',
+    initiated_at: now, last_checked_at: state.refresh ? now : null, enabled: !state.refresh
+  }]};
+  if (path === '/api/providers/check') {
+    state.checks += 1;
+    if (state.lastBody.provider === 'razorpay') { state.refresh = state.lastBody; return {status: 'queued'}; }
+    return {...CHECKS[state.lastBody.provider], checked_at: now};
+  }
   if (path === '/api/reports/audit') return {...g, rows: [], notes: []};
   if (path === '/api/audit') {
     state.auditQueries.push(search);
@@ -81,6 +93,40 @@ async function open(page, {path = '/admin-preview'} = {}) {
   return {errors, state};
 }
 
+test('an invalid response disables a previously available check until recovery', async ({page}) => {
+  await page.clock.install();
+  const {state} = await open(page, {path: '/admin-preview?s=providers'});
+  const card = page.locator('.provider-card[data-provider="signzy"]');
+  const check = card.getByRole('button', {name: 'Check now'});
+  await expect(card).toContainText('Checks paused');
+  state.resultReady = true;
+  await page.clock.fastForward(16000);
+  await expect(check).toBeEnabled();
+  state.malformed = true;
+  await page.clock.fastForward(16000);
+  await expect(card).toContainText('Transaction status unavailable');
+  await expect(card).not.toContainText('local-result');
+  await expect(check).toBeDisabled();
+  state.malformed = false;
+  await page.clock.fastForward(16000);
+  await expect(check).toBeEnabled();
+  expect(state.checks).toBe(0);
+});
+
+test('a new result enables Check now without a provider request', async ({page}) => {
+  await page.clock.install();
+  const {state} = await open(page, {path: '/admin-preview?s=providers'});
+  const card = page.locator('.provider-card[data-provider="signzy"]');
+  await expect(card).toContainText('Checks paused');
+  const check = card.getByRole('button', {name: 'Check now'});
+  await expect(check).toBeDisabled();
+  state.resultReady = true;
+  await page.clock.fastForward(16000);
+  await expect(check).toBeEnabled();
+  await expect(card).toContainText('local-result');
+  expect(state.checks).toBe(0);
+});
+
 for (const width of [1280, 1024, 768]) {
   test.describe(`provider levels + access audit at ${width} px`, () => {
     test.use({viewport: {width, height: 900}});
@@ -90,20 +136,24 @@ for (const width of [1280, 1024, 768]) {
       await expect(page.locator('.level-legend .level-chip')).toHaveCount(4);
       for (const words of ['OK', 'Waiting for client', 'Restricted, expected', 'Problem']) await expect(page.locator('.level-legend')).toContainText(words);
       const razor = page.locator('.provider-card[data-provider="razorpay"]');
-      await expect(razor.locator('.provider-last')).toContainText('Waiting for client');           // last known, from the audit
-      expect(state.checks).toBe(0);                                                                 // no provider call on load
-      for (const key of ['msg91', 'razorpay', 'signzy']) {
-        const card = page.locator(`.provider-card[data-provider="${key}"]`);
-        await card.getByRole('button', {name: 'Check now'}).click();
-        await expect(card.locator('.provider-head .level-chip')).toHaveText(CHECKS[key].level_label);
-        await expect(card.locator('.provider-head .level-chip svg')).toHaveCount(1);              // never colour alone
-      }
+      const bgv = page.locator('.provider-card[data-provider="signzy"]');
+      await expect(bgv).toContainText('Checks paused');
+      await expect(bgv.getByRole('button', {name: 'Check now'})).toBeDisabled();
+      await expect(razor).toContainText('unpaid');
+      expect(state.checks).toBe(0);
+      await razor.getByRole('button', {name: 'Check now'}).click();
+      await expect(razor).toContainText('captured');
+      await expect(razor.getByRole('button', {name: 'Check now'})).toBeDisabled();
+      expect(state.refresh).toEqual({provider: 'razorpay', transaction_id: '12345678901234567890123456789012'});
+      const sms = page.locator('.provider-card[data-provider="msg91"]');
+      await sms.getByRole('button', {name: 'Check now'}).click();
+      await expect(sms.locator('.provider-head .level-chip')).toHaveText(CHECKS.msg91.level_label);
+      await expect(sms.locator('.provider-head .level-chip svg')).toHaveCount(1);
       await expect(page.locator('.provider-card[data-provider="msg91"]')).toContainText('SMS sending works from the app');
       await expect(page.locator('.provider-card[data-provider="msg91"]')).toContainText('Last OTP SMS sent successfully: 2 Dec 2026, 11:35 am IST');
-      await expect(page.locator('.provider-card[data-provider="razorpay"]')).toContainText("one-time payments work; Guru subscriptions wait");
-      const tones = await page.locator('.provider-head .level-chip').evaluateAll((els) => els.map((e) => getComputedStyle(e).backgroundColor));
-      expect(new Set(tones).size).toBe(3);                                                          // amber, blue, red differ
-      expect(state.checks).toBe(3);
+      const tones = await page.locator('.level-legend .level-chip').evaluateAll((els) => els.map((e) => getComputedStyle(e).backgroundColor));
+      expect(new Set(tones).size).toBe(4);
+      expect(state.checks).toBe(2);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
       expect(errors).toEqual([]);
       await page.screenshot({path: info.outputPath(`providers-${width}.png`), fullPage: true});

@@ -55,7 +55,7 @@ def pair(conn, uid, lid):
     import member_safety
     member_safety.require_unblocked(conn, row['user_a'], row['user_b'])
     actor = db.fetch_one(conn, 'User', id=uid)
-    if not actor or not __import__('bgv_switch').cleared(actor['bgv_status']) or actor['journey_state'] != 'dating':
+    if not actor or not __import__('launch_controls').cleared(actor['bgv_status']) or actor['journey_state'] != 'dating':
         raise ApiError('planning_unavailable', 'Date planning requires a verified Dating profile.', 403)
     if row['status'] != 'active':
         raise ApiError('state_conflict', 'This pair is no longer active.', 409)

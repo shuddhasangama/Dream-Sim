@@ -1,5 +1,6 @@
 import signzy_guard
 """Owner-bound hosted sandbox capture. Redirect/return never establishes identity."""
+import launch_controls
 import os
 import secrets
 from datetime import datetime, timezone, timedelta
@@ -119,7 +120,7 @@ def stamp():
 
 
 def enabled():
-    return os.getenv('DHASHU_LIVENESS_SECURE_ENABLED') == '1' and os.getenv('SIGNZY_ENV', 'preproduction') == 'preproduction'
+    return launch_controls.bgv_enabled() and os.getenv('DHASHU_LIVENESS_SECURE_ENABLED') == '1' and os.getenv('SIGNZY_ENV', 'preproduction') == 'preproduction'
 
 
 def row(conn, uid):

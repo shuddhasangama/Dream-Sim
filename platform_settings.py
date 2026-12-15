@@ -16,7 +16,7 @@ import guru_admin
 
 log = logging.getLogger('dhashu.platform_settings')
 
-BGV_KEY = 'bgv_enabled'
+BGV_KEY = 'bgv_mode'           # on / paused / skip, read by launch_controls only
 PROVIDER_KEY = 'payment_provider'
 KEYS = (BGV_KEY, PROVIDER_KEY)
 REFRESH_SECONDS = 5

@@ -18,7 +18,7 @@ SECTION_NAMES = {
     'problems': 'Problem reports', 'guru': 'Guru', 'signzy': 'Signzy pauses', 'payments': 'Payments', 'resets': 'Verification resets',
     'providers': 'Provider status', 'restaurants': 'Date bookings', 'rules': 'Verification rules', 'deletions': 'Deleted accounts', 'funnel': 'Sign-up funnel', 'exports': 'Exports',
 }
-PROVIDER_NAMES = {'signzy': 'Signzy', 'razorpay': 'Razorpay', 'msg91': 'MSG91', 'openai_text': 'OpenAI Guru (text)',
+PROVIDER_NAMES = {'signzy': 'Signzy', 'razorpay': 'Razorpay', 'payu': 'PayU', 'msg91': 'MSG91', 'openai_text': 'OpenAI Guru (text)',
                   'openai_images': 'OpenAI Avatar (images)', 'firebase': 'Firebase', 'sentry': 'Sentry'}
 STATUS_WORDS = {'ok': 'OK', 'problem': 'Problem', 'not_configured': 'Not configured', 'waiting_client': 'Waiting for client',
                 'restricted': 'Restricted, expected', 'sent': 'sent', 'failed': 'failed', 'not_sent': 'not sent', 'skipped': 'skipped'}
@@ -39,8 +39,7 @@ EXACT = {
     'member_lock': ('Locked a member', 'change'), 'member_unlock': ('Unlocked a member', 'change'),
     'payment_settings_view': ('Opened the payment settings', 'view'), 'payment_detail_view': ("Opened a payment's timeline", 'view'),
     'payment_links_view': ('Opened the payment links', 'view'), 'payment_webhooks_view': ('Opened the webhook log', 'view'),
-    'gateway_connection_test': ('Tested a payment gateway connection', 'check'), 'payment_status_checked': ("Checked a payment's status with the gateway", 'check'),
-    'payment_status_checked_refused': ("A payment's status could not be checked", 'check'),
+    'gateway_connection_test': ('Tested a payment gateway connection', 'check'),
     'payment_provider_changed': ('Changed the active payment gateway', 'change'), 'payment_provider_changed_refused': ('A payment gateway change was refused', 'change'),
     'bgv_switch_changed': ('Changed the verification (BGV) master switch', 'change'), 'bgv_switch_changed_refused': ('A verification switch change was refused', 'change'),
     'gateway_keys_saved': ('Saved payment gateway keys', 'change'), 'gateway_keys_saved_refused': ('Saving payment gateway keys was refused', 'change'),
@@ -73,6 +72,8 @@ def _report_view(section):
 
 
 PATTERNS = [   # (regex, sentence builder(match, section), type)
+    (r'transaction_refresh_(?P<p>signzy|razorpay|payu)',
+     lambda m, s: f"Requested a status update for an existing {PROVIDER_NAMES[m['p']]} transaction", 'check'),
     (r'report_view', lambda m, s: _report_view(s), 'view'),
     (r'report_search', lambda m, s: 'Searched ' + SECTION_NAMES.get(s, 'a list'), 'view'),
     (r'provider_check_(?P<p>' + '|'.join(sorted(PROVIDER_NAMES, key=len, reverse=True)) + r')_(?P<st>\w+)',

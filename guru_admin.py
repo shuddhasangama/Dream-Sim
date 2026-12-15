@@ -456,7 +456,7 @@ def members(conn, query='', page=1, at=None, per_page=50):
             how = 'subscription'
         else:
             how = 'free_access'          # a gift that has ended or was removed
-        if not __import__('bgv_switch').cleared(user.get('bgv_status')):
+        if not __import__('launch_controls').cleared(user.get('bgv_status')):
             status = 'verification pending'
         elif how == 'free_access':
             status = 'active' if gift else 'ended'
@@ -502,14 +502,18 @@ def status_strip(conn):
     mode = catalog.mode()
     billing = 'live' if mode == 'live' else 'test' if mode == 'test' else mode
     guru_mode = access_mode(conn)
+    import launch_controls
     if guru_mode == 'free_for_all':
         why = 'Guru is free for every verified member, so nobody needs to subscribe.'
         can = True
     elif mode not in catalog.CHECKOUT_MODES:
         why = 'Billing is off, so Guru is open without a subscription.'
         can = True
+    elif not launch_controls.payments_enabled():
+        why = 'New payments are paused.'
+        can = False
     elif subs is None:
-        why = 'Not checked yet: press Check now to see whether members can subscribe.'
+        why = 'Subscription availability is unknown. Review pending payments in Provider status.'
         can = None
     elif not subs['ok']:
         why = 'Members cannot subscribe: Subscriptions is off in the Razorpay account.'

@@ -30,7 +30,7 @@ REGISTRY = {
         ('DigiLockerSession', 'id', 'protected_result'),
         ('BgvAttempt', 'id', 'protected_evidence'), ('BgvReview', 'id', 'protected_note'),
         ('AvatarJob', 'id', 'protected_selfie'), ('AvatarJob', 'id', 'protected_options'),
-        ('AvatarJob', 'id', 'protected_selected'), ('AvatarJob', 'id', 'protected_previous'),
+        ('AvatarJob', 'id', 'protected_selected'),
         ('FaceImageLease', 'id', 'protected_images'),
         ('FaceMatchJob', 'id', 'protected_input'), ('FaceMatchJob', 'id', 'protected_result'),
         ('LivenessSession', 'id', 'protected_input'), ('LivenessSession', 'id', 'protected_session'),

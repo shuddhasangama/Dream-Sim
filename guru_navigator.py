@@ -119,7 +119,7 @@ def save_private(conn, uid, value):
 
 def active_scope(conn, uid):
     user = db.fetch_one(conn, 'User', id=uid)
-    if not user or not __import__('bgv_switch').cleared(user['bgv_status']):
+    if not user or not __import__('launch_controls').cleared(user['bgv_status']):
         return None
     if user['journey_state'] == 'dating':
         rows = sql(conn, 'SELECT * FROM "LockIn" WHERE (user_a=? OR user_b=?) AND status=?', (uid,uid,'active')).fetchall()

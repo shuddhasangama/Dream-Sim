@@ -51,6 +51,24 @@ class AvatarPostgresTests(unittest.TestCase):
         self.assertEqual(avatars.view(self.conn, 'owner')['state'], 'accepted')
         self.assertEqual(len(calls), 1)
 
+    def test_monthly_replacement_preserves_backup_after_expiry(self):
+        self.conn.execute('UPDATE "User" SET bgv_status=%s WHERE id=%s', ('verified','owner'))
+        avatars.capture(self.conn,'owner',self.image)
+        avatars.queue(self.conn,'owner',{'consent':True,'consent_version':avatars.VERSION})
+        avatars.work_one(self.conn,lambda *args:[self.image,self.image])
+        avatars.accept(self.conn,'owner',0)
+        self.conn.execute('UPDATE "AvatarJob" SET consent_at=%s,expires_at=%s WHERE id=%s',
+                          ('2000-01-01T00:00:00+00:00','2000','owner'))
+        avatars.work_one(self.conn)
+        avatars.regenerate(self.conn,'owner',{'consent':True,'consent_version':avatars.REGEN_VERSION})
+        avatars.work_one(self.conn,lambda *args:[self.image,'new-image'])
+        avatars.accept(self.conn,'owner',1)
+        view=avatars.view(self.conn,'owner')
+        self.assertEqual(view['backup_photo'],self.image)
+        avatars.manage_backup(self.conn,'owner','restore',view['avatar_revision'])
+        self.assertEqual(avatars.public(self.conn,'owner')['photo'],self.image)
+        self.assertFalse(avatars.view(self.conn,'owner')['can_regenerate'])
+
     def test_legacy_helper_write_rolls_back_with_outer_transaction(self):
         with self.assertRaisesRegex(RuntimeError, 'rollback'):
             with auth_sessions.transaction(self.conn):

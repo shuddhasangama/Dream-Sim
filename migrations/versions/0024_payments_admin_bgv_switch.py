@@ -50,8 +50,6 @@ DDL = (
     'CREATE INDEX IF NOT EXISTS idx_identity_fingerprint_user ON "IdentityFingerprint" (user_id)',
     'ALTER TABLE "AuthChallenge" ADD COLUMN IF NOT EXISTS signup INTEGER NOT NULL DEFAULT 0',
     'ALTER TABLE "AvatarJob" ADD COLUMN IF NOT EXISTS regenerations INTEGER NOT NULL DEFAULT 0',
-    'ALTER TABLE "AvatarJob" ADD COLUMN IF NOT EXISTS last_run_at TEXT',
-    'ALTER TABLE "AvatarJob" ADD COLUMN IF NOT EXISTS protected_previous TEXT',
 )
 
 

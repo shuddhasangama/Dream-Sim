@@ -931,8 +931,7 @@ button.chevron-btn:focus-visible{outline:3px solid var(--brand-coral,#ed7658);ou
 .pay-due-item{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:8px 0}.pay-due-item .primary{min-height:48px}
 @media (prefers-reduced-motion:reduce){.pay-state-icon.is-waiting i,.pay-result .success-icon circle,.pay-result .success-icon path,.pay-state-icon circle,.pay-state-icon path{animation:none}}
 .signup-progress.is-three{grid-template-columns:repeat(3,minmax(0,1fr))}
-/* New avatar: what is left, the old one, and asking support inside the 30 days. */
+/* New avatar: what is left, and asking support inside the 30 days. */
 .avatar-regen-left{margin:0 0 12px;font-weight:600}
-.avatar-regen-old{display:flex;align-items:center;gap:12px;margin:16px 0 0;padding-top:12px;border-top:1px solid var(--border,#E9E2DC)}
-.avatar-regen-old img{width:52px;height:52px;border-radius:12px;object-fit:cover}.avatar-regen-old .text-button{min-height:44px}
+.avatar-backup{margin-top:16px}
 a.primary.avatar-support{display:flex;align-items:center;justify-content:center;min-height:48px;text-decoration:none}

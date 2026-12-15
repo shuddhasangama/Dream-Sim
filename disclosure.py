@@ -72,8 +72,8 @@ def milestones_for(
     """
     reached = {REGISTERED}
 
-    import bgv_switch     # BGV off: a skipped member passes this milestone without being labelled verified
-    if bgv_switch.cleared(bgv_status):
+    import launch_controls     # BGV off: a skipped member passes this milestone without being labelled verified
+    if launch_controls.cleared(bgv_status):
         reached.add(VERIFIED)
     if has_active_lockin:
         reached.add(MATCHED)

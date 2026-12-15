@@ -1,10 +1,11 @@
 """Run alongside the API using the same database and encryption key."""
+import launch_controls
 import argparse
 import time
 import db
+from api_contract import ApiError
 import bgv_app
 import bgv_bundle
-import bgv_switch
 import platform_settings
 import avatar_service
 import face_image_lease
@@ -57,23 +58,38 @@ def _guru_reminders(conn):
         logging.error('Guru renewal reminders failed: %s',type(error).__name__)
 
 
+def checks_ready():
+    """On in Admin but not configured on this service: log it and keep every other job running."""
+    if not launch_controls.bgv_enabled():return False
+    if platform_settings.stored(platform_settings.BGV_KEY)==launch_controls.ON:
+        try:bgv_app.config()
+        except ApiError as error:
+            import logging
+            logging.error('Checks are on in Admin but not configured here: %s',error.code)
+            return False
+    return True
+
+
 def bgv_step(once=False):
     conn=db.acquire()
     try:
         platform_settings.refresh(conn)
         face_image_lease.purge(conn)
-        checks=bgv_switch.enabled()   # off: nothing is queued or sent to the provider; queued work waits
-        processed=False
-        if checks:
-            bgv_bundle.schedule(conn)
-            processed=liveness_secure_service.work_one(conn)
-            processed=face_match_service.work_one(conn) or processed
+        checks=checks_ready()
+        if checks or not launch_controls.bgv_enabled():bgv_bundle.schedule(conn)   # paused: only removes expired photos
+        processed=liveness_secure_service.work_one(conn)
+        processed=face_match_service.work_one(conn) or processed
         if once:processed=avatar_service.work_one(conn) or processed
-        processed=provider_jobs.work_one(conn) or processed   # perf-worker: background provider calls
-        if checks:_signzy_recheck(conn)
+        if checks:
+            processed=provider_jobs.work_one(conn) or processed
+            _signzy_recheck(conn)
+        else:
+            # Leave identity jobs queued. Continue account deletion, push and billing reconciliation.
+            kinds=set(provider_jobs.HANDLERS)-{'digilocker_create'}
+            if kinds:processed=provider_jobs.work_one(conn,kinds=kinds) or processed
         _exit_deadlines(conn)
         _guru_reminders(conn)
-        return (bgv_app.work_one(conn) if checks else False) or processed
+        return (checks and bgv_app.work_one(conn)) or processed
     finally:db.release(conn)
 
 
@@ -90,8 +106,12 @@ def avatar_loop(stop):
 def run(once=False):
     from concurrent.futures import ThreadPoolExecutor
     from threading import Event
-    if bgv_switch.environment_default():
-        bgv_app.config()          # BGV on: refuse to start without a usable configuration, as before
+    if launch_controls.environment_mode()==launch_controls.ON:
+        # Refuse to start without a usable configuration, unless the owner has since paused or switched checks off in Admin.
+        conn=db.acquire()
+        try:platform_settings.refresh(conn)
+        finally:db.release(conn)
+        if launch_controls.bgv_enabled():bgv_app.config()
     if once:
         print('Processed one request.' if bgv_step(once=True) else 'No queued requests.')
         return
@@ -142,7 +162,7 @@ def check_stuck():
         alerts.check_stuck_jobs(conn)
         account_deletion.apply_retention(conn)   # feat-purge: security records past retention
         _payment_sweep(conn)
-        if bgv_switch.enabled():
+        if launch_controls.bgv_enabled():
             import identity_guard
             identity_guard.backfill(conn)
     except Exception as error:

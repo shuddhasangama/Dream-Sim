@@ -117,7 +117,7 @@ def snapshot(conn, uid):
                         message=('Your test clock advances every 3 minutes until availability opens at minute 12. Revealed matches remain open.' if step < 4 else
                                  'Choose Like on a match. Availability opens after you both Like.'))
         actor = db.fetch_one(conn, 'User', id=uid) if uid else None
-        if not row and actor and __import__('bgv_switch').cleared(actor['bgv_status']) and actor['journey_state']=='dating':
+        if not row and actor and __import__('launch_controls').cleared(actor['bgv_status']) and actor['journey_state']=='dating':
             metadata['start_request'] = {'path':'/api/v1/rehearsal/start', 'body':{}}
         if row and step == 4 and not active:
             metadata['draft_availability'] = {'valid_slots':[{'day':d,'meal_slot':m} for d,m in calendar_dating.valid_slots()],

@@ -1,5 +1,5 @@
 // dec3 batch (Settings): Verified badge row, and tap the avatar to make a new one (preview, Save, Cancel,
-// once every 30 days). The preview mock stands in for the server (avatar_service.regenerate); no provider call.
+// once-a-day). The preview mock stands in for the server (avatar_service.regenerate); no provider call.
 import {test, expect} from '@playwright/test';
 import {signInMember} from './fixtures/auth.js';
 
@@ -62,6 +62,17 @@ test('make a new avatar: preview two options, Save keeps the chosen one', async 
   await choose.getByRole('button', {name: 'Save'}).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.locator('#settings-avatar img')).not.toHaveAttribute('src', before);
+  await page.locator('#settings-avatar').click();
+  await page.getByText('Previous avatar', {exact:true}).click();
+  await page.getByRole('button', {name:'Restore previous avatar'}).click();
+  await expect(page.locator('#settings-avatar img')).toHaveAttribute('src', before);
+  await page.locator('#settings-avatar').click();
+  await page.getByText('Previous avatar', {exact:true}).click();
+  await page.getByText('Delete backup', {exact:true}).click();
+  await page.getByRole('button', {name:'Permanently delete backup'}).click();
+  await page.locator('#settings-avatar').click();
+  await expect(page.locator('.avatar-backup')).toHaveCount(0);
+  await expect(page.locator('#settings-avatar img')).toHaveAttribute('src', before);
 });
 
 test('make a new avatar: Cancel keeps the current one', async ({page}) => {
@@ -76,7 +87,7 @@ test('make a new avatar: Cancel keeps the current one', async ({page}) => {
   await expect(page.locator('#settings-avatar img')).toHaveAttribute('src', before);
 });
 
-test('once every 30 days: the sheet says when the next one is possible, offers no new run, and opens an email to support', async ({page}) => {
+test('once every 30 days: the sheet says when the next one is possible and offers no new run', async ({page}) => {
   await settings(page, 'limited');
   await page.locator('#settings-avatar').click();
   const sheet = page.getByRole('dialog', {name: 'Make a new avatar'});

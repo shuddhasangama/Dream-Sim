@@ -1,4 +1,5 @@
 """Phone-verified, resumable launch signup. OTP/payment never approve BGV."""
+import launch_controls
 import json
 import uuid
 from datetime import date
@@ -10,7 +11,6 @@ import launch_cities
 import neighbourhood_catalog
 import profile_choices
 import stats_edit
-import bgv_switch
 from bgv_app import Protection
 from api_contract import ApiError,json_object
 
@@ -54,8 +54,8 @@ def state(conn,uid):
         gender=stats.get('gender',''),city=stats.get('city',''),health=stats.get('health_shared',{}))
     skills=db.load_json_field(user['skills_json'],{})
     step=0 if stats.get('vision_schema_version')!=2 else 1 if not stats.get('signup_stats_saved') else 2 if len(skills.get('activities',{}))<onboarding.MIN_SORTED else 3
-    return {'version':VERSION,'modern':modern,'next_step':step,'submitted':bool(stats.get('signup_submitted')),'admitted':bgv_switch.cleared(user['bgv_status']) and user['journey_state']=='dating',
-        'verification_required':bgv_switch.enabled(),
+    return {'version':VERSION,'modern':modern,'next_step':step,'submitted':bool(stats.get('signup_submitted')),'admitted':launch_controls.cleared(user['bgv_status']) and user['journey_state']=='dating',
+        'verification_required':not launch_controls.checks_skipped(),'verification_paused':launch_controls.bgv_paused(),
         'identity_confirmed':bool(identity),'age_discrepancy':bool(stats.get('identity_age_discrepancy')),'values':values,'options':options()}
 
 def save_stats(conn,uid,body):
@@ -144,24 +144,25 @@ def save_stats(conn,uid,body):
         if not modern:
             payload['identity_claims']=Protection().seal({'name':(body['name'] or '').strip(),'dob':body['dob']})
         draft.update(payload_json=json.dumps(payload),revision=draft['revision']+1);db.insert_row(conn,'EnrollmentDraft',draft)
-    if bgv_switch.enabled():   # the market's verification plan is only needed for checks
+    if not launch_controls.checks_skipped():   # the market's verification plan is only needed for checks
         import signup_markets
         signup_markets.ensure(conn,uid)
     return state(conn,uid)
 
 def admit_without_checks(conn,uid):
-    """BGV off (bgv_switch): a submitted sign-up goes straight to the live app as 'skipped', never 'verified'.
+    """Checks off (launch_controls 'skip'): a submitted sign-up goes straight to the live app as 'skipped', never 'verified'.
     Idempotent; a check that already came back 'unverifiable' is left for support."""
-    marks=','.join('?' for _ in bgv_switch.SKIPPABLE)
+    marks=','.join('?' for _ in launch_controls.SKIPPABLE)
     with auth_sessions.transaction(conn):
         auth_sessions.sql(conn,"UPDATE \"User\" SET bgv_status=?,journey_state=? WHERE id=? AND journey_state IN ('onboarding','dating') AND bgv_status IN ("+marks+")",
-            (bgv_switch.SKIPPED,'dating',uid,*bgv_switch.SKIPPABLE))
+            (launch_controls.SKIPPED,'dating',uid,*launch_controls.SKIPPABLE))
 
 def reconcile(conn,uid):
+    if launch_controls.bgv_paused():return
     user,stats=parts(conn,uid)
     if stats.get('signup_version')!=VERSION or not stats.get('signup_submitted') or user['bgv_status']=='verified':return
-    if not bgv_switch.enabled():
-        if user['bgv_status']!=bgv_switch.SKIPPED:admit_without_checks(conn,uid)
+    if launch_controls.checks_skipped():
+        if user['bgv_status']!=launch_controls.SKIPPED:admit_without_checks(conn,uid)
         return
     import verified_identity,liveness_secure_service,verification_payment
     identity=verified_identity.owner_identity(conn,uid)
@@ -195,8 +196,8 @@ def reconcile(conn,uid):
 def complete(conn,uid):
     snapshot=state(conn,uid)
     if not snapshot['modern'] or snapshot['next_step']<3:raise ApiError('signup_incomplete','Complete Vision, Stats and Chemistry first.',409)
-    if bgv_switch.enabled():
-        import verification_payment
+    import verification_payment
+    if launch_controls.bgv_enabled():
         verification_payment.require_paid(conn,uid)
         if not snapshot['identity_confirmed']:raise ApiError('identity_required','Complete Aadhaar verification first.',409)
     with auth_sessions.transaction(conn):

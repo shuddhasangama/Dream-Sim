@@ -25,6 +25,7 @@ States the app shows: not_paid, pending, paid, waiting_for_match, failed, cancel
 already_paid, not_required (development bypass) and unavailable (billing off).
 Nothing here logs or returns a key, secret, signature or provider text.
 """
+import launch_controls
 import base64
 import hashlib
 import hmac
@@ -235,6 +236,8 @@ def status(conn, uid, product, reference=None):
         state = row['last_outcome']
     else:
         state = 'not_paid'
+    if state in ('not_paid', 'failed', 'cancelled') and not launch_controls.payments_enabled(product):
+        state = 'unavailable'
     result['state'] = state
     if row and state == 'failed':
         result['error_code'] = 'payment_failed'
@@ -251,6 +254,7 @@ def _require_checkout():
 
 
 def create_order(conn, uid, product, reference=None, idempotency_key=None):
+    launch_controls.require_checkout(product)
     _require_checkout()
     if not isinstance(idempotency_key, str) or not IDEMPOTENCY.fullmatch(idempotency_key):
         raise ApiError('validation_error', 'A payment request id is required.')

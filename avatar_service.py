@@ -10,12 +10,14 @@ from datetime import datetime, timezone, timedelta
 from PIL import Image, ImageOps
 from flask import g, request, jsonify
 import auth_sessions
+import brand
 import db
+import launch_controls
 from bgv_app import Protection
 from api_contract import ApiError, json_object
 
-VERSION='selfie-avatar-v1'
-CONSENT='I consent to sending only my latest captured selfie to OpenAI to generate two fictional avatar options. My Aadhaar/PAN images and identity details will not be sent. I understand there is one generation run per account, including failed or uncertain requests. When I accept an avatar it can appear on my profile, to my matches and in comparisons, marked Verification pending. This does not prove liveness, identity or anonymity.'
+VERSION='selfie-avatar-v2'
+CONSENT='I consent to sending only my latest captured selfie to OpenAI to generate two fictional avatar options. My Aadhaar/PAN images and identity details will not be sent. I understand there is one generation run at signup, including failed or uncertain requests. Verified members can make two new options in Settings every 30 days. When I accept an avatar it can appear on my profile, to my matches and in comparisons, marked Verification pending. This does not prove liveness, identity or anonymity.'
 PROMPT=(
     'Create one lightly stylised adult profile portrait of the same consenting person in the supplied selfie. '
     'Use the selfie as the source of truth for their visible appearance and preserve a recognisable likeness. '
@@ -31,18 +33,22 @@ PROMPT=(
     'This is a stylised portrait, not identity evidence, and it does not guarantee anonymity.'
 )
 MODEL='gpt-image-2'
-# Settings: make a new avatar. A member who may use the app (verified, or verification is switched off) can
-# do it REGEN_MAX times in all, one every REGEN_EVERY. The stored selfie is used while it is still kept
-# (30 days); after that the member takes a new one first. The current avatar stays until a new option is
-# saved, and the replaced one is kept until the member deletes it: an old avatar can be deleted only after
-# the new one exists. Cancel (keep) leaves the current avatar as it was. A run that failed at the provider
-# is not counted, but may be repeated only once a day (RETRY_EVERY), so a paid call is never hammered.
-# Earlier than that, support decides: the app shows "Request to Customer Support", never a self-serve run.
+# Monthly replacements use the selected illustration. The private selfie expires within 30 days.
 REGEN_VERSION='avatar-regenerate-v2'
-REGEN_CONSENT='I consent to sending my selfie to OpenAI again to generate two new fictional avatar options. My current avatar stays until I save a new one. I can do this once every 30 days, up to 5 times in total.'
+REGEN_CONSENT='I agree to send my current avatar to OpenAI for two new options. I can request one set every 30 days, including cancelled or failed attempts. Saving keeps my previous avatar as a private backup and replaces any older backup.'
 REGEN_EVERY=timedelta(days=30)
-RETRY_EVERY=timedelta(days=1)
-REGEN_MAX=5
+REGEN_MAX=5   # new sets in all; a failed run uses the 30 days but is not counted here
+
+
+def verified(conn,uid):
+    return launch_controls.cleared((db.fetch_one(conn,'User',id=uid) or {}).get('bgv_status'))
+
+
+def require_verified(conn,uid):
+    if not verified(conn,uid):
+        raise ApiError('verification_required','Finish verification before managing your avatar.',403)
+
+
 def model():
     # full-journey: the image model is a setting (DHASHU_AVATAR_MODEL), default gpt-image-2 as before.
     return (os.getenv('DHASHU_AVATAR_MODEL') or MODEL).strip()
@@ -61,14 +67,21 @@ def public(conn,uid):
     return {'photo':Protection().open(r['protected_selected'])['photo'],'avatar':True,'avatar_status':'Verification pending'} if r and r.get('protected_selected') else {}
 def view(conn,uid):
     r=row(conn,uid) or {};options=[]
-    if r.get('protected_options') and r.get('expires_at','')>stamp():
+    if r.get('state')=='ready' and r.get('protected_options') and r.get('expires_at','')>stamp():
         options=Protection().open(r['protected_options'])['options']
     import liveness_secure_service as hosted
     live_ready=True
     try:require_live_selfie(conn,uid)
     except ApiError:live_ready=False
-    regen=regen_view(conn,uid,r)
-    verified_selfie=hosted.selfie(conn,uid) if live_ready and hosted.enabled() and (not r or r['state']=='draft' or regen['needs_selfie']) else None
+    verified_selfie=hosted.selfie(conn,uid) if live_ready and hosted.enabled() and (not r or r['state']=='draft') else None
+    allowed=bool(r.get('protected_selected')) and verified(conn,uid)
+    regen=regen_view(r,allowed)
+    if allowed:
+        selected=Protection().open(r['protected_selected'])
+        regen['backup_photo']=selected.get('backup')
+        regen['avatar_revision']=r['updated_at']
+    elif r.get('protected_selected'):
+        options=[]
     return {**regen,'verified_selfie_preview':verified_selfie,'enabled':enabled(),'state':r.get('state','not_started'),'consent_version':VERSION,'consent_text':CONSENT,
         'options':options,'selected':r.get('selected_index'),'avatar':public(conn,uid),'verification':'pending',
         'can_capture':enabled() and live_ready and r.get('state','draft')=='draft','can_generate':enabled() and live_ready and r.get('state')=='draft' and bool(r.get('protected_selfie')),
@@ -76,32 +89,21 @@ def view(conn,uid):
           'unknown':'The outcome needs support review. Another paid run is blocked.','deleted':'Images removed. The generation allowance is not reset.',
           'expired':'Private images expired. The generation allowance is not reset.'}.get(r.get('state'),'Choose one avatar after generation. Signzy verification is pending.')}
 def regen_after(r):
-    """When this account may next make a new avatar (ISO time): 30 days after the last avatars were made,
-    and a day after the last try. Rows from before last_run_at existed count from their consent time."""
-    times=[]
-    for value,wait in ((r.get('last_run_at') or r.get('consent_at'),REGEN_EVERY),(r.get('consent_at'),RETRY_EVERY)):
-        try:times.append(datetime.fromisoformat(value or '')+wait)
-        except ValueError:pass
-    return max(times).isoformat() if times else None
-def cleared(conn,uid):
-    import bgv_switch
-    user=db.fetch_one(conn,'User',id=uid)
-    return bool(user) and bgv_switch.cleared(user['bgv_status'])
-def selfie_kept(r):return bool(r.get('protected_selfie')) and r.get('expires_at','')>stamp()
-def regen_view(conn,uid,r):
-    import brand
-    has=bool(r.get('protected_selected'));used=r.get('regenerations') or 0
+    """When this account may next make a new avatar (ISO time), from the last run's consent time."""
+    try:last=datetime.fromisoformat(r.get('consent_at') or '')
+    except ValueError:return None
+    return (last+REGEN_EVERY).isoformat()
+def regen_view(r,allowed):
+    has=bool(r.get('protected_selected'))
     after=regen_after(r) if has else None
     due=not after or after<=stamp()
-    open_=enabled() and has and r.get('state')=='accepted' and cleared(conn,uid)
-    may=open_ and due and used<REGEN_MAX
-    return {'regenerating':has and r.get('state') in ('queued','submitting','ready'),
-        'can_regenerate':may and selfie_kept(r),'needs_selfie':may and not selfie_kept(r),
-        'regenerate_after':None if due else after,'regenerate_consent_text':REGEN_CONSENT,'regenerate_consent_version':REGEN_VERSION,
-        'regenerations_used':used,'regenerations_left':max(0,REGEN_MAX-used),'regenerations_max':REGEN_MAX,'regenerate_every_days':REGEN_EVERY.days,
-        'can_request_support':open_ and not may,'support_email':brand.SUPPORT_EMAIL,
-        'previous_avatar':Protection().open(r['protected_previous'])['photo'] if r.get('protected_previous') else None,
-        'can_delete_previous':bool(r.get('protected_previous'))}
+    used=r.get('regenerations') or 0
+    can=enabled() and allowed and r.get('state')=='accepted'
+    return {'can_manage_avatar':allowed,'regenerating':has and r.get('state') in ('queued','submitting','ready'),
+        'can_regenerate':can and due and used<REGEN_MAX,
+        'regenerations_used':used,'regenerations_left':max(0,REGEN_MAX-used),'regenerations_max':REGEN_MAX,
+        'can_request_support':can and not (due and used<REGEN_MAX),'support_email':brand.SUPPORT_EMAIL,
+        'regenerate_after':None if due else after,'regenerate_consent_text':REGEN_CONSENT,'regenerate_consent_version':REGEN_VERSION}
 def regenerate(conn,uid,body):
     if not enabled():raise ApiError('avatar_disabled','Avatar generation is not enabled yet.',503)
     if body.get('consent') is not True or body.get('consent_version')!=REGEN_VERSION:raise ApiError('consent_required','Confirm avatar consent first.')
@@ -109,27 +111,28 @@ def regenerate(conn,uid,body):
         db.lock_user_rows(conn,uid)
         r=row(conn,uid)
         if not r or not r.get('protected_selected') or r['state']!='accepted':raise ApiError('avatar_not_ready','Your avatar is still being made. Try again in a moment.',409)
-        regen_allowed(conn,uid,r)
-        if not selfie_kept(r):raise ApiError('selfie_expired','Your earlier selfie has been removed. Take a new one to make a new avatar.',409)
-        changed=auth_sessions.sql(conn,'UPDATE "AvatarJob" SET state=?, protected_options=NULL, consent_version=?, last_run_at=?, consent_at=?, updated_at=? WHERE id=? AND state=?',
-            ('queued',REGEN_VERSION,r.get('last_run_at') or r.get('consent_at'),stamp(),stamp(),uid,'accepted'))
+        require_verified(conn,uid)
+        if (r.get('regenerations') or 0)>=REGEN_MAX:raise ApiError('avatar_regen_used_up',f'You have made all {REGEN_MAX} new avatars. Contact support if you need another one.',409)
+        after=regen_after(r)
+        if after and after>stamp():raise ApiError('avatar_regen_limit','You can make new options once every 30 days. Contact support if you need them sooner.',429)
+        now=datetime.now(timezone.utc)
+        changed=auth_sessions.sql(conn,'UPDATE "AvatarJob" SET state=?, protected_options=NULL, protected_selfie=NULL, consent_version=?, consent_at=?, updated_at=?, expires_at=? WHERE id=? AND state=?',
+            ('queued',REGEN_VERSION,now.isoformat(),now.isoformat(),(now+REGEN_EVERY).isoformat(),uid,'accepted'))
         if changed.rowcount!=1:raise ApiError('avatar_limit','A new avatar is already being made.',409)
-def regen_allowed(conn,uid,r):
-    if not cleared(conn,uid):raise ApiError('verification_required','Finish verification to make a new avatar.',403)
-    if (r.get('regenerations') or 0)>=REGEN_MAX:raise ApiError('avatar_regen_used_up',f'You have made all {REGEN_MAX} new avatars. Contact support if you need another one.',409)
-    after=regen_after(r)
-    if after and after>stamp():raise ApiError('avatar_regen_limit','You can make a new avatar once every 30 days. Contact support if you need it sooner.',429)
 def keep(conn,uid):
     """Cancel in the regenerate sheet: discard the new options and keep the current avatar."""
     with auth_sessions.transaction(conn):
+        db.lock_user_rows(conn,uid)
         r=row(conn,uid)
         if not r or not r.get('protected_selected'):raise ApiError('not_ready','There is no current avatar to keep.',409)
+        require_verified(conn,uid)
         if r['state'] in ('queued','submitting'):raise ApiError('in_progress','The new avatars are still being made. Try again in a moment.',409)
         auth_sessions.sql(conn,'UPDATE "AvatarJob" SET state=?, protected_options=NULL, updated_at=? WHERE id=?',('accepted',stamp(),uid))
 def require_live_selfie(conn,uid):
-    import bgv_switch
     import liveness_secure_service as hosted
-    if not hosted.enabled() or not bgv_switch.enabled():return      # BGV off: there is no live face check to wait for
+    if launch_controls.checks_skipped():return      # no live check exists for anyone
+    # Pausing the provider must never turn a required live check into a manual selfie.
+    if not hosted.enabled() and os.getenv('DHASHU_LIVENESS_SECURE_ENABLED')!='1':return
     import face_match_service
     current=hosted.row(conn,uid)
     _,source=face_match_service.sources(conn,uid)
@@ -148,10 +151,8 @@ def capture(conn,uid,image):
     with auth_sessions.transaction(conn):
         db.lock_user_rows(conn, uid)  # perf-rowlock (was a table-wide LOCK TABLE)
         r=row(conn,uid)
-        again=bool(r) and r['state']=='accepted' and bool(r.get('protected_selected'))      # a new selfie for a new avatar
-        if again:regen_allowed(conn,uid,r)
-        elif r and r['state']!='draft':raise ApiError('avatar_limit','Your generation run is already reserved. Another capture cannot reset it.',409)
-        value={'id':uid,'state':'accepted' if again else 'draft','protected_selfie':Protection().seal({'image':base64.b64encode(raw).decode()}),
+        if r and r['state']!='draft':raise ApiError('avatar_limit','Your generation run is already reserved. Another capture cannot reset it.',409)
+        value={'id':uid,'state':'draft','protected_selfie':Protection().seal({'image':base64.b64encode(raw).decode()}),
             'selfie_sha256':hashlib.sha256(raw).hexdigest(),'created_at':r['created_at'] if r else stamp(),'updated_at':stamp(),
             'expires_at':(datetime.now(timezone.utc)+timedelta(days=30)).isoformat()}
         if r:value={**r,**value}
@@ -162,38 +163,62 @@ def queue(conn,uid,body):
     if body.get('consent') is not True or body.get('consent_version')!=VERSION:raise ApiError('consent_required','Confirm avatar consent first.')
     with auth_sessions.transaction(conn):
         r=row(conn,uid)
-        if not r or not r.get('protected_selfie'):raise ApiError('selfie_required','Capture your latest selfie first.',409)
-        if r['state']!='draft':raise ApiError('avatar_limit','Only one run of two avatars is allowed. Refresh to see the existing result.',409)
+        if r and r['state']!='draft':raise ApiError('avatar_limit','Only one run of two avatars is allowed. Refresh to see the existing result.',409)
+        if not r or not r.get('protected_selfie') or r['expires_at']<=stamp():raise ApiError('selfie_required','Capture your latest selfie first.',409)
         changed=auth_sessions.sql(conn,'UPDATE "AvatarJob" SET state=?, consent_version=?, consent_at=?, updated_at=? WHERE id=? AND state=?',('queued',VERSION,stamp(),stamp(),uid,'draft'))
         if changed.rowcount!=1:raise ApiError('avatar_limit','Your run is already reserved.',409)
 def accept(conn,uid,index):
     if type(index)is not int or index not in (0,1):raise ApiError('invalid_choice','Choose one of the two avatars.')
     with auth_sessions.transaction(conn):
+        db.lock_user_rows(conn,uid)
         r=row(conn,uid)
-        if not r or r['state'] not in ('ready','accepted') or not r.get('protected_options') or r['expires_at']<=stamp():raise ApiError('not_ready','Avatar options are not available.',409)
-        options=Protection().open(r['protected_options'])['options']
-        # Saving a NEW avatar sets the one it replaces aside; choosing the other option of the same run does not.
-        previous=r['protected_selected'] if r['state']=='ready' and r.get('protected_selected') else r.get('protected_previous')
-        auth_sessions.sql(conn,'UPDATE "AvatarJob" SET state=?, selected_index=?, protected_selected=?, protected_previous=?, updated_at=? WHERE id=?',
-            ('accepted',index,Protection().seal({'photo':options[index]}),previous,stamp(),uid))
-def delete_previous(conn,uid):
-    """Delete the OLD avatar. Refused until a new one has been saved: a member is never left without one."""
+        if not r or r['state']!='ready' or not r.get('protected_options') or r['expires_at']<=stamp():
+            raise ApiError('not_ready','Avatar options are not available.',409)
+        protection=Protection()
+        selected={'photo':protection.open(r['protected_options'])['options'][index]}
+        if r.get('protected_selected'):
+            require_verified(conn,uid)
+            # Exactly one previous photo, never a nested history. Public views only expose photo.
+            selected['backup']=protection.open(r['protected_selected'])['photo']
+        changed=auth_sessions.sql(conn,'UPDATE "AvatarJob" SET state=?, selected_index=?, protected_selected=?, protected_options=NULL, updated_at=? WHERE id=? AND state=?',
+            ('accepted',index,protection.seal(selected),stamp(),uid,'ready'))
+        if changed.rowcount!=1:raise ApiError('not_ready','Refresh your avatar to see the saved choice.',409)
+
+
+def manage_backup(conn,uid,action,revision):
+    with auth_sessions.transaction(conn):
+        db.lock_user_rows(conn,uid)
+        require_verified(conn,uid)
+        r=row(conn,uid)
+        if not r or r['state']!='accepted' or not r.get('protected_selected') or r['updated_at']!=revision:
+            raise ApiError('avatar_changed','Refresh Settings before changing your backup.',409)
+        protection=Protection()
+        photos=protection.open(r['protected_selected'])
+        if not photos.get('backup'):raise ApiError('no_backup','There is no previous avatar.',409)
+        if action=='restore':
+            photos={'photo':photos['backup'],'backup':photos['photo']}
+        elif action=='delete':
+            photos={'photo':photos['photo']}
+        else:
+            raise ApiError('invalid_action','Choose restore or delete.')
+        # The revision must move even when the clock has not (two taps within one clock tick).
+        changed=max(stamp(),(datetime.fromisoformat(revision)+timedelta(microseconds=1)).isoformat())
+        auth_sessions.sql(conn,'UPDATE "AvatarJob" SET protected_selected=?, updated_at=? WHERE id=?',
+                          (protection.seal(photos),changed,uid))
+
+
+def clear(conn,uid):
     with auth_sessions.transaction(conn):
         db.lock_user_rows(conn,uid)
         r=row(conn,uid)
-        if not r or not r.get('protected_previous'):raise ApiError('avatar_delete_locked','You can delete your old avatar after you have made and saved a new one.',409)
-        auth_sessions.sql(conn,'UPDATE "AvatarJob" SET protected_previous=NULL,updated_at=? WHERE id=?',(stamp(),uid))
-def delete(conn,uid):
-    r=row(conn,uid)
-    (delete_previous if r and r.get('protected_selected') else clear)(conn,uid)
-def clear(conn,uid):
-    """Before any avatar is saved: remove the selfie and the options. Never reached with a saved avatar (delete)."""
-    with auth_sessions.transaction(conn):
-        r=row(conn,uid)
+        if r and r.get('protected_selected'):
+            raise ApiError('avatar_required','Save a replacement in Settings before deleting the previous avatar.',409)
         if r and r['state'] in ('queued','submitting'):raise ApiError('in_progress','Wait for generation to finish before deleting.',409)
-        if r:auth_sessions.sql(conn,'UPDATE "AvatarJob" SET state=?,protected_selfie=NULL,protected_options=NULL,protected_selected=NULL,protected_previous=NULL,selected_index=NULL,updated_at=? WHERE id=?',('deleted',stamp(),uid))
+        if r:auth_sessions.sql(conn,'UPDATE "AvatarJob" SET state=?,protected_selfie=NULL,protected_options=NULL,selected_index=NULL,updated_at=? WHERE id=?',('deleted',stamp(),uid))
         import face_match_service
         face_match_service.clear_in_transaction(conn,uid)
+
+
 def generate(key,selfie):
     payload={'model':model(),'images':[{'image_url':data_url(selfie)}],'prompt':PROMPT,'n':2,'size':'1024x1024','quality':'low','output_format':'png',
              'safety_identifier':hashlib.sha256(selfie).hexdigest()}
@@ -204,7 +229,7 @@ def generate(key,selfie):
 def work_one(conn,provider=generate):
     # Expiry removes original and unselected images, but never removes the once-only ledger.
     with auth_sessions.transaction(conn):
-        auth_sessions.sql(conn,'UPDATE "AvatarJob" SET protected_selfie=NULL,protected_options=NULL,state=CASE WHEN protected_selected IS NULL THEN ? ELSE state END WHERE expires_at<? AND state NOT IN (?,?)',('expired',stamp(),'queued','submitting'))
+        auth_sessions.sql(conn,'UPDATE "AvatarJob" SET protected_selfie=NULL,protected_options=NULL,state=CASE WHEN protected_selected IS NULL THEN ? ELSE ? END WHERE expires_at<=? AND state NOT IN (?,?) AND (protected_selfie IS NOT NULL OR protected_options IS NOT NULL OR state=?)',('expired','accepted',stamp(),'queued','submitting','ready'))
         cutoff=(datetime.now(timezone.utc)-timedelta(minutes=10)).isoformat()
         auth_sessions.sql(conn,'UPDATE "AvatarJob" SET state=CASE WHEN protected_selected IS NULL THEN ? ELSE ? END,updated_at=? WHERE state=? AND updated_at<?',('unknown','accepted',stamp(),'submitting',cutoff))
     if not enabled() or not os.getenv('OPENAI_API_KEY'):return False
@@ -212,20 +237,25 @@ def work_one(conn,provider=generate):
         r=auth_sessions.sql(conn,'SELECT * FROM "AvatarJob" WHERE state=? ORDER BY created_at LIMIT 1',('queued',)).fetchone()
         if not r:return False
         r=dict(r)
-        if r['expires_at']<=stamp():auth_sessions.sql(conn,'UPDATE "AvatarJob" SET state=?,protected_selfie=NULL WHERE id=?',('expired',r['id']));return True
+        if r['expires_at']<=stamp():auth_sessions.sql(conn,'UPDATE "AvatarJob" SET state=?,protected_selfie=NULL WHERE id=? AND state=?',('accepted' if r.get('protected_selected') else 'expired',r['id'],'queued'));return True
+        if r.get('protected_selected') and not verified(conn,r['id']):
+            auth_sessions.sql(conn,'UPDATE "AvatarJob" SET state=?,updated_at=? WHERE id=? AND state=?',('accepted',stamp(),r['id'],'queued'))
+            return True
         changed=auth_sessions.sql(conn,'UPDATE "AvatarJob" SET state=?,updated_at=? WHERE id=? AND state=?',('submitting',stamp(),r['id'],'queued'))
         if changed.rowcount!=1:return False
     # The committed claim prevents a crash or timeout from causing a paid replay.
     try:
-        selfie=base64.b64decode(Protection().open(r['protected_selfie'])['image'])
+        if r.get('protected_selected') and r['consent_version']==REGEN_VERSION:
+            selfie=base64.b64decode(Protection().open(r['protected_selected'])['photo'].split(',',1)[1],validate=True)
+        else:
+            selfie=base64.b64decode(Protection().open(r['protected_selfie'])['image'])
         options=provider(os.environ['OPENAI_API_KEY'],selfie)
         if len(options)!=2:raise ValueError()
         protected=Protection().seal({'options':options});state='ready'
     except Exception:protected=None;state='accepted' if r.get('protected_selected') else 'unknown'   # dec3: a failed NEW avatar keeps the current one
     with auth_sessions.transaction(conn):
-        made=protected is not None      # only avatars that were really made use up a turn and start the 30 days
-        auth_sessions.sql(conn,'UPDATE "AvatarJob" SET state=?,protected_options=?,updated_at=?,last_run_at=?,regenerations=regenerations+? WHERE id=? AND state=?',
-            (state,protected,stamp(),stamp() if made else r.get('last_run_at'),int(made and bool(r.get('protected_selected'))),r['id'],'submitting'))
+        auth_sessions.sql(conn,'UPDATE "AvatarJob" SET state=?,protected_options=?,updated_at=?,regenerations=regenerations+? WHERE id=? AND state=?',
+            (state,protected,stamp(),int(state=='ready' and bool(r.get('protected_selected'))),r['id'],'submitting'))
     return True
 def register(api,get_db):
     def uid():
@@ -250,6 +280,12 @@ def register(api,get_db):
     @api.post('/profile/avatar/keep')
     def avatar_keep():
         who=uid();json_object();keep(get_db(),who);return jsonify(view(get_db(),who))
+    @api.post('/profile/avatar/backup')
+    def avatar_backup():
+        who=uid()
+        body=json_object(required={'action','avatar_revision'})
+        manage_backup(get_db(),who,body['action'],body['avatar_revision'])
+        return jsonify(view(get_db(),who))
     @api.delete('/profile/avatar')
     def avatar_delete():
-        who=uid();delete(get_db(),who);return jsonify(view(get_db(),who))
+        who=uid();clear(get_db(),who);return jsonify(view(get_db(),who))

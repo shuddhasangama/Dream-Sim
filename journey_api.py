@@ -101,7 +101,7 @@ def snapshot(user, *, active, plan, couple, reached, contact, clock,
         raise ValueError('Journey projection received an unrelated plan')
     result = {
         'user': {**allowlist(user, ('user_id', 'journey_state', 'bgv_status')),
-                 'cleared': __import__('bgv_switch').cleared(user.get('bgv_status')), 'display_name': display_name,'signup_version':user.get('stats',{}).get('signup_version'), 'signup_submitted':bool(user.get('stats',{}).get('signup_submitted'))},
+                 'cleared': __import__('launch_controls').cleared(user.get('bgv_status')), 'display_name': display_name,'signup_version':user.get('stats',{}).get('signup_version'), 'signup_submitted':bool(user.get('stats',{}).get('signup_submitted'))},
         'stage_indicator': progress.stage_view(user['journey_state'], reached),
         'milestones': [key for key in disclosure.ORDER if key in reached],
         'contact_verification': allowlist(contact, ('required', 'satisfied',
@@ -127,7 +127,7 @@ def snapshot(user, *, active, plan, couple, reached, contact, clock,
     if result['current_date_plan'] and facts.get('next_step_agreement'):
         result['current_date_plan']['display_status']='completed_awaiting_agreement'
     routes = {}
-    if active and active['status'] == 'active' and user['journey_state'] == 'dating' and __import__('bgv_switch').cleared(user['bgv_status']):
+    if active and active['status'] == 'active' and user['journey_state'] == 'dating' and __import__('launch_controls').cleared(user['bgv_status']):
         calendar = '/api/v1/lock-ins/'+quote(active['id'], safe='')+'/calendar'
         routes.update(calendar=calendar, align=calendar)
         if plan and plan['status'] in ('pending_signatures', 'confirmed'):
@@ -138,7 +138,7 @@ def snapshot(user, *, active, plan, couple, reached, contact, clock,
             base = '/api/v1/lock-ins/'+quote(active['id'], safe='')
             routes.update(after_date=base+'/after-date', escalations=base+'/after-date',
                           next_level=base+'/after-date', gate=base+'/gate')
-    if couple and user['journey_state'] in disclosure.RELATIONSHIP_STATES and __import__('bgv_switch').cleared(user['bgv_status']):
+    if couple and user['journey_state'] in disclosure.RELATIONSHIP_STATES and __import__('launch_controls').cleared(user['bgv_status']):
         base = '/api/v1/couples/'+quote(couple['id'], safe='')
         routes.update(relationship=base, journey=base)
         if user['journey_state'] == 'married':

@@ -1,11 +1,9 @@
 import {skeleton} from '../ui/skeleton.js';   // dec3 item 4: skeletons, never a bare "Loading…"
-import {dayMonth} from '../dates.js';  // bgv-results: one date format everywhere (en-IN, IST)
+import {dayMonth, dateTime} from '../dates.js';  // bgv-results: one date format everywhere (en-IN, IST)
 import {sentence} from '../errors.js';
 import {expectExternal} from '../appLock.js';
 import {avatarMarkup, uploadPrompt} from '../ui/avatar.js';
 import {statusChip} from '../ui/chip.js';
-import {confirmAction} from '../ui/confirmSheet.js';
-import {takeSelfie, captureError} from './avatar.js';
 import {policyUrl} from '../ui/policyLinks.js';   // Play launch: https-only policy links
 // e2e-flow 8: Settings, grouped. Account (phone, change password, sign out, sign out of
 // all devices), Security (app lock; active-session listing is not offered by the server,
@@ -99,10 +97,10 @@ export function lockAfterChoice(s, safe) {
 // dec3 (Settings): tap the avatar for a new one. A sheet with the current avatar and, once made, two new
 // options as a preview. Save keeps the chosen new one; Cancel keeps the current one (nothing changes).
 // The server allows it once every 30 days, 5 times in all (avatar_service.regenerate). Sooner than that, support
-// decides (a prefilled email). The replaced avatar can be deleted only after the new one has been saved.
+// decides (a prefilled email).
 let sheet = null;   // null | 'open'  (module state: survives the re-renders while it is being made)
-let choice = null, pollTimer = null, selfie = null;
-export function resetAvatarSheet() { sheet = null; choice = null; selfie = null; clearTimeout(pollTimer); pollTimer = null; }
+let choice = null, pollTimer = null;
+export function resetAvatarSheet() { sheet = null; choice = null; clearTimeout(pollTimer); pollTimer = null; }
 // The prefilled email. No photo and no phone number: support finds the account from the address or asks.
 export function supportMail(a, {userId = ''} = {}) {
   const body = ['Hello DhaShu support,', '', 'I would like to make a new avatar before my next one is due.', 'Reason: ', '',
@@ -111,17 +109,15 @@ export function supportMail(a, {userId = ''} = {}) {
   return `mailto:${encodeURIComponent(a?.support_email || 'hello@dhashu.com').replace('%40', '@')}?subject=${encodeURIComponent('Request: new avatar')}&body=${encodeURIComponent(body)}`;
 }
 const leftLine = (a) => a.regenerations_left == null ? '' : `<p class="avatar-regen-left">${a.regenerations_left} of ${a.regenerations_max} new avatars left</p>`;
-const oldAvatar = (a, safe) => a.can_delete_previous && a.previous_avatar ? `<div class="avatar-regen-old"><img src="${safe(a.previous_avatar)}" alt="Your old avatar"><span>Your old avatar. Only you can see it.</span><button type="button" class="text-button" id="avatar-old-delete">Delete</button></div>` : '';
 export function avatarSheet(a, safe, {error = '', userId = ''} = {}) {
-  if (!sheet || !a) return '';
-  const staged = selfie || (a.needs_selfie ? a.verified_selfie_preview : null);
+  if (!sheet || !a?.can_manage_avatar) return '';
   const current = a.avatar?.photo;
   const making = a.regenerating && ['queued', 'submitting'].includes(a.state);
   const ready = a.regenerating && a.state === 'ready' && (a.options || []).length === 2;
   const head = `<h2 id="avatar-sheet-title">${ready ? 'Choose your new avatar' : 'Make a new avatar'}</h2>`;
   let body;
   if (ready) {
-    body = `<p>Preview only. Your current avatar stays until you save.</p>
+    body = `<p>Preview only. Saving keeps your current avatar as your backup and replaces any older backup.</p>
       <div class="avatar-regen-grid" role="radiogroup" aria-label="New avatar options">
         <figure class="avatar-regen-current"><img src="${safe(current)}" alt="Your current avatar"><figcaption>Current</figcaption></figure>
         ${a.options.map((src, i) => `<button type="button" role="radio" class="avatar-regen-option ${choice === i ? 'is-chosen' : ''}" aria-checked="${choice === i}" data-avatar-choice="${i}"><img src="${safe(src)}" alt="New option ${i + 1}"><span>Option ${i + 1}</span></button>`).join('')}
@@ -130,28 +126,30 @@ export function avatarSheet(a, safe, {error = '', userId = ''} = {}) {
         <button type="button" class="secondary" id="avatar-regen-cancel">Cancel</button></div>
       ${choice === null ? '<p class="hint" id="avatar-regen-why">Choose one of the two new options to save it.</p>' : ''}`;
   } else if (making) {
-    body = `<p role="status" aria-live="polite">Making two new options from your stored selfie. This takes about a minute; you can close this and come back.</p>
+    body = `<p role="status" aria-live="polite">Making two new options from your current avatar. This takes about a minute; you can close this and come back.</p>
       <div class="avatar-regen-grid" aria-hidden="true"><figure class="avatar-regen-current"><img src="${safe(current)}" alt=""><figcaption>Current</figcaption></figure><span class="sk avatar-regen-sk"></span><span class="sk avatar-regen-sk"></span></div>
       <div class="sheet-actions"><button type="button" class="secondary" id="avatar-regen-close">Close</button></div>`;
-  } else if (a.needs_selfie && !staged) {
+  } else if (a.can_regenerate) {
     body = `<div class="avatar-regen-grid is-single"><figure class="avatar-regen-current"><img src="${safe(current)}" alt="Your current avatar"><figcaption>Current</figcaption></figure></div>
-      ${leftLine(a)}<p>We removed your earlier selfie to protect your privacy. Take a new one to make two new options. Your current avatar stays unless you save a new one.</p>
-      <div class="sheet-actions"><button type="button" class="primary" id="avatar-regen-selfie">Take a new selfie</button>
-        <button type="button" class="secondary" id="avatar-regen-close">Cancel</button></div>`;
-  } else if (a.can_regenerate || (a.needs_selfie && staged)) {
-    body = `<div class="avatar-regen-grid is-single"><figure class="avatar-regen-current"><img src="${safe(current)}" alt="Your current avatar"><figcaption>Current</figcaption></figure>${a.needs_selfie ? `<figure class="avatar-regen-current"><img src="${safe(staged)}" alt="Your new selfie"><figcaption>New selfie</figcaption></figure>` : ''}</div>
-      ${leftLine(a)}<p>We make two new options from ${a.needs_selfie ? 'this selfie' : 'the selfie you already took'}. Your current avatar stays unless you save a new one. Once every ${safe(a.regenerate_every_days || 30)} days.</p>
+      ${leftLine(a)}<p>Create two options from your current avatar once every 30 days. Cancelling or a failed attempt uses this turn.</p>
       <details class="dl-consent-again"><summary>Tapping Make new options agrees to this</summary><p>${safe(a.regenerate_consent_text)}</p></details>
       <div class="sheet-actions"><button type="button" class="primary" id="avatar-regen-start">Make new options</button>
-        ${a.needs_selfie && selfie ? '<button type="button" class="secondary" id="avatar-regen-selfie">Retake selfie</button>' : ''}
         <button type="button" class="secondary" id="avatar-regen-close">Cancel</button></div>`;
   } else {
-    const when = a.regenerate_after ? dayMonth(a.regenerate_after) : '';
+    const when = a.regenerate_after ? dateTime(a.regenerate_after) : '';
     body = `<div class="avatar-regen-grid is-single"><figure class="avatar-regen-current"><img src="${safe(current)}" alt="Your current avatar"><figcaption>Current</figcaption></figure></div>
-      <p role="status">${a.regenerations_left === 0 ? `You have made all ${safe(a.regenerations_max)} new avatars.` : when ? `You can make a new avatar once every ${safe(a.regenerate_every_days || 30)} days. Next one from ${safe(when)}.` : 'A new avatar cannot be made right now.'}${a.can_request_support ? ' Need one sooner? Ask our team.' : ''}</p>
+      <p role="status">${a.regenerations_left === 0 ? `You have made all ${safe(a.regenerations_max)} new avatars.` : when ? `You can make a new avatar once every 30 days. Next available ${safe(when)} IST.` : 'A new avatar cannot be made right now.'}${a.can_request_support ? ' Need one sooner? Ask our team.' : ''}</p>
       <div class="sheet-actions">${a.can_request_support ? `<a class="primary avatar-support" id="avatar-regen-support" href="${safe(supportMail(a, {userId}))}">Request to Customer Support</a>` : ''}<button type="button" class="secondary" id="avatar-regen-close">Close</button></div>`;
   }
-  return `<div class="confirm-backdrop" id="avatar-sheet-backdrop"></div><section class="confirm-sheet avatar-regen-sheet" role="dialog" aria-modal="true" aria-labelledby="avatar-sheet-title" id="avatar-sheet">${head}${error ? `<p role="alert" class="warn">${safe(error)}</p>` : ''}${body}${ready || making ? '' : oldAvatar(a, safe)}</section>`;
+  if (a.backup_photo && !making && !ready) {
+    body += `<details class="avatar-backup"><summary>Previous avatar</summary>
+      <img class="profile-portrait" src="${safe(a.backup_photo)}" alt="Private backup">
+      <p>Restoring swaps the two avatars and keeps your next generation date.</p>
+      <button type="button" class="secondary" data-backup="restore">Restore previous avatar</button>
+      <details><summary>Delete backup</summary><p>This permanently removes the previous avatar. Your current avatar stays.</p>
+      <button type="button" class="secondary" data-backup="delete">Permanently delete backup</button></details></details>`;
+  }
+  return `<div class="confirm-backdrop" id="avatar-sheet-backdrop"></div><section class="confirm-sheet avatar-regen-sheet" role="dialog" aria-modal="true" aria-labelledby="avatar-sheet-title" id="avatar-sheet">${head}${error ? `<p role="alert" class="warn">${safe(error)}</p>` : ''}${body}</section>`;
 }
 export function render(ctx) {
   const {data, safe, settings: s = {}} = ctx;
@@ -165,7 +163,8 @@ export function render(ctx) {
   return `<section class="intro"><h1 id="settings-title" tabindex="-1">Settings</h1></section>
     ${group('Account', 'set-account', `
       ${(() => { const photo = data.avatar?.avatar?.photo || s.avatarPhoto;
-        return photo ? `<button type="button" class="settings-avatar settings-avatar-btn" id="settings-avatar" aria-haspopup="dialog">${avatarMarkup({photo, name: s.displayName, size: 'md', alt: ''}, safe)}<span><strong>Your avatar</strong><small>Tap to make a new one</small></span><span aria-hidden="true" class="settings-chevron"><i class="icon-slot" data-icon="chevron" aria-hidden="true"></i></span></button>`
+        if (photo && !data.avatar?.can_manage_avatar) return `<div class="settings-avatar">${avatarMarkup({photo, name: s.displayName, size: 'md', alt: 'Your avatar'}, safe)}<span>Your avatar</span></div>`;
+        return photo ? `<button type="button" class="settings-avatar settings-avatar-btn" id="settings-avatar" aria-haspopup="dialog">${avatarMarkup({photo, name: s.displayName, size: 'md', alt: ''}, safe)}<span><strong>Your avatar</strong><small>Manage avatar and backup</small></span><span aria-hidden="true" class="settings-chevron"><i class="icon-slot" data-icon="chevron" aria-hidden="true"></i></span></button>`
           : `<div class="settings-avatar">${avatarMarkup({photo, name: s.displayName, size: 'md', alt: 'Your avatar'}, safe)}${uploadPrompt(false, safe, 'settings-avatar-prompt')}</div>`; })()}
       ${''/* dec3 phone fixes L/L2: the row (and its badge, the Home header chip's look) opens Verification directly */}
       ${s.checksOff ? '' : `<button type="button" id="settings-verification" class="settings-row settings-row-status"><span>Verification</span><small>${s.verified ? 'Your checks and receipt' : 'Finish verifying to receive matches'}</small><span class="verify-pill settings-status ${s.verified ? 'is-verified' : 'is-pending'}"><i class="icon-slot" data-icon="${s.verified ? 'check' : 'unverified'}" aria-hidden="true"></i>${s.verified ? 'Verified' : 'Verify'}</span><span aria-hidden="true" class="settings-chevron"><i class="icon-slot" data-icon="chevron" aria-hidden="true"></i></span></button>`}
@@ -259,28 +258,24 @@ function bindAvatarSheet(root, ctx) {
   const show = (next) => { ctx.patch(next); ctx.rerender?.(); };   // patch alone stores; a tap outside run() also paints
   const reload = async () => { const avatar = await ctx.session.get('/api/v1/profile/avatar'); if (sheet) show({...ctx.data, avatar, _avatarError: ''}); return avatar; };
   const fail = (err) => ctx.patch({...ctx.data, _avatarError: sentence(err)});
-  root.querySelector('#settings-avatar')?.addEventListener('click', () => { sheet = 'open'; choice = null; selfie = null; show({...ctx.data, _avatarError: ''}); });
+  root.querySelector('#settings-avatar')?.addEventListener('click', () => { sheet = 'open'; choice = null; show({...ctx.data, _avatarError: ''}); });
   const close = () => { resetAvatarSheet(); show({...ctx.data, _avatarError: ''}); root.querySelector('#settings-avatar')?.focus?.({preventScroll: true}); };
   root.querySelector('#avatar-regen-close')?.addEventListener('click', close);
   root.querySelector('#avatar-sheet-backdrop')?.addEventListener('click', () => { if (!root.querySelector('#avatar-regen-save')) close(); });
   root.querySelector('#avatar-sheet')?.addEventListener('keydown', (e) => { if (e.key === 'Escape') { if (root.querySelector('#avatar-regen-cancel')) root.querySelector('#avatar-regen-cancel').click(); else close(); } });
+  root.querySelector('#avatar-regen-support')?.addEventListener('click', () => expectExternal('mail'));
+  root.querySelectorAll('[data-backup]').forEach(button => button.addEventListener('click', () => ctx.run(async () => {
+    try {
+      const avatar = await ctx.session.post('/api/v1/profile/avatar/backup', {action: button.dataset.backup, avatar_revision: a.avatar_revision});
+      resetAvatarSheet();
+      ctx.patch({...ctx.data, avatar, _avatarError: '', _saved: true});
+      await ctx.refreshProfile?.();
+    } catch (err) { fail(err); }
+  })));
   root.querySelector('#avatar-regen-start')?.addEventListener('click', () => ctx.run(async () => {
-    try { const photo = selfie || a.verified_selfie_preview; if (a.needs_selfie && photo) await ctx.session.post('/api/v1/profile/avatar/selfie', {image: photo});
-      selfie = null; const avatar = await ctx.session.post('/api/v1/profile/avatar/regenerate', {consent: true, consent_version: a.regenerate_consent_version}); ctx.patch({...ctx.data, avatar, _avatarError: ''}); }
+    try { const avatar = await ctx.session.post('/api/v1/profile/avatar/regenerate', {consent: true, consent_version: a.regenerate_consent_version}); ctx.patch({...ctx.data, avatar, _avatarError: ''}); }
     catch (err) { fail(err); }
   }));
-  root.querySelector('#avatar-regen-selfie')?.addEventListener('click', () => ctx.run(async () => {
-    try { const photo = await takeSelfie(); if (photo) selfie = photo; ctx.patch({...ctx.data, _avatarError: photo ? '' : 'Photo not used. Nothing was uploaded.'}); }
-    catch (err) { ctx.patch({...ctx.data, _avatarError: captureError(err)}); }
-  }));
-  root.querySelector('#avatar-regen-support')?.addEventListener('click', () => expectExternal('mail'));
-  root.querySelector('#avatar-old-delete')?.addEventListener('click', async () => {
-    if (!(await confirmAction({title: 'Delete your old avatar?', body: 'It is removed for good. Your current avatar stays as it is.', confirm: 'Delete old avatar', cancel: 'Keep it', danger: true}))) return;
-    ctx.run(async () => {
-      try { const avatar = await ctx.session.delete('/api/v1/profile/avatar'); ctx.patch({...ctx.data, avatar, _avatarError: ''}); }
-      catch (err) { fail(err); }
-    });
-  });
   root.querySelectorAll('[data-avatar-choice]').forEach((b) => b.addEventListener('click', () => { choice = Number(b.dataset.avatarChoice); show({...ctx.data}); }));
   root.querySelector('#avatar-regen-save')?.addEventListener('click', () => ctx.run(async () => {
     if (choice === null) return;

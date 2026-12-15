@@ -3,6 +3,7 @@
 Deterministic request IDs and case-level suppression prevent repeated paid calls.
 Only a worker schedules linked results; uncertain calls require operator review.
 """
+import launch_controls
 import json
 import os
 import uuid
@@ -65,9 +66,11 @@ def detail_data(request,protection):
     except ValueError:return None
 
 def schedule(conn, user_id=None, employment_only=False):
-    cfg=bgv_app.config(); protection=bgv_app.Protection()
     from digilocker_photo_cache import purge_expired
     purge_expired(conn)
+    if not launch_controls.bgv_enabled():
+        return
+    cfg=bgv_app.config(); protection=bgv_app.Protection()
     sessions=sorted(db.fetch_all(conn,'DigiLockerSession',**({'user_id':user_id} if user_id else {})),key=lambda r:r['created_at'],reverse=True)
     # quick-fixes item 15: a check the owner turned Off is never queued (no paid call). Turning it back on lets the
     # next pass queue it once, through the same deterministic request ids (never charged twice).

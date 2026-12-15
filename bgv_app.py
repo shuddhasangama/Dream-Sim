@@ -1,5 +1,6 @@
 import signzy_guard
 """Private queued verification. Provider calls run in a separate worker."""
+import launch_controls
 import json
 import os
 
@@ -49,7 +50,7 @@ class Protection:
         return json.loads(self.cipher.decrypt(data.encode()))
 
 def config():
-    if os.getenv('DHASHU_BGV_APP_ENABLED') != '1':
+    if not launch_controls.bgv_app_configured():
         raise ApiError('verification_unavailable', 'Verification checks are not enabled yet.', 503)
     try:
         cfg = Config.from_env()
@@ -99,13 +100,19 @@ def view(conn, uid):
                 row['state'] == 'result_available' and not last_child)
             item['can_check_again'] = bool(row['operation'] in RESULTS.values() and row['state']=='pending'
                 and datetime.now(timezone.utc)-datetime.fromisoformat(row['updated_at']) >= timedelta(seconds=60))
-    return {'enabled': enabled, 'environment': environment, 'consent_version': VERSION,
+    paused=launch_controls.bgv_paused()
+    pause_info={}
+    if paused:
+        user = db.fetch_one(conn, 'User', id=uid) or {}
+        stats = db.load_json_field(user.get('stats_json'), {}) or {}
+        pause_info = {'verification_paused': True, 'signup_submitted': bool(stats.get('signup_submitted'))}
+    return {**pause_info, 'enabled': enabled, 'environment': environment, 'consent_version': VERSION,
             'consent_text': CONSENT, 'checks': available_checks, 'result_labels':RESULT_LABELS, 'results': [item for item in latest.values() if item['operation'] not in RESULTS.values() or not item.get('parent_request_id') or item['parent_request_id']==latest.get((next(op for op,result in RESULTS.items() if result==item['operation']),item['environment']),{}).get('id')],
             'bundle': __import__('bgv_bundle').view(conn,uid),
             'overall_approval': 'Separate BGV review required; these checks do not unlock matching.'}
 
 def submit(conn, uid, body):
-    __import__('bgv_switch').require_on()
+    launch_controls.refuse_when_skipped()
     cfg = config()
     try:
         rid = str(uuid.UUID(body['request_id']))
@@ -193,15 +200,21 @@ def check_again(conn, uid, rid):
         row=db.fetch_one(conn,'BgvRequest',id=rid,user_id=uid)
         if not row or row['environment'] != cfg.environment:
             raise ApiError('not_found','Result request not found.',404)
-        if row['operation'] not in RESULTS.values() or row['state'] != 'pending':
-            raise ApiError('not_pending','Only a provider-confirmed pending result can be checked again.',409)
-        if datetime.now(timezone.utc)-datetime.fromisoformat(row['updated_at']) < timedelta(seconds=60) or row.get('poll_count',0)>=5:
-            raise ApiError('rate_limited','Wait before checking again, or contact support.',429)
-        # CAS protects simultaneous refreshes on PostgreSQL.
-        changed=auth_sessions.sql(conn,'UPDATE "BgvRequest" SET state=?,updated_at=?,poll_count=poll_count+1 WHERE id=? AND state=?',
-            ('queued',stamp(),rid,'pending'))
-        if changed.rowcount != 1:
-            raise ApiError('request_conflict','A result lookup is already queued.',409)
+        queue_pending_result(conn, row)
+
+
+def queue_pending_result(conn, row):
+    """Inside the caller's transaction, queue only the original result lookup."""
+    rid = row['id']
+    if row['operation'] not in RESULTS.values() or row['state'] != 'pending':
+        raise ApiError('not_pending','Only a provider-confirmed pending result can be checked again.',409)
+    if datetime.now(timezone.utc)-datetime.fromisoformat(row['updated_at']) < timedelta(seconds=60) or row.get('poll_count',0)>=5:
+        raise ApiError('rate_limited','Wait before checking again, or contact support.',429)
+    # CAS protects simultaneous refreshes on PostgreSQL.
+    changed=auth_sessions.sql(conn,'UPDATE "BgvRequest" SET state=?,updated_at=?,poll_count=poll_count+1 WHERE id=? AND state=?',
+        ('queued',stamp(),rid,'pending'))
+    if changed.rowcount != 1:
+        raise ApiError('request_conflict','A result lookup is already queued.',409)
 
 # next-fixes item 1 (owner, 2 Dec evening): court and FIR results stayed "processing" until the member tapped
 # "Retrieve … result". Root cause: a result lookup that Signzy answered "still processing" (state pending) was only

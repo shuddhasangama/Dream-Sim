@@ -78,8 +78,10 @@
     const holder = el('div'); const actions = el('div', undefined, 'reason-actions');
     if (d.can_refresh) actions.append(button('Check with ' + d.provider_name, 'quiet', async (b) => {
       const done = busyButton(b, 'Checking…');
-      try { paintDetail(await post('/api/payments/refresh', {purchase_id: d.id}), slot); toast('Status is up to date'); } catch (error) { done(); holder.replaceChildren(el('p', error.message, 'reason-error')); }
+      try { await post('/api/providers/check', {provider: d.provider, transaction_id: d.id}); toast('Check requested. This updates in a moment.');
+        setTimeout(async () => { if (box.isConnected) try { paintDetail(await api('/api/payments/detail/' + encodeURIComponent(d.id)), slot); } catch { done(); } }, 6000); } catch (error) { done(); holder.replaceChildren(el('p', error.message, 'reason-error')); }
     }));
+    if (d.check_note) holder.append(el('p', d.check_note, 'muted'));
     if (d.refundable > 0) actions.append(button('Refund a part', 'danger-outline', (b) => partRefund(d, holder, b, slot)));
     box.append(actions, holder); slot.replaceChildren(box);
   }
@@ -162,6 +164,7 @@
     return explainer('Earlier changes', [rows.length ? list : el('p', 'No changes yet.', 'muted')]);
   }
   function settingsTab(root, data) {
+    if (!data.payments_enabled) root.append(el('p', 'New payments are paused on the server (DHASHU_PAYMENTS_ENABLED). Started payments and refunds still finish.', 'reason-error'));
     const grid = el('div', undefined, 'rules-grid pay-switches');
     const gate = el('section', undefined, 'card rules-card'); const holder = el('div');
     gate.append(iel('h3', 'payment', 'Active gateway'), el('p', 'New one-time payments use this gateway. Payments already started finish where they began. Guru stays on Razorpay and the app stores.', 'note'));
@@ -174,14 +177,18 @@
     }
     gate.append(seg, el('p', `Billing mode: ${human(data.mode)} (${data.environment} keys). ${data.provider_source === 'admin' ? 'Chosen here.' : 'Server default, not changed here yet.'}`, 'muted'), holder, historyOf(data.provider_history, {razorpay: 'Razorpay', payu: 'PayU'}));
 
-    const bgv = el('section', undefined, 'card rules-card'); const bgvHolder = el('div'); const row = el('label', undefined, 'switch-row rules-switch'); const text = el('span', undefined, 'rules-switch-text');
-    text.append(el('strong', data.bgv_enabled ? 'On' : 'Off'), el('small', data.bgv_enabled ? 'Members verify with Aadhaar and the checks before they match.' : 'Members finish sign-up without verification. They are marked Skipped, never Verified.', 'note'));
-    const input = el('input'); input.type = 'checkbox'; input.setAttribute('role', 'switch'); input.checked = data.bgv_enabled; input.setAttribute('aria-label', 'Background verification'); row.append(text, input);
-    input.addEventListener('change', () => { const on = input.checked; input.checked = data.bgv_enabled;
-      confirmChange(bgvHolder, input, {action: 'bgv_switch', danger: !on, confirmLabel: on ? 'Switch verification on' : 'Switch verification off',
-        question: on ? 'Switch verification on? Members marked Skipped must verify before they can match again.' : 'Switch verification off? Members who finished sign-up are let in now without checks.',
-        run: async (code, reason) => { const r = await post('/api/payments/bgv', {enabled: on, code, reason}); toast(on ? 'Verification is on' : `Verification is off. ${r.members_admitted} member(s) let in.`); }}); });
-    bgv.append(iel('h3', 'verified', 'Background verification (BGV)'), row, bgvHolder, historyOf(data.bgv_history, {on: 'On', off: 'Off'}));
+    const bgv = el('section', undefined, 'card rules-card'); const bgvHolder = el('div'); const BGV = {
+      on: ['On', 'Members verify with Aadhaar and the checks before they match.', 'Switch verification on? Members marked Skipped must verify before they can match again.'],
+      paused: ['Paused', 'Members can finish sign-up, but matching stays locked until checks are back on and they are approved.', 'Pause verification? New sign-ups are saved and wait. Members marked Skipped cannot match while it is paused.'],
+      skip: ['Off', 'Members finish sign-up without verification and can match. They are marked Skipped, never Verified.', 'Switch verification off? Members who finished sign-up are let in now without checks.']};
+    const bgvSeg = el('div', undefined, 'rules-seg'); bgvSeg.setAttribute('role', 'radiogroup'); bgvSeg.setAttribute('aria-label', 'Background verification');
+    for (const [mode, [label, , question]] of Object.entries(BGV)) {
+      const b = el('button', label, 'rules-seg-btn'); b.type = 'button'; b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(mode === data.bgv_mode));
+      b.addEventListener('click', () => { if (mode !== data.bgv_mode) confirmChange(bgvHolder, b, {action: 'bgv_switch', danger: mode !== 'on', confirmLabel: {on: 'Switch verification on', paused: 'Pause verification', skip: 'Switch verification off'}[mode], question,
+        run: async (code, reason) => { const r = await post('/api/payments/bgv', {mode, code, reason}); toast({on: 'Verification is on', paused: 'Verification is paused', skip: `Verification is off. ${r.members_admitted} member(s) let in.`}[mode]); }}); });
+      bgvSeg.append(b);
+    }
+    bgv.append(iel('h3', 'verified', 'Background verification (BGV)'), el('p', BGV[data.bgv_mode][1], 'note'), bgvSeg, el('p', data.bgv_source === 'admin' ? 'Chosen here.' : 'Server default, not changed here yet.', 'muted'), bgvHolder, historyOf(data.bgv_history, {on: 'On', paused: 'Paused', skip: 'Off'}));
     grid.append(gate, bgv); root.append(grid, el('h2', 'Gateway keys'));
     if (!data.storage_ready) root.append(el('p', 'To save keys here, set DHASHU_GATEWAY_ENCRYPTION_KEY (the same value) on the admin, app and worker services. Keys in server settings keep working without it.', 'reason-error'));
     const keys = el('div', undefined, 'rules-grid'); for (const g of data.gateways) for (const s of g.slots) keys.append(keyCard(g, s, data)); root.append(keys);

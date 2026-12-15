@@ -27,10 +27,11 @@ PURPOSE = {
     'AUTH_ENABLED': 'Real sign-in. On unless set to 0, which only works with the local harness.',
     'AUTH_PUBLIC_ORIGIN': 'The public https origin of the web service (cross-site write check).',
     'DHASHU_PROCESS_ROLE': 'web, worker or admin: what service_entrypoint starts.',
+    'DHASHU_BGV_APP_ENABLED': 'The one BGV switch. 1 = the configured checks run. 0 = paused: sign-ups are saved, matching stays locked. skip = no checks: members are let in as "skipped". Admin > Payments > Gateways & switches overrides it. Set explicitly on all three services.',
+    'DHASHU_PAYMENTS_ENABLED': 'Set 0 to pause new checkouts. Existing billing mode applies at 1 or when unset.',
     'DHASHU_BILLING_MODE': 'disabled / sandbox / test / live_pilot / live (see docs/PAYMENTS.md).',
     'DHASHU_PAYMENT_BYPASS': 'Development bypass for paid steps; refused with live billing.',
     'DHASHU_BGV_AUTO_RESULT_RECHECKS': 'Automatic court/FIR result look-ups for up to 30 min (default 10; 0 turns them off).',
-    'DHASHU_BGV_ENABLED': 'Master switch for background checks: 1 = on, 0 or unset = off (members are let in as "skipped"). Admin > Payments > Gateways & switches overrides it.',
     'DHASHU_PAYMENT_PROVIDER': 'The gateway for one-time payments: razorpay (default) or payu. Admin > Payments overrides it. Guru always stays on Razorpay.',
     'DHASHU_PAY_PUBLIC_ORIGIN': 'Admin service: the https origin of the web service, used in payment links (falls back to AUTH_PUBLIC_ORIGIN).',
     'DHASHU_GATEWAY_ENCRYPTION_KEY': 'Encrypts gateway keys saved from the admin (Fernet key). The same value on web, worker and admin.',
@@ -99,6 +100,8 @@ GROUPS = [  # (prefix, purpose) for names not listed above
 
 def service_of(path: Path) -> str:
     rel = path.relative_to(ROOT).as_posix()
+    if rel == 'launch_controls.py':
+        return 'admin, web + worker'
     if rel.startswith('admin_dashboard/'):
         return 'admin'
     if rel.startswith('tools/'):
