@@ -97,3 +97,19 @@ test('once every 30 days: the sheet says when the next one is possible and offer
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });
+
+test('Home avatar: shows the avatar without any face check, and Change avatar opens the Settings sheet', async ({page}) => {
+  await page.addInitScript(() => { window.__previewAvatarAccepted = '1'; });
+  await page.goto('/');
+  await signInMember(page);
+  await page.locator('#p-avatar').click();
+  await expect(page.getByRole('heading', {level: 1, name: 'Your avatar'})).toBeVisible();
+  await expect(page.getByAltText('Your selected avatar')).toBeVisible();
+  await expect(page.locator('#avatar-camera, #avatar-generate, .face-comparison')).toHaveCount(0);
+  await expect(page.getByText(/Face verification|Face match/)).toHaveCount(0);
+  if (process.env.SHOT) await page.screenshot({path: process.env.SHOT});
+  await page.getByRole('button', {name: 'Change avatar'}).click();
+  await expect(page.getByRole('dialog', {name: 'Make a new avatar'})).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('heading', {level: 1, name: 'Settings'})).toBeVisible();
+});

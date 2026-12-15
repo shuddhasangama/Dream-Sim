@@ -100,6 +100,8 @@ export function lockAfterChoice(s, safe) {
 // decides (a prefilled email).
 let sheet = null;   // null | 'open'  (module state: survives the re-renders while it is being made)
 let choice = null, pollTimer = null;
+// The avatar page's Change avatar button: Settings opens with this sheet already up.
+export function openAvatarSheet() { sheet = 'open'; choice = null; }
 export function resetAvatarSheet() { sheet = null; choice = null; clearTimeout(pollTimer); pollTimer = null; }
 // The prefilled email. No photo and no phone number: support finds the account from the address or asks.
 export function supportMail(a, {userId = ''} = {}) {
@@ -258,7 +260,7 @@ function bindAvatarSheet(root, ctx) {
   const show = (next) => { ctx.patch(next); ctx.rerender?.(); };   // patch alone stores; a tap outside run() also paints
   const reload = async () => { const avatar = await ctx.session.get('/api/v1/profile/avatar'); if (sheet) show({...ctx.data, avatar, _avatarError: ''}); return avatar; };
   const fail = (err) => ctx.patch({...ctx.data, _avatarError: sentence(err)});
-  root.querySelector('#settings-avatar')?.addEventListener('click', () => { sheet = 'open'; choice = null; show({...ctx.data, _avatarError: ''}); });
+  root.querySelector('#settings-avatar')?.addEventListener('click', () => { openAvatarSheet(); show({...ctx.data, _avatarError: ''}); });
   const close = () => { resetAvatarSheet(); show({...ctx.data, _avatarError: ''}); root.querySelector('#settings-avatar')?.focus?.({preventScroll: true}); };
   root.querySelector('#avatar-regen-close')?.addEventListener('click', close);
   root.querySelector('#avatar-sheet-backdrop')?.addEventListener('click', () => { if (!root.querySelector('#avatar-regen-save')) close(); });

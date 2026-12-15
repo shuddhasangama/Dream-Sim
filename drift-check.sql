@@ -724,6 +724,8 @@ WITH expected(table_name, column_name) AS (VALUES
   ('AvatarJob','selected_index'),
   ('AvatarJob','created_at'),
   ('AvatarJob','regenerations'),
+  ('AvatarLockRelease','id'),
+  ('AvatarLockRelease','reason'),
   ('FaceImageLease','id'),
   ('FaceImageLease','expires_at'),
   ('FaceMatchJob','id'),

@@ -2,6 +2,7 @@
 import {expectExternal} from './appLock.js';   // quick-fixes item 14: hand-offs that must not re-lock
 import * as dates from './dates.js';  // bgv-results: one date format everywhere (en-IN, IST)
 import { Browser } from '@capacitor/browser';
+import { Capacitor, registerPlugin } from '@capacitor/core';
 export const RESTORED = 'The service is available again. You can start a new DigiLocker link.';
 export const CANCELLED = 'You cancelled DigiLocker. Try again when ready.';
 export const UNFINISHED = "DigiLocker wasn't finished. Try again.";
@@ -12,6 +13,19 @@ export function openedSession() { try { return globalThis.localStorage?.getItem(
 export function clearOpened() { try { globalThis.localStorage?.removeItem(OPENED); } catch { /* private mode */ } }
 function markOpened(id) { try { globalThis.localStorage?.setItem(OPENED, String(id)); } catch { /* private mode */ } }
 let returnListener = null;
+// Android: our ConsentTab loads the page again by itself when its first load fails. Elsewhere the normal in-app
+// browser is used: it does not say whether a page failed.
+const consentTab = Capacitor.getPlatform() === 'android' ? registerPlugin('ConsentTab') : Browser;
+const OPEN_AGAIN_MS = [400, 1200];
+export async function openLink(url, tab = consentTab, pause = (ms) => new Promise((done) => setTimeout(done, ms))) {
+  for (let i = 0; ; i++) {
+    try { return await tab.open({url}); }
+    catch (error) {
+      if (i >= OPEN_AGAIN_MS.length) throw error;
+      await pause(OPEN_AGAIN_MS[i]);
+    }
+  }
+}
 // bgv-results 6c: the return link (dhashu://verify/digilocker) and the in-app browser closing are the
 // same event for the member. Whichever comes first handles it; the other is dropped.
 export async function markReturned() { const l = returnListener; returnListener = null; try { await l?.remove(); } catch { /* already gone */ } }
@@ -58,7 +72,7 @@ export function render(data, safe, compact=false) {
       <details class="dl-consent-again"><summary>Tapping ${link?'Start again':'Try again'} repeats your agreement</summary><p>${safe(data.consent_text)}</p></details></form>`
     : !s || s.state==='expired' || s.can_request_photo || s.can_restart ? `<form id="digilocker-start"><label><input type="checkbox" name="consent" required> ${compact?'I agree to share Aadhaar details and available PAN records.':safe(data.consent_text)}</label>${compact?`<details><summary>Sharing details</summary><p>${safe(data.consent_text)}</p></details>`:''}<button class="${link?'secondary':'primary'}" type="submit">${s?.can_request_photo?'Create a new document-sharing link':s?.can_restart?'Try again':'Create DigiLocker link'}</button></form>` : s.recovery_required ? `<p role="status">This check was interrupted. Your progress is saved. Contact support before starting another request.</p>` : '';
   const open = link ? `<button type="button" id="digilocker-open" class="primary">Continue in DigiLocker</button>
-      <p>Finish OTP and sharing in DigiLocker. You come back here by yourself and your details arrive automatically.</p>` : '';
+      <p>Finish OTP and sharing in DigiLocker. You come back here by yourself and your details arrive automatically.</p><p id="digilocker-note" role="status"></p>` : '';
   const actions = link && start.startsWith('<form') ? `${open}
     <details class="dl-restart"><summary>Link not working?</summary>${start}</details>` : `${start}
     ${open}`;
@@ -81,14 +95,17 @@ export function bind(root, {session, run, data, patch, onReturn}) {
   root.querySelector('#digilocker-open')?.addEventListener('click',()=>run(async()=>{
     const url=new URL(data.session.consent_url);
     if (url.protocol!=='https:' || !['api.digitallocker.gov.in','digilocker.meripehchaan.gov.in','digilocker.signzy.tech'].includes(url.hostname)) throw new Error('Invalid DigiLocker link. Refresh and contact support.');
+    const note=globalThis.document?.querySelector('#digilocker-note');
+    if(note)note.innerHTML='<span class="bgv-progress-dot" aria-hidden="true"></span> Opening DigiLocker… usually a few seconds.';
     await markReturned();
     markOpened(data.session.id);
-    returnListener = await Browser.addListener('browserFinished', () => {
+    returnListener = await consentTab.addListener('browserFinished', () => {
       markReturned();
       run(async () => { await onReturn?.(); });
     });
     expectExternal('digilocker');
-    await Browser.open({url:url.href});
+    try{await openLink(url.href);}
+    catch(error){clearOpened();await markReturned();throw error;}   // it never opened: nothing to fetch on the way back
   }));
   let id=crypto.randomUUID();
   form?.addEventListener('submit',event=>{

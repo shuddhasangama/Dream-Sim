@@ -1404,6 +1404,12 @@ CREATE TABLE IF NOT EXISTS "AvatarJob" (
  regenerations INTEGER NOT NULL DEFAULT 0
 );
 
+-- Admin -> member page: support lifted the 30-day wait that started at AvatarJob.consent_at. One row, one run.
+CREATE TABLE IF NOT EXISTS "AvatarLockRelease" (
+ id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES "User"(id), consent_at TEXT NOT NULL,
+ reason TEXT NOT NULL, admin_id TEXT NOT NULL, created_at BIGINT NOT NULL, UNIQUE (user_id, consent_at)
+);
+
 CREATE TABLE IF NOT EXISTS "FaceImageLease" (
  id TEXT PRIMARY KEY, user_id TEXT NOT NULL, protected_images TEXT NOT NULL,
  expires_at TEXT NOT NULL, revoked INTEGER NOT NULL DEFAULT 0

@@ -37,6 +37,7 @@ EXACT = {
     'payment_receipt_view': ('Opened a payment receipt', 'view'), 'deleted_contact_lookup': ("Looked up a deleted account's contact", 'view'),
     'market_readiness': ('Changed city readiness', 'change'), 'activity_alias_review': ('Reviewed an activity suggestion', 'change'),
     'member_lock': ('Locked a member', 'change'), 'member_unlock': ('Unlocked a member', 'change'),
+    'member_avatar_release': ("Released a member's 30-day avatar wait", 'change'),
     'payment_settings_view': ('Opened the payment settings', 'view'), 'payment_detail_view': ("Opened a payment's timeline", 'view'),
     'payment_links_view': ('Opened the payment links', 'view'), 'payment_webhooks_view': ('Opened the webhook log', 'view'),
     'gateway_connection_test': ('Tested a payment gateway connection', 'check'),
@@ -220,6 +221,9 @@ def source(conn, row):
         r = _near(conn, 'SELECT user_id,reason FROM "MemberLockEvent" WHERE admin_id=? AND action=? AND created_at BETWEEN ? AND ? ORDER BY created_at DESC',
                   (admin, action.split('_', 1)[1], lo, hi))
         return r and {'target': mask_member(r['user_id']), 'reason': r['reason']}
+    if action == 'member_avatar_release':
+        r = _near(conn, 'SELECT user_id,reason FROM "AvatarLockRelease" WHERE admin_id=? AND created_at BETWEEN ? AND ? ORDER BY created_at DESC', (admin, lo, hi))
+        return r and {'target': mask_member(r['user_id']), 'reason': r['reason'], 'before': 'waiting', 'after': 'released'}
     if action.startswith('verification_reset_'):
         r = _near(conn, 'SELECT user_id,reason,previous_state FROM "VerificationReset" WHERE actor=? AND created_at BETWEEN ? AND ? ORDER BY created_at DESC',
                   (admin, lo, hi))

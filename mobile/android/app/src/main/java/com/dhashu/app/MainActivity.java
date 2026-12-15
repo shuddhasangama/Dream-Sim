@@ -16,6 +16,7 @@ public class MainActivity extends BridgeActivity {
     @Override public void onCreate(android.os.Bundle state) {
         registerPlugin(SessionVault.class);
         registerPlugin(AppSettings.class);   // e2e-flow 10: open this app's Settings page
+        registerPlugin(ConsentTab.class);    // DigiLocker: loads the page again by itself if the first load fails
         super.onCreate(state);
         getWindow().setFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE,
             android.view.WindowManager.LayoutParams.FLAG_SECURE);

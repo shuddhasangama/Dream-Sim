@@ -10,7 +10,7 @@ test('Home bounds avatar, keeps disclosures in Stats and locks the avatar after 
    navigateTo:key=>window.destination=key,setDashboardStats:value=>{ctx.dashboardStats=value;},run:async fn=>{await fn();paint();}};
   const paint=()=>{root.innerHTML=home.render(ctx);home.bind(root,ctx);};paint();window.avatarPhoto=photo;
  });
- const avatar=page.getByRole('button',{name:'Choose your avatar'});await expect(avatar).toBeVisible();
+ const avatar=page.getByRole('button',{name:'View your avatar'});await expect(avatar).toBeVisible();
  const bounds=await avatar.boundingBox();expect(bounds.width).toBe(52);expect(bounds.height).toBe(52);
  const image=await avatar.locator('img').boundingBox();expect(image.width).toBe(52);expect(image.height).toBe(52);
  await expect(page.getByText('Private identity check',{exact:true})).toHaveCount(0);await expect(page.locator('#portrait-file')).toHaveCount(0);

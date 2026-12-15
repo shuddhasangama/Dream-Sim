@@ -54,3 +54,4 @@ This revision contains Razorpay checkout and preproduction-only DigiLocker and h
 - Owner transaction checks also cover PayU payments and partial refunds. They are requested from the payment's details in **Admin → Payments**.
 - Replacement avatars now have a limit of five sets in all. A failed run still uses the 30 days but is not counted in the five. While a member waits, Settings offers a prefilled email to support.
 - Database migration `0024_payments_admin_bgv_switch` is required for this update.
+- The owner or support can release one member's 30-day wait in **Admin → Users → the member's page → Avatar**. It works once for that wait and does not change the limit of five. Database migration `0025_avatar_lock_release` is required.

@@ -3,8 +3,12 @@ import * as faceMatch from '../faceMatch.js';
 import {Camera} from '@capacitor/camera';
 import {captureOptions, cameraPermission} from './identity.js';
 import * as cropper from '../ui/photoCrop.js';
+import {openAvatarSheet} from './settings.js';
 export async function load(session){
- const [avatar,face]=await Promise.allSettled([session.get('/api/v1/profile/avatar'),faceMatch.load(session)]);
+ const [avatar]=await Promise.allSettled([session.get('/api/v1/profile/avatar')]);
+ // A member who has an avatar only views it here: the live face check is neither read nor shown.
+ if(avatar.value?.avatar?.photo)return avatar.value;
+ const [face]=await Promise.allSettled([faceMatch.load(session)]);
  // Kept session (session.js keptSession): this panel is unavailable, the member stays signed in.
  if(avatar.status==='rejected'&&avatar.reason?.sessionKept)return {enabled:false,state:'unavailable',message:avatar.reason.message,face:face.status==='fulfilled'?face.value:null,_faceError:face.status==='rejected'};
  if(avatar.status==='rejected')throw avatar.reason;
@@ -13,8 +17,15 @@ export async function load(session){
 }
 export function statusText(data){if(data.regenerating)return 'Your current avatar stays on your profile. Review the new options in Settings.';return ({not_started:'Capture your latest selfie to begin.',draft:'Review your selfie and consent to continue.',queued:'Your two avatars are queued.',submitting:'Generating your two avatars…',ready:'Choose your avatar.',accepted:'Your avatar is on your profile.',unknown:'Generation could not be confirmed. Contact support; another run is blocked.',deleted:'Images removed. Your generation allowance is unchanged.',expired:'Your private images have expired.'})[data.state]||data.message||'Check your avatar status.';}
 
+// The avatar page for a member who already has one: the picture and the way to change it. No camera, no face check.
+function viewing(data,safe,busy){
+ return `<section class="intro"><h1>Your avatar</h1><p>Visible on your profile and to matches.</p></section><section class="card avatar-flow">
+ <img class="profile-portrait" src="${safe(data.avatar.photo)}" alt="Your selected avatar"><p role="status">${safe(data._requestNote||statusText(data))}</p>
+ ${data.can_manage_avatar?`<button type="button" id="avatar-manage" class="primary" ${busy?'disabled':''}>${data.regenerating?'See new options':data.can_regenerate?'Change avatar':'Manage avatar'}</button>`:''}</section>`;
+}
 export function render({data,safe,busy,embedded=false}){
  if(!data)return '<section class="card">Loading avatar…</section>';
+ if(!embedded&&data.avatar?.photo)return viewing(data,safe,busy);
  return `${embedded?'':'<section class="intro"><h1>Your avatar</h1><p>One selfie. Two choices. One generation run.</p></section>'}<section class="card avatar-flow"><p role="status">${safe(data._requestNote||statusText(data))}</p>
  ${!data.enabled?'<p>Avatar generation is being configured.</p>':''}
  ${data.can_capture&&!['queued','submitting','ready','accepted'].includes(data.state)?`${embedded&&data.verified_selfie_preview?'<p class="hint">Your live-capture selfie is ready.</p>':`<button type="button" id="avatar-camera" ${busy?'disabled':''}>${data._stagedSelfie?'Retake selfie':'Capture latest selfie'}</button>`}${data._stagedSelfie?'':'<div class="photo-placeholder" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="9" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg></div>'}<img id="avatar-selfie" class="profile-portrait" ${data._stagedSelfie?`src="${safe(data._stagedSelfie)}"`:'hidden'} alt="Review your private selfie"><p id="avatar-note" role="status">${safe(data._cameraNote||'')}</p>
@@ -24,7 +35,7 @@ export function render({data,safe,busy,embedded=false}){
  <div class="avatar-options">${(data.state==='ready'&&!data.avatar?.photo?data.options||[]:[]).map((src,i)=>`<div><img src="${safe(src)}" alt="Avatar option ${i+1}"><button type="button" data-avatar-accept="${i}">${data.selected===i?'Selected':'Choose avatar '+(i+1)}</button></div>`).join('')}</div>
  ${data.avatar?.photo?`<h2>Your selected avatar</h2><img class="profile-portrait" src="${safe(data.avatar.photo)}" alt="Your selected avatar"><p>Visible on your profile and to matches</p>`:''}
  ${embedded?'':`<button type="button" id="avatar-refresh" class="secondary" ${busy?'disabled':''}>${busy?'Checking…':'Refresh avatar status'}</button>`}
-</section>${embedded?'':`<details class="card"><summary>Face verification · ${safe(data.face?.state==='matched'?'Matched':'Pending')}</summary>${data._faceError?'<p>Face status unavailable. Refresh to try again.</p>':faceMatch.render(data.face,safe)}</details>`}`;
+</section>${embedded||data.state==='unavailable'?'':`<details class="card"><summary>Face verification · ${safe(data.face?.state==='matched'?'Matched':'Pending')}</summary>${data._faceError?'<p>Face status unavailable. Refresh to try again.</p>':faceMatch.render(data.face,safe)}</details>`}`;
 }
 export function captureError(error){
  const text=String(error?.message||error||'').toLowerCase();
@@ -36,7 +47,8 @@ export function captureError(error){
 }
 // ui-ux 17: a newly captured photo goes through a square crop + zoom step before it is
 // staged; only the cropped result is uploaded, and the existing size limit still applies.
-export function bind(root,{session,run,patch,data,embedded=false},takePhoto=options=>(expectExternal('picker'),Camera.getPhoto(options)),crop=src=>cropper.open(src),permit=cameraPermission){
+export function bind(root,{session,run,patch,data,navigateTo,embedded=false},takePhoto=options=>(expectExternal('picker'),Camera.getPhoto(options)),crop=src=>cropper.open(src),permit=cameraPermission){
+ root.querySelector('#avatar-manage')?.addEventListener('click',()=>{openAvatarSheet();navigateTo('settings');});
  let staged=data?._stagedSelfie||null;
  const refresh=async()=>{
   try{

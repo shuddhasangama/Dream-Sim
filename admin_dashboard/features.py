@@ -238,6 +238,8 @@ def timeline(conn, user_id, page=1, per_page=50):
             add(r['revoked_at'], 'lock', 'Session revoked', who='system')
     for r in _safe(conn, 'SELECT action,admin_id,created_at FROM "MemberLockEvent" WHERE user_id=? ORDER BY created_at DESC LIMIT 50', (user_id,)):
         add(r['created_at'], 'lock', 'Member locked' if r['action'] == 'lock' else 'Member unlocked', who=who_admin(r['admin_id']))
+    for r in _safe(conn, 'SELECT admin_id,created_at FROM "AvatarLockRelease" WHERE user_id=? ORDER BY created_at DESC LIMIT 50', (user_id,)):
+        add(r['created_at'], 'back', 'Avatar 30-day wait released', who=who_admin(r['admin_id']))
     for r in _safe(conn, 'SELECT category,created_at FROM "ProblemReport" WHERE user_id=? ORDER BY created_at DESC LIMIT 50', (user_id,)):
         add(r['created_at'], 'warning', 'Problem report · ' + str(r['category']))
     for r in _safe(conn, 'SELECT step,previous_state,actor,created_at FROM "VerificationReset" WHERE user_id=? ORDER BY created_at DESC LIMIT 50', (user_id,)):

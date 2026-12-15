@@ -37,7 +37,7 @@ TABLES = {
     "ActivityAlias", "ActivitySuggestion",
     "UserActivity", "PasswordGrant", "MemberEmailChallenge",
     "SignzyGuard",
-    "AvatarJob", "FaceImageLease", "FaceMatchJob", "LivenessSession",
+    "AvatarJob", "AvatarLockRelease", "FaceImageLease", "FaceMatchJob", "LivenessSession",
     "BgvPolicy", "BgvMarketPolicy", "BgvProviderCoverage", "BgvCase", "BgvCaseCheck", "BgvAttempt", "BgvReview",
     "DigiLockerSession",
     "WaitlistEntry", "WaitlistMarket", "WaitlistAudit", "WaitlistInvite",

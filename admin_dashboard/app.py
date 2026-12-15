@@ -383,6 +383,11 @@ def create_app():
             value['account']['push'] = push_service.admin_line(get_db(), user_id)
         except Exception:   # noqa: BLE001 - the member page still opens
             value['account']['push'] = 'unknown (could not be read)'
+        try:
+            import avatar_service
+            value['avatar'] = avatar_service.wait_status(get_db(), user_id)
+        except Exception:   # noqa: BLE001 - the member page still opens, without the avatar control
+            value['avatar'] = None
         with auth_sessions.transaction(get_db()):
             security.audit(get_db(), g.admin['admin_id'], 'member_detail_view', 'users')
         return jsonify({**value, 'generated_at': int(time.time())})
@@ -1352,6 +1357,24 @@ def create_app():
         with auth_sessions.transaction(get_db()):
             security.audit(get_db(), g.admin['admin_id'], 'member_note_delete', 'users')
         return jsonify(notes=features.notes(get_db(), row['user_id']) if row else [])
+
+    # Avatar: owner and support lift the 30-day wait once. The limit of new avatars does not change.
+    @app.post('/api/members/avatar/release')
+    def member_avatar_release():
+        if not can_users():
+            return jsonify(error='This section is not available for your role.'), 403
+        body = request.get_json(silent=True)
+        if not body_keys(body, {'user_id', 'reason'}) or not member_ref(body['user_id']):
+            return jsonify(error='Choose the member. A reason is optional (up to 1,000 characters).'), 400
+        import avatar_service
+        from api_contract import ApiError
+        try:
+            status = avatar_service.release_wait(get_db(), body['user_id'], g.admin['admin_id'], body.get('reason'))
+        except ApiError as exc:
+            return api_error(exc)
+        with auth_sessions.transaction(get_db()):
+            security.audit(get_db(), g.admin['admin_id'], 'member_avatar_release', 'users')
+        return jsonify(ok=True, avatar=status)
 
     # D. Problem report triage (owner; the Problem reports page is owner-only).
     @app.post('/api/problems/triage')

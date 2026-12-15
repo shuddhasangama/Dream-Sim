@@ -6,6 +6,7 @@ import io
 import json
 import os
 import urllib.request
+import uuid
 from datetime import datetime, timezone, timedelta
 from PIL import Image, ImageOps
 from flask import g, request, jsonify
@@ -75,7 +76,7 @@ def view(conn,uid):
     except ApiError:live_ready=False
     verified_selfie=hosted.selfie(conn,uid) if live_ready and hosted.enabled() and (not r or r['state']=='draft') else None
     allowed=bool(r.get('protected_selected')) and verified(conn,uid)
-    regen=regen_view(r,allowed)
+    regen=regen_view(conn,r,allowed)
     if allowed:
         selected=Protection().open(r['protected_selected'])
         regen['backup_photo']=selected.get('backup')
@@ -88,14 +89,16 @@ def view(conn,uid):
         'message':{'queued':'Two avatars are queued. Refresh to check progress.','submitting':'Generating two avatars. No retry is needed.',
           'unknown':'The outcome needs support review. Another paid run is blocked.','deleted':'Images removed. The generation allowance is not reset.',
           'expired':'Private images expired. The generation allowance is not reset.'}.get(r.get('state'),'Choose one avatar after generation. Signzy verification is pending.')}
-def regen_after(r):
-    """When this account may next make a new avatar (ISO time), from the last run's consent time."""
+def regen_after(conn,r):
+    """When this account may next make a new avatar (ISO time), from the last run's consent time.
+    None when support has released that run's wait (release_wait); the next run starts a new one."""
     try:last=datetime.fromisoformat(r.get('consent_at') or '')
     except ValueError:return None
+    if db.fetch_one(conn,'AvatarLockRelease',user_id=r['id'],consent_at=r['consent_at']):return None
     return (last+REGEN_EVERY).isoformat()
-def regen_view(r,allowed):
+def regen_view(conn,r,allowed):
     has=bool(r.get('protected_selected'))
-    after=regen_after(r) if has else None
+    after=regen_after(conn,r) if has else None
     due=not after or after<=stamp()
     used=r.get('regenerations') or 0
     can=enabled() and allowed and r.get('state')=='accepted'
@@ -113,12 +116,34 @@ def regenerate(conn,uid,body):
         if not r or not r.get('protected_selected') or r['state']!='accepted':raise ApiError('avatar_not_ready','Your avatar is still being made. Try again in a moment.',409)
         require_verified(conn,uid)
         if (r.get('regenerations') or 0)>=REGEN_MAX:raise ApiError('avatar_regen_used_up',f'You have made all {REGEN_MAX} new avatars. Contact support if you need another one.',409)
-        after=regen_after(r)
+        after=regen_after(conn,r)
         if after and after>stamp():raise ApiError('avatar_regen_limit','You can make new options once every 30 days. Contact support if you need them sooner.',429)
         now=datetime.now(timezone.utc)
         changed=auth_sessions.sql(conn,'UPDATE "AvatarJob" SET state=?, protected_options=NULL, protected_selfie=NULL, consent_version=?, consent_at=?, updated_at=?, expires_at=? WHERE id=? AND state=?',
             ('queued',REGEN_VERSION,now.isoformat(),now.isoformat(),(now+REGEN_EVERY).isoformat(),uid,'accepted'))
         if changed.rowcount!=1:raise ApiError('avatar_limit','A new avatar is already being made.',409)
+def wait_status(conn,uid):
+    """Admin member page: the member's wait and allowance. No images."""
+    r=row(conn,uid) or {}
+    used=r.get('regenerations') or 0
+    after=regen_after(conn,r) if r.get('protected_selected') else None
+    waiting=bool(after and after>stamp())
+    why=('This member has no saved avatar yet.' if not r.get('protected_selected') else
+         f'All {REGEN_MAX} new avatars have been made. Releasing the wait would not allow another one.' if used>=REGEN_MAX else
+         'New avatar options are being made or chosen now.' if r['state']!='accepted' else
+         '' if waiting else 'There is no wait to release. This member can make a new avatar now.')
+    return {'used':used,'max':REGEN_MAX,'next_at':after if waiting else None,'can_release':not why,'why_not':why}
+def release_wait(conn,uid,admin_id,reason):
+    """Support lifts the wait of the member's last run, once. The count of new avatars and the consent record stay."""
+    import admin_reason
+    reason=admin_reason.clean(reason,'avatar_release')
+    with auth_sessions.transaction(conn):
+        db.lock_user_rows(conn,uid)
+        status=wait_status(conn,uid)
+        if not status['can_release']:raise ApiError('no_change',status['why_not'],409)
+        db.insert_row(conn,'AvatarLockRelease',{'id':uuid.uuid4().hex,'user_id':uid,'consent_at':row(conn,uid)['consent_at'],
+            'reason':reason,'admin_id':admin_id,'created_at':auth_sessions.now()})
+    return wait_status(conn,uid)
 def keep(conn,uid):
     """Cancel in the regenerate sheet: discard the new options and keep the current avatar."""
     with auth_sessions.transaction(conn):

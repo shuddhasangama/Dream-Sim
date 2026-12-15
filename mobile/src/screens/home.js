@@ -384,7 +384,7 @@ export function render(ctx) {
         <h1 class="h-title">${safe(title.name || 'Welcome')}</h1>
 
       </div>
-      <div class="h-avatar-stack"><button type="button" id="p-avatar" class="p-avatar" aria-label="Choose your avatar" ${busy ? 'disabled' : ''}>${avatarMarkup({photo: journey.own_avatar?.photo, name: user.display_name, size: 'sm', alt: 'Your avatar'}, safe)}</button>${journey.clock ? `<p class="h-week-label">${safe(weekRange(journey.clock.week))}</p>` : ''}</div>
+      <div class="h-avatar-stack"><button type="button" id="p-avatar" class="p-avatar" aria-label="${journey.own_avatar?.photo ? 'View' : 'Choose'} your avatar" ${busy ? 'disabled' : ''}>${avatarMarkup({photo: journey.own_avatar?.photo, name: user.display_name, size: 'sm', alt: 'Your avatar'}, safe)}</button>${journey.clock ? `<p class="h-week-label">${safe(weekRange(journey.clock.week))}</p>` : ''}</div>
     </section>
 
 

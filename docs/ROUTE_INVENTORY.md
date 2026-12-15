@@ -389,6 +389,7 @@ Totals: disabled-with-sign-in 12, member 193, member-web 113, public 23, server-
 | GET | `/api/members/<user_id>` | admin: role section |
 | GET | `/api/members/<user_id>/notes` | admin: role section |
 | GET | `/api/members/<user_id>/timeline` | admin: role section |
+| POST | `/api/members/avatar/release` | admin: role section |
 | POST | `/api/members/lock` | admin: owner |
 | POST | `/api/members/notes` | admin: role section |
 | POST | `/api/members/notes/delete` | admin: role section |

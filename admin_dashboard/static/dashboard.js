@@ -142,7 +142,7 @@ const REASON_MAX=1000;
 const REASON_DEFAULTS={recheck:'Re-check: collect the existing result',satisfied:'Satisfied after review',not_satisfied:'Not satisfied after review',waived:'Waived by the owner',
  reset:'Reset after checking with the provider',refund:'Refund requested',lock:'Locked by the owner',unlock:'Unlocked by the owner',session_revoke:'Session revoked by the owner',
  sessions_revoke:'All sessions revoked by the owner',guru_grant:'Free Guru access given by the owner',guru_revoke:'Free Guru access removed by the owner',guru_mode:'Guru access changed by the owner',
- readiness:'City readiness changed by the owner',approve:'Approved by the owner after review',rules:'Verification rules changed by the owner',provider:'Payment gateway changed by the owner',bgv_switch:'Verification switch changed by the owner'};
+ readiness:'City readiness changed by the owner',approve:'Approved by the owner after review',rules:'Verification rules changed by the owner',provider:'Payment gateway changed by the owner',bgv_switch:'Verification switch changed by the owner',avatar_release:'Avatar wait released after a support request'};
 let reasonSeq=0;
 function reasonField(action,label){
  const wrap=el('div',undefined,'reason-field');const id='reason-'+(++reasonSeq);
@@ -303,7 +303,7 @@ function openMember(id){if(!canViewUsers)return;memberId=id;$('page-title').text
 // 12: member detail (owner / support), read-only, masked, audited on the server.
 function renderMember(data){const root=$('report');
  const a=data.account;const card=el('section',undefined,'card');card.append(el('h2',`Member ${a.user_id}`),el('p',`${a.phone} · ${a.city} · ${a.signup_flow} · journey ${plain('journey_state',a.journey_state)} · verification ${plain('bgv_status',a.bgv_status)} · login ${a.auth_enabled?'enabled':'disabled'} · last active ${date(a.last_seen_at)}${a.guru?' · Guru: '+a.guru:''}${a.push?' · Push: '+a.push:''}`));root.append(card);
- memberExtras(a.user_id);if(canOpenSection('checks'))bgvPanel(a.user_id);if(window.guruMemberAccess)window.guruMemberAccess(a.user_id);table('Sessions',data.sessions||[]);table('Verification steps',data.verification||[]);table('Payments',(data.payments||[]).map(p=>({...p,amount:rupees(p.amount)})));table('Problem reports (no message text)',data.problems||[]);
+ avatarWait(a.user_id,data.avatar);memberExtras(a.user_id);if(canOpenSection('checks'))bgvPanel(a.user_id);if(window.guruMemberAccess)window.guruMemberAccess(a.user_id);table('Sessions',data.sessions||[]);table('Verification steps',data.verification||[]);table('Payments',(data.payments||[]).map(p=>({...p,amount:rupees(p.amount)})));table('Problem reports (no message text)',data.problems||[]);
  $('updated').textContent='Updated '+date(data.generated_at);$('pagination').hidden=true;}
 // 5: sessions: filters by member and status; owner revokes one session or all of a member's (reason required).
 function renderSessions(data){const root=$('report');const owner=$('admin-role').textContent==='owner';
@@ -400,6 +400,15 @@ async function loadFunnel(body){loading(body);
    li.append(name,bar,n);list.append(li);}
   body.append(list);if(f.rule)body.append(el('p',f.rule,'rule-line muted'));body.append(el('p',f.chemistry_note+(f.include_tests?'':` ${f.test_accounts_left_out} test account${f.test_accounts_left_out===1?'':'s'} left out.`),'muted'));}
  catch(error){retryLine(body,error,()=>loadFunnel(body));}}
+// Avatar: owner and support can lift a member's 30-day wait once. The limit of new avatars does not change.
+function avatarWait(id,a){if(!a)return;const card=el('section',undefined,'card');card.setAttribute('aria-labelledby','avatar-wait-title');const h=el('h2','Avatar');h.id='avatar-wait-title';
+ card.append(h,el('p',`New avatars made: ${a.used} of ${a.max}.${a.next_at?` Next one available ${date(a.next_at)}.`:''}`));
+ if(!a.can_release)card.append(el('p',a.why_not,'muted'));
+ else{const holder=el('div');const b=el('button','Release 30-day wait','quiet');b.type='button';
+  b.addEventListener('click',()=>{b.disabled=true;reasonConfirm(holder,{action:'avatar_release',question:`Let this member make a new avatar now? The limit of ${a.max} does not change, and the 30 days start again after the next one.`,confirmLabel:'Release wait',
+   onClose:()=>{b.disabled=false;},run:async(reason)=>{await api('/api/members/avatar/release',{method:'POST',body:JSON.stringify({user_id:id,reason})});toast('Avatar wait released');await load();}});});
+  card.append(el('p','Use this when the member asks support for a new avatar early.','muted'),b,holder);}
+ $('report').append(card);}
 // B + C. member timeline (paged) and internal notes on the member page.
 function memberExtras(id){const root=$('report');
  const notesCard=el('section',undefined,'card notes-panel');notesCard.setAttribute('aria-labelledby','notes-title');const nh=el('h2','Internal notes (never shown to the member)');nh.id='notes-title';notesCard.append(nh);const notesBody=el('div');notesCard.append(notesBody);
