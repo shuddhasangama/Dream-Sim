@@ -42,6 +42,21 @@ export function scrubEvent(event) {
   return copy;
 }
 
+// Signup native-crash fix: a breadcrumb before each native call on risky paths (no-op without Sentry).
+// Names and paths only, never a phone number or code (scrubDeep masks them anyway).
+let crumbSink = null;
+export function breadcrumb(message, data) {
+  try { crumbSink?.({category: 'native', level: 'info', message: String(message), data}); } catch { /* never breaks the app */ }
+}
+// A native crash kills the page before Sentry can send anything, so the step in progress is also kept in
+// localStorage. Cleared when the step finishes; still there at the next start = the app closed during it.
+const STEP_KEY = 'dhashu.nativeStep';
+export function markStep(step, store = globalThis.localStorage) { try { store?.setItem(STEP_KEY, String(step)); } catch { /* storage unavailable */ } }
+export function clearStep(store = globalThis.localStorage) { try { store?.removeItem(STEP_KEY); } catch { /* storage unavailable */ } }
+export function takeUnfinishedStep(store = globalThis.localStorage) {
+  try { const step = store?.getItem(STEP_KEY) || null; store?.removeItem(STEP_KEY); return step; } catch { return null; }
+}
+
 export async function startMonitoring(env = import.meta.env) {
   const dsn = env.VITE_SENTRY_DSN;
   if (!dsn) return false;
@@ -59,5 +74,6 @@ export async function startMonitoring(env = import.meta.env) {
   // 4 Dec FormData fix: errors the app catches in its own code (a screen's bind, the leave
   // guard) go up with their stack, scrubbed by beforeSend like every event.
   setCrashReporter((error, where) => Sentry.captureException(error, {tags: {where: String(where || 'app')}}));
+  crumbSink = (crumb) => Sentry.addBreadcrumb(crumb);
   return true;
 }
