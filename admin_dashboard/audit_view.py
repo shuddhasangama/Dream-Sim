@@ -63,6 +63,8 @@ def _report_view(section):
 
 
 PATTERNS = [   # (regex, sentence builder(match, section), type)
+    (r'transaction_refresh_(?P<p>signzy|razorpay)',
+     lambda m, s: f"Requested a status update for an existing {PROVIDER_NAMES[m['p']]} transaction", 'check'),
     (r'report_view', lambda m, s: _report_view(s), 'view'),
     (r'report_search', lambda m, s: 'Searched ' + SECTION_NAMES.get(s, 'a list'), 'view'),
     (r'provider_check_(?P<p>' + '|'.join(sorted(PROVIDER_NAMES, key=len, reverse=True)) + r')_(?P<st>\w+)',

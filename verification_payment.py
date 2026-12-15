@@ -1,4 +1,5 @@
 """Account-bound sandbox checkout. Never authorizes live native billing or BGV approval."""
+import launch_controls
 import json
 import time
 import uuid
@@ -24,6 +25,17 @@ def refuse_bypass():
         raise ApiError('payment_bypass','Test mode: payments are off, so there is nothing to pay.',409)
 
 def view(conn,uid):
+    if not launch_controls.bgv_enabled():
+        return {'required':True,'enabled':False,'can_begin':False,'state':'verification_paused',
+                'message':'Verification is paused. Your profile is saved and matching stays locked until approval.'}
+    result=_view(conn,uid)
+    if not launch_controls.payments_enabled() and not result['can_begin']:
+        return {'required':True,'enabled':False,'can_begin':False,'state':'checkout_paused',
+                'message':'Verification payments are paused. Your profile is saved.'}
+    return result
+
+
+def _view(conn,uid):
     if catalog.payment_bypass():return dict(BYPASS)
     mode=catalog.mode()
     if mode=='disabled':return {'required':False,'enabled':False,'can_begin':True}
@@ -52,6 +64,7 @@ def require_paid(conn,uid):
         raise ApiError('verification_payment_required','Complete the test payment before beginning verification.',402)
 
 def start(conn,uid):
+    launch_controls.require_checkout('verification')
     refuse_bypass()
     if catalog.mode()!='sandbox':raise ApiError('sandbox_only','This checkout is available only in Razorpay test mode.',409)
     gateway=Razorpay()
@@ -86,6 +99,7 @@ def start(conn,uid):
     return view(conn,uid)
 
 def complete(conn,uid):
+    launch_controls.require_checkout('verification')
     refuse_bypass()
     if catalog.mode()!='sandbox':raise ApiError('sandbox_only','Only sandbox payments can be checked here.',409)
     row=latest(conn,uid)

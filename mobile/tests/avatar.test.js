@@ -13,3 +13,9 @@ test('ready avatar options are individually selectable without another generatio
  const html=render({data:{enabled:true,state:'ready',options:['data:image/jpeg;base64,one','data:image/jpeg;base64,two'],selected:1,avatar:{}},safe});
  assert.match(html,/data-avatar-accept="0"/);assert.match(html,/data-avatar-accept="1"/);assert.match(html,/Selected/);assert.doesNotMatch(html,/id="avatar-generate"/);
 });
+
+test('the setup screen never offers to delete the selected avatar or pick replacement options',()=>{
+ const html=render({data:{enabled:true, state:'ready',regenerating:true,options:['a','b'],avatar:{photo:'current'}},safe,embedded:true});
+ assert.doesNotMatch(html,/avatar-delete|avatar-generate|data-avatar-accept|avatar-regen/);
+ assert.match(html,/Your selected avatar/);
+});

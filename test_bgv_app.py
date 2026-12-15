@@ -66,7 +66,10 @@ class BgvAppTests(unittest.TestCase):
         with self.assertRaises(ApiError): bgv_app.submit(self.conn,'u1',self.body())
     def test_disabled_fails_closed(self):
         with patch.dict(os.environ,{'DHASHU_BGV_APP_ENABLED':'0'}):
-            self.assertFalse(bgv_app.view(self.conn,'u1')['enabled'])
+            status = bgv_app.view(self.conn, 'u1')
+            self.assertFalse(status['enabled'])
+            self.assertTrue(status['verification_paused'])
+            self.assertFalse(status['signup_submitted'])
             with self.assertRaises(ApiError): bgv_app.submit(self.conn,'u1',self.body())
     def test_api_bearer_and_private_response(self):
         app=Flask(__name__)

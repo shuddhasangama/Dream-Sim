@@ -27,6 +27,8 @@ PURPOSE = {
     'AUTH_ENABLED': 'Real sign-in. On unless set to 0, which only works with the local harness.',
     'AUTH_PUBLIC_ORIGIN': 'The public https origin of the web service (cross-site write check).',
     'DHASHU_PROCESS_ROLE': 'web, worker or admin: what service_entrypoint starts.',
+    'DHASHU_BGV_APP_ENABLED': 'Set 0 to pause identity, screening, approval and verification checkout. Set 1 to allow configured checks. Set explicitly on all three services.',
+    'DHASHU_PAYMENTS_ENABLED': 'Set 0 to pause new checkouts. Existing billing mode applies at 1 or when unset.',
     'DHASHU_BILLING_MODE': 'disabled / sandbox / test / live_pilot / live (see docs/PAYMENTS.md).',
     'DHASHU_PAYMENT_BYPASS': 'Development bypass for paid steps; refused with live billing.',
     'DHASHU_BGV_AUTO_RESULT_RECHECKS': 'Automatic court/FIR result look-ups for up to 30 min (default 10; 0 turns them off).',
@@ -88,6 +90,8 @@ GROUPS = [  # (prefix, purpose) for names not listed above
 
 def service_of(path: Path) -> str:
     rel = path.relative_to(ROOT).as_posix()
+    if rel == 'launch_controls.py':
+        return 'admin, web + worker'
     if rel.startswith('admin_dashboard/'):
         return 'admin'
     if rel.startswith('tools/'):

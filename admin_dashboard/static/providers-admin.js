@@ -47,9 +47,89 @@
     return box;
   }
 
+  // Refresh local records only. Only the owner click may queue a provider lookup.
+  function transactions(card, provider) {
+    const picker = el('select');
+    picker.setAttribute('aria-label', (providerNames[provider] || provider) + ' transaction');
+    picker.className = 'transaction-picker';
+    const details = el('div', undefined, 'provider-result');
+    const button = el('button', 'Check now');
+    const notice = el('p', '', 'muted');
+    notice.setAttribute('role', 'status');
+    button.disabled = true;
+    picker.hidden = true;
+    card.append(picker, details, button, notice);
+    let rows = [], sending = false, version = 0, selected = false;
+    function show(message) {
+      const item = rows.find(row => row.transaction_id === picker.value);
+      button.disabled = sending || !item?.enabled;
+      details.replaceChildren();
+      if (!item) {
+        details.append(el('p', message || 'Waiting for a transaction reference.', 'muted'));
+        return;
+      }
+      details.append(el('p', 'Transaction ID · ' + item.transaction_id),
+        el('p', 'Status · ' + item.status.replaceAll('_', ' ')),
+        el('p', 'Initiated · ' + date(item.initiated_at), 'muted'),
+        el('p', 'Last checked · ' + date(item.last_checked_at), 'muted'));
+      if (item.reason) details.append(el('p', item.reason, 'muted'));
+    }
+    picker.addEventListener('change', () => { selected = true; notice.textContent = ''; show(); });
+    async function refresh() {
+      const request = ++version;
+      try {
+        const data = await api('/api/providers/transactions/' + provider);
+        if (request !== version) return;
+        if (!Array.isArray(data?.transactions) || !data.transactions.every(item =>
+          typeof item?.transaction_id === 'string' && item.transaction_id.trim() &&
+          typeof item.label === 'string' && typeof item.status === 'string' &&
+          typeof item.enabled === 'boolean')) {
+          throw new Error('Transaction status unavailable. The list will refresh automatically.');
+        }
+        const previous = picker.value;
+        rows = data.transactions;
+        picker.hidden = !rows.length;
+        picker.replaceChildren(...rows.map(item => {
+          const option = el('option', item.label + ' · ' + item.transaction_id);
+          option.value = item.transaction_id;
+          return option;
+        }));
+        if (selected && rows.some(item => item.transaction_id === previous)) picker.value = previous;
+        else {
+          selected = false;
+          const eligible = rows.find(item => item.enabled);
+          if (eligible) picker.value = eligible.transaction_id;
+          if (picker.value !== previous) notice.textContent = '';
+        }
+        show(data.message);
+      } catch (error) {
+        if (request !== version) return;
+        rows = []; picker.replaceChildren(); picker.hidden = true; show(error.message);
+      }
+    }
+    button.addEventListener('click', async () => {
+      if (button.disabled || sending || !picker.value) return;
+      ++version;
+      selected = true;
+      sending = picker.disabled = button.disabled = true;
+      notice.textContent = 'Requesting status…';
+      try {
+        await api('/api/providers/check', {method: 'POST', body: JSON.stringify({provider, transaction_id: picker.value})});
+        notice.textContent = 'Refresh requested. Status updates automatically.';
+      } catch (error) { notice.textContent = error.message; }
+      finally { sending = picker.disabled = false; await refresh(); }
+    });
+    async function tick() {
+      if (!card.isConnected) return;
+      if (!document.hidden && !sending && document.activeElement !== picker) await refresh();
+      if (card.isConnected) setTimeout(tick, 15000);
+    }
+    tick();
+  }
+
   async function render(data) {
     const root = $('report');
-    root.append(el('p', `Each check makes one safe request with the server's own settings. Nothing runs until you press Check now. Keys are never shown and no member data is sent. Up to ${data.check_limit || 20} checks per ${data.check_window_minutes || 10} minutes${data.avatar_test_limit ? ` (the avatar test image, which costs money: ${data.avatar_test_limit})` : ''}; every check is recorded in the access audit.`, 'muted'));
+    root.append(el('p', `Signzy and Razorpay show up to 20 records each, pending first. The list refreshes locally every 15 seconds. Check now requests status for the selected transaction. Up to ${data.check_limit || 20} checks per ${data.check_window_minutes || 10} minutes${data.avatar_test_limit ? ` (the avatar test image, which costs money: ${data.avatar_test_limit})` : ''}; every check is recorded in the access audit.`, 'muted'));
     root.append(legend());
     let last = {};
     try { last = (await api('/api/providers/levels')).last || {}; } catch { /* the cards still work without it */ }
@@ -57,6 +137,11 @@
       const card = el('section', undefined, 'card provider-card');
       card.dataset.provider = key;
       card.append(el('h2', providerNames[key] || key));
+      if (key === 'signzy' || key === 'razorpay') {
+        root.append(card);
+        transactions(card, key);
+        continue;
+      }
       const box = el('div', undefined, 'provider-result');
       box.setAttribute('aria-live', 'polite');
       const known = last[key];

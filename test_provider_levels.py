@@ -158,9 +158,10 @@ class StripAndRouteTests(test_admin_dashboard.AdminDashboardTests):
     def test_overview_strip_uses_the_same_levels_and_calls_no_provider(self):
         from admin_dashboard import features
         self.login()
-        with patch.dict(os.environ, KEYS), patch.object(provider_status, '_http', side_effect=routes({('GET', '/v1/orders'): (200, {}), ('GET', '/v1/plans?count'): (401, {})})):
-            self.assertEqual(self.client.post('/api/providers/check', json={'provider': 'razorpay'}, headers=self.headers()).status_code, 200)
-        delivery_signal.record(self.conn, 'msg91', True); self.conn.commit()
+        from admin_dashboard import security
+        security.audit(self.conn, 'owner', 'provider_check_razorpay_waiting_client', 'providers')
+        self.conn.commit()
+        self.assertTrue(delivery_signal.record(self.conn, 'msg91', True))
         with patch.object(provider_status, '_http', side_effect=AssertionError('no provider call on load')), \
              patch('urllib.request.urlopen', side_effect=AssertionError('no provider call on load')):
             chips = {c['key']: c for c in features.health(self.conn)}

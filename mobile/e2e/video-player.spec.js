@@ -26,8 +26,11 @@ test('nothing downloads until the fold opens; poster with a charcoal play button
   for (const name of ['Pause', 'Seek', 'Mute', 'Full screen']) await expect(controls.getByLabel(name, {exact: true})).toHaveCount(1);
   await expect(fig.locator('track[kind="captions"]')).toHaveCount(0);
   await expect(controls.getByLabel('Captions',{exact:true})).toHaveCount(0);
-  for (const b of await controls.locator('button').all()) expect((await b.boundingBox())?.height ?? 44).toBeGreaterThanOrEqual(44);
   await fig.locator('.vp-stage').hover();
+  // A translating control can briefly measure 43.99997px. Require the full target once settled.
+  for (const b of await controls.locator('button').all()) {
+    await expect.poll(async () => (await b.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+  }
   await controls.getByRole('button', {name: 'Pause'}).click();
   await expect(fig).toHaveAttribute('data-state', 'paused');
   await controls.getByRole('button', {name: 'Mute'}).click();

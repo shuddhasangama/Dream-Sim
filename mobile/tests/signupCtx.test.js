@@ -83,3 +83,30 @@ test('every screen sign-up embeds only reads ctx helpers listed in CTX_HELPERS',
     for (const [, helper] of src.matchAll(/\bctx\??\.([a-zA-Z_]+)/g)) assert.ok(allowed.has(helper), `${name} reads ctx.${helper}, which sign-up does not provide`);
   }
 });
+
+test('paused onboarding allows profile submission and holds matching without Pay or identity actions', async () => {
+  const requests = [];
+  const session = {
+    async get(path) {
+      if (path.endsWith('/state/lite')) return {modern:true, next_step:3, verification_paused:true};
+      if (path.endsWith('/summary')) return {
+        checks:{verification_paused:true}, status:{verified:false},
+        payment:{required:true, enabled:false, can_begin:false, state:'verification_paused'}
+      };
+      throw Error(path);
+    },
+    async post(path) { requests.push(path); return {submitted:true, admitted:false}; },
+  };
+  const signup = createSignup({session,run,safe:String,finish:async()=>assert.fail(),helpers});
+  await signup.begin();
+  assert.match(signup.render(), /Submit profile/);
+  assert.doesNotMatch(signup.render(), /verification-pay-start|Check approval and continue|data-pay=|digilocker-start/);
+  let submit;
+  const next = {addEventListener(_, fn) { submit=fn; }};
+  signup.bind({querySelector:selector=>selector==='#signup-next'?next:null,querySelectorAll:()=>[]});
+  await submit();
+  assert.deepEqual(requests,['/api/v1/signup/complete']);
+  assert.match(signup.render(), /Profile submitted/);
+  assert.doesNotMatch(signup.render(), /Submit profile/);
+  assert.equal(await signup.handoff(),'stay');
+});

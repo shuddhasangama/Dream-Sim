@@ -62,6 +62,17 @@ test('make a new avatar: preview two options, Save keeps the chosen one', async 
   await choose.getByRole('button', {name: 'Save'}).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.locator('#settings-avatar img')).not.toHaveAttribute('src', before);
+  await page.locator('#settings-avatar').click();
+  await page.getByText('Previous avatar', {exact:true}).click();
+  await page.getByRole('button', {name:'Restore previous avatar'}).click();
+  await expect(page.locator('#settings-avatar img')).toHaveAttribute('src', before);
+  await page.locator('#settings-avatar').click();
+  await page.getByText('Previous avatar', {exact:true}).click();
+  await page.getByText('Delete backup', {exact:true}).click();
+  await page.getByRole('button', {name:'Permanently delete backup'}).click();
+  await page.locator('#settings-avatar').click();
+  await expect(page.locator('.avatar-backup')).toHaveCount(0);
+  await expect(page.locator('#settings-avatar img')).toHaveAttribute('src', before);
 });
 
 test('make a new avatar: Cancel keeps the current one', async ({page}) => {
@@ -76,11 +87,11 @@ test('make a new avatar: Cancel keeps the current one', async ({page}) => {
   await expect(page.locator('#settings-avatar img')).toHaveAttribute('src', before);
 });
 
-test('once a day: the sheet says when the next one is possible and offers no new run', async ({page}) => {
+test('once every 30 days: the sheet says when the next one is possible and offers no new run', async ({page}) => {
   await settings(page, 'limited');
   await page.locator('#settings-avatar').click();
   const sheet = page.getByRole('dialog', {name: 'Make a new avatar'});
-  await expect(sheet).toContainText('once a day');
+  await expect(sheet).toContainText('once every 30 days');
   await expect(sheet.getByRole('button', {name: 'Make new options'})).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);

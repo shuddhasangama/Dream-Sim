@@ -130,6 +130,9 @@ def create_app():
                 return response,401
             return jsonify(error='Sign in with your admin account.',code='authentication_required'),401
         g.admin=actor
+        # Background status refreshes must not extend an idle owner's session.
+        if request.endpoint == 'provider_transactions':
+            return None
         if request.method not in ('GET','HEAD','OPTIONS'):
             value=request.headers.get('X-CSRF-Token','')
             if not value or not hmac.compare_digest(security.digest(value),actor['csrf_hash']):
@@ -516,14 +519,8 @@ def create_app():
 
     @app.post('/api/guru/status/check')
     def guru_status_check():
-        refused = provider_gate('check')                    # counts toward the provider check limit
-        if refused: return refused
-        import guru_admin, provider_status
-        result = provider_status.run('razorpay', get_db())
-        guru_admin.cache_razorpay(get_db(), result, g.admin['admin_id'])
-        with auth_sessions.transaction(get_db()):
-            security.audit(get_db(), g.admin['admin_id'], 'provider_check_razorpay_' + result['status'], 'guru')
-        return jsonify(status=guru_admin.status_strip(get_db()), checked_at=int(time.time()))
+        if owner_only(): return owner_only()
+        return jsonify(error='Choose a pending transaction in Provider status.'), 409
 
     @app.post('/api/guru/mode')
     def guru_mode():
@@ -1012,18 +1009,43 @@ def create_app():
                        check_limit=provider_check_limit(), check_window_minutes=PROVIDER_WINDOW // 60,
                        avatar_test_limit=AVATAR_TEST_LIMIT[0], generated_at=int(time.time()))
 
+    @app.get('/api/providers/transactions/<provider>')
+    def provider_transactions(provider):
+        if owner_only(): return owner_only()
+        from admin_dashboard import transaction_checks
+        from api_contract import ApiError
+        if provider not in transaction_checks.PROVIDERS:
+            return jsonify(error='Unknown provider.'), 404
+        try:
+            return jsonify(transaction_checks.report(get_db(), provider))
+        except ApiError as exc:
+            return jsonify(error=exc.message, code=exc.code), exc.status
+
     @app.post('/api/providers/check')
     def providers_check():
         body = request.get_json(silent=True)
         import provider_status
-        if type(body) is not dict or set(body) != {'provider'} or body['provider'] not in provider_status.CHECKS:
+        from admin_dashboard import transaction_checks
+        from api_contract import ApiError
+        key = body.get('provider') if type(body) is dict else None
+        if not isinstance(key, str) or key not in provider_status.CHECKS:
+            return jsonify(error='Choose a provider to check.'), 400
+        if key in transaction_checks.PROVIDERS:
+            ref = body.get('transaction_id')
+            if (set(body) != {'provider', 'transaction_id'} or not isinstance(ref, str)
+                    or not ref.strip() or len(ref) > 128):
+                return jsonify(error='Choose a transaction to check.'), 400
+            refused = provider_gate('check')
+            if refused: return refused
+            try:
+                return jsonify(transaction_checks.queue(get_db(), key, ref, g.admin['admin_id'])), 202
+            except ApiError as exc:
+                return jsonify(error=exc.message, code=exc.code), exc.status
+        if set(body) != {'provider'}:
             return jsonify(error='Choose a provider to check.'), 400
         refused = provider_gate('check')
         if refused: return refused
-        result = provider_status.run(body['provider'], get_db(), os.getenv('DHASHU_OWNER_FIRST_NAME', ''))
-        if body['provider'] == 'razorpay':   # guru-admin: the Guru page shows this last result
-            import guru_admin
-            guru_admin.cache_razorpay(get_db(), result, g.admin['admin_id'])
+        result = provider_status.run(key, get_db(), os.getenv('DHASHU_OWNER_FIRST_NAME', ''))
         with auth_sessions.transaction(get_db()):
             security.audit(get_db(), g.admin['admin_id'], f"provider_check_{body['provider']}_{result['status']}", 'providers')
         return jsonify({**result, 'checked_at': int(time.time())})

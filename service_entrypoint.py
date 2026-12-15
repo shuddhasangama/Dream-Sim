@@ -55,6 +55,8 @@ def init_schema():
     return True
 
 def prepare_pilot():
+    import launch_controls
+    if not launch_controls.bgv_enabled():return
     uid=os.getenv('DHASHU_BGV_BOOTSTRAP_USER_ID')
     if not uid: return
     if os.getenv('SIGNZY_ENV')!='preproduction' or os.getenv('SIGNZY_PRODUCTION_ENABLED','0')!='0':
@@ -74,7 +76,7 @@ def prepare_pilot():
         else:
             bgv_policy.assign(conn,uid,'IN','BLR','User-authorized direct app Signzy sandbox pilot, 3 November 2026')
         import bgv_app
-        repaired=bgv_app.reproject_saved(conn,uid) if os.getenv('DHASHU_BGV_APP_ENABLED')=='1' else 0
+        repaired=bgv_app.reproject_saved(conn,uid) if launch_controls.bgv_app_configured() else 0
         print(f'BGV sandbox saved-result projections refreshed: {repaired}; no provider calls.',flush=True)
         print('BGV sandbox pilot schema and account policy ready; public profile and overall BGV unchanged.',flush=True)
     finally: conn.close()

@@ -1,5 +1,5 @@
 import {test,expect} from '@playwright/test';
-test('Home bounds avatar, keeps disclosures in Stats and allows changing an accepted option',async({page})=>{
+test('Home bounds avatar, keeps disclosures in Stats and locks the avatar after one selection',async({page})=>{
  await page.setViewportSize({width:390,height:844});await page.goto('/');
  await page.evaluate(async()=>{
   const home=await import('/src/screens/home.js'),stats=await import('/src/statsFields.js');
@@ -20,9 +20,27 @@ test('Home bounds avatar, keeps disclosures in Stats and allows changing an acce
  await page.locator('[data-ring=stats]').click();await page.getByRole('button',{name:/Edit stats/}).click();
  await expect(page.locator('#personal-form summary',{hasText:'Ethnicity / cultural background'})).toBeVisible();await expect(page.locator('#personal-form summary',{hasText:'Health & accessibility'})).toBeVisible();await expect(page.locator('#portrait-file')).toHaveCount(0);
  await page.evaluate(async()=>{
-  const flow=await import('/src/screens/avatar.js');const root=document.querySelector('#app');let data={enabled:true,state:'accepted',selected:0,options:[window.avatarPhoto,window.avatarPhoto],avatar:{photo:window.avatarPhoto}};
-  const paint=()=>{root.innerHTML=flow.render({data,safe:x=>String(x??'')});flow.bind(root,{data,session:{post:async(path,body)=>({...data,selected:body.index})},run:async fn=>fn(),patch:next=>{data=next;window.selectedAvatar=next.selected;paint();}});};paint();
+  const flow=await import('/src/screens/avatar.js');
+  const root=document.querySelector('#app');
+  const options=[window.avatarPhoto,window.avatarPhoto.replace('d9b87c','c88f60')];
+  let data={enabled:true,state:'ready',selected:null,options,avatar:null};
+  window.accepted=[];
+  const session={post:async(path,body)=>{
+   window.accepted.push({path,body});
+   return {enabled:true,state:'accepted',selected:body.index,options:[],avatar:{photo:options[body.index]}};
+  }};
+  const paint=()=>{
+   root.innerHTML=flow.render({data,safe:x=>String(x??'')});
+   flow.bind(root,{data,session,run:async fn=>fn(),patch:next=>{data=next;paint();}});
+  };
+  paint();
  });
- await expect(page.locator('[data-avatar-accept]')).toHaveCount(2);await page.locator('[data-avatar-accept="1"]').click();expect(await page.evaluate(()=>window.selectedAvatar)).toBe(1);
+ await expect(page.locator('[data-avatar-accept]')).toHaveCount(2);
+ const second=await page.getByAltText('Avatar option 2').getAttribute('src');
+ await page.locator('[data-avatar-accept="1"]').click();
+ await expect(page.getByAltText('Your selected avatar')).toHaveAttribute('src',second);
+ expect(await page.evaluate(()=>window.accepted)).toEqual([{path:'/api/v1/profile/avatar/accept',body:{index:1}}]);
+ await expect(page.locator('[data-avatar-accept]')).toHaveCount(0);
  await expect(page.locator('#avatar-generate')).toHaveCount(0);
+ await expect(page.locator('#avatar-camera')).toHaveCount(0);
 });
