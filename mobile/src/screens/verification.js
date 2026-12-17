@@ -431,7 +431,8 @@ export function steps(data){
  // real Signzy pause is Working… with its own line (it continues by itself). Only member_state 'team' waits for us.
  const dms=data.digilocker?.member_state, dlStep=list.find(x=>x.key==='digilocker');
  if(paid&&!identity&&dms){
-  if(dms==='retry'){dlStep.status='attention';dlStep.text=data.digilocker.user_message||dlStep.text;}
+  if(s?.error_code==='underage'){dlStep.status='attention';dlStep.text=data.digilocker.user_message||s.message;}
+  else if(dms==='retry'){dlStep.status='attention';dlStep.text=data.digilocker.user_message||dlStep.text;}
   else if(dms==='paused'){dlStep.status='working';dlStep.text=data.digilocker.user_message||dlStep.text;}
   else if(dms==='working'&&dlStep.status==='team'){dlStep.status='working';}
  }

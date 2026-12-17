@@ -127,6 +127,7 @@ def save_stats(conn,uid,body):
     identity=verified_identity.owner_identity(conn,uid)
     if identity and not modern and (((body['name'] or '').strip() not in ('',identity['name'])) or body['dob']!=identity['dob']):raise ApiError('identity_owned_field','Your name and DOB are set by confirmed DigiLocker details.',409)
     with auth_sessions.transaction(conn):
+        db.lock_user_rows(conn,uid)
         user,stats=parts(conn,uid)
         if stats.get('signup_version')!=VERSION or stats.get('signup_submitted'):raise ApiError('signup_closed','Use profile editing for an existing submitted profile.',409)
         if user.get('active_bgv_case_id') and stats.get('city')!=city['name']:
@@ -152,8 +153,14 @@ def save_stats(conn,uid,body):
 def admit_without_checks(conn,uid):
     """Checks off (launch_controls 'skip'): a submitted sign-up goes straight to the live app as 'skipped', never 'verified'.
     Idempotent; a check that already came back 'unverifiable' is left for support."""
+    import verified_identity
     marks=','.join('?' for _ in launch_controls.SKIPPABLE)
     with auth_sessions.transaction(conn):
+        db.lock_user_rows(conn,uid)
+        # Also cover encrypted results recorded before the account status was set on failure.
+        if verified_identity.underage_result(conn,uid):
+            auth_sessions.sql(conn,'UPDATE "User" SET bgv_status=? WHERE id=?',('unverifiable',uid))
+            return
         auth_sessions.sql(conn,"UPDATE \"User\" SET bgv_status=?,journey_state=? WHERE id=? AND journey_state IN ('onboarding','dating') AND bgv_status IN ("+marks+")",
             (launch_controls.SKIPPED,'dating',uid,*launch_controls.SKIPPABLE))
 
@@ -162,7 +169,11 @@ def reconcile(conn,uid):
     user,stats=parts(conn,uid)
     if stats.get('signup_version')!=VERSION or not stats.get('signup_submitted') or user['bgv_status']=='verified':return
     if launch_controls.checks_skipped():
-        if user['bgv_status']!=launch_controls.SKIPPED:admit_without_checks(conn,uid)
+        if user['bgv_status'] in launch_controls.SKIPPABLE:
+            admit_without_checks(conn,uid)
+        elif user['bgv_status']==launch_controls.SKIPPED:
+            import verified_identity
+            if verified_identity.underage_result(conn,uid):admit_without_checks(conn,uid)
         return
     import verified_identity,liveness_secure_service,verification_payment
     identity=verified_identity.owner_identity(conn,uid)
@@ -182,6 +193,8 @@ def reconcile(conn,uid):
     member=verification_rules.member_states(conn,[{**user,'stats_json':json.dumps(stats)}])[uid]
     if verification_rules.blocking(rules,stats,member['states'],member['final_approved']):return
     with auth_sessions.transaction(conn):
+        db.lock_user_rows(conn,uid)
+        if verified_identity.underage_result(conn,uid):return
         # A member admitted while BGV was off ('skipped') is verified where they are in the journey.
         changed=auth_sessions.sql(conn,'''UPDATE "User" SET bgv_status=?,journey_state=CASE WHEN journey_state='onboarding' THEN 'dating' ELSE journey_state END
             WHERE id=? AND (journey_state='onboarding' OR bgv_status='skipped') AND bgv_status<>'verified' ''',('verified',uid))
@@ -194,6 +207,9 @@ def reconcile(conn,uid):
             push_service.notify(conn,uid,'verification_done','admitted')
 
 def complete(conn,uid):
+    import verified_identity
+    if verified_identity.underage_result(conn,uid):
+        raise ApiError('underage',verified_identity.UNDERAGE_MESSAGE,403)
     snapshot=state(conn,uid)
     if not snapshot['modern'] or snapshot['next_step']<3:raise ApiError('signup_incomplete','Complete Vision, Stats and Chemistry first.',409)
     import verification_payment
@@ -201,6 +217,7 @@ def complete(conn,uid):
         verification_payment.require_paid(conn,uid)
         if not snapshot['identity_confirmed']:raise ApiError('identity_required','Complete Aadhaar verification first.',409)
     with auth_sessions.transaction(conn):
+        db.lock_user_rows(conn,uid)
         user,stats=parts(conn,uid);stats['signup_submitted']=True
         user.update(stats_json=json.dumps(stats),bgv_status='pending' if user['bgv_status']=='declared' else user['bgv_status']);db.insert_row(conn,'User',user)
         draft=db.fetch_one(conn,'EnrollmentDraft',id=uid)

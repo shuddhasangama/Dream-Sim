@@ -24,8 +24,8 @@ export function render(ctx) {
     return `<section class="intro"><span class="eyebrow">GURU · NEXT STEP</span><h1>${step.needs_response?'Choose your next step':'Waiting for your partner'}</h1></section>
       <section class="card"><p><strong>Date completed</strong></p><p>${safe(step.message)}</p>
       <p>Your original choices are saved. Another date needs agreement; there is no deadline.</p>
-      ${step.my_response==='discuss'?'<p>Discussion selected. This does not accept another date. You can take time and return here.</p>':''}
-      <div class="action-row">${step.options.map(value=>`<button type="button" class="secondary" data-next-step="${value}">${{continue:'Yes, another date',discuss:'Discuss with Guru',end:'End this pairing'}[value]}</button>`).join('')}</div>
+      ${step.my_response==='discuss'?'<p>You chose to review your options. This does not accept another date. You can take time and return here.</p>':''}
+      <div class="action-row">${step.options.map(value=>`<button type="button" class="secondary" data-next-step="${value}">${{continue:'Yes, another date',discuss:'Review options with Guru',end:'End this pairing'}[value]}</button>`).join('')}</div>
       <p class="hint">Ending this pairing releases both of you.</p></section>`;
   }
   const needsFlags = !flagsValid(f.green_flags, f.red_flags);
@@ -38,7 +38,6 @@ export function render(ctx) {
       <section class="card"><form id="flags-form">
         <div class="field"><label>Pick at least 2 green flags</label><div class="flag-grid" data-max="20">${(data.green_flag_options || []).map((g) => `<button type="button" class="flag" data-group="green" data-value="${safe(g)}">${safe(g)}</button>`).join('')}</div></div>
         <div class="field"><label>Up to 2 red flags — optional</label><div class="flag-grid red" data-max="2">${(data.red_flag_options || []).map((r) => `<button type="button" class="flag" data-group="red" data-value="${safe(r)}">${safe(r)}</button>`).join('')}</div></div>
-        ${['green','red'].map(group => `<div class="field"><label for="custom-${group}">Add a ${group} flag</label><input id="custom-${group}" maxlength="16" placeholder="Up to 16 characters"><button type="button" class="secondary" data-add-flag="${group}">Add</button></div>`).join('')}
         <label class="checkbox-row"><input type="checkbox" name="share_feedback"> Share these green and red flags with my match through Guru (optional)</label>
         <label class="checkbox-row"><input type="checkbox" name="together_photo"> We took a selfie together</label>
         <label class="checkbox-row"><input type="checkbox" name="bill_photo"> We photographed the bill</label>
@@ -48,9 +47,8 @@ export function render(ctx) {
   if (!f.decision) {
     return `<section class="intro"><span class="eyebrow">DEBRIEF</span><h1>What's next?</h1></section>
       <section class="card"><p>Feedback saved. Now, what's next?</p>
-        <p class="hint">Another date together keeps you in Dating with this partner. Move to Relationship requests the next stage; both partners must choose it and complete any required relationship steps. If your choices differ, Guru helps you agree on what happens next.</p>
+        <p class="hint">Another date together keeps you in Dating with this partner. Move to Relationship requests the next stage; both partners must choose it and complete any required relationship steps. If your choices differ, you can review your options before deciding.</p>
         <form id="decision-form">
-          <textarea name="reason" maxlength="2000" placeholder="Optional — only used if you pass"></textarea>
           <div class="action-row" style="flex-wrap:wrap;">
             ${(data.decision_options || []).map((d) => `<button type="submit" name="decision" value="${safe(d)}" class="${d === 'pass' ? 'secondary' : d === 'relationship' ? 'primary' : 'secondary'}">${safe(DECISION_COPY[d]?.label || d)}</button>`).join('')}
           </div>
@@ -70,11 +68,14 @@ export function bind(root, ctx) {
   root.querySelectorAll('[data-next-step]').forEach(button=>button.addEventListener('click',async()=>{
     const choice=button.dataset.nextStep;
     if(choice==='end' && !(await confirmAction({title:'End this pairing?',body:'You and your match will both be told, and this date cycle closes.',confirm:'End pairing',cancel:'Keep pairing',danger:true}))) return;
-    run(async()=>{
+    let saved = false;
+    await run(async()=>{
       patch(await session.post(`/api/v1/date-plans/${planId}/feedback/next-step`,{choice}));
       await refreshJourney();
-      if(choice==='discuss') ctx.navigateTo('guru');
+      saved = true;
     });
+    // Navigation is locked while the save is in flight.
+    if (saved && choice === 'discuss') ctx.navigateTo('guru');
   }));
 
   const picked = { green: new Set(), red: new Set() };
@@ -88,21 +89,6 @@ export function bind(root, ctx) {
     syncEnabled();
   });
   root.querySelectorAll('.flag').forEach(bindFlag);
-  root.querySelectorAll('[data-add-flag]').forEach(btn => btn.addEventListener('click', () => {
-    const group = btn.dataset.addFlag;
-    const input = root.querySelector(`#custom-${group}`);
-    const value = input.value.trim();
-    const grid = root.querySelector(group === 'red' ? '.flag-grid.red' : '.flag-grid');
-    if (!value || [...value].length > 16 || picked[group].size >= Number(grid.dataset.max)) return;
-    let chip = [...grid.querySelectorAll('.flag')].find(x => x.dataset.value === value);
-    if (!chip) {
-      chip = document.createElement('button'); chip.type = 'button'; chip.className = 'flag';
-      chip.dataset.group = group; chip.dataset.value = value; chip.textContent = value;
-      grid.appendChild(chip); bindFlag(chip);
-    }
-    if (!picked[group].has(value)) chip.click();
-    input.value = '';
-  }));
 
   root.querySelector('#flags-form')?.addEventListener('submit', (e) => {
     e.preventDefault();
@@ -122,8 +108,7 @@ export function bind(root, ctx) {
     const decision = e.submitter?.value;
     if (!decision) return;
     run(async () => {
-      const reason = new FormData(e.target).get('reason')?.trim() || null;
-      patch(await session.post(`/api/v1/date-plans/${planId}/feedback/decision`, { decision, reason: decision === 'pass' ? reason : null }));
+      patch(await session.post(`/api/v1/date-plans/${planId}/feedback/decision`, { decision }));
       // A mutual "relationship" decision moves journey_state and creates a
       // couple (road-fixes-clock-spec.md §1) — refresh so the new
       // Relationship tab appears immediately, not just after the next

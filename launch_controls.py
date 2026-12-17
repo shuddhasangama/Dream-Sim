@@ -65,6 +65,11 @@ def refuse_when_skipped():
         raise ApiError('verification_off', 'Verification is not needed right now. You can use DhaShu without it.', 409)
 
 
+# Release policy, independent of legacy AI, admin access and billing settings.
+# Changing this requires a reviewed release of both client and server.
+GUIDED_GURU = True
+
+
 def payments_enabled(product=None):
     return os.getenv('DHASHU_PAYMENTS_ENABLED', '1') == '1' and (
         product != 'verification' or bgv_enabled()
@@ -72,5 +77,6 @@ def payments_enabled(product=None):
 
 
 def require_checkout(product):
-    if not payments_enabled(product):
+    # Existing transactions must still support status checks and refunds.
+    if (product == 'guru' and GUIDED_GURU) or not payments_enabled(product):
         raise ApiError('checkout_paused', 'New payments for this service are paused.', 503)

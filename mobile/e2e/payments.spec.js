@@ -114,7 +114,7 @@ for (const width of [320, 375, 414]) {
       await page.locator('#guru-cancel').click();
       await expect(page.getByRole('alertdialog')).toContainText('Cancel Guru?');
       await page.getByRole('alertdialog').getByRole('button', {name: 'Cancel Guru'}).click();
-      await expect(page.locator('main.container')).toContainText('Cancelled · Guru stays open until');
+      await expect(page.locator('main.container')).toContainText('Cancelled · Paid period ends');
     });
   });
 }

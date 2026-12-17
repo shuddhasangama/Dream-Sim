@@ -16,9 +16,8 @@ import {policyUrl} from '../ui/policyLinks.js';   // Play launch: https-only pol
 export const NOTIFICATION_KINDS = [
   {key: 'matches', label: 'New matches', hint: 'When your weekly matches are ready.'},
   {key: 'dates', label: 'Date reminders', hint: 'The day before and one hour before a date you have planned.'},
-  {key: 'partner', label: 'Messages and replies', hint: 'When your match or Guru replies.'},
+  {key: 'partner', label: 'Messages and replies', hint: 'When your match replies.'},
   {key: 'verification', label: 'Verification updates', hint: 'When a check finishes or needs you.'},
-  {key: 'guru_billing', label: 'Guru renewal reminders', hint: 'Two days before Guru renews, and if a renewal does not go through.'},
   {key: 'news', label: 'News and tips', hint: 'Occasional product news. Off unless you turn it on.'},
 ];
 
@@ -175,7 +174,7 @@ export function render(ctx) {
       ${row('settings-signout', 'Sign out')}
       ${row('settings-signout-all', 'Sign out of all devices', 'Every phone signed in to your account')}`)}
     ${group('Payments', 'set-payments', `
-      ${row('settings-payments', 'Payments and receipts', 'History, receipts and your Guru subscription')}`)}
+      ${row('settings-payments', 'Payments and receipts', 'View your payment history and receipts')}`)}
     ${group('Security', 'set-security', `
       ${s.lockAvailable ? `<label class="settings-switch"><span><strong>App lock</strong><small>Fingerprint, face or device PIN when you open DhaShu</small></span><input type="checkbox" id="settings-app-lock" role="switch" ${s.lockEnabled ? 'checked' : ''}></label>${s.lockEnabled ? lockAfterChoice(s, safe) : ''}`
         : '<p class="hint">App lock needs fingerprint, face or a device PIN set up on this phone.</p>'}
@@ -187,7 +186,7 @@ export function render(ctx) {
         <li><strong>Your name:</strong> stays hidden from a match until you have both given feedback after your first date.</li>
         <li><strong>Never shared:</strong> your phone number, ID documents, check results and private Guru notes.</li>
       </ul>
-      ${row('settings-guru-delete', 'Delete all my Guru data', 'Private chat, saved notes, checklist and ratings')}`)}
+      ${row('settings-guru-delete', 'Delete all my Guru data', 'Clear private data from earlier versions')}`)}
     ${group('Notifications', 'set-notifications', data._notificationsError ? '<p class="hint">Your notification choices could not be loaded. Pull down or try again later.</p>' : `
       <form id="settings-notifications">${NOTIFICATION_KINDS.map((k) => `<label class="settings-switch"><span><strong>${safe(k.label)}</strong><small>${safe(k.hint)}</small></span><input type="checkbox" role="switch" name="notify_${k.key}" ${prefs[k.key] ? 'checked' : ''}></label>`).join('')}
       <button type="submit" class="primary">Save notification choices</button>

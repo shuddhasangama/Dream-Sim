@@ -12,8 +12,7 @@ const SHAPES = {
   dashboard: () => `<div class="sk-home-head"><div class="sk-guru-lines">${bar('sk-eyebrow')}${bar('sk-title')}</div><span class="sk sk-orb is-small"></span></div><div class="sk-ring-card"><div class="sk-rings">${ringCol().repeat(3)}</div></div><div class="sk sk-next-card is-dark"></div><div class="sk-card sk-week-home">${bar('sk-eyebrow')}${bar('sk-short')}</div>`,
   reach: () => `<div class="sk sk-hero"></div>${bar()}${bar('sk-short')}${card(bar() + bar('sk-short'))}`,
   week: () => `<div class="sk-card sk-week-card">${bar('sk-eyebrow')}${bar('sk-title')}${bar()}${bar('sk-short')}</div><div class="sk-week-title">${bar('sk-title')}<span class="sk sk-pill"></span></div><div class="sk-days">${'<span class="sk sk-day"></span>'.repeat(7)}</div><div class="sk-card sk-week-list">${bar()}${bar()}${bar('sk-short')}</div>`,
-  // Matches the Guru layout: header with the round G, next-step card, chip row, chat bubbles, message box.
-  guru: () => `<div class="sk-guru-head"><span class="sk sk-orb"></span><div class="sk-guru-lines">${bar('sk-short')}${bar('sk-pill')}</div></div><div class="sk sk-next-card"></div><div class="sk-chips">${bar('sk-chip')}${bar('sk-chip')}${bar('sk-chip')}</div><div class="sk-card sk-chat"><span class="sk sk-bubble"></span><span class="sk sk-bubble is-me"></span><span class="sk sk-bubble"></span><div class="sk sk-input"></div></div>`,
+  guru: () => '<div class="sk-guru-head"><span class="sk sk-orb"></span></div><div class="sk-card sk-next-card"></div><div class="sk-card sk-next-card"></div>' + bar('sk-title') + bar('sk-short'),
   verify: () => `${bar('sk-title')}${card(bar() + bar('sk-short'))}${card(bar() + bar('sk-short'))}${card(bar() + bar('sk-short'))}`,
   settings: () => `${bar('sk-title')}${card(bar() + bar())}${card(bar() + bar())}${card(bar())}`,
   // chemistry-ui: header (title, line, progress ring), then activity cards (icon + name).

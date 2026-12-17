@@ -9,7 +9,7 @@ import test_week_api
 from test_segment_efg_routes import RouteTestCase, app_module
 
 
-class DateCycleApiTests(RouteTestCase):
+class DateCycleFixture(RouteTestCase):
     request=test_week_api.WeekApiTests.request
 
     def setUp(self):
@@ -32,15 +32,17 @@ class DateCycleApiTests(RouteTestCase):
     def decision(self,who,choice='continue',path=None):
         return self.request((path or self.path)+'/feedback/decision',uid=who,method='POST',body={'decision':choice})
 
+
+class DateCycleApiTests(DateCycleFixture):
     def test_flags_are_shared_with_guru_only_after_explicit_consent(self):
         import dating_guidance
         pair=db.fetch_one(self.conn,'LockIn',id='lock-1')
         plan=db.fetch_one(self.conn,'DatePlan',id='plan:lock-1')
         def prompts():
             return dating_guidance.context(self.conn,'partner',pair,plan,app_module.get_clock())['prompts']
-        self.flags('owner',red_flags=['Interrupts'])
+        self.flags('owner',red_flags=guru_dating.RED_FLAGS[:1])
         self.assertFalse(any(p['title']=='Your partner appreciated' for p in prompts()))
-        self.flags('owner',red_flags=['Interrupts'],share_feedback=True)
+        self.flags('owner',red_flags=guru_dating.RED_FLAGS[:1],share_feedback=True)
         self.assertTrue(any(p['title']=='Your partner appreciated' for p in prompts()))
         self.assertTrue(any(p['title']=='Something to reflect on' for p in prompts()))
         self.flags('owner',share_feedback=False)
@@ -115,12 +117,16 @@ class DateCycleApiTests(RouteTestCase):
             self.assertEqual(data['next_action']['topic_stage'],'next_step_agreement')
             self.assertEqual(data['next_action']['destination']['key'],'debrief')
 
-    def test_custom_flags_limits_and_private_storage(self):
-        greens=guru_dating.GREEN_FLAGS[:3]+['Thoughtful']
-        r=self.flags('owner',green_flags=greens,red_flags=['Interrupts'])
+    def test_preset_flags_only_and_private_storage(self):
+        greens=guru_dating.GREEN_FLAGS[:3]
+        self.assertEqual(self.flags('owner',green_flags=greens+['Thoughtful']).status_code,400)
+        self.assertEqual(self.flags('owner',red_flags=['Interrupts']).status_code,400)
+        r=self.flags('owner',green_flags=greens,red_flags=guru_dating.RED_FLAGS[:1])
         self.assertEqual(r.status_code,200,r.json)
         self.assertEqual(r.json['data']['my_feedback']['green_flags'],greens)
-        self.assertNotIn('Thoughtful',self.request(self.path+'/feedback',uid='partner').get_data(as_text=True))
+        self.assertNotIn(greens[0],self.request(self.path+'/debrief',uid='partner').json['data']['my_feedback']['green_flags'])
+        self.assertEqual(self.request(self.path+'/feedback/decision',uid='owner',method='POST',
+                                     body={'decision':'pass','reason':'free text'}).status_code,400)
         self.assertEqual(self.flags('owner',green_flags=['x'*17,'Kind']).status_code,400)
         self.assertEqual(self.flags('owner',red_flags=['A','B','C']).status_code,400)
         self.assertEqual(self.flags('owner',green_flags=['One']).status_code,400)

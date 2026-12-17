@@ -148,8 +148,8 @@
    "action": "go:prefs"
   },
   "busy": {
-   "title": "Guru is still answering",
-   "message": "Guru is replying to your last message. Wait a moment, then send again.",
+   "title": "Use the Guru guide",
+   "message": "Choose a question in Guru or email hello@dhashu.com.",
    "action": "wait"
   },
   "capture_cooldown": {
@@ -406,19 +406,24 @@
    "message": "Payments are being set up. Please try again later.",
    "action": "support"
   },
+  "underage": {
+   "title": "DhaShu is for adults",
+   "message": "You must be 18 or older to use DhaShu. If your date of birth is incorrect, contact support.",
+   "action": "support"
+  },
   "guru_disabled": {
-   "title": "Guru is not open yet",
-   "message": "Guru conversations are not switched on yet. Please check back soon.",
+   "title": "Guided questions only",
+   "message": "Open Guru to pick a question. For anything else, email hello@dhashu.com.",
    "action": "back"
   },
   "guru_subscription_required": {
-   "title": "Renew Guru",
-   "message": "Your Guru subscription has ended. Renew to keep chatting with Guru.",
+   "title": "Guru is free",
+   "message": "Choose a question in Guru. No subscription is needed.",
    "action": "go:guru"
   },
   "guru_subscriptions_closed": {
-   "title": "Guru is opening soon",
-   "message": "Guru subscriptions are opening soon. We will let you know as soon as you can subscribe.",
+   "title": "Guru is free",
+   "message": "Open the free guide for questions and Date Debrief.",
    "action": "back"
   },
   "guru_unavailable": {

@@ -37,7 +37,9 @@ class TransactionChecks(Base):
                                 headers={'Origin': 'http://localhost', 'X-CSRF-Token': self.csrf()})
 
     def purchase(self):
-        pid = billing_service.quote(self.conn, self.m.uid, 'guru', None, 'web')['id']
+        # Simulate a subscription created before new Guru orders were disabled.
+        with patch('launch_controls.GUIDED_GURU', False):
+            pid = billing_service.quote(self.conn, self.m.uid, 'guru', None, 'web')['id']
         billing_service.update(self.conn, pid, status='checkout_ready', provider_id='sub_synthetic')
         self.conn.commit()
         return pid

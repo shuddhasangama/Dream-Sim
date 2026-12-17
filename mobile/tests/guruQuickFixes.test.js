@@ -150,12 +150,12 @@ test('bug 4: silence ends listening by itself; unsupported and denied give a cal
   assert.equal(voice.UNAVAILABLE, "Voice input isn't available on this phone. You can type instead.");
 });
 
-test('bug 4: mic permissions and usage strings are declared for Android and iOS', () => {
-  assert.match(read('android/app/src/main/AndroidManifest.xml'), /android\.permission\.RECORD_AUDIO/);
+test('launch: Guru microphone permissions are absent for Android and iOS', () => {
+  assert.doesNotMatch(read('android/app/src/main/AndroidManifest.xml'), /android\.permission\.RECORD_AUDIO/);
   // iOS: no ios/ project in the repo; Codemagic regenerates it and runs this script to write Info.plist.
   const ios = read('scripts/configure-ios-privacy.py');
-  assert.match(ios, /'NSMicrophoneUsageDescription':/);
-  assert.match(ios, /'NSSpeechRecognitionUsageDescription':/);
+  assert.doesNotMatch(ios, /'NSMicrophoneUsageDescription':/);
+  assert.doesNotMatch(ios, /'NSSpeechRecognitionUsageDescription':/);
 });
 
 // quick-fixes item 7 extra (owner, 2 Dec) → dec3 phone fixes (owner, 3 Dec; deliberately changed): a failing action

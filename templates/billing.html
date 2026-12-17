@@ -5,7 +5,7 @@
 <body><h1>Payment</h1><p id="mode">Loading…</p>
 <label>Purchase<select id="product"></select></label>
 <label>Pair or couple reference (where required)<input id="reference" type="text"></label>
-<label><input id="recurring" type="checkbox"> For Guru, I accept the monthly price shown for up to 12 billing cycles. I can cancel future renewals.</label>
+<label hidden><input id="recurring" type="checkbox"> For Guru, I accept the monthly price shown for up to 12 billing cycles. I can cancel future renewals.</label>
 <button id="quote">Review price</button><button id="pay" hidden>Pay</button>
 <button id="refresh" hidden>Check payment</button><button id="cancel" hidden>Cancel Guru renewal</button>
 <p id="status" role="status" aria-live="polite"></p><p><small>Cards, UPI and other available methods are supplied by the payment provider. No payment details are stored by DhaShu.</small></p>
@@ -19,5 +19,5 @@ $('quote').onclick=()=>run(async()=>{const p=await api('quotes',{product:$('prod
 $('pay').onclick=()=>run(async()=>{ $('pay').disabled=true;try{const p=await api(`purchases/${purchase}/checkout`,{accept_recurring:$('recurring').checked});display(p);if(p.checkout){const rz=new Razorpay({...p.checkout,handler:()=>{show('Payment submitted. Checking provider confirmation…');$('refresh').click();},modal:{ondismiss:()=>show('Checkout closed. Use Check payment before trying again.')}});rz.open();}$('cancel').hidden=p.product!=='guru';}finally{$('pay').disabled=false;}});
 $('refresh').onclick=()=>run(async()=>{let p=await api(`purchases/${purchase}/refresh`,{});display(p);if(p.job){show('Checking with the payment provider…');for(let i=0;i<15&&p.payment_status==='unpaid'&&p.refund_status==='none';i++){await new Promise(r=>setTimeout(r,2000));p=await api(`purchases/${purchase}`);}display(p);}$('cancel').hidden=p.product!=='guru';});
 $('cancel').onclick=()=>run(async()=>{if(confirm('Stop future Guru renewals? Paid access remains until its expiry.'))display(await api(`purchases/${purchase}/cancel-subscription`,{}));});
-run(async()=>{const c=await api('config');csrf=c.csrf;$('mode').textContent=c.mode==='sandbox'?'Sandbox: no real money is charged.':c.mode==='live'?'Secure payment: you are charged the price shown.':'Live pilot: ₹1 is a real payment.';for(const [id,p] of Object.entries(c.products)){const o=document.createElement('option');o.value=id;o.textContent=p.label;$('product').append(o);}purchase=sessionStorage.getItem('billingPurchase');if(purchase){display(await api(`purchases/${purchase}`));$('refresh').hidden=false;}});
+run(async()=>{const c=await api('config');csrf=c.csrf;$('recurring').parentElement.hidden=!c.products.guru;$('mode').textContent=c.mode==='sandbox'?'Sandbox: no real money is charged.':c.mode==='live'?'Secure payment: you are charged the price shown.':'Live pilot: ₹1 is a real payment.';for(const [id,p] of Object.entries(c.products)){const o=document.createElement('option');o.value=id;o.textContent=p.label;$('product').append(o);}purchase=sessionStorage.getItem('billingPurchase');if(purchase){display(await api(`purchases/${purchase}`));$('refresh').hidden=false;}});
 </script></body></html>

@@ -29,7 +29,8 @@ import * as verificationScreen from './screens/verification.js';
 import * as debriefScreen from './screens/debrief.js';
 import * as gateScreen from './screens/gate.js';
 import * as afterDateScreen from './screens/afterDate.js';
-import * as guruScreen from './screens/guru.js';
+import * as guruScreen from './screens/guruGuide.js';
+import './guruGuide.css';
 import * as visionScreen from './screens/vision.js';
 import * as chemistryScreen from './screens/chemistry.js';
 import * as relationshipScreen from './screens/relationship.js';
@@ -945,6 +946,7 @@ async function okToLeave() {
 }
 async function navigateTo(key, params) {
   if (busy) return;
+  if (key === 'pay' && params?.product === 'guru') return navigateTo('guru');
   if (!(await okToLeave())) return;   // vis-chem + ui-ux 10: unsaved changes
   leaveGuard.disarm();
   screenDirty=false;clockPending=false;formDirty=false;

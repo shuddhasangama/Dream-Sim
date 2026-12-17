@@ -109,8 +109,8 @@ def finish(conn, pair, plan, kind, uid, clock, *, count=False):
 def flags(conn, uid, pid, body, clock, epoch):
     green, red = body.get('green_flags'), body.get('red_flags')
     for values, options, lower, upper in ((green,guru_dating.GREEN_FLAGS,2,guru_dating.MAX_GREEN_FLAGS),(red,guru_dating.RED_FLAGS,0,2)):
-        if not isinstance(values,list) or any(not isinstance(v,str) for v in values) or len(values)!=len(set(values)) or not lower<=len(values)<=upper or any(not guru_dating.valid_flag(v, options) for v in values):
-            raise ApiError('validation_error', 'Select at least two green flags and up to two red flags. Custom flags: 16 characters maximum.')
+        if not isinstance(values,list) or any(not isinstance(v,str) for v in values) or len(values)!=len(set(values)) or not lower<=len(values)<=upper or any(v not in options for v in values):
+            raise ApiError('validation_error', 'Select at least two green flags and up to two red flags. Choose from the listed options.')
     if any(type(body.get(key,False)) is not bool for key in ('together_photo','bill_photo','share_feedback')):
         raise ApiError('validation_error', 'Photo consent values must be booleans.')
     captured = guru_dating.capture_flags(green,red)
@@ -143,8 +143,8 @@ def decide(conn,uid,pid,body,clock,epoch):
     choice, reason = body.get('decision'), body.get('reason')
     if choice not in ('continue','relationship','pass') or (reason is not None and (not isinstance(reason,str) or len(reason)>2000)):
         raise ApiError('validation_error','Invalid decision or reason.')
-    if choice!='pass' and reason:
-        raise ApiError('validation_error','A reason applies only to pass.')
+    if reason:
+        raise ApiError('validation_error','Choose a decision without adding a note.')
     reason = guru_dating.capture_pass_reason(reason)['reason'] if choice=='pass' else None
     with planning.transition(conn, uid, pid=pid):
         pair,plan=owned(conn,uid,pid)

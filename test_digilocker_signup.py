@@ -78,7 +78,15 @@ class DigiLockerSignupTests(unittest.TestCase):
         sid=self.create()
         self.provider({'result':{'name':'SYNTHETIC CHILD','dob':'01/01/2020','address':'Synthetic address'}})
         service.complete(self.conn,'u1',sid,{'consent_completed':True})
-        self.assertEqual(service.view(self.conn,'u1')['session']['state'],'needs_review')
+        import verified_identity
+        snapshot=service.view(self.conn,'u1')
+        self.assertEqual(snapshot['session']['state'],'needs_review')
+        self.assertEqual(snapshot['session']['error_code'],'underage')
+        self.assertIn('18 or older',snapshot['user_message'])
+        self.assertFalse(snapshot['can_restart'])
+        self.assertNotIn('2020-01-01',json.dumps(snapshot))
+        self.assertIsNone(verified_identity.owner_identity(self.conn,'u1'))
+        self.assertEqual(db.fetch_one(self.conn,'User',id='u1')['bgv_status'],'unverifiable')
         saved=json.loads(self.conn.execute("SELECT stats_json FROM User WHERE id='u1'").fetchone()[0])
         self.assertEqual(saved,{'age':35})
 
@@ -134,9 +142,12 @@ class DigiLockerSignupTests(unittest.TestCase):
         self.provider({'result':{'name':'Test','dob':'not a date','address':'Test'}})
         service.complete(self.conn,'u1',sid,{'consent_completed':True})
         self.assertEqual(service.view(self.conn,'u1')['session']['state'],'needs_review')
+        self.assertEqual(db.fetch_one(self.conn,'User',id='u1')['bgv_status'],'declared')
+
     def test_age_boundary(self):
         body={'result':{'name':'Test','dob':'03/11/2008','address':'Test'}}
         self.assertFalse(service.projection(body,date(2026,11,2))['adult'])
+        self.assertTrue(service.projection(body,date(2026,11,3))['adult'])
         self.assertEqual(service.projection(body,date(2026,11,3))['age'],18)
         body['result']['dob']='01/01/2099'
         with self.assertRaises(ValueError): service.projection(body,date(2026,11,2))

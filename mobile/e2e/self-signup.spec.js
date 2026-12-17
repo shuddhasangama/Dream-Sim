@@ -17,7 +17,7 @@ test('fresh signup uses the three-city Stats form and resumes the saved step',as
  await page.getByRole('button',{name:'Family',exact:true}).click();await page.getByRole('button',{name:'Continue to Stats'}).click();
  await expect(page.locator('select[name=city] option')).toHaveText(['Choose your city','Bangalore','Delhi','Mumbai']);
  await expect(page.locator('[name=country],[name=children_count]')).toHaveCount(0);
- await page.locator('[name=age]').fill('35');   // 451efb5: age replaces name + date of birth (name comes from DigiLocker)
+ await page.locator('[name=age]').selectOption('35');   // 451efb5: age replaces name + date of birth (name comes from DigiLocker)
  await page.locator('[name=gender]').selectOption('female');await page.locator('[name=city]').selectOption('Delhi');
  await page.getByRole('button',{name:'Save and continue',exact:true}).click();
  // 056139e: a confirmed save now continues to the next step (only after the server's read-back).

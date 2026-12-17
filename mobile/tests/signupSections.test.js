@@ -9,6 +9,16 @@ test('Basics required and date preferences precede remaining sections',()=>{
  assert.doesNotMatch(html,/name="(?:name|dob)"/);
  for(const field of ['age','gender','city'])assert.match(html,new RegExp(`name="${field}"[^>]*required`));
 });
+test('Stats offers only adult ages, with no automatic selection, and locks a confirmed age',()=>{
+ const render=(age,identity_confirmed=false)=>signup({safe:String,data:{values:{age},identity_confirmed,options:{}}});
+ for(const age of [undefined,17]){
+  const options=render(age).match(/<select name="age" required>(.*?)<\/select>/s)[1];
+  assert.doesNotMatch(options,/ selected/);
+  assert.deepEqual([...options.matchAll(/value="(\d+)"/g)].map(m=>Number(m[1])),Array.from({length:103},(_,i)=>18+i));
+ }
+ assert.match(render('18'),/value="18" selected/);
+ assert.match(render(23,true),/<input name="age"[^>]*readonly[^>]*value="23"/);
+});
 test('Neighbourhoods come only from selected city and restore checked choices',()=>{
  const opts={neighbourhoods_by_city:{Bangalore:[{id:'indiranagar',name:'Indiranagar'}],Delhi:[{id:'saket',name:'Saket'}]}};
  const html=neighbourhoodFields('Bangalore',['indiranagar'],opts,String);

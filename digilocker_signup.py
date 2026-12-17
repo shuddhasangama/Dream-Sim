@@ -187,6 +187,9 @@ def view(conn, uid):
             item['message']=SERVICE_RESTORED_MESSAGE   # never the old pause message once it is resolved
         elif state!='complete' and row.get('protected_result'):
             opened=Protection().open(row['protected_result']);issue=opened.get('provider_issue',{})
+            if state=='needs_review' and opened.get('adult') is False:
+                from verified_identity import UNDERAGE_MESSAGE
+                item.update(error_code='underage',can_restart=False,message=UNDERAGE_MESSAGE)
             if opened.get('duplicate_identity'):
                 import identity_guard
                 item.update(message=identity_guard.MESSAGE,error_code='duplicate_identity')
@@ -416,6 +419,7 @@ def complete(conn, uid, sid, body):
         if claim.rowcount != 1:
             raise ApiError('session_busy', 'Retrieval is already in progress.', 409)
     protection = Protection(); evidence=[]; protected=None; summary={}
+    underage = False
     try:
         linked = protection.open(row['protected_session'])
         # Existing pre-photo consent is not silently expanded.
@@ -431,7 +435,8 @@ def complete(conn, uid, sid, body):
                     declared=json.loads(db.fetch_one(conn,'User',id=uid)['stats_json'] or '{}')
                     identity['_bundle']={'version':BUNDLE_VERSION,'accepted_at':row['created_at'],'pan_scope':True,'employer':declared.get('employer','')}
                 protected = protection.seal(identity)
-                state = 'complete' if identity['adult'] else 'needs_review'
+                underage = not identity['adult']
+                state = 'needs_review' if underage else 'complete'
             except (ValueError, TypeError, KeyError):
                 state = 'needs_review'
         elif status == 202 and not summary.get('error_code'):
@@ -468,6 +473,9 @@ def complete(conn, uid, sid, body):
                 duplicate=True;state='needs_review';photo=None
                 protected=protection.seal({'duplicate_identity':True})      # nothing else about it is kept
         update(conn, sid, state=state, protected_result=protected,protected_photo=photo,**extra)
+        if underage:
+            # A known age failure must revoke even an earlier Skip admission.
+            auth_sessions.sql(conn, 'UPDATE "User" SET bgv_status=? WHERE id=?', ('unverifiable',uid))
         if state=='complete':
             import verified_identity
             verified_identity.apply(conn,uid,sid,identity,cfg.environment)

@@ -36,6 +36,12 @@ export function render({data,safe}){
    hidden:has&&never,disabled:has&&never,wrapAttrs:has?'data-has-children':'',extra:key==='height_cm'?ftInInputs(values[key],safe,'s__'):''});
   return has?`${html}<p class="q-note" data-never-married-note ${never?'':'hidden'}>${safe(neverMarriedNote)}</p>`:html;
  };
+ const ageField=data.identity_confirmed
+  ? `<input name="age" type="number" required readonly value="${safe(values.age??'')}">`
+  : `<select name="age" required><option value="">Choose your age</option>${Array.from({length:120-18+1},(_,i)=>{
+    const age=18+i;
+    return `<option value="${age}"${Number(values.age)===age?' selected':''}>${age}</option>`;
+   }).join('')}</select>`;
  const basicsDone=['age','gender','city'].filter(k=>filled(values[k])).length;
  const count=keys=>{const asked=keys.filter(k=>!(k==='has_children'&&never));return [asked.filter(k=>filled(values[k])).length,asked.length];};
  const card=(id,title,helper,keys,extra='')=>{const [n,total]=count(keys);return sectionCard({id,title,helper,tag:'details',safe,answered:n,total,open:keys.some(k=>errors[k]),body:keys.map(field).join('')+extra});};
@@ -45,7 +51,7 @@ export function render({data,safe}){
  ${progressBar({answered:basicsDone+sums.reduce((a,[n])=>a+n,0),total:3+sums.reduce((a,[,t])=>a+t,0),safe,label:'Your answers'}).replace('data-form-progress','data-form-progress data-live')}
  <p id="signup-selection-note" role="status" class="hint"></p>
  ${data.age_discrepancy?'<p role="status" class="form-info">Your verified age differs from the age you entered. Your profile now uses the DigiLocker age. Contact support if the document is incorrect.</p>':''}<fieldset class="form-section is-basics" data-form-section><legend>Basics · required</legend><div class="form-section-head"><span class="form-section-helper">Needed to continue.</span><span class="form-section-count" data-section-count aria-live="polite">${basicsDone} of 3 answered</span></div>
- <div class="form-section-body"><label class="field-cell" data-question><span class="field-label q-label">Age</span><input name="age" type="number" inputmode="numeric" required min="18" max="120" step="1" value="${safe(values.age??'')}" ${data.identity_confirmed?'readonly':''}></label><p class="hint">${data.identity_confirmed?'Age confirmed by DigiLocker.':'Enter your age to explore REACH. DigiLocker will provide your name and confirm your age during verification.'}</p>
+ <div class="form-section-body"><label class="field-cell" data-question><span class="field-label q-label">Age</span>${ageField}</label><p class="hint">${data.identity_confirmed?'Age confirmed by DigiLocker.':'You must be 18 or older. DigiLocker will confirm your age during verification.'}</p>
  <label class="field-cell" data-question><span class="field-label q-label">Gender · self-declared</span><select name="gender" required><option value="">Choose for matching</option>${(opts.gender||[]).map(v=>`<option value="${safe(v)}" ${values.gender===v?'selected':''}>${safe(v)}</option>`).join('')}</select></label><label class="field-cell" data-question><span class="field-label q-label">City</span><select name="city" required><option value="">Choose your city</option>${(opts.cities||[]).map(c=>`<option value="${safe(c.name)}" ${values.city===c.name?'selected':''}>${safe(c.name)}</option>`).join('')}</select></label></div></fieldset>
  <details class="optional-section" id="signup-optional" ${anyError?'open':''}><summary>Optional · add now or set up later</summary><p class="hint">None of these are needed to continue. You can finish them later from Home.</p>
  ${card('signup-date-preferences','Date preferences · optional for now','Set these now or return after matching, before choosing availability. Your date neighbourhoods can differ from where you live. You can choose up to three.',GROUPS.date,'<button type="button" id="date-preferences-later" class="text-button">Set up later</button>')}

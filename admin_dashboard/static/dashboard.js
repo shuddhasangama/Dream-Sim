@@ -83,6 +83,12 @@ function fail(error,button){$('report-error').hidden=false;$('report-error').tex
 function renderWaitlist(data){WaitlistAdmin.render(data);}
 // guru-batch Part 5: "Test Guru AI" sends one fixed prompt with the server's own key and shows only the outcome.
 function renderGuru(data){const root=$('report');
+ if(data.guided){
+   window.renderGuruAdmin?.(root);
+   $('updated').textContent='Updated '+date(data.generated_at);
+   $('pagination').hidden=true;
+   return;
+ }
  const line=el('p',`AI replies: ${data.ai_configured?'configured':'not configured'}${data.model?' · model '+data.model:''}`);line.id='guru-ai-line';root.append(line);if(data.billing_mode==='test')root.append(el('p',`Guru testers: ${data.guru_testers||0} (test mode)`,'muted'));
  const button=el('button','Test Guru AI');const out=el('div',undefined,'card');out.hidden=true;
  button.addEventListener('click',async()=>{button.disabled=true;out.hidden=false;out.replaceChildren(el('p','Testing…'));

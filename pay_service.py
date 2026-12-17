@@ -139,6 +139,11 @@ def guru_access(conn, uid, at=None):
     at = at or now()
     if catalog.payment_bypass() or os.getenv('DHASHU_BILLING_MODE', 'disabled') not in catalog.CHECKOUT_MODES:
         return {'required': False, 'state': 'open', 'locked': False}
+    if launch_controls.GUIDED_GURU:
+        # Existing subscriptions can still be managed and cancelled.
+        if not has_guru_subscription(conn, uid, at):
+            return {'required': False, 'state': 'open', 'locked': False}
+        return _subscription_access(conn, uid, at)
     # guru-admin (owner, 2 Dec): rule order after verification (checked by the Guru routes, unchanged):
     # free for everyone -> an active free-access gift -> env tester (test mode) -> subscription.
     # The owner's switch and gifts apply in test AND live billing; neither is a purchase or a receipt.
@@ -154,8 +159,15 @@ def guru_access(conn, uid, at=None):
         return {'required': False, 'state': 'tester', 'locked': False, 'tester': True}
     # prd-pricing (Option A): ONE Guru entitlement whichever store sold it (Razorpay today;
     # Google Play / App Store purchases are recorded with their own provider later).
+    return _subscription_access(conn, uid, at)
+
+
+def _subscription_access(conn, uid, at):
+    import guru_admin
     rows = [r for r in _rows(conn, uid, 'guru', uid, catalog.GURU_PROVIDERS) if r['payment_status'] == 'captured' and r['refund_status'] == 'none']
-    base = {'required': True, 'offer': offer('guru')}
+    base = {'required': not launch_controls.GUIDED_GURU}
+    if not launch_controls.GUIDED_GURU:
+        base['offer'] = offer('guru')
     if not rows:
         # guru-admin: just switched back from Free to Paid: a chat in progress finishes (no surprise lock).
         until = guru_admin.free_ending_until(conn, at)
@@ -208,6 +220,8 @@ def require_guru(conn, uid):
 # ── status ───────────────────────────────────────────────────────────────────────────
 
 def status(conn, uid, product, reference=None):
+    if product == 'guru' and launch_controls.GUIDED_GURU:
+        return {'product': product, 'state': 'not_required', 'recurring': False, 'amount': 0, 'currency': 'INR'}
     base = offer(product)
     if catalog.payment_bypass():
         return {**base, 'state': 'not_required', 'payment_bypass': True}

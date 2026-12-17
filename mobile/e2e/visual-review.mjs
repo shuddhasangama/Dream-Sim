@@ -32,7 +32,7 @@ await page.evaluate(()=>document.fonts.ready);
 await page.evaluate(()=>{document.activeElement?.blur();window.scrollTo(0,0);});
 await page.screenshot({path:output+'vision.png',fullPage:true});
 await page.locator('#signup-next').click();
-await page.locator('[name=age]').fill('29');await page.locator('[name=gender]').selectOption('female');await page.locator('[name=city]').selectOption('Bangalore');
+await page.locator('[name=age]').selectOption('29');await page.locator('[name=gender]').selectOption('female');await page.locator('[name=city]').selectOption('Bangalore');
 assert.equal(await page.locator('#signup-next').count(),0);
 await page.evaluate(()=>{document.activeElement?.blur();window.scrollTo(0,0);});
 await page.screenshot({path:output+'stats.png',fullPage:true});

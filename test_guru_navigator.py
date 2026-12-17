@@ -9,6 +9,10 @@ from test_date_cycle_api import DateCycleApiTests
 
 class GuruNavigatorTests(DateCycleApiTests):
     def setUp(self):
+        # Regression coverage for the pre-launch chat and subscription contracts.
+        legacy = mock.patch('launch_controls.GUIDED_GURU', False)
+        legacy.start()
+        self.addCleanup(legacy.stop)
         super().setUp()
         patch=mock.patch.dict(os.environ,{'DHASHU_GURU_ENABLED':'1','DHASHU_GURU_ENCRYPTION_KEY':Fernet.generate_key().decode()})
         patch.start();self.addCleanup(patch.stop)

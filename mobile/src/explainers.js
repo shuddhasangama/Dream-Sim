@@ -45,15 +45,15 @@ const PAGES = {
     ['Avatar', 'Choose the avatar shown on your profile.'],
     ['Background checks', 'These run on their own. You can use the app while they finish.'],
   ]}),
-  // guru.js (private chat; subscription monthly, cancel anytime).
+  // Launch guide.
   guru: () => ({title: 'How Guru works', steps: [
-    ['Ask anything', 'Guru answers privately about your matches, dates and week.'],
-    ['Private to you', 'Your chat and notes are never shown to a match. Delete them anytime in Settings.'],
-    ['Subscription', 'Monthly. Cancel anytime; Guru stays open until the end of the month you paid for.'],
+    ['Pick a question', 'Read a short, prewritten answer. Guru is free and has no live chat.'],
+    ['Start a conversation', 'Try a question about a shared interest. Nothing is sent to your match.'],
+    ['After a date', 'Choose flags in Date Debrief and decide what you want next. Sharing flags is optional.'],
   ]}),
   // payments.js.
   payments: () => ({title: 'How payments work', steps: [
-    ['Pay in the app', 'Verification, a date plan and Guru are paid in a secure window run by our payment partner.'],
+    ['Pay in the app', 'Verification and date plans are paid in a secure window run by our payment partner.'],
     ['Receipts', 'Every payment appears in History with a receipt you can open or share.'],
     ['Refunds', 'See the refund and cancellation policy below.'],
   ]}),

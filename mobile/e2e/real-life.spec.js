@@ -51,7 +51,7 @@ for (const width of [320, 375, 414]) {
       await page.screenshot({path: `${SHOTS}date-actions-${width}.png`, fullPage: true});
     });
 
-    test('Settings › Notifications: date reminders and Guru renewal reminders can be turned off', async ({page}) => {
+    test('Settings › Notifications: date reminders can be turned off', async ({page}) => {
       await page.goto('/');
       await signInMember(page);
       await expect(page.locator('[data-ring]').first()).toBeVisible();
@@ -59,12 +59,12 @@ for (const width of [320, 375, 414]) {
       const dates = page.locator('input[name="notify_dates"]');
       const guru = page.locator('input[name="notify_guru_billing"]');
       await expect(dates).toBeChecked();
-      await expect(guru).toBeChecked();
+      await expect(guru).toHaveCount(0);
       await expect(page.locator('#settings-notifications')).toContainText('one hour before a date');
-      await guru.uncheck();
+      await dates.uncheck();
       await page.locator('#settings-notifications button[type=submit]').click();
       await expect(page.locator('#settings-notifications [role="status"]')).toHaveText('Saved.');
-      await expect(guru).not.toBeChecked();
+      await expect(dates).not.toBeChecked();
     });
   });
 }

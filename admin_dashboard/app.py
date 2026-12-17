@@ -1,5 +1,6 @@
 """Dedicated admin HTTP application. No member/admin route sharing or public signup."""
 import client_ip
+import launch_controls
 import hmac
 import os
 import re
@@ -467,7 +468,8 @@ def create_app():
             security.audit(get_db(), g.admin['admin_id'], 'report_view', 'guru')
         import pay_service, billing_catalog as catalog_
         testers = len(pay_service.guru_testers({'DHASHU_GURU_TESTERS': os.environ.get('DHASHU_GURU_TESTERS', '')})) if catalog_.mode() == 'test' else 0   # guru-testers: test billing only
-        return jsonify(rows=guru_extras.feedback_summary(get_db()), ai_configured=guru_provider.available(),
+        return jsonify(guided=launch_controls.GUIDED_GURU, rows=guru_extras.feedback_summary(get_db()),
+                       ai_configured=not launch_controls.GUIDED_GURU and guru_provider.available(),
                        model=os.environ.get('DHASHU_GURU_MODEL') or None, guru_testers=testers, billing_mode=catalog_.mode(),
                        generated_at=int(time.time()))
 
@@ -483,6 +485,8 @@ def create_app():
     def guru_write(kind, run):
         from api_contract import ApiError
         try:
+            if launch_controls.GUIDED_GURU:
+                raise ApiError('guru_disabled', 'Guided Guru is free. Paid mode and gifts are disabled.', 409)
             result = run()
         except ApiError as exc:
             with auth_sessions.transaction(get_db()):
@@ -504,9 +508,13 @@ def create_app():
             return jsonify(error='Invalid page.'), 400
         if len(query) > 64 or (query and not re.fullmatch(r'[A-Za-z0-9_\- ]+', query)):
             return jsonify(error='Search by member id (letters, digits, _ and -).'), 400
-        guru_admin.sweep_ended(get_db())                     # a gift that ended gets its one note
+        if not launch_controls.GUIDED_GURU:
+            guru_admin.sweep_ended(get_db())
         with auth_sessions.transaction(get_db()):
             security.audit(get_db(), g.admin['admin_id'], 'report_view', 'guru_admin')
+        if launch_controls.GUIDED_GURU:
+            return jsonify(guided=True, mode='free_for_all', active_subscribers=guru_admin.active_subscribers(get_db()),
+                           generated_at=int(time.time()))
         return jsonify(status=guru_admin.status_strip(get_db()), mode=guru_admin.access_mode(get_db()),
                        mode_history=guru_admin.mode_history(get_db()), active_subscribers=guru_admin.active_subscribers(get_db()),
                        usage=guru_admin.usage(get_db()), subscribers=guru_admin.subscribers(get_db()),
@@ -520,6 +528,8 @@ def create_app():
         import guru_admin
         if not re.fullmatch(GURU_UID, uid):
             return jsonify(error='Invalid account reference.'), 400
+        if launch_controls.GUIDED_GURU:
+            return jsonify(guided=True, user_id=uid, free_access=True, ends_at=None, since=None, generated_at=int(time.time()))
         gift = guru_admin.active_grant(get_db(), uid)
         return jsonify(user_id=uid, free_access=bool(gift), ends_at=gift['ends_at'] if gift else None,
                        since=gift['starts_at'] if gift else None, generated_at=int(time.time()))
@@ -1007,6 +1017,8 @@ def create_app():
     def guru_test_ai():
         if g.admin['role'] != 'owner':
             return jsonify(error='Owner access required.'), 403
+        if launch_controls.GUIDED_GURU:
+            return jsonify(error='Guided Guru uses prewritten answers. AI testing is disabled.'), 409
         if not auth_sessions.throttle(get_db(), ['admin-guru-test:' + auth_sessions.digest(g.admin['admin_id'])], 5, 600):
             return jsonify(error='Please wait a few minutes before testing again.'), 429
         import guru_provider

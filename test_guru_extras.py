@@ -145,6 +145,7 @@ class ProviderDiagnoseTests(unittest.TestCase):
             self.assertNotIn(secret, joined)
 
 
+@mock.patch('launch_controls.GUIDED_GURU', False)
 class GuruAdminTests(_Admin):
     def headers(self):
         return {'Origin': 'http://localhost', 'X-CSRF-Token': self.csrf()}

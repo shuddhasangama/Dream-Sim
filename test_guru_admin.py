@@ -177,9 +177,25 @@ class AccessRuleTests(_Flow):
         self.assertEqual(listed['partner']['access_label'], 'Free access (admin)')
 
 
+class GuidedAdminTests(_Admin):
+    def test_launch_has_no_paid_mode_or_ai_diagnostic(self):
+        self.login()
+        headers = {'Origin':'http://localhost', 'X-CSRF-Token':self.csrf()}
+        self.assertTrue(self.client.get('/api/reports/guru').get_json()['guided'])
+        self.assertEqual(self.client.get('/api/guru/admin').get_json()['mode'], 'free_for_all')
+        with mock.patch('guru_provider.diagnose') as diagnose:
+            for path, body in [('mode', {'mode':'paid','reason':REASON}), ('test-ai',{}), ('grants',{'user_id':'u1'})]:
+                response = self.client.post('/api/guru/'+path,json=body,headers=headers)
+                self.assertEqual(response.status_code,409,response.get_json())
+            diagnose.assert_not_called()
+
+
 class AdminGuruRouteTests(_Admin):
     def setUp(self):
         super().setUp()
+        legacy = mock.patch('launch_controls.GUIDED_GURU', False)
+        legacy.start()
+        self.addCleanup(legacy.stop)
         env = mock.patch.dict(os.environ, {'DHASHU_BILLING_MODE': 'test', 'DHASHU_GURU_TESTERS': 'u2', 'DHASHU_PROVIDER_CHECK_LIMIT': '2'})
         env.start(); self.addCleanup(env.stop)
         guru_admin.clear_cache(); self.addCleanup(guru_admin.clear_cache)

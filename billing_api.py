@@ -4,6 +4,7 @@ from flask import g, jsonify, request, session, render_template, redirect
 import auth
 import billing_catalog as catalog
 import billing_service as service
+import launch_controls
 from api_contract import ApiError, json_object
 
 
@@ -41,7 +42,8 @@ def register(api,get_db):
     def billing_config():
         guard(get_db)
         session.setdefault('billing_csrf',secrets.token_urlsafe(32))
-        return jsonify(mode=catalog.mode(),csrf=session['billing_csrf'],products=catalog.PRODUCTS,
+        return jsonify(mode=catalog.mode(),csrf=session['billing_csrf'],products={k:v for k,v in catalog.PRODUCTS.items()
+                           if k != "guru" or not launch_controls.GUIDED_GURU},
                        payment_bypass=catalog.payment_bypass())
 
     @api.post('/billing/quotes')

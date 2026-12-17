@@ -40,6 +40,9 @@ export function render(data, safe, compact=false) {
   // speed-verify Part B: never a blank step (the sequence still says "connect DigiLocker").
   if (!data?.enabled) return '<section class="card"><h2>Connect DigiLocker</h2><p>Aadhaar verification is not open yet. We will show it here as soon as it is available.</p></section>';
   const s = data.session;
+  if (s?.error_code === 'underage') {
+    return `<section class="card"><h2>DigiLocker</h2><p role="alert">${safe(data.user_message || s.message || 'You must be 18 or older to use DhaShu.')}</p></section>`;
+  }
   const labels = {creating:'Creating your consent link', awaiting_consent:'Complete DigiLocker consent',
     retrieving:'Retrieving your details', pending:'DigiLocker is still processing your consent',
     complete:'Details received from DigiLocker', expired:'Your consent link has expired',

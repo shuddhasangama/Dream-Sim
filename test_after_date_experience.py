@@ -161,12 +161,16 @@ class AfterDateExperienceTests(RouteTestCase):
         from clock import SimulationClock
         for uid in ('owner','partner'):
             row=db.fetch_one(self.conn,'User',id=uid)
-            db.insert_row(self.conn,'User',{**row,'skills_json':db.json_field({'activities':{'Music':'good','Cooking':'improve','Hiking':'maybe','Dancing':'no'}})})
+            db.insert_row(self.conn,'User',{**row,'skills_json':db.json_field({'activities':{'Music':'good','Cooking':'improve','Hiking':'maybe','Salsa':'no','Custom words':'good'}})})
         self.make_plan('lock-1',status='completed')
         for uid in ('owner','partner'):
-            db.insert_row(self.conn,'DateFeedback',{'id':uid,'dateplan_id':'plan-1','user_id':uid,'payload_json':db.json_field({'flags':{'green_flags':[uid+' memory'],'red_flags':[]}})})
+            db.insert_row(self.conn,'DateFeedback',{'id':uid,'dateplan_id':'plan-1','user_id':uid,'payload_json':db.json_field({'flags':{'green_flags':[uid+' memory', 'On time' if uid=='owner' else 'Kind to staff'],'red_flags':[]}})})
         result=dating_guidance.context(self.conn,'owner',db.fetch_one(self.conn,'LockIn',id='lock-1'),None,SimulationClock.at(1,'Wed',18))
         self.assertEqual(len(result['prompts']),5)
-        self.assertIn('owner memory',str(result))
+        self.assertEqual(result['shared_activities'], ['Music', 'Cooking'])
+        self.assertNotIn('Custom words',str(result))
+        self.assertNotIn('owner memory',str(result))
+        self.assertIn('On time',str(result))
+        self.assertNotIn('Kind to staff',str(result))
         self.assertNotIn('partner memory',str(result))
         self.assertEqual(result['date_number'],2)

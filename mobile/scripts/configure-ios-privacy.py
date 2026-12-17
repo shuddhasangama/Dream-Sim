@@ -1,18 +1,26 @@
-"""Apply privacy descriptions after Codemagic regenerates the iOS project."""
+"""Apply privacy descriptions and export compliance after Capacitor regenerates iOS."""
+import json
 from pathlib import Path
 import plistlib
 
-path = Path(__file__).resolve().parents[1] / 'ios' / 'App' / 'App' / 'Info.plist'
+root = Path(__file__).resolve().parents[1]
+path = root / 'ios' / 'App' / 'App' / 'Info.plist'
+# Capacitor does not merge ios.infoPlist into the generated native target.
+key = 'ITSAppUsesNonExemptEncryption'
+config = json.loads((root / 'capacitor.config.json').read_text(encoding='utf-8'))
+declaration = config['ios']['infoPlist'][key]
+if type(declaration) is not bool:
+    raise ValueError(f'{key} must be a Boolean')
 with path.open('rb') as source:
     settings = plistlib.load(source)
+for obsolete in ('NSMicrophoneUsageDescription', 'NSSpeechRecognitionUsageDescription'):
+    settings.pop(obsolete, None)
 settings.update({
+    key: declaration,
     'NSCameraUsageDescription': 'Take a selfie for your avatar or identity comparison, only when you choose to capture it.',
     'NSPhotoLibraryUsageDescription': 'Choose a recent selfie for your avatar or a photo for your DhaShu profile.',
     'NSPhotoLibraryAddUsageDescription': 'Save a receipt image to Photos when you choose Share receipt. Identity captures are never saved to Photos.',
-    # quick-fixes bug 4: Guru voice input (the phone turns speech into text in the message box; DhaShu never receives audio).
-    'NSMicrophoneUsageDescription': 'Speak your Guru message instead of typing. Only the text you choose to send leaves your phone.',
-    'NSSpeechRecognitionUsageDescription': 'Your phone turns what you say into text in the Guru message box. You can edit it before sending.',
 })
 with path.open('wb') as target:
     plistlib.dump(settings, target)
-print('Applied iOS camera, photo, microphone and speech privacy descriptions.')
+print(f'Applied iOS privacy descriptions and {key}={declaration}.')

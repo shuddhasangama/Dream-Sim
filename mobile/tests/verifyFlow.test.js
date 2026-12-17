@@ -73,6 +73,16 @@ test('poll every 5 s only while something runs and the app is visible', () => {
   assert.equal(schedulePoll({face: {state: 'retrieving'}}, {...w, document: {hidden: true}}), false);   // battery
 });
 
+test('DigiLocker shows the minimum age without retry or cooldown instructions', () => {
+  const message='You must be 18 or older to use DhaShu.';
+  const data={digilocker:{enabled:true,member_state:'team',user_message:message,attempts_left:3,
+    session:{state:'needs_review',error_code:'underage',cooling_down:true,cooldown_until:'2026-12-01T12:00:00Z'}}};
+  assert.equal(steps(data).find(step=>step.key==='digilocker').text,message);
+  const html=render({data,safe:String});
+  assert.match(html,/role="alert">You must be 18 or older/);
+  assert.doesNotMatch(html,/DigiLocker tries left|Cooldown ends|id="digilocker-start"/);
+});
+
 test('stepper: one "Your turn", Working while a partner works, Waiting for our team, Not started', () => {
   const data = {payment: {required: true, can_begin: true}, digilocker: {session: {identity: {age: 30}}}, bundle: {consented: true},
     face: {operation: 'liveness_secure', state: 'matched'}, avatar: {state: 'not_started'},

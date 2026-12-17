@@ -25,18 +25,13 @@ export const when = (p) => {
 };
 
 export function guruLine(g) {
-  // guru-admin (owner, 2 Dec): an owner gift or Guru free for everyone. No Renew / Cancel: nothing is paid.
-  if (g?.free_for_all) return {tone: 'done', text: 'Free for everyone right now'};
-  if (g?.free_access) return {tone: 'done', text: g.ends_at ? `Free access until ${day(g.ends_at)}` : 'Free access'};
-  if (g?.tester) return {tone: 'done', text: 'Tester access (test mode)'};   // guru-testers: no subscription, no receipt
-  if (g?.state === 'free_ending') return {tone: 'wait', text: 'Guru is now ₹199/month · subscribe to keep chatting', renew: true};
-  if (!g || !g.required) return null;
+  // Preserve cancellation for existing plans, even against a pre-launch server.
+  if (!g?.state) return null;
   switch (g.state) {
     case 'active': return {tone: 'done', text: `Active · renews on ${day(g.next_renewal)}`, cancel: true};
-    case 'cancelled_active': return {tone: 'wait', text: `Cancelled · Guru stays open until ${day(g.paid_until)}`};
-    case 'grace': return {tone: 'attention', text: `Renewal did not go through · Guru stays open until ${day(g.grace_until)}`, renew: true, cancel: true};
-    case 'locked': return {tone: 'attention', text: 'Guru is paused · renew to keep chatting', renew: true};
-    default: return {tone: 'wait', text: 'Not subscribed', renew: true};
+    case 'cancelled_active': return {tone: 'wait', text: `Cancelled · Paid period ends ${day(g.paid_until)}`};
+    case 'grace': return {tone: 'attention', text: 'Renewal failed on an earlier subscription.', cancel: true};
+    default: return null;
   }
 }
 
@@ -67,9 +62,8 @@ export function render({data, safe, busy = false}) {
     ${pageExplainer('payments', safe)}
     ${g ? `<section class="card" aria-labelledby="guru-sub-title"><h2 id="guru-sub-title">Guru subscription</h2>
       <p class="pay-state is-${g.tone}" role="status">${safe(g.text)}</p>
-      ${g.renew ? `<button type="button" class="primary" id="guru-renew" ${busy ? 'disabled' : ''}>${data.guru.state === 'not_subscribed' ? 'Subscribe to Guru' : 'Renew Guru'}</button>` : ''}
       ${g.cancel ? `<button type="button" class="secondary" id="guru-cancel" ${busy ? 'disabled' : ''}>Cancel Guru</button>` : ''}
-      <p class="hint">Cancel anytime. Guru stays open until the end of the month you have paid for.</p></section>` : ''}
+      <p class="hint">Cancel anytime. The free guide stays available.</p></section>` : ''}
     <section class="card" aria-labelledby="history-title"><h2 id="history-title">History</h2>
       ${items ? `<ul class="pay-history">${items}</ul>` : '<p class="empty-state">No payments yet. Your receipts will appear here.</p>'}</section>
     ${policyLinks(data.links, safe)}`;
@@ -106,13 +100,12 @@ export function bind(root, ctx) {
     }
   });
   root.querySelectorAll('[data-pay-due]').forEach((b) => b.addEventListener('click', () => navigateTo('pay', {product: b.dataset.payDue, reference: b.dataset.reference, returnTo: 'payments'})));
-  root.querySelector('#guru-renew')?.addEventListener('click', () => navigateTo('pay', {product: 'guru', returnTo: 'guru'}));
   root.querySelector('#guru-cancel')?.addEventListener('click', async () => {
-    const ok = await confirmAction({title: 'Cancel Guru?', body: 'No more monthly payments will be taken. Guru stays open until the end of the month you have paid for.', confirm: 'Cancel Guru', cancel: 'Keep Guru', danger: true});
+    const ok = await confirmAction({title: 'Cancel Guru?', body: 'No more monthly payments will be taken. The free guide stays available.', confirm: 'Cancel Guru', cancel: 'Keep Guru', danger: true});
     if (!ok) return;
     run(async () => {
       const guru = await session.post('/api/v1/payments/guru/cancel', {});
-      patch({...data, guru}); ctx.payments?.toast?.('Guru cancelled. It stays open until the end of your paid month.');
+      patch({...data, guru}); ctx.payments?.toast?.('Guru cancelled. The free guide stays available.');
     });
   });
   root.querySelectorAll('[data-policy="refund"]').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); ctx.payments?.openPolicy?.(); }));

@@ -86,6 +86,11 @@ test('two members: match -> lock-in -> date planned and held -> debrief -> pairi
   for (const m of [owner, partner]) await m.sign(path + '/agreement/steps', constants.kinds.date, constants.acks);
   await tick(1, 'Sat', 21);
 
+  expect((await owner.get('/guidance')).date_context.phase).toBe('debrief');
+  const journey = await owner.get('/journey/status');
+  const debrief = journey.surfaces.find(s=>s.key==='debrief');
+  expect(debrief.eligible).toBe(true);
+  expect(debrief.request.path).toContain('/debrief');
   // Debrief: both give feedback; one member decides not to continue -> the pairing ends.
   for (const m of [partner, owner]) await m.put(path + '/feedback/flags', {green_flags: constants.green_flags, red_flags: []});
   await partner.post(path + '/feedback/decision', {decision: 'continue'});

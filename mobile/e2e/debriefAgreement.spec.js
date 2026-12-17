@@ -11,7 +11,7 @@ test('discussion saves without accepting, and explicit acceptance refreshes the 
       run:fn=>fn(),patch:()=>{},refreshJourney:async()=>{window.refreshed=true;},navigateTo:key=>{window.destination=key;}};
     root.innerHTML=screen.render(ctx);screen.bind(root,ctx);
   });
-  await page.getByRole('button',{name:'Discuss with Guru',exact:true}).click();
+  await page.getByRole('button',{name:'Review options with Guru',exact:true}).click();
   await expect.poll(()=>page.evaluate(()=>window.destination)).toBe('guru');
   expect(await page.evaluate(()=>window.calls[0].body)).toEqual({choice:'discuss'});
   await page.getByRole('button',{name:'Yes, another date',exact:true}).click();

@@ -30,7 +30,7 @@ function guruAdmin(state) {
     members: {rows, page: 1, has_more: false, total: rows.length, testers_env: 1}};
 }
 
-async function open(page, width) {
+async function open(page, width, guided = false) {
   const state = {mode: 'paid', history: [], gifts: [], checked: false, posts: []};
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -46,8 +46,8 @@ async function open(page, width) {
     if (method === 'POST') state.posts.push([u.pathname, body]);
     const g = {generated_at: now};
     if (u.pathname === '/api/session') return r.fulfill({json: {email: 'owner@example.test', role: 'owner', sections: SECTIONS, csrf: 'synthetic'}});
-    if (u.pathname === '/api/reports/guru') return r.fulfill({json: {...g, rows: [], ai_configured: false, model: null, guru_testers: 1, billing_mode: 'test'}});
-    if (u.pathname === '/api/guru/admin') return r.fulfill({json: guruAdmin(state)});
+    if (u.pathname === '/api/reports/guru') return r.fulfill({json: {...g, guided, rows: [], ai_configured: false, model: null, guru_testers: 1, billing_mode: 'test'}});
+    if (u.pathname === '/api/guru/admin') return r.fulfill({json: {...guruAdmin(state), guided}});
     if (u.pathname === '/api/guru/status/check') { state.checked = true; return r.fulfill({json: {status: guruAdmin(state).status, checked_at: now}}); }
     if (u.pathname === '/api/guru/mode') {
       if (!body.reason || body.reason.length < 10) return r.fulfill({status: 400, json: {error: 'Give a reason of 10 to 300 characters.'}});
@@ -64,10 +64,18 @@ async function open(page, width) {
   await expect(page.locator('#report[aria-busy="false"]')).toBeVisible();
   if (width < 1024) await page.getByRole('button', {name: 'Menu'}).click();
   await page.locator('#navigation button[data-section="guru"]').click();
-  await expect(page.locator('.guru-strip')).toBeVisible();
+  await expect(page.locator(guided ? '.guru-admin h2' : '.guru-strip').first()).toBeVisible();
   return {state, errors};
 }
 const fits = async (page) => expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+
+test('launch shows a free guide without paid controls or an AI test', async ({page}) => {
+  await page.setViewportSize({width:1280, height:900});
+  await open(page,1280,true);
+  await expect(page.locator('.guru-admin')).toContainText('Guru is free');
+  await expect(page.locator('.guru-mode, .guru-member')).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'Test Guru AI'})).toHaveCount(0);
+});
 
 for (const width of [1280, 1024, 768]) {
   test.describe(`admin Guru at ${width} px`, () => {

@@ -267,6 +267,15 @@
     const mount = root.querySelector('.guru-admin') || el('div', undefined, 'guru-admin');
     if (!mount.isConnected) root.prepend(mount);
     mount.removeAttribute('aria-busy'); mount.replaceChildren();
+    if (data.guided) {
+      const card = el('section', undefined, 'card');
+      card.append(el('h2', 'Guru is free for every verified member'),
+        el('p', 'Members can choose a question, try a conversation starter or complete Date Debrief. Chat, AI replies and new subscriptions are off.'),
+        el('p', 'Support · hello@dhashu.com'));
+      if (data.active_subscribers) card.append(el('p', 'Existing subscriptions to review in Payments · ' + data.active_subscribers));
+      mount.append(card);
+      return;
+    }
     statusStrip(mount, data); modeSwitch(mount, data); usage(mount, data.usage); subscribers(mount, data.subscribers); members(mount, data);
   }
 
@@ -301,6 +310,7 @@
       card.replaceChildren(el('h2', 'Guru free access'));
       try {
         const a = await api('/api/guru/members/' + encodeURIComponent(uid) + '/access');
+        if (a.guided) { card.replaceChildren(el('h2', 'Guru'), el('p', 'Free guide for all verified members.')); return; }
         if (a.free_access) { card.append(el('p', a.ends_at ? `Free access until ${dayText(a.ends_at)}.` : 'Free access until removed.')); removeButton(card, uid, refresh); }
         else giveForm(card, uid, {max_days: 365, default_days: 30}, refresh);
       } catch (error) { card.append(el('p', error.message, 'error')); }

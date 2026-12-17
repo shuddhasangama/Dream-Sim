@@ -45,7 +45,7 @@ test('the required fields block with the error next to each field, a summary abo
     Element.prototype.scrollIntoView = function (...args) { window.__scrolls++; return scroll.apply(this, args); };
   });
   await toStats(page);
-  await form(page).locator('[name="age"]').fill('');
+  await form(page).locator('[name="age"]').selectOption('');
   await form(page).getByRole('button', {name: 'Save and continue'}).click();
   for (const key of ['age', 'gender', 'city']) {
     await expect(form(page).locator(`[name="${key}"]`)).toHaveAttribute('aria-invalid', 'true');
@@ -65,15 +65,18 @@ test('the required fields block with the error next to each field, a summary abo
   expect(await page.evaluate(() => window.__scrolls)).toBe(0);               // …and the page is still: no loop (was hundreds a second)
   await expect(page.getByRole('heading', {name: 'Step 2 of 4 · Stats'})).toBeVisible();   // blocked: still here
   await page.screenshot({path: shotPath('about-you-errors-375.png'), fullPage: true});
-  await form(page).locator('[name="age"]').fill('17');
+  const age = form(page).locator('select[name="age"]');
+  await expect(age.locator('option').nth(1)).toHaveText('18');
+  await expect(age.locator('option[value="17"]')).toHaveCount(0);
+  await age.selectOption('18');
   await form(page).getByRole('button', {name: 'Save and continue'}).click({timeout: 3000});   // Save is tappable at once
-  await expect(form(page).locator('[data-live-for="age"]')).toHaveText('Enter 18 or more.');
-  await expect(form(page).locator('[name="age"]')).toHaveValue('17');       // typed values are kept
+  await expect(form(page).locator('[name="gender"]')).toBeFocused();
+  await expect(age).toHaveValue('18');
 });
 
 test('"Set up later" skips only the optional fields: the required basics alone continue', async ({page}) => {
   await toStats(page);
-  await form(page).locator('[name="age"]').fill('31');
+  await form(page).locator('[name="age"]').selectOption('18');
   await form(page).locator('[name="gender"]').selectOption({index: 1});
   await form(page).locator('[name="city"]').selectOption({index: 1});
   await form(page).locator('#signup-optional > summary').click();
@@ -85,13 +88,13 @@ test('"Set up later" skips only the optional fields: the required basics alone c
   // Back keeps answers: the saved basics are there.
   await page.locator('[data-signup-go="1"]').click();
   await expect(page.getByRole('heading', {name: 'Step 2 of 4 · Stats'})).toBeVisible();
-  await expect(form(page).locator('[name="age"]')).toHaveValue('31');
+  await expect(form(page).locator('[name="age"]')).toHaveValue('18');
   await expect(form(page).locator('[name="city"]')).not.toHaveValue('');
 });
 
 test('unsaved answers survive closing the app and come back on the same step', async ({page}) => {
   await toStats(page);
-  await form(page).locator('[name="age"]').fill('29');
+  await form(page).locator('[name="age"]').selectOption('29');
   await form(page).locator('[name="age"]').dispatchEvent('change');
   const stored = await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('dhashu.signupDraft.')));
   expect(stored.length).toBeGreaterThan(0);

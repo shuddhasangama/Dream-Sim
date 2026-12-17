@@ -140,6 +140,7 @@ workflows:
           python3 scripts/configure-ios-privacy.py
           python3 scripts/configure-ios-scenes.py
           python3 scripts/test_ios_scenes.py
+          python3 scripts/test_ios_encryption.py
 
       - name: Generate iOS assets
         script: cd $CM_BUILD_DIR/mobile && npx capacitor-assets generate --ios
@@ -166,6 +167,9 @@ workflows:
           cd $CM_BUILD_DIR/mobile
           xcode-project use-profiles
           xcode-project build-ipa --project "ios/App/App.xcodeproj" --scheme "App"
+
+      - name: Verify export compliance in the packaged iOS app
+        script: cd "$CM_BUILD_DIR/mobile" && python3 scripts/check_ios_encryption.py build/ios/ipa/*.ipa
 
     artifacts:
       - mobile/build/ios/ipa/*.ipa

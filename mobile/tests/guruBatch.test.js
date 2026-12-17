@@ -112,8 +112,8 @@ test('voice: explained first, words go into the box (never sent), denied offers 
   assert.equal(opened, 1);
   const g = read('src/screens/guru.js');
   assert.match(g, /box\.value = \(box\.value \? box\.value \+ ' ' : ''\) \+ words/);       // into the box, not sent
-  assert.equal(JSON.parse(read('package.json')).dependencies['@capacitor-community/speech-recognition'], '7.0.1');
-  assert.match(read('android/app/src/main/AndroidManifest.xml'), /android\.permission\.RECORD_AUDIO/);
+  assert.equal(JSON.parse(read('package.json')).dependencies['@capacitor-community/speech-recognition'], undefined);
+  assert.doesNotMatch(read('android/app/src/main/AndroidManifest.xml'), /android\.permission\.RECORD_AUDIO/);
 });
 
 test('Guru loads guidance and its state in parallel; Settings › Privacy can delete Guru data', async () => {

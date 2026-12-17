@@ -1,5 +1,15 @@
 """Small, deterministic Guru prompts from the current pair and own Debrief."""
 import db
+import guru_dating
+import onboarding
+
+
+def preset_flags(flags):
+    # Old feedback can contain arbitrary write-ins. Never surface those in Guru.
+    return {
+        key: [v for v in flags.get(key, []) if v in choices]
+        for key, choices in [('green_flags', guru_dating.GREEN_FLAGS), ('red_flags', guru_dating.RED_FLAGS)]
+    }
 
 
 def context(conn, uid, pair, plan, clock, epoch=None):
@@ -12,6 +22,8 @@ def context(conn, uid, pair, plan, clock, epoch=None):
     mine, theirs = activities(uid), activities(other)
     groups = {'enjoy': [], 'develop': [], 'try': [], 'respect': []}
     for key in sorted(mine.keys() & theirs.keys()):
+        if key not in onboarding.ACTIVITIES:
+            continue
         a, b = mine[key], theirs[key]
         if 'no' in (a, b):
             groups['respect'].append(key)
@@ -36,17 +48,19 @@ def context(conn, uid, pair, plan, clock, epoch=None):
     for old in previous:
         row = db.fetch_one(conn, 'DateFeedback', user_id=uid, dateplan_id=old['id'])
         if row:
-            flags = db.load_json_field(row['payload_json'], {}).get('flags', {})
+            flags = preset_flags(db.load_json_field(row['payload_json'], {}).get('flags', {}))
             if flags.get('green_flags'):
                 prompts.append({'title':'Your last Debrief', 'body':'You appreciated: ' + ', '.join(flags['green_flags']) + '. What would you like to repeat?'})
             if flags.get('red_flags'):
                 prompts.append({'title':'Your concerns', 'body':'Revisit your saved concerns before another date. You can pause or end the match.'})
             break
+    shared_feedback = None
     # Share only the flags explicitly released by their author, never private notes.
     for dated in sorted(plans,key=lambda p:p['datetime'],reverse=True):
         row=db.fetch_one(conn,'DateFeedback',user_id=other,dateplan_id=dated['id'])
         flags=db.load_json_field(row['payload_json'],{}).get('flags',{}) if row else {}
         if flags.get('share_feedback'):
+            shared_feedback = flags = preset_flags(flags)
             if flags.get('green_flags'):
                 prompts.append({'title':'Your partner appreciated', 'body':', '.join(flags['green_flags'])})
             if flags.get('red_flags'):
@@ -81,6 +95,7 @@ def context(conn, uid, pair, plan, clock, epoch=None):
         focus=readiness['message']
     return {'readiness':readiness, 'phase':phase,'focus':focus,'debrief':debrief,'date_number': completed + 1, 'day':clock.day,
             'when': plan.get('datetime') if plan else None,
-            'prompts':prompts,
+            'prompts':prompts, 'shared_feedback':shared_feedback,
+            'shared_activities':groups['enjoy'] + groups['develop'],
             'prep':'Confirm budget, diet, cuisine, a public venue and your greeting preference.',
             'sharing':'Phone, WhatsApp, LinkedIn, Facebook, Instagram and Snapchat sharing are optional after meeting. Each request needs consent; declining is free.'}

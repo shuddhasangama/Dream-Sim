@@ -98,6 +98,10 @@ del _Cycle
 
 class PaymentsFlowTests(_Base):
     def setUp(self):
+        # Regression coverage for the pre-launch chat and subscription contracts.
+        legacy = mock.patch('launch_controls.GUIDED_GURU', False)
+        legacy.start()
+        self.addCleanup(legacy.stop)
         super().setUp()
         env = mock.patch.dict(os.environ, ENV)
         env.start(); self.addCleanup(env.stop)

@@ -116,8 +116,6 @@
   <form method="post" action="{{ url_for('plan_feedback') }}">
 <input type="hidden" name="plan_id" value="{{ plan.id }}">
     <input type="hidden" name="back" value="debrief_view">
-    <textarea name="reason" rows="2" placeholder="Optional — anything you'd want noted (only used if you reject)"
-              style="width:100%;margin-top:8px;padding:12px;border-radius:12px;border:1px solid var(--border);background:var(--bg);color:var(--white);font:inherit;">{{ remembered.fields.get('reason', '') }}</textarea>
     <div class="action-row" style="flex-wrap:wrap;">
       <button type="submit" name="decision" value="pass" class="btn-secondary">Reject — back to REACH</button>
       <button type="submit" name="decision" value="continue" class="btn-secondary">Accept — continue dating</button>

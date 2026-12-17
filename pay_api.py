@@ -119,7 +119,11 @@ def register(api, get_db):
     @api.get('/payments/guru')
     def payments_guru():
         uid = actor()
-        return _no_store({**service.guru_access(get_db(), uid), 'offer': service.offer('guru')})
+        import launch_controls
+        access = service.guru_access(get_db(), uid)
+        if not launch_controls.GUIDED_GURU:
+            access['offer'] = service.offer('guru')
+        return _no_store(access)
 
     @api.post('/payments/guru/cancel')
     def payments_guru_cancel():

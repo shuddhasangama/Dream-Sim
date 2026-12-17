@@ -472,9 +472,12 @@ def health(conn, now=None):
         chips.append(_chip('push', 'Push', 'amber', 'Push state unavailable'))
     chips.append(_chip('sentry', 'Sentry', 'green' if os.environ.get('SENTRY_DSN') else 'amber', 'DSN set' if os.environ.get('SENTRY_DSN') else 'DSN not set'))
     try:   # guru-admin: the same Paid / Free setting the Guru page and the app read
-        import guru_admin
-        free = guru_admin.access_mode(conn) == 'free_for_all'
-        chips.append(_chip('guru', 'Guru', 'amber' if free else 'green', 'Free for everyone' if free else 'Paid (₹199/month)'))
+        import guru_admin, launch_controls
+        if launch_controls.GUIDED_GURU:
+            chips.append(_chip('guru', 'Guru', 'green', 'Free guide'))
+        else:
+            free = guru_admin.access_mode(conn) == 'free_for_all'
+            chips.append(_chip('guru', 'Guru', 'amber' if free else 'green', 'Free for everyone' if free else 'Paid (₹199/month)'))
     except Exception:   # noqa: BLE001
         pass
     try:

@@ -59,7 +59,7 @@ EVENTS = {
     'verification_done':  ('verification', 'DhaShu', 'Your verification is complete.', 'dhashu://verify'),
     'verification_attention': ('verification', 'DhaShu', 'A verification step needs your attention.', 'dhashu://verify'),
     'guru_renewal_soon':  ('guru_billing', 'DhaShu', 'Your Guru subscription renews in 2 days.', 'dhashu://guru'),
-    'guru_renewal_failed': ('guru_billing', 'DhaShu', 'Your Guru renewal did not go through. Update it to keep Guru.', 'dhashu://guru'),
+    'guru_renewal_failed': ('guru_billing', 'DhaShu', 'Your previous Guru subscription did not renew. The guide is free.', 'dhashu://guru'),
     'partner_exit':       ('partner',      'DhaShu', 'There is an update about your match.', 'dhashu://home'),
     # guru-admin (owner, 2 Dec): a gift ended / the owner switched Guru back to paid. No amounts on the lock screen.
     'guru_free_ended':    ('guru_billing', 'DhaShu', 'Your free Guru access has ended.', 'dhashu://guru'),
@@ -240,9 +240,16 @@ def wants(conn, user_id: str, event: str) -> bool:
     return bool(member_support.get_notifications(conn, user_id)['preferences'].get(choice, True))
 
 
+def retired_guru_event(event):
+    import launch_controls
+    return launch_controls.GUIDED_GURU and event in ('guru_free_ended', 'guru_now_paid')
+
+
 def notify(conn, user_id: str, event: str, ref: str = '') -> str | None:
     """Queue one push for this member and event (deduplicated per event + ref). Quietly does nothing
     when push is off, the member has no device, or their notification choice is off."""
+    if retired_guru_event(event):
+        return None
     if event not in EVENTS:
         raise ValueError('Unknown push event')
     try:
@@ -357,7 +364,7 @@ def send_to_device(conn, row: dict, event: str) -> str:
 
 def run_job(conn, job: dict) -> None:
     event = job['ref']
-    if event not in EVENTS or not enabled():
+    if event not in EVENTS or retired_guru_event(event) or not enabled():
         return
     if not wants(conn, job['user_id'], event):                 # the choice changed since it was queued
         return

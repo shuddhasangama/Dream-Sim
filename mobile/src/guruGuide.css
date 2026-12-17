@@ -1,0 +1,20 @@
+.guru-guide { display:grid; gap:14px; min-width:0; }
+.guru-guide .guru-head, .guru-guide .card, .guru-guide .guru-name { margin:0; }
+.guru-guide .card { padding:18px; }
+.guru-guide h2 { font-size:19px; margin:0; }
+.guru-guide .guide-debrief p, .guru-guide details p { line-height:1.5; font-size:15px; color:var(--text-2); margin:6px 0 0; }
+.guru-guide .guide-debrief button { margin-top:14px; }
+.guru-guide .guide-starter { background:#f7eae3; border-color:#ecd6ca; color:#30251f; }
+.guru-guide .guide-starter .eyebrow { color:#80452f; font-weight:650; }
+.guru-guide .guide-starter p { font:400 21px/1.35 var(--font-heading); margin:10px 0 16px; text-wrap:pretty; }
+.guru-guide .guide-starter button { width:auto; min-height:44px; background:#fff; color:#482d22; border:1px solid #d6bbaa; }
+.guru-guide .guide-faq { padding-bottom:6px; }
+.guru-guide .guide-faq h2 { margin-bottom:8px; }
+.guru-guide details + details { border-top:1px solid var(--border); }
+.guru-guide summary { display:flex; gap:12px; align-items:center; justify-content:space-between; cursor:pointer; min-height:48px; padding:12px 0; font-weight:550; line-height:1.35; }
+.guru-guide summary::-webkit-details-marker { display:none; }
+.guru-guide summary::after { content:'+'; font-size:21px; color:#884932; }
+.guru-guide details[open] summary::after { content:'−'; }
+.guru-guide details p { margin:0 0 16px; }
+.guru-guide .guide-contact { margin:0; text-align:center; color:var(--muted); font-size:15px; }
+.guru-guide .guide-contact a { display:inline-block; padding:12px 0; text-decoration:underline; color:#80452f; }

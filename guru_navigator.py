@@ -9,6 +9,7 @@ import json
 import os
 import uuid
 import time
+import launch_controls
 import guru_provider
 import guru_extras
 import provider_jobs
@@ -70,7 +71,7 @@ def unpack(value):
 
 
 def enabled():
-    return os.environ.get('DHASHU_GURU_ENABLED', '0').lower() in ('1', 'true')
+    return not launch_controls.GUIDED_GURU and os.environ.get('DHASHU_GURU_ENABLED', '0').lower() in ('1', 'true')
 
 
 def text(value, limit=800):
@@ -211,6 +212,8 @@ def respond(message, topic, history, guidance, coach=None):
 
 
 def send_message(conn,uid,guidance,body,refresh_guidance=None):
+    if launch_controls.GUIDED_GURU:
+        raise ApiError('guru_disabled', 'Choose a question in Guru or email hello@dhashu.com.', 409)
     message=text(body.get('text'));topic=body.get('topic');rid=text(body.get('request_id'),80)
     if not isinstance(topic,str) or topic not in STAGES.get(guidance.get('topic_stage','matching'),STAGES['matching']):
         raise ApiError('stale_stage','Choose a topic available at your current stage.',409)
@@ -347,6 +350,8 @@ def guided_answer(value, pending):
 
 
 def _job_run(conn, job):
+    if launch_controls.GUIDED_GURU:
+        return  # Drain pre-release jobs without reading or sending member content.
     uid, token = job['user_id'], job['ref']
     value = private(conn, uid)
     conn.commit()                                          # end the read; no transaction is held during the provider call
@@ -388,6 +393,8 @@ def register(api,get_db,journey_state):
         return response
 
     def context():
+        if launch_controls.GUIDED_GURU:
+            raise ApiError('guru_disabled', 'Update the app to use guided Guru or email hello@dhashu.com.', 409)
         if not enabled():
             raise ApiError('guru_disabled','Guru conversations are not enabled yet.',503)
         cipher()
@@ -406,6 +413,14 @@ def register(api,get_db,journey_state):
     @api.post('/guru/private')
     def guru_private():
         body=json_object(required=('action',),optional=('text','topic','request_id','memory_id','enabled'))
+        if launch_controls.GUIDED_GURU and body == {'action': 'delete_private'}:
+            # Keep privacy controls for returning users. Remove the encrypted row
+            # without needing the old encryption key or returning any history.
+            conn, uid = get_db(), g.api_user['user_id']
+            with write(conn, uid):
+                sql(conn, 'DELETE FROM "GuruPrivate" WHERE id=? AND binding=?', (uid, account_binding(conn, uid)))
+                guru_extras.purge(conn, uid)
+            return jsonify(enabled=False)
         conn,uid,guidance=context()
         if body['action']=='message':
             import pay_service   # payments-verify A3: a lapsed Guru subscription locks new messages

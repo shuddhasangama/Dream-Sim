@@ -101,7 +101,7 @@ test('other tabs are prefetched when the app is idle, so their first visit needs
   await open(page);
   await signInMember(page);
   await settled(page);
-  await expect.poll(() => page.evaluate(() => window.__calls.some((c) => c.path.endsWith('/guru/state'))), {timeout: 5000}).toBe(true);
+  await expect.poll(() => page.evaluate(() => window.__calls.some((c) => c.path.endsWith('/guidance'))), {timeout: 5000}).toBe(true);
   const seen = await page.evaluate(() => window.__skeletonSeen);
   await tabbar(page).getByRole('button', {name: 'Guru'}).click();
   await expect(page.locator('.guru-head, .p-guru-header')).toBeVisible({timeout: 500});

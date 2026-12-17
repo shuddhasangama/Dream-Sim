@@ -274,16 +274,11 @@ test('Guru: quick replies answer from the same guidance response the dashboard r
   await tabbar(page).getByRole('button',{name:'Guru'}).click();
 
   await expect(page.locator('.guru-avatar').first()).toHaveText('G');
-  await expect(page.locator('.p-bubble-guru').first()).toContainText(/.+/);
-  // Nothing is answered until a chip is tapped — a clean chat, not a wall
-  // of paragraphs.
-  await expect(page.locator('.p-bubble-user')).toHaveCount(0);
-
-  await page.getByRole('button',{name:'How matching works',exact:true}).click();
-  await expect(page.locator('.p-bubble-user')).toHaveText('How matching works');
-  await expect(page.locator('.p-bubble-guru')).toContainText('both people');
-  await expect(page.getByRole('button',{name:'Reflect on your date',exact:true})).toHaveCount(0);
-  await page.getByRole('button',{name:'Something doesn’t feel right?',exact:true}).click();
+  await expect(page.locator('.guru-guide input, .guru-guide textarea')).toHaveCount(0);
+  await page.getByText('How does matching work?', {exact:true}).click();
+  await expect(page.locator('.guide-faq details[open]')).toContainText('both people');
+  await expect(page.getByRole('button',{name:'Open Date Debrief',exact:true})).toHaveCount(0);
+  await page.getByRole('button',{name:'Need help?',exact:true}).click();
   // quick-fixes item 18 (owner, 2 Dec; markup changed, same intent): help opens the on-phone support card (no server
   // topic, never an error) instead of a chat bubble; it still says the member can decline.
   await expect(page.locator('.guru-support')).toContainText('decline');

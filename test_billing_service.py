@@ -29,6 +29,10 @@ class FakeGateway:
 
 class BillingTests(unittest.TestCase):
     def setUp(self):
+        # Regression coverage for the pre-launch chat and subscription contracts.
+        legacy = patch('launch_controls.GUIDED_GURU', False)
+        legacy.start()
+        self.addCleanup(legacy.stop)
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
         p=patch.dict(os.environ,{'DATABASE_URL':'','DHASHU_BILLING_MODE':'sandbox',
             'DHASHU_BILLING_TESTERS':'a,b','RAZORPAY_WEBHOOK_SECRET':'test-secret'},clear=False)

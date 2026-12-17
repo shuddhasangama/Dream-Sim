@@ -4,11 +4,30 @@ import db
 from bgv_app import Protection
 
 
+UNDERAGE_MESSAGE = 'You must be 18 or older to use DhaShu. If your date of birth is incorrect, contact support.'
+
+
+def underage_result(conn,uid):
+    """A reset or provider error cannot clear a minor's result. A newer confirmed adult ID can."""
+    import auth_sessions
+    rows=auth_sessions.sql(conn, """
+        SELECT protected_result FROM "DigiLockerSession"
+        WHERE user_id=? AND state IN ('needs_review','reset') AND protected_result IS NOT NULL
+          AND created_at > COALESCE((SELECT MAX(created_at) FROM "DigiLockerSession"
+              WHERE user_id=? AND state='complete' AND protected_result IS NOT NULL), '')
+        ORDER BY created_at DESC
+    """, (uid,uid))
+    for row in rows:
+        if Protection().open(row['protected_result']).get('adult') is False:
+            return True
+    return False
+
+
 def owner_identity(conn,uid):
     user=db.fetch_one(conn,'User',id=uid)
     stats=json.loads(user.get('stats_json') or '{}') if user else {}
     sid=stats.get('identity_session_id')
-    if not sid:return None
+    if not sid or underage_result(conn,uid):return None
     row=db.fetch_one(conn,'DigiLockerSession',id=sid)
     if not row or row['user_id']!=uid or row['state']!='complete' or not row.get('protected_result'):return None
     identity=Protection().open(row['protected_result'])
@@ -16,6 +35,8 @@ def owner_identity(conn,uid):
 
 
 def apply(conn,uid,sid,identity,environment):
+    # Replaying an older successful session cannot restore a superseded identity.
+    if underage_result(conn,uid):return
     user=db.fetch_one(conn,'User',id=uid)
     stats=json.loads(user['stats_json'] or '{}')
     if stats.get('declared_age') is not None:

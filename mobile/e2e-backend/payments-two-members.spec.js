@@ -77,23 +77,17 @@ test('two members paying for a date: one pays -> waiting; both pay -> planning o
   expect(history.payments[0]).toMatchObject({product: 'date_mechanics', status: 'paid', test_payment: true, amount: 99900});
 });
 
-test('Guru: subscribe, chat opens, cancel keeps it to the end of the month', async () => {
+test('Guru stays free even with a working payment provider', async () => {
   const api = await playwrightRequest.newContext({baseURL: BACKEND});
   const member = new Member(api, 'test_g_owner');
   await member.signIn();
-  let access = await member.get('/payments/guru');
-  expect([access.required, access.state, access.locked]).toEqual([true, 'not_subscribed', true]);
-  const topic = (await member.get('/guru/state')).topics[0].id;
-  const locked = await member.call('POST', '/guru/private', {action: 'message', topic, text: 'hello', request_id: 'p1'}, 402);
-  expect(locked.error.code).toBe('guru_subscription_required');
-  expect((await member.pay('guru')).state).toBe('paid');
-  access = await member.get('/payments/guru');
-  expect(access.state).toBe('active');
-  const state = await member.post('/guru/private', {action: 'message', topic, text: 'hello', request_id: 'p2'});
-  expect(state.history.length).toBeGreaterThan(0);
-  const cancelled = await member.post('/payments/guru/cancel');
-  expect(cancelled.state).toBe('cancelled_active');
-  expect((await member.get('/guru/state')).subscription.locked).toBe(false);           // open until the paid month ends
+  const access = await member.get('/payments/guru');
+  expect([access.required, access.state, access.locked]).toEqual([false, 'open', false]);
+  expect(access.offer).toBeUndefined();
+  const refused = await member.call('POST', '/payments/orders',
+    {product:'guru',idempotency_key:crypto.randomUUID()}, 503);
+  expect(refused.error.code).toBe('checkout_paused');
+  await api.dispose();
 });
 
 test('verification: DigiLocker stays closed until the verification payment is captured', async () => {

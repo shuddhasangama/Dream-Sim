@@ -85,8 +85,6 @@
       <label class="day-check"><input type="checkbox" name="red_flags" value="{{ f }}">{{ f }}</label>
       {% endfor %}
     </div>
-    <label>Other green flag <input name="custom_green_flag" maxlength="16" placeholder="Up to 16 characters"></label>
-    <label>Other red flag <input name="custom_red_flag" maxlength="16" placeholder="Up to 16 characters"></label>
     <div class="micro section-label" style="margin-top:10px;">Proof of date — optional</div>
     <label class="checkbox-row"><input type="checkbox" name="together_photo"> We took a selfie together</label>
     <label class="checkbox-row"><input type="checkbox" name="bill_photo"> We photographed the bill</label>
@@ -109,7 +107,6 @@
   <div class="micro">Feedback saved. Now, what's next?</div>
   <form method="post" action="{{ url_for('plan_feedback') }}">
 <input type="hidden" name="plan_id" value="{{ plan.id }}">
-    <textarea name="reason" placeholder="Optional — anything you'd want noted (only used if you reject)" rows="2" style="width:100%;margin-top:8px;"></textarea>
     <div class="action-row" style="flex-wrap:wrap;">
       <button type="submit" name="decision" value="pass" class="btn-secondary">Reject — back to REACH</button>
       <button type="submit" name="decision" value="continue" class="btn-secondary">Accept — continue dating</button>

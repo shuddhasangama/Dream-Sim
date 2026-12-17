@@ -67,7 +67,7 @@ export const REMINDER_TEXT = {
   dateDayBefore: {title: 'DhaShu', body: 'You have a DhaShu date tomorrow.'},
   dateHourBefore: {title: 'DhaShu', body: 'Your DhaShu date is in one hour.'},
   guruRenewal: {title: 'DhaShu', body: 'Guru renews in 2 days.'},
-  guruGrace: {title: 'DhaShu', body: 'Your Guru renewal needs attention. Open DhaShu to keep Guru.'},
+  guruGrace: {title: 'DhaShu', body: 'Your previous Guru subscription did not renew. The guide is free.'},
 };
 
 // state: {date: {datetime, status} | null, guru: {state, next_renewal, grace_until} | null}

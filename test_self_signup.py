@@ -43,6 +43,51 @@ class SelfSignupTests(RouteTestCase):
         self.assertFalse(db.fetch_all(self.conn,'BillingPurchase'))
         self.assertFalse(db.fetch_all(self.conn,'BgvRequest'))
 
+    def test_stats_age_floors_at_eighteen(self):
+        uid,h=self.signup()
+        body=self.stats()
+        del body['name'],body['dob']
+        def save(age):
+            return self.client.put('/api/v1/signup/stats',headers=h,json={**body,'age':age})
+        for age in (0,17,17.9,True,'18',121):
+            self.assertEqual(save(age).status_code,400)
+        self.assertFalse(self_signup.parts(self.conn,uid)[1].get('signup_stats_saved'))
+        self.assertEqual(save(18).status_code,200)
+        self.assertEqual(save(17).status_code,400)
+        self.assertEqual(self_signup.parts(self.conn,uid)[1]['declared_age'],18)
+
+    @patch.dict(os.environ,{'DHASHU_BGV_APP_ENABLED':'skip'})
+    def test_skip_cannot_admit_known_minor_or_reuse_older_identity(self):
+        import verified_identity
+        uid,h=self.signup()
+        user,stats=self_signup.parts(self.conn,uid)
+        stats.update(signup_submitted=True,age=35,declared_age=35,identity_session_id='older')
+        db.insert_row(self.conn,'User',{**user,'stats_json':json.dumps(stats),'bgv_status':'pending'})
+        def evidence(sid,stamp,state,identity):
+            db.insert_row(self.conn,'DigiLockerSession',{'id':sid,'user_id':uid,'environment':'preproduction',
+                'state':state,'protected_result':self_signup.Protection().seal(identity),'consent_version':'synthetic',
+                'created_at':stamp,'updated_at':stamp,'expires_at':'2099-01-01'})
+        adult={'name':'Test','age':35,'adult':True,'dob':'1990-01-01','age_as_of':'2025-01-01'}
+        evidence('older','2025-01-01','complete',adult)
+        evidence('minor','2025-01-02','needs_review',{'adult':False,'age':17})
+        for mode in ('1','0','skip'):
+            with patch.dict(os.environ,{'DHASHU_BGV_APP_ENABLED':mode}):
+                result=self.client.post('/api/v1/signup/complete',headers=h,json={})
+                self.assertEqual(result.status_code,403,result.json)
+                self.assertIn('18 or older',result.get_data(as_text=True))
+        self_signup.reconcile(self.conn,uid)
+        self.assertEqual(self_signup.parts(self.conn,uid)[0]['bgv_status'],'unverifiable')
+        snapshot=self_signup.state(self.conn,uid)
+        self.assertFalse(snapshot['admitted'])
+        self.assertFalse(snapshot['identity_confirmed'])
+        user,_=self_signup.parts(self.conn,uid)
+        db.insert_row(self.conn,'User',{**user,'bgv_status':'skipped','journey_state':'dating'})
+        evidence('minor','2025-01-02','reset',{'adult':False,'age':17})
+        self_signup.reconcile(self.conn,uid)
+        self.assertFalse(self_signup.state(self.conn,uid)['admitted'])
+        evidence('newer','2025-01-03','complete',adult)
+        self.assertFalse(verified_identity.underage_result(self.conn,uid))
+
     def test_neighbourhood_catalogue_and_optional_signup_choices(self):
         import neighbourhood_catalog,launch_cities
         self.assertEqual(len(launch_cities.CITIES),11)
