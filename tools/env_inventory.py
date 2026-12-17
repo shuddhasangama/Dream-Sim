@@ -29,6 +29,7 @@ PURPOSE = {
     'DHASHU_PROCESS_ROLE': 'web, worker or admin: what service_entrypoint starts.',
     'DHASHU_BGV_APP_ENABLED': 'The one BGV switch. 1 = the configured checks run. 0 = paused: sign-ups are saved, matching stays locked. skip = no checks: members are let in as "skipped". Admin > Payments > Gateways & switches overrides it. Set explicitly on all three services.',
     'DHASHU_PAYMENTS_ENABLED': 'Set 0 to pause new checkouts. Existing billing mode applies at 1 or when unset.',
+    'DHASHU_TEST_REPEAT': 'Repeat the shared 30-minute rehearsal, advancing one week each cycle. Off by default.',
     'DHASHU_BILLING_MODE': 'disabled / sandbox / test / live_pilot / live (see docs/PAYMENTS.md).',
     'DHASHU_PAYMENT_BYPASS': 'Development bypass for paid steps; refused with live billing.',
     'DHASHU_BGV_AUTO_RESULT_RECHECKS': 'Automatic court/FIR result look-ups for up to 30 min (default 10; 0 turns them off).',
@@ -145,6 +146,8 @@ def purpose(name):
 
 
 def fmt(name):
+    if name == 'DHASHU_TEST_REPEAT':
+        return 'true or false'
     if SECRET.search(name):
         return '(secret: set in Railway, never in files)'
     if name.endswith('_URL') or name.endswith('_ORIGIN'):

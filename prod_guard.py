@@ -17,6 +17,7 @@ TEST_SWITCHES = {
     "DHASHU_IDENTITY_TEST_AUTO_APPROVE": "truthy",
     "DHASHU_IDENTITY_VERIFICATION_MODE": "simulation",
     "BETA_DATE_SIMULATION_ENABLED": "truthy",
+    "DHASHU_TEST_REPEAT": "truthy",
     "DHASHU_ACCELERATED_TEST": "truthy",
     "DHASHU_ASYNC_TEST": "truthy",
     "DHASHU_FIXED_TEST_PAIRS": "nonempty",

@@ -34,6 +34,23 @@ class AcceleratedApiTests(RouteTestCase):
             self.assertTrue(stranger['accelerated_test']['enabled'])
         self.assertEqual(list(self.conn.iterdump()),before)
 
+    def test_members_see_same_second_cycle_and_match_window_after_restart(self):
+        from datetime import timedelta
+        from test_accelerated_clock import START
+        before = list(self.conn.iterdump())
+        with mock.patch.dict('os.environ', {**ENV, 'DHASHU_TEST_REPEAT':'true'}):
+            for minute, hour, step in [(30, 10, 0), (33, 12, 1)]:
+                with mock.patch.object(app_module, 'datetime') as dt:
+                    dt.now.return_value = START + timedelta(minutes=minute)
+                    for uid in self.headers:
+                        response = self.client.get('/api/v1/journey/status', headers=self.headers[uid])
+                        self.assertEqual(response.status_code, 200)
+                        data = response.json['data']
+                        self.assertEqual(data['clock'], {'mode':'simulation','week':39,'day':'Mon','hour':hour})
+                        self.assertEqual(data['accelerated_test']['step'], step)
+                        self.assertFalse(data['accelerated_test']['finished'])
+        self.assertEqual(list(self.conn.iterdump()), before)
+
     def test_manual_clock_denied_while_automatic_run_is_active(self):
         with mock.patch.dict('os.environ',ENV):
             response=self.client.post('/api/v1/simulated-clock',json={'advance_hours':24},headers=self.headers['owner'])

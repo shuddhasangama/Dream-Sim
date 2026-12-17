@@ -2,7 +2,7 @@
 
 For the optional **action-driven pair rehearsal**, see [async-rehearsal.md](async-rehearsal.md).
 It uses `DHASHU_ASYNC_TEST=true`: a personal 12-minute introduction followed by
-waiting for partner actions, instead of this document's shared one-shot timer. Keep the two modes distinct; action mode takes precedence.
+waiting for partner actions, instead of this document's shared timer. Keep the two modes distinct; action mode takes precedence.
 
 Shared implementation for the Android and iOS Capacitor applications. Changes
 remain local until the backend is deployed and both mobile bundles are rebuilt.
@@ -38,9 +38,19 @@ walkthrough position does not. A restored session opens Dashboard.
 | 27 | Sunday 21:00 | RC, when lock-in has ended |
 | 30 | Next Monday 12:00 | Cross RC close at 11:00; next cycle |
 
-The last jump crosses Monday 11:00 and lands at 12:00; these cannot be two
-separate three-minute checkpoints at the same elapsed minute. The run then
-**stops**, rather than continually expiring weeks while testers are away.
+The default single run stops at minute 30, on the next Monday at noon.
+
+With `DHASHU_TEST_REPEAT=true`, minute 30 starts the next simulated week at
+**Monday 10:00**. Match 1 opens at minute 33, then 63, 93 and every 30 minutes
+thereafter. The shared UTC start stays fixed across restarts. Time advances
+even when nobody is logged in. Accounts, decisions and lock-ins carry over.
+The clock alone cannot guarantee a new match. No mobile rebuild is needed.
+
+To finish the current cycle and stop, set `DHASHU_TEST_REPEAT=false` together
+with `DHASHU_TEST_START_WEEK` equal to the current simulated week and
+`DHASHU_TEST_START_UTC` equal to the current cycle's start (original UTC start
+plus 30 minutes per completed cycle). Changing just the repeat flag after
+multiple cycles would take the clock back to the original single-run endpoint.
 
 All users in the deployment share the clock. When multiple pairs select
 different dates, jumps 21/24 use the latest saved date in the chosen week. This
@@ -64,6 +74,8 @@ Use a dedicated beta backend/database. Configure these **backend** variables:
 ```text
 DHASHU_SIMULATED_CLOCK=true
 DHASHU_ACCELERATED_TEST=true
+DHASHU_ASYNC_TEST=false
+DHASHU_TEST_REPEAT=false
 DHASHU_TEST_START_UTC=<scheduled start as ISO 8601 with UTC offset, e.g. ...Z>
 DHASHU_TEST_START_WEEK=<positive week number for this run>
 ```
@@ -96,7 +108,7 @@ video would be interrupted. In that case a notice offers an explicit refresh.
 Each user action still gets the server's current-state validation. Polling does
 not require the mobile manual-clock build flag to be enabled.
 
-To return to real time, turn **both** simulation flags off. Turning off only
+To return to real time, disable simulation, acceleration and repeat mode. Turning off only
 acceleration returns to the previous file-backed manual clock, which may be an
 earlier week. Do not reuse a simulated test database for real customer journeys.
 

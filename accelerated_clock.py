@@ -9,12 +9,18 @@ from datetime import datetime, timedelta, timezone
 import clock
 
 INTERVAL_SECONDS = 180
+STEPS_PER_WEEK = 10
+CYCLE_SECONDS = STEPS_PER_WEEK * INTERVAL_SECONDS
 POINTS = (("Mon", 10), ("Mon", 12), ("Tue", 12), ("Wed", 12),
           ("Wed", 18), ("Thu", 12), ("Thu", 18))
 
 
 def enabled():
     return clock.simulated() and os.environ.get("DHASHU_ACCELERATED_TEST", "").lower() == "true"
+
+
+def repeating():
+    return enabled() and os.environ.get("DHASHU_TEST_REPEAT", "").strip().lower() == "true"
 
 
 def settings():
@@ -31,7 +37,12 @@ def position(now=None):
     start, week = settings()
     now = now or datetime.now(timezone.utc)
     elapsed = (now - start).total_seconds()
-    step = min(10, max(0, int(elapsed // INTERVAL_SECONDS)))
+    # Keep the same UTC anchor across workers and restarts. Negative elapsed
+    # time belongs to the initial Monday, never the previous week's Sunday.
+    if repeating() and elapsed >= 0:
+        cycles, elapsed = divmod(elapsed, CYCLE_SECONDS)
+        week += int(cycles)
+    step = min(STEPS_PER_WEEK, max(0, int(elapsed // INTERVAL_SECONDS)))
     return week, step, elapsed
 
 
@@ -39,7 +50,7 @@ def read(plans=(), now=None):
     week, step, _ = position(now)
     if step < len(POINTS):
         return clock.SimulationClock.at(week, *POINTS[step])
-    if step == 10:
+    if step == STEPS_PER_WEEK:
         return clock.SimulationClock.at(week + 1, "Mon", 12)
     if step == 9:
         return clock.SimulationClock.at(week, "Sun", 21)
@@ -65,10 +76,11 @@ def read(plans=(), now=None):
 def metadata(now=None):
     if not enabled():
         return None
-    week, step, elapsed = position(now)
-    return {"enabled": True, "interval_seconds": INTERVAL_SECONDS,
-            "step": step, "start_week": week, "finished": step == 10,
+    _, step, elapsed = position(now)
+    finished = step == STEPS_PER_WEEK
+    return {"enabled": True, "interval_seconds": INTERVAL_SECONDS, "repeating": repeating(),
+            "step": step, "start_week": settings()[1], "finished": finished,
             "starts_in_seconds": max(0, int(-elapsed)),
-            "next_jump_in_seconds": None if step == 10 else max(0, int((step + 1) * INTERVAL_SECONDS - elapsed)),
+            "next_jump_in_seconds": None if finished else max(0, int((step + 1) * INTERVAL_SECONDS - elapsed)),
             "scope": "deployment", "date_policy": "latest_saved_weekend_plan",
             "decisions_automated": False}
