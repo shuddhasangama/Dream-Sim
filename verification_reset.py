@@ -16,7 +16,7 @@ import db
 from api_contract import ApiError
 
 STALLED_SECONDS = 600
-STEPS = {'digilocker': ('DigiLocker (Aadhaar + PAN)', 'Signzy DigiLocker'),
+STEPS = {'digilocker': ('DigiLocker (Aadhaar)', 'Signzy DigiLocker'),
          'liveness': ('Live face check', 'Signzy liveness')}
 DIGILOCKER_STUCK = ('outcome_unknown', 'creating', 'retrieving')
 # digilocker-stuck (2 Dec): a DigiLocker session that ended 'unavailable' (Signzy answered with an

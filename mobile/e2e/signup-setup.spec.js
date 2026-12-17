@@ -25,6 +25,11 @@ test('required basics come first; optional details sit in one collapsible Option
   const basics = form(page).locator('fieldset').first();
   await expect(basics.locator('legend')).toHaveText('Basics · required');
   for (const name of ['age', 'gender', 'city']) await expect(basics.locator(`[name="${name}"]`)).toHaveCount(1);
+  const toggle = form(page).locator('.is-basics > summary');
+  await toggle.click();
+  await expect(basics).toBeHidden();
+  await toggle.click();
+  await expect(basics).toBeVisible();
   const optional = form(page).locator('#signup-optional');
   await expect(optional.locator('> summary')).toContainText('Optional');
   await expect(optional).not.toHaveAttribute('open', '');

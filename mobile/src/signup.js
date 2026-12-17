@@ -65,6 +65,7 @@ export function createSignup({session, run, safe, finish, getBusy=()=>false, lat
   const h = () => helpers() || {};
   const member = () => h().memberId?.() || 'member';   // bug-setup: drafts are per member
   const key = () => SIGNUP_STEPS[step].toLowerCase();
+  const waitingForAvatar = () => step===3 && !data?.verification_paused && (!data || verification.avatarPending(data.avatar));
   async function openStep(target, params) {
     paying = null; showingReach = false; stepNote = '';
     const previous = step; step = target;
@@ -233,7 +234,7 @@ export function createSignup({session, run, safe, finish, getBusy=()=>false, lat
         <div class="signup-actions">
           ${step>1?'<button id="signup-reach" type="button" class="secondary">Explore REACH</button>':''}
           ${step ? '<button id="signup-back" class="secondary" type="button">Previous step</button>' : ''}
-          ${(step===1&&modern)||(step===3&&data?.verification_paused&&data.signup_submitted)?'':`<button id="signup-next" class="primary" type="button">${step===3?(data?.verification_paused?'Submit profile':'Check approval and continue'):step===steps().length-1?'Finish and open DhaShu':'Continue to '+SIGNUP_STEPS[step+1]}</button>`}
+          ${waitingForAvatar()||(step===1&&modern)||(step===3&&data?.verification_paused&&data.signup_submitted)?'':`<button id="signup-next" class="primary" type="button">${step===3?(data?.verification_paused?'Submit profile':'Check approval and continue'):step===steps().length-1?'Finish and open DhaShu':'Continue to '+SIGNUP_STEPS[step+1]}</button>`}
           ${!checks?'':step<3?'<button id="signup-verification" class="secondary" type="button">Go to identity &amp; background checks</button>':'<p class="hint">Your profile stays in setup while verification is pending.</p>'}
           ${step>0&&step<3?'<button id="signup-reload" class="text-button" type="button">Discard unsaved edits and reload this step</button>':''}
           <button id="signup-later" class="text-button" type="button">Save and continue later</button>
@@ -320,6 +321,7 @@ export function createSignup({session, run, safe, finish, getBusy=()=>false, lat
         });
       });
       async function move(delta) {
+        if (delta>0 && waitingForAvatar()) return;
         if(step===0&&delta===1){
           try{await vision.save(session,data);dirty=false;draft=[];error='';signupDraft.clear(member(),0);}
           catch(e){data={...data,_error:e.message};return;}

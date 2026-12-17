@@ -6,7 +6,7 @@ async function mount(page,module,data){
   const screen=await import(`/src/screens/${module}.js`);
   const root=document.createElement('main');root.className='container';root.style.maxWidth='460px';document.body.replaceChildren(root);
   window.sent=[];
-  const ctx={data,safe:v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),journey:{current_lock_in:{partner_name:'Your match',name_hidden:true,partner_summary:{city:'Bangalore',age:33}},current_date_plan:{datetime:'2026-10-03T19:30',status:'confirmed'},milestones:['first_date']},params:{},refreshJourney:async()=>{},navigateTo:(...args)=>window.sent.push({navigation:args}),session:{post:async(path,body)=>{window.sent.push({path,body});return data;}},patch:()=>{},run:async(fn)=>{try{await fn();}catch(e){window.failure=e.message;}}};
+  const ctx={data,safe:v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),journey:{clock:{day:'Thu',hour:18},current_lock_in:{partner_name:'Your match',name_hidden:true,partner_summary:{city:'Bangalore',age:33}},current_date_plan:{datetime:'2026-10-03T19:30',status:'confirmed'},milestones:['first_date']},params:{},refreshJourney:async()=>{},navigateTo:(...args)=>window.sent.push({navigation:args}),session:{post:async(path,body)=>{window.sent.push({path,body});return data;}},patch:()=>{},run:async(fn)=>{try{await fn();}catch(e){window.failure=e.message;}}};
   root.innerHTML=screen.render(ctx);screen.bind(root,ctx);
  },{module,data});
 }
@@ -47,8 +47,21 @@ for(const width of [320,414])test(`adjacent answers and compact calendar at ${wi
  if(width===414)await page.screenshot({path:'test-results/adjacent-answers-414.png',fullPage:true});
  await mount(page,'calendar',{lock_in_id:'p',editable:true,alignment:{my_missing:[],partner_missing:[],mine:{},options:{diet:[],budget:[],cuisine:[]}},valid_slots:[{day:'Fri',meal_slot:'dinner'},{day:'Sat',meal_slot:'lunch'},{day:'Sun',meal_slot:'coffee'}],my_slots:[]});
  await expect(page.getByRole('group',{name:'Your weekend availability'})).toBeVisible();
- await page.getByLabel('Sat Lunch',{exact:true}).check();
- await expect(page.getByLabel('Sat Lunch',{exact:true})).toBeChecked();
+ await page.evaluate(async()=>{ (await import('/src/icons.js')).hydrateIcons(document.body); });
+ const lunch=page.getByLabel('Sat Lunch',{exact:true});
+ const tick=lunch.locator('..').locator('.icon-check');
+ await expect(tick).toHaveCount(1);
+ await expect(tick).toBeHidden();
+ const cell=await lunch.boundingBox();
+ expect(cell.width).toBeGreaterThanOrEqual(44);
+ expect(cell.height).toBeGreaterThanOrEqual(44);
+ await lunch.click({position:{x:5,y:5}});
+ await expect(lunch).toBeChecked();
+ await expect(tick).toBeVisible();
+ await expect(page.locator('.slot-choice .icon-check:visible')).toHaveCount(1);
+ await lunch.click();
+ await expect(tick).toBeHidden();
+ await lunch.check();
  expect((await page.locator('.weekend-grid').boundingBox()).height).toBeLessThan(300);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBeTruthy();
  if(width===414)await page.screenshot({path:'test-results/calendar-414.png',fullPage:true});

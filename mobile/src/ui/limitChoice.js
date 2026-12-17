@@ -218,6 +218,9 @@ export function bindFormKit(form) {
     // A blocked save (a required field missing) never re-renders: the button comes back by itself.
     setTimeout(() => { if (save.isConnected) { save.classList.remove('is-saving'); save.removeAttribute('aria-busy'); } }, 6000);
   });
-  form.addEventListener('invalid', () => { const save = form.querySelector('[data-savebar] .is-saving'); save?.classList.remove('is-saving'); save?.removeAttribute('aria-busy'); }, true);
+  form.addEventListener('invalid', (event) => {
+    // Reveal the invalid field before native validation tries to focus it.
+    for (let d = event.target.closest('details'); d && form.contains(d); d = d.parentElement.closest('details')) d.open = true;
+    const save = form.querySelector('[data-savebar] .is-saving'); save?.classList.remove('is-saving'); save?.removeAttribute('aria-busy'); }, true);
   update();
 }

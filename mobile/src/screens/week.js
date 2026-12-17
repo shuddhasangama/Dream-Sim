@@ -77,8 +77,8 @@ function lockedIn(ctx) {
   const { data, safe } = ctx;
   const li = data.lock_in;
   return `<section class="intro"><span class="p-eyebrow">WEEK · LOCKED IN</span></section>
-    ${!data.date_plan && !(li?.dates_completed > 0) ? `<section class="p-card wk-mutual" aria-labelledby="wk-mutual-title"><span class="wk-ring" aria-hidden="true"><i class="icon-slot" data-icon="heart"></i></span><h2 id="wk-mutual-title">It's mutual</h2><p>You both said Interested. Next: choose the times you are free by Thu 12:00.</p></section>` : ''}
-    ${confirmDateAvailable(ctx) ? '<section class="p-card guidance"><h2>Confirm Date</h2><p>Save your availability, then confirm a slot when you are both free.</p><button id="to-calendar" class="primary" type="button">Confirm Date <i class="icon-slot" data-icon="forward" aria-hidden="true"></i></button></section>' : ''}
+    ${!data.date_plan && !(li?.dates_completed > 0) ? `<section class="p-card wk-mutual" aria-labelledby="wk-mutual-title"><span class="wk-ring" aria-hidden="true"><i class="icon-slot" data-icon="heart"></i></span><h2 id="wk-mutual-title">It's mutual</h2><p>You both said Interested. Weekend slots open Wed 18:00. Choose your free times by Thu 12:00.</p></section>` : ''}
+    ${confirmDateAvailable(ctx) ? '<section class="p-card guidance"><h2>Confirm Date</h2><p>Save your preferences now. From Wed 18:00, choose times and confirm a shared slot.</p><button id="to-calendar" class="primary" type="button">Confirm Date <i class="icon-slot" data-icon="forward" aria-hidden="true"></i></button></section>' : ''}
     ${pairContext(ctx)}
     ${weekHeader(ctx)}
     <section class="p-card wk-stats">

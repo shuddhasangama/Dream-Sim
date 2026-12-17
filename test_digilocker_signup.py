@@ -27,7 +27,7 @@ class DigiLockerSignupTests(unittest.TestCase):
         schema=Path('schema.sql').read_text(encoding='utf-8')
         self.conn.executescript(schema[schema.index('CREATE TABLE IF NOT EXISTS "DigiLockerSession"'):])
         # signup-pay (owner, 1 Dec; behaviour deliberately changed): a NEW DigiLocker session is
-        # always consent v3 (Aadhaar + PAN + Aadhaar photo); v2 now only describes old sessions.
+        # always consent v3 (includes separate employment screening); v2 now only describes old sessions.
         self.body={'request_id':str(uuid.uuid4()),'consent':True,'consent_version':service.BUNDLE_VERSION}
     def tearDown(self):
         self.conn.close(); self.env.stop()
@@ -90,11 +90,11 @@ class DigiLockerSignupTests(unittest.TestCase):
         saved=json.loads(self.conn.execute("SELECT stats_json FROM User WHERE id='u1'").fetchone()[0])
         self.assertEqual(saved,{'age':35})
 
-    def test_v3_requests_pan_and_records_bundle_consent_without_inline_screening(self):
+    def test_v3_requests_only_aadhaar_and_records_bundle_consent_without_inline_screening(self):
         self.body['consent_version']=service.BUNDLE_VERSION
         call=self.provider({'result':{'requestId':'request_12345678','url':'https://api.digitallocker.gov.in/public/oauth2/1/authorize'}})
         service.create(self.conn,'u1',self.body)
-        self.assertEqual(json.loads(call.call_args.args[0].data)['docType'],['ADHAR','PANCR'])
+        self.assertEqual(json.loads(call.call_args.args[0].data)['docType'],['ADHAR'])
         call=self.provider({'result':{'name':'SYNTHETIC PERSON','dob':'01/01/1990','address':'SYNTHETIC ADDRESS'}})
         service.complete(self.conn,'u1',self.body['request_id'],{'consent_completed':True})
         self.assertEqual(call.call_count,1)

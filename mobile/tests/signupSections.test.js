@@ -27,7 +27,14 @@ test('Neighbourhoods come only from selected city and restore checked choices',(
 });
 test('Calendar asks review before slots and exposes next step after save',()=>{
  const data={editable:true,preferences_reviewed:false,alignment:{my_missing:[],partner_missing:[],mine:{},options:{diet:[],budget:[],cuisine:[]}}};
- assert.doesNotMatch(calendar({safe:String,data}),/id="availability-form"/);
- assert.match(calendar({safe:String,data:{...data,preferences_reviewed:true}}),/id="availability-form"/);
- assert.match(calendar({safe:String,preferencesOnly:true,data:{...data,preferences_reviewed:true}}),/id="choose-availability"/);
+ const journey={clock:{day:'Wed',hour:18}};
+ for(const clock of [undefined,{day:'Mon',hour:12},{day:'Tue',hour:22},{day:'Wed',hour:17}]){
+  const html=calendar({safe:String,journey:{clock},data:{...data,preferences_reviewed:true,overlap:[{day:'Fri',meal_slot:'dinner'}]}});
+  assert.match(html,/Weekend slots open Wednesday at 18:00/);
+  assert.match(html,/id="alignment-form"/);
+  assert.doesNotMatch(html,/availability-form|choose-availability|confirm-slot|Your weekend availability/);
+ }
+ assert.doesNotMatch(calendar({safe:String,journey,data}),/id="availability-form"/);
+ assert.match(calendar({safe:String,journey,data:{...data,preferences_reviewed:true}}),/id="availability-form"/);
+ assert.match(calendar({safe:String,journey,preferencesOnly:true,data:{...data,preferences_reviewed:true}}),/id="choose-availability"/);
 });

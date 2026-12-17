@@ -15,12 +15,16 @@ export function render(ctx) {
   const { alignment, overlap = [], valid_slots = [], my_slots = [], payment } = data;
   const booking = data.booking;
 
+  // Use the server's journey clock for both real weeks and accelerated rehearsals.
+  const clock = ctx.journey?.clock;
+  const waitingForSlots = !data.current_plan_id && !(clock?.day === 'Wed' && clock.hour >= 18
+    || ['Thu','Fri','Sat','Sun'].includes(clock?.day));
   const preferencesOnly = ctx.preferencesOnly || data.preferences_reviewed === false;
   // payments-verify: date planning opens only when BOTH members have paid their date share.
   const offer = payment?.offer;
   const payLocked = !!offer && !['paid', 'not_required'].includes(offer.state);
   const neighbourhoods = data.date_neighbourhoods;
-  return `<section class="intro"><span class="eyebrow">CALENDAR</span><h1>${preferencesOnly?"Date preferences":"Confirm Date"}</h1><p>${preferencesOnly?"Review your neighbourhoods, budget, diet and cuisines before choosing availability.":"Set preferences, select slots, then confirm an overlap."}</p></section>
+  return `<section class="intro"><span class="eyebrow">CALENDAR</span><h1>${preferencesOnly?"Date preferences":"Confirm Date"}</h1><p>${waitingForSlots?"Weekend slots open Wednesday at 18:00. You can save date preferences now.":preferencesOnly?"Review your neighbourhoods, budget, diet and cuisines before choosing availability.":"Set preferences, select slots, then confirm an overlap."}</p></section>
 
     <details class="card" ${preferencesOnly || alignment.my_missing.length ? 'open' : ''}><summary><strong>${alignment.my_missing.length ? 'Date preferences' : '<i class="icon-slot" data-icon="check" aria-hidden="true"></i> Date preferences saved'}</strong></summary>
       ${alignment.my_missing.length ? `<p class="warn">Still needed: ${alignment.my_missing.map(safe).join(', ')}</p>` : ''}
@@ -36,15 +40,15 @@ export function render(ctx) {
       </form>
     </details>
 
-    ${booking ? `<section class="card"><h2>Where to meet · choose up to 3 areas</h2><p role="status">${safe(booking.message)}</p><p class="hint">These areas apply to all your selected time slots.</p>
+    ${booking ? `<section class="card"><h2>Where to meet · choose up to 3 areas</h2><p role="status">${safe(waitingForSlots && booking.state==='no_slot_overlap' ? 'Choose areas where you would like to meet.' : booking.message)}</p><p class="hint">These areas apply to all your selected time slots.</p>
       ${booking.market ? `<p class="hint">${safe(booking.market.city)} · Restaurant search will use shared neighbourhoods, within 1–3 km.</p>` : ''}
       ${booking.editable && booking.neighbourhoods.length && !neighbourhoods?.options?.length ? `<form id="neighbourhood-form"><div class="chips">${booking.neighbourhoods.map(p => `<label class="checkbox-row"><input type="checkbox" name="neighbourhood" value="${safe(p.id)}" ${booking.mine.includes(p.id) ? 'checked' : ''}> ${safe(p.name)}</label>`).join('')}</div><p class="hint">Save the areas you are comfortable meeting in. Only shared choices are shown to your match.</p><button class="secondary" type="submit">Save neighbourhoods</button></form>` : ''}
       ${booking.shared_neighbourhoods?.length ? `<p>Shared areas: ${booking.neighbourhoods.filter(p => booking.shared_neighbourhoods.includes(p.id)).map(p => safe(p.name)).join(', ')}</p>` : ''}
       ${booking.snapshot ? `<p>${booking.snapshot.neighbourhoods.map(p => safe(p.name)).join(', ')} · ${booking.snapshot.cuisines.map(safe).join(', ')} · ${booking.snapshot.budget_bands.map(safe).join(', ')}</p>` : ''}
       <p class="hint">This saves your date preferences. It does not reserve a table or collect a restaurant deposit.</p></section>` : ''}
 
-    ${payLocked ? payCard.render(offer, safe, {id: 'date-pay', title: 'Plan your date'}) : ''}
-    ${preferencesOnly ? `<p class="hint">Preferences saved here carry into your date calendar. You can edit them until the date is confirmed.</p>${data.preferences_reviewed ? '<button id="choose-availability" class="primary" type="button">Next: choose availability <i class="icon-slot" data-icon="forward" aria-hidden="true"></i></button>' : ''}` : `<section class="card">
+    ${!waitingForSlots && payLocked ? payCard.render(offer, safe, {id: 'date-pay', title: 'Plan your date'}) : ''}
+    ${waitingForSlots ? '' : preferencesOnly ? `<p class="hint">Preferences saved here carry into your date calendar. You can edit them until the date is confirmed.</p>${data.preferences_reviewed ? '<button id="choose-availability" class="primary" type="button">Next: choose availability <i class="icon-slot" data-icon="forward" aria-hidden="true"></i></button>' : ''}` : `<section class="card">
       <h2>${my_slots.length ? '<i class="icon-slot" data-icon="check" aria-hidden="true"></i> Your availability saved' : 'Your weekend availability'}</h2>
       <p class="hint">${data.partner_submitted ? 'Your match has submitted theirs too.' : "Waiting on your match to submit theirs."}</p>
       <form id="availability-form">

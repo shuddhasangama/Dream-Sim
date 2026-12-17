@@ -60,11 +60,13 @@ export function processing(data){if(data?.verification_paused)return false;retur
 // the avatar step. While this is true nothing claims Verified and nothing leaves for Home.
 // Background checks are not part of it (they never hold the member back).
 export const AVATAR_HOLD=['queued','submitting','ready'];
+export function avatarPending(a){
+  // A NEW avatar being made from Settings (a.regenerating) never holds Home: the member already has one.
+  return !!a&&!a.regenerating&&(AVATAR_HOLD.includes(a.state)||!!a._stagedSelfie);
+}
 export function holdsHome(data){
   if(data?.verification_paused)return false;
-  const a=data?.avatar;
-  // A NEW avatar being made from Settings (a.regenerating) never holds Home: the member already has one.
-  return !!a&&!a.regenerating&&(AVATAR_HOLD.includes(a.state)||!!a._stagedSelfie)
+  return avatarPending(data?.avatar)
     ||FACE_WORK.includes(data?.face?.state)
     ||(DOCUMENT_WORK.includes(data?.digilocker?.session?.state)&&!data?.digilocker?.session?.recovery_required);
 }
@@ -247,7 +249,7 @@ export function render({data,safe,busy=false,journey}) {
       <p class="hint">An earlier employment record does not confirm where you work now.</p>
       <p class="hint">Each check has its own result. A completed search with no records means that search returned nothing; it is not a full criminal clearance.</p>
     </details>
-    ${identity&&s.can_request_photo?`<details class="bgv-details has-chevron"><summary class="verify-fold-summary"><span class="verify-fold-title">Share a fresh DigiLocker session including PAN</span><span class="verify-chevron" aria-hidden="true">${ICON_SLOT('expand')}</span></summary>${demote(digilocker.render(data.digilocker,safe,true))}</details>`:''}
+    ${identity&&s.can_request_photo?`<details class="bgv-details has-chevron"><summary class="verify-fold-summary"><span class="verify-fold-title">Share a fresh Aadhaar photo through DigiLocker</span><span class="verify-chevron" aria-hidden="true">${ICON_SLOT('expand')}</span></summary>${demote(digilocker.render(data.digilocker,safe,true))}</details>`:''}
     <section class="card verify-final ${data.verified?'is-done':''}" data-step-card="verified"><div class="verify-card-head"><h2>Final approval</h2>${data.verified?`<span class="bgv-badge good">${ICON_SLOT('check')}Approved</span>`:badge('team',safe)}</div><p>${data.verified?`Approved${data.verified_at?` on ${safe(dateTime(data.verified_at))}`:''}.`:finalRule.enabled?"Final approval: our team reviews within 24 h. You don't need to do anything; we will let you know.":"When every check is done, our team gives final approval. You don't need to do anything; we will let you know."}</p>${settledVerified(data)?'<button type="button" class="primary" id="verify-go-home">Go to Home</button>':data.verified?'<p class="hint">Finish your avatar first; Home opens right after.</p>':''}</section>
     ${!data.enabled?'<p>Verification checks are not enabled yet.</p>':''}</div>`;
 }
@@ -255,7 +257,7 @@ export function render({data,safe,busy=false,journey}) {
 // "Step N of 5", and a live line for what our partner is doing right now (aria-live).
 const NEXT_TEXT={
   payment:'Pay once to start your verification. Your payment opens DigiLocker.',
-  digilocker:'Tap Open DigiLocker. You will share Aadhaar and PAN, then come back here automatically.',
+  digilocker:'Tap Open DigiLocker. You will share your Aadhaar details and photo, then come back here automatically.',
   face:'Take a short selfie video. We compare it with your Aadhaar photo, then bring you back here.',
   avatar:'Review your verified selfie and create your avatar. Background checks continue meanwhile.',
   checks:"Employment, court and FIR checks run by themselves. You don't need to do anything.",
@@ -417,8 +419,8 @@ export function steps(data){
  const list=[
   {key:'payment',name:'Payment',status:paid?'done':['pending','checkout'].includes(payState)?'working':['failed','cancelled'].includes(payState)?'attention':'turn',
    text:paid?'Your verification payment is confirmed.':payState==='pending'?'We are confirming your payment.':payState==='failed'?'Your payment did not go through. Try again below.':payState==='cancelled'?'You cancelled the payment. Try again when ready.':'Pay once to start your verification.'},
-  {key:'digilocker',name:'DigiLocker (Aadhaar + PAN)',status:!paid?'locked':identity?'done':s?.recovery_required?'team':['creating','retrieving','pending'].includes(dlState)?'working':['not_confirmed','expired','unavailable','needs_review'].includes(dlState)?'attention':'turn',
-   text:!paid?'Opens after the payment.':identity?'Aadhaar details received.':s?.recovery_required?PLAIN.outcome_unknown:dlState==='not_confirmed'?(data._returnedFrom==='digilocker'?digilocker.CANCELLED:'DigiLocker was cancelled or not finished. Try again below.'):dlState==='expired'?'Your link expired. Create a new one below.':dlState==='unavailable'?'DigiLocker could not verify Aadhaar right now. Try again below when it says so.':['creating','retrieving'].includes(dlState)?'Getting your details from DigiLocker…':dlState==='awaiting_consent'?'Finish sharing in DigiLocker, then come back to the app.':'Share Aadhaar and your PAN from DigiLocker.'},
+  {key:'digilocker',name:'DigiLocker (Aadhaar)',status:!paid?'locked':identity?'done':s?.recovery_required?'team':['creating','retrieving','pending'].includes(dlState)?'working':['not_confirmed','expired','unavailable','needs_review'].includes(dlState)?'attention':'turn',
+   text:!paid?'Opens after the payment.':identity?'Aadhaar details received.':s?.recovery_required?PLAIN.outcome_unknown:dlState==='not_confirmed'?(data._returnedFrom==='digilocker'?digilocker.CANCELLED:'DigiLocker was cancelled or not finished. Try again below.'):dlState==='expired'?'Your link expired. Create a new one below.':dlState==='unavailable'?'DigiLocker could not verify Aadhaar right now. Try again below when it says so.':['creating','retrieving'].includes(dlState)?'Getting your details from DigiLocker…':dlState==='awaiting_consent'?'Finish sharing in DigiLocker, then come back to the app.':'Share your Aadhaar details and photo from DigiLocker.'},
   {key:'face',name:'Live face check',status:!identity?'locked':live?'done':face==='not_matched'?'attention':['queued_create','creating','queued_get','retrieving'].includes(face)?'working':['unknown','outcome_unknown'].includes(face)?'team':'turn',
    text:!identity?'Opens after DigiLocker.':live?'Your live face check passed.':face==='not_matched'?(data.face?.can_retry?'It did not match this time. Read the tips and try again below.':'It did not match. Try again tomorrow, or contact support.'):['unknown','outcome_unknown'].includes(face)?PLAIN.outcome_unknown:'A short selfie video, compared with your Aadhaar photo.'},
   {key:'avatar',name:'Avatar',status:!live?'locked':avatarDone?'done':avatarRunning?'working':'turn',

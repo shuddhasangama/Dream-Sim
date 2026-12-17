@@ -20,7 +20,7 @@ export function board(owner = true) {
       {user_id: 'su_907ff5744d19', phone: '98••••21', city: 'Bangalore', stage: 'Background checks', waiting: '1 day 4 h', waiting_since: now - 100800,
         blockers: ['Court result not collected', 'FIR result not collected', 'Employment needs a decision', 'DigiLocker details need a review'], checks: [court, fir, emp, docs], resets: []},
       {user_id: 'su_stall', phone: null, city: null, stage: 'DigiLocker', waiting: '35 min', waiting_since: now - 2100, blockers: ['DigiLocker stuck: can be reset'], checks: [],
-        resets: owner ? [{step: 'digilocker', label: 'DigiLocker (Aadhaar + PAN)', state: 'retrieving', reason: null, next_action: 'Check with Signzy that nothing completed, then Reset this step', age_hours: 0.6}] : []}],
+        resets: owner ? [{step: 'digilocker', label: 'DigiLocker (Aadhaar)', state: 'retrieving', reason: null, next_action: 'Check with Signzy that nothing completed, then Reset this step', age_hours: 0.6}] : []}],
     in_progress: [{user_id: 'su_turn', phone: null, city: 'Bangalore', stage: 'Payment', checks: [], blockers: [], resets: [], turn: 'member'},
       {user_id: 'su_work', phone: null, city: null, stage: 'DigiLocker', checks: [], blockers: [], resets: [], turn: 'working'}]};
 }

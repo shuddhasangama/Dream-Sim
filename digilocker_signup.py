@@ -272,7 +272,7 @@ def create(conn, uid, body):
             if not ended:
                 return
             sid = str(uuid.uuid4())
-        # signup-pay (owner, 1 Dec): every NEW session asks for Aadhaar + PAN + the Aadhaar photo
+        # Request Aadhaar with photo only. Employment screening can use available PAN records
         # (consent digilocker-screening-v3). Older consent versions only describe sessions that
         # already exist; they are never used to start a new one.
         if body['consent_version'] != BUNDLE_VERSION:
@@ -352,7 +352,7 @@ def request_link(conn, cfg, sid, consent_version, timeout):
         back = return_url() if os.getenv('SIGNZY_DIGILOCKER_RETURN_URL', '').strip() else callback   # one page when unset
         summary = signzy_guard.execute(conn, cfg, Client(cfg, timeout=timeout), 'digilocker_create_url', {
             'callbackUrl':callback, 'returnUrl':back, 'logoUrl':logo_url(),
-            'internalId':'dhashu_'+secrets.token_hex(16), 'serviceName':'DhaShu','includePhoto':True,'includePan':consent_version==BUNDLE_VERSION}, consent_confirmed=True, evidence_sink=evidence.append)
+            'internalId':'dhashu_'+secrets.token_hex(16), 'serviceName':'DhaShu','includePhoto':True}, consent_confirmed=True, evidence_sink=evidence.append)
         response = evidence[0].get('provider_response') or {}
         if summary.get('http_status') == 200 and not summary.get('error_code'):
             request_id, url = provider_session(response.get('json'))

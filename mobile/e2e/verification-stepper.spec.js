@@ -90,7 +90,7 @@ for (const width of [320, 375, 414]) {
         await link(page, 'dhashu://verify');
         await expect(page.getByRole('heading', {name: 'Your verification'})).toBeVisible();
         const names = await page.locator('.verify-step-name').evaluateAll((els) => els.map((e) => e.childNodes[0].textContent.trim()));
-        expect(names).toEqual(['Payment', 'DigiLocker (Aadhaar + PAN)', 'Live face check', 'Avatar', 'Background checks']);
+        expect(names).toEqual(['Payment', 'DigiLocker (Aadhaar)', 'Live face check', 'Avatar', 'Background checks']);
         for (const step of await page.locator('.verify-step').all()) expect(await step.locator('.bgv-badge').count()).toBe(1);   // one status each
         await c.check(page);
         const text = await page.locator('main.container').innerText();

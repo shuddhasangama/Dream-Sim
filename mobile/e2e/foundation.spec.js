@@ -144,7 +144,17 @@ test('mutual interest locks in and REACH disappears from the tab bar live, not j
   await page.getByRole('button',{name:'Confirm Date'}).click();
   // Calendar now has its own bespoke screen (Stage 3) — untouched by Pulse.
   await expect(page.getByRole('heading',{name:'Confirm Date'})).toBeVisible();
+  await expect(page.getByText(/Weekend slots open Wednesday/)).toBeVisible();
+  await expect(page.locator('#availability-form')).toHaveCount(0);
 });
+
+async function openWeekendSlots(page) {
+  for (const day of ['Tue','Wed','Thu']) {
+    await page.locator('.demo-step',{hasText:'+1 day'}).click();
+    await expect(page.locator('.demo-clock')).toContainText(day+' 12:00');
+  }
+  await page.getByRole('button',{name:'Confirm Date'}).click();
+}
 
 test('full date pipeline: calendar overlap, plan, order-enforced ceremony, and two-green-flag debrief',async({page})=>{
   await signIn(page);
@@ -153,7 +163,7 @@ test('full date pipeline: calendar overlap, plan, order-enforced ceremony, and t
   await eventCard(page,'Match 1').click();
   await page.getByRole('button',{name:'Interested'}).click();
   await page.getByRole('button',{name:'Plan your date'}).click();   // ui-ux 9: the lock-in moment
-  await page.getByRole('button',{name:'Confirm Date'}).click();
+  await openWeekendSlots(page);
 
   // Submit availability that overlaps the fixture's own match availability,
   // then confirm a slot — this generates the date plan (§2.4). Unrelated to
@@ -225,7 +235,7 @@ test('Week: the fixed weekend meal-slot template never reads as real bookings �
     await expect(page.locator('.p-event-card[data-tone="date"]')).toHaveCount(0);
   }
 
-  await page.getByRole('button',{name:'Confirm Date'}).click();
+  await openWeekendSlots(page);
   await page.getByLabel('Fri Dinner').check();
   await page.getByLabel('Sat Dinner').check();
   await page.getByRole('button',{name:'Save availability'}).click();
@@ -431,6 +441,17 @@ test('Stats: verified group and self-declared fields, existing children, editabl
 
   const form = page.locator('#dashboard-stats-form');
   const verifiedGroup = form.locator('[data-group="verified"]');
+  const groups = form.locator('details[data-form-section]');
+  expect(await groups.count()).toBeGreaterThan(1);
+  const answers = () => form.evaluate(el => [...new FormData(el)]);
+  const before = await answers();
+  for (const group of await groups.all()) {
+    await group.locator('> summary').click();
+    await expect(group.locator('> .form-section-body')).toBeHidden();
+    await group.locator('> summary').click();
+    await expect(group.locator('> .form-section-body')).toBeVisible();
+  }
+  expect(await answers()).toEqual(before);
   // dec3 phone fixes (owner, 3 Dec; deliberately changed): short single-choice lists are radio chips, so count the
   // distinct field names from the synthetic fixture, not the individual radio inputs.
   // Preserve the synthetic API's grouping, except the intentionally removed duplicate profession.
@@ -525,7 +546,7 @@ test('ROAD: reachable at Relationship entry (now behind the avatar sheet), routi
   await eventCard(page,'Match 1').click();
   await page.getByRole('button',{name:'Interested'}).click();
   await page.getByRole('button',{name:'Plan your date'}).click();   // ui-ux 9: the lock-in moment
-  await page.getByRole('button',{name:'Confirm Date'}).click();
+  await openWeekendSlots(page);
   await page.getByLabel('Fri Dinner').check();
   await page.getByLabel('Sat Dinner').check();
   await page.getByRole('button',{name:'Save availability'}).click();

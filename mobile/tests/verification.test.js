@@ -101,7 +101,7 @@ test('live face unlocks avatar while court work continues, in order',()=>{
 test('payments-verify B1: one stepper, five steps in order, one status each, locked until the previous step',()=>{
   const html=render({safe,data:{enabled:true,payment:{required:true,can_begin:false,flow:'checkout',state:'not_paid',amount:199900,currency:'INR',label:'Verification',unlocks:'Opens DigiLocker',test_payment:true,links:{refund_policy:'/refund-policy'}},results:[]}});
   const names=[...html.matchAll(/class="verify-step-name">([^<]+)</g)].map(m=>m[1].trim());
-  assert.deepEqual(names,['Payment','DigiLocker (Aadhaar + PAN)','Live face check','Avatar','Background checks']);
+  assert.deepEqual(names,['Payment','DigiLocker (Aadhaar)','Live face check','Avatar','Background checks']);
   // bgv-results 6b (deliberately changed): locked steps read "Not started" (grey, lock icon; was "Locked").
   assert.equal((html.slice(html.indexOf('verify-steps'),html.indexOf('verify-step-final')).match(/data-icon="lock" aria-hidden="true"><\/i>Not started/g)||[]).length,4);   // verify-screen-reorg: counted in the stepper itself   // owner icon rule (1 Dec; deliberately changed): status labels are the word + our SVG icon, never emoji.
   assert.match(html,/Test payment/);assert.match(html,/Pay ₹1,999/);
@@ -121,4 +121,15 @@ test('payments-verify B4: back from DigiLocker retrieves once, only for an open 
   assert.equal(await retrieveOnReturn(session,{session:{id:'s1',state:'complete'}}),false);
   assert.equal(await retrieveOnReturn(session,{session:{id:'s1',state:'awaiting_consent'}}),false);   // already retrieved once
   assert.equal(calls.length,1);
+});
+
+test('signup hides approval while generating an avatar and until the member chooses one', async () => {
+  const {createSignup} = await import('../src/signup.js');
+  for (const state of ['queued','submitting','ready','accepted']) {
+    const session = {get: async path => path.endsWith('/lite') ? {modern:true,next_step:3}
+      : {checks:{enabled:true,results:[]},avatar:{enabled:true,state,options:[]}}};
+    const signup = createSignup({session,safe:String});
+    await signup.begin();
+    assert.equal(signup.render().includes('id="signup-next"'), state==='accepted', state);
+  }
 });

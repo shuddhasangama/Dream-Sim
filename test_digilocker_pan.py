@@ -1,4 +1,4 @@
-"""signup-pay (owner, 1 Dec): DigiLocker always asks for Aadhaar + PAN + the Aadhaar photo for a
+"""Request Aadhaar and photo only when creating a
 new session (consent digilocker-screening-v3); older consent versions never start a new session.
 When the member's DigiLocker has no PAN document, the app shows one clear screen with Try again,
 which reads the same consent session again: no new link, so none of the 5 daily tries is used.
@@ -23,11 +23,11 @@ _Bundle = type('_Bundle', (test_bgv_bundle.BundleTests,),
 
 
 class NewSessionPayloadTests(_Signup):
-    def test_a_new_session_requests_aadhaar_pan_and_the_aadhaar_photo(self):
+    def test_a_new_session_requests_only_aadhaar_and_the_aadhaar_photo(self):
         call = self.provider({'result': {'requestId': 'request_12345678', 'url': 'https://api.digitallocker.gov.in/public/oauth2/1/authorize'}})
         service.create(self.conn, 'u1', self.body)
         sent = json.loads(call.call_args.args[0].data)
-        self.assertEqual(sent['docType'], ['ADHAR', 'PANCR'])
+        self.assertEqual(sent['docType'], ['ADHAR'])
         self.assertIs(sent['getEAadhaarJpeg'], True)
         stored = self.conn.execute('SELECT consent_version FROM "DigiLockerSession"').fetchone()[0]
         self.assertEqual(stored, 'digilocker-screening-v3')

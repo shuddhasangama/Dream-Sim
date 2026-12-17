@@ -122,12 +122,12 @@ export function editableFieldsForm(data, safe, formId) {
   const card = (id, title, helper, list, attrs = '') => {
     if (!list.length) return '';
     const [n, total] = answered(list);
-    return sectionCard({id: `${formId}-${id}`, title: safe(title), helper, body: list.map(question).join(''), answered: n, total, safe, attrs});
+    return sectionCard({id: `${formId}-${id}`, title: safe(title), helper, tag:'details', open:true, body: list.map(question).join(''), answered: n, total, safe, attrs});
   };
   const reverifyNote = verified.map((r) => r.warning).find(Boolean);
   const placed = new Set(STAT_SECTIONS.flatMap((s) => s.keys));
   const done = statsCompletion(data);   // the same count Home's Stats ring shows
-  return `<form id="${formId}" class="stats-form" novalidate>
+  return `<form id="${formId}" class="stats-form" data-multi-open novalidate>
 
     ${verified.length ? `<div class="stats-group is-verified" data-group="verified">${card('verified', 'Verified', `${reverifyNote ? `<span class="verified-mark"><i class="icon-slot" data-icon="verified" aria-hidden="true"></i></span> ${safe(reverifyNote)}` : 'Checked during verification.'}`, verified)}</div>` : ''}
     ${declared.length ? `<div class="stats-group" data-group="declared">

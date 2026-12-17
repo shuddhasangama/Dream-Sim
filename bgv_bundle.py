@@ -201,7 +201,7 @@ def view(conn,uid):
     result['employment_identifier_available']=bool(employment_lookup.inputs(conn,uid,value,data))
     result['pan_source']='DigiLocker issued PAN document; not Aadhaar'
     if not result['employment_identifier_available']:
-        result['employment_blocker']='Add your issued PAN document in DigiLocker and share a fresh session including PAN. Aadhaar alone does not supply PAN.' if not data or not data.get('pan') else 'The DigiLocker account name does not match the Aadhaar name. Support must review before PAN can be used.'
+        result['employment_blocker']='Add your issued PAN document in DigiLocker and use Try again for employment screening.' if not data or not data.get('pan') else 'The DigiLocker account name does not match the Aadhaar name. Support must review before PAN can be used.'
     if not result['consented']:
         result['employment_blocker']='Confirm the current background-check consent.'
     try:

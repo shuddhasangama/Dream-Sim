@@ -40,7 +40,7 @@ const PAGES = {
   // verification.js steps(): payment → DigiLocker → live face → avatar → background checks.
   verify: () => ({title: 'How verification works', chip: 'Once', steps: [
     ['Payment', 'One verification payment, with a receipt.'],
-    ['DigiLocker', 'Share Aadhaar and PAN on DigiLocker. You come back to the app on your own.'],
+    ['DigiLocker', 'Share your Aadhaar details and photo on DigiLocker. You come back to the app on your own.'],
     ['Live face check', 'A short live selfie, compared with your DigiLocker photo.'],
     ['Avatar', 'Choose the avatar shown on your profile.'],
     ['Background checks', 'These run on their own. You can use the app while they finish.'],
