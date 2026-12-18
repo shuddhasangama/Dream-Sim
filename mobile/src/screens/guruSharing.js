@@ -1,9 +1,10 @@
 // Keep contact fields out of navigation history, screen snapshots and offline data.
+import {dayMonth, time, toDate} from '../dates.js';
 const names = {invitation:'Invitation', instagram:'Instagram', linkedin:'LinkedIn',
   facebook:'Facebook', phone:'Phone number', whatsapp:'WhatsApp', snapchat:'Snapchat'};
 const phone = key => key==='phone' || key==='whatsapp';
-const label = day => new Date(day+'T12:00:00').toLocaleDateString('en-IN',{weekday:'short',day:'numeric',month:'short'});
-const plan = row => row.when ? `${row.activity} · ${label(row.when.slice(0,10))}, ${row.when.slice(11)} IST` : '';
+const label = day => (toDate(day)?.getUTCDay()===6?'Sat ':'Sun ')+dayMonth(day);
+const plan = row => row.when ? `${row.activity} · ${label(row.when.slice(0,10))}, ${time(row.when+'+05:30')} IST` : '';
 
 function rows(data, safe) {
   return `<p>Add your details privately. Review each choice before sending. Only your match can change their switch.</p>
