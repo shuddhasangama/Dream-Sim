@@ -6,7 +6,7 @@ async function mount(page,module,data){
   const screen=await import(`/src/screens/${module}.js`);
   const root=document.createElement('main');root.className='container';root.style.maxWidth='460px';document.body.replaceChildren(root);
   window.sent=[];
-  const ctx={data,safe:v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),journey:{clock:{day:'Thu',hour:18},current_lock_in:{partner_name:'Your match',name_hidden:true,partner_summary:{city:'Bangalore',age:33}},current_date_plan:{datetime:'2026-10-03T19:30',status:'confirmed'},milestones:['first_date']},params:{},refreshJourney:async()=>{},navigateTo:(...args)=>window.sent.push({navigation:args}),session:{post:async(path,body)=>{window.sent.push({path,body});return data;}},patch:()=>{},run:async(fn)=>{try{await fn();}catch(e){window.failure=e.message;}}};
+  const ctx={data,safe:v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),journey:{clock:{day:'Thu',hour:18},current_lock_in:{partner_name:'Your match',name_hidden:true,partner_summary:{city:'Bangalore',age:33}},current_date_plan:{datetime:'2026-10-03T19:30',status:'confirmed'},milestones:['first_date']},params:{},refreshJourney:async()=>{},navigateTo:(...args)=>window.sent.push({navigation:args}),session:{put:async(path,body)=>{window.sent.push({path,body});return data;},post:async(path,body)=>{window.sent.push({path,body});return data;}},patch:()=>{},run:async(fn)=>{try{await fn();}catch(e){window.failure=e.message;}}};
   root.innerHTML=screen.render(ctx);screen.bind(root,ctx);
  },{module,data});
 }
@@ -65,4 +65,31 @@ for(const width of [320,414])test(`adjacent answers and compact calendar at ${wi
  expect((await page.locator('.weekend-grid').boundingBox()).height).toBeLessThan(300);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBeTruthy();
  if(width===414)await page.screenshot({path:'test-results/calendar-414.png',fullPage:true});
+});
+
+test('calendar submits real choices and accepts only an explicit alternative on a narrow phone', async ({page}) => {
+  await page.setViewportSize({width:320,height:720});
+  const slot = {day:'Sat',meal_slot:'dinner'};
+  const other = {day:'Sun',meal_slot:'lunch'};
+  const data = {lock_in_id:'pair',planning_week:52,cycle:1,editable:true,preferences_reviewed:true,
+    alignment:{my_missing:[],partner_missing:[],mine:{},options:{diet:[],budget:[],cuisine:[]}},
+    valid_slots:[slot,other],my_slots:[],overlap:[],booking:{ready:false,market:{city:'Bengaluru'},
+      neighbourhoods:[{id:'a',name:'Jayanagar'},{id:'b',name:'Indiranagar'}],mine:['a'],shared_neighbourhoods:[]}};
+  await mount(page,'calendar',data);
+  const save = page.getByRole('button',{name:'Save availability'});
+  await expect(save).toBeDisabled();
+  await expect(page.getByText(/Waiting for your match to submit/)).toHaveCount(0);
+  await page.getByLabel('Sat Dinner').check();
+  await save.click();
+  expect(await page.evaluate(()=>window.sent[0].body)).toEqual({week:52,slots:[slot],share_offer:true});
+  data.my_slots=[slot];
+  data.partner_submitted=true;
+  data.booking.offered_neighbourhoods=['b'];
+  data.booking.offered_slots=[other];
+  await mount(page,'calendar',data);
+  await expect(page.locator('.slot')).toContainText('Sun · Lunch 13:00 · Indiranagar');
+  expect(await page.evaluate(()=>window.sent.length)).toBe(0);
+  await page.getByRole('button',{name:'Accept',exact:true}).click();
+  expect(await page.evaluate(()=>window.sent[0].body)).toEqual({...other,week:52,cycle:1,neighbourhood:'b',accept_offer:true});
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBeTruthy();
 });

@@ -593,13 +593,16 @@ input,select,textarea {max-width:100%;min-width:0;font-size:16px;}
 .answer-columns textarea {min-height:100px;}
 .conversation-question {padding:16px 0;border-bottom:1px solid var(--p-border,#383148);}
 .question-origin {font-size:.85rem;color:var(--p-success,#3ddc97);}
-.weekend-grid {display:grid;grid-template-columns:minmax(75px,1.2fr) repeat(3,minmax(44px,1fr));gap:8px;align-items:center;text-align:center;margin:16px 0;}
+.weekend-grid {display:grid;grid-template-columns:1fr;gap:4px;margin:12px 0;}
 /* Keep the checkbox over the full cell despite the default checkbox-row sizing. */
 .card form .slot-choice {display:flex;align-items:center;justify-content:center;position:relative;min-height:44px;margin:0;padding:0;}
 .slot-choice input[type=checkbox] {position:absolute;inset:0;opacity:0;width:100%;height:100%;margin:0;cursor:pointer;}
 .slot-choice span {pointer-events:none;}
 .slot-choice input:not(:checked)+span .icon-slot {visibility:hidden;}
-.slot-choice span {display:grid;place-items:center;width:100%;min-height:44px;border:1px solid #756984;border-radius:10px;color:transparent;}
+.slot-choice span {display:grid;grid-template-columns:22px 36px 1fr auto;align-items:center;gap:6px;padding:0 10px;text-align:left;box-sizing:border-box;width:100%;min-height:44px;border:1px solid #756984;border-radius:10px;color:inherit;}
+.slot-choice input:not(:checked)+span::before {content:"";width:16px;height:16px;border:1px solid currentColor;border-radius:4px;grid-area:1/1;}
+.slot-choice span .icon-slot {grid-area:1/1;}
+.slot-choice time {font-variant-numeric:tabular-nums;}
 .slot-choice input:checked+span {background:#225748;color:white;border-color:#3ddc97;}
 .slot-choice input:focus-visible+span {outline:3px solid #ff6380;outline-offset:2px;}
 .slot-choice input:disabled+span {opacity:.55;}

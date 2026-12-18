@@ -77,8 +77,8 @@ function lockedIn(ctx) {
   const { data, safe } = ctx;
   const li = data.lock_in;
   return `<section class="intro"><span class="p-eyebrow">WEEK · LOCKED IN</span></section>
-    ${!data.date_plan && !(li?.dates_completed > 0) ? `<section class="p-card wk-mutual" aria-labelledby="wk-mutual-title"><span class="wk-ring" aria-hidden="true"><i class="icon-slot" data-icon="heart"></i></span><h2 id="wk-mutual-title">It's mutual</h2><p>You both said Interested. Weekend slots open Wed 18:00. Choose your free times by Thu 12:00.</p></section>` : ''}
-    ${confirmDateAvailable(ctx) ? '<section class="p-card guidance"><h2>Confirm Date</h2><p>Save your preferences now. From Wed 18:00, choose times and confirm a shared slot.</p><button id="to-calendar" class="primary" type="button">Confirm Date <i class="icon-slot" data-icon="forward" aria-hidden="true"></i></button></section>' : ''}
+    ${!data.date_plan && ['Fri','Sat','Sun'].includes(data.clock?.day) ? '<section class="p-card"><h2>No date planned this weekend</h2><p>Your match stays active. Share new times next Wednesday from 18:00.</p></section>' : !data.date_plan && !(li?.dates_completed > 0) ? `<section class="p-card wk-mutual" aria-labelledby="wk-mutual-title"><span class="wk-ring" aria-hidden="true"><i class="icon-slot" data-icon="heart"></i></span><h2 id="wk-mutual-title">It's mutual</h2><p>You both said Interested. Weekend slots open Wed 18:00. Choose a plan together from Thu 12:00.</p></section>` : ''}
+    ${confirmDateAvailable(ctx) ? '<section class="p-card guidance"><h2>Confirm Date</h2><p>Save times from Wednesday at 18:00. Choose your time and area from Thursday at noon.</p><button id="to-calendar" class="primary" type="button">Confirm Date <i class="icon-slot" data-icon="forward" aria-hidden="true"></i></button></section>' : ''}
     ${pairContext(ctx)}
     ${weekHeader(ctx)}
     <section class="p-card wk-stats">
@@ -147,7 +147,7 @@ export function plainMoment(m, day) {
     case 'match_1': return {label: 'Match 1 revealed', hint: 'Your first match of the week. Open it to decide.'};
     case 'match_1_closes': return {label: `Decide on match 1 by ${day} ${close(m.hour + 1)}`, hint: 'After this, Match 1 closes and Match 2 is revealed.', time: close(m.hour + 1)};
     case 'slots': return {label: 'Choose your date times', hint: 'The calendar opens. Offer the weekend times that suit you.'};
-    case 'calendar_closes': return {label: 'Your date time is announced', hint: 'The calendar closes and your shared time is published to you both.'};
+    case 'calendar_closes': return {label: 'Choose a time and area', hint: 'Confirm a shared time or accept an offer from your match. Both of you sign the plan.'};
     default: return null;
   }
 }
@@ -418,11 +418,13 @@ function dateHero(ctx) {
   const when = dateTime(plan.datetime.length <= 16 ? plan.datetime + ':00+05:30' : plan.datetime);
   const signed = plan.status === 'confirmed';
   const label = plan.readiness?.label || (plan.display_status === 'completed_awaiting_agreement' ? 'Date completed' : signed ? 'Your date is confirmed' : 'Date set: waiting for both signatures');
+  const debrief = ctx.journey?.next_action?.date_context?.phase === 'debrief';
   const planOk = ctx.journey?.surfaces?.find((s) => s.key === 'plan')?.eligible;
   return `<section class="p-card wk-hero" aria-labelledby="wk-hero-title"><span class="wk-hero-eyebrow">YOUR DATE</span>
     <h2 id="wk-hero-title">${safe(when || 'This weekend')}</h2><p>${safe(label)}</p>
-    <ul class="wk-hero-status"><li class="${signed ? 'is-done' : ''}"><i class="icon-slot" data-icon="${signed ? 'check' : 'todo'}" aria-hidden="true"></i> ${signed ? 'Signed by both of you' : 'Pay ₹999 each and sign the plan'}</li></ul>
-    ${planOk ? `<div class="wk-hero-actions"><button type="button" class="primary" data-week-nav="plan">${signed ? 'Open date plan' : 'Pay ₹999 and sign'} <i class="icon-slot" data-icon="forward" aria-hidden="true"></i></button><button type="button" class="secondary" data-week-nav="plan">Directions and calendar</button></div>` : ''}</section>`;
+    <ul class="wk-hero-status"><li class="${signed ? 'is-done' : ''}"><i class="icon-slot" data-icon="${signed ? 'check' : 'todo'}" aria-hidden="true"></i> ${signed ? 'Signed by both of you' : 'Each of you needs to sign the plan'}</li></ul>
+    ${debrief ? '<button type="button" class="primary" data-week-nav="debrief">Open debrief</button>' : ''}
+    ${planOk ? `<div class="wk-hero-actions"><button type="button" class="primary" data-week-nav="plan">${signed ? 'Open date plan' : 'Review and sign'} <i class="icon-slot" data-icon="forward" aria-hidden="true"></i></button><button type="button" class="secondary" data-week-nav="plan">Directions and calendar</button></div>` : ''}</section>`;
 }
 
 function eventCard(m, day, matchBySlot, ctx) {

@@ -782,7 +782,7 @@ export function previewTransport() {
         red_flag_options: ['Talked over me', 'Showed up late', 'Phone face-up the whole time'],
         decision_options: ['continue', 'relationship', 'pass'],
       };
-      return ok({ match_id: id, action: 'confirmed', replayed: false });
+      return ok(plan);
     }
 
     if (path.endsWith('/selections')) { plan.my_selections = { ...plan.my_selections, dietary: body.dietary, dress: body.dress }; return ok(plan); }

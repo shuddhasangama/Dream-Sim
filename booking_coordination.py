@@ -30,7 +30,7 @@ def _id(scope_id, uid):
     return hashlib.sha256(json.dumps([scope_id, uid]).encode()).hexdigest()
 
 
-def view(conn, uid, lid):
+def view(conn, uid, lid, *, week=None, show_offers=False):
     active = planning.pair(conn, uid, lid)
     import manual_restaurants
     if manual_restaurants.modes():
@@ -63,13 +63,23 @@ def view(conn, uid, lid):
     choices = [json.loads(r['places_json']) if r and r['market_id'] == market['id'] else [] for r in rows]
     index = users.index(uid)
     mine = rows[index]
+    valid = {p['id'] for p in market['neighbourhoods']}
+    choices = [[p for p in row if p in valid] for row in choices]
     shared_places = sorted(set(choices[0]) & set(choices[1]))
     cuisines = date_alignment.shared_cuisines(stats[0].get('cuisine'), stats[1].get('cuisine'))
     def array(v):
         return v if isinstance(v, list) else [v] if v else []
     budgets = [b for b in date_alignment.options_for('budget', market['city'])
                if b in array(stats[0].get('budget')) and b in array(stats[1].get('budget'))]
-    slots = calendar_dating.compute_overlap(*(planning.slots(conn, lid, u) for u in users))
+    available = [planning.slots(conn, lid, u, week) for u in users]
+    slots = calendar_dating.compute_overlap(*available)
+    estimate = date_alignment.lower_budget(stats[0].get('budget'), stats[1].get('budget'), market['city'])
+    if show_offers and all(available) and all(choices) and date_alignment.ready_for_pair(*stats):
+        offered = planning.offered_slots(conn, lid, users[1-index], week)
+        if offered:
+            base['offered_neighbourhoods'] = choices[1-index]
+            base['offered_slots'] = [{'day': d, 'meal_slot': m}
+                                     for d, m in calendar_dating.compute_overlap(offered, offered)]
     if any(len(c) > 3 for c in choices):
         state, message = 'too_many_neighbourhoods', 'Each partner needs to choose at most three neighbourhoods.'
     elif not choices[index]:
@@ -78,20 +88,23 @@ def view(conn, uid, lid):
         state, message = 'waiting_partner', 'Your neighbourhoods are saved. Waiting for your match.'
     elif not date_alignment.ready_for_pair(*stats):
         state, message = 'preferences_needed', 'Both partners need to save diet, cuisine and budget.'
+    elif not estimate:
+        state, message = 'preferences_needed', 'Review your food budget for this city.'
     elif not shared_places:
         state, message = 'no_neighbourhood_overlap', 'No shared neighbourhood yet. Review your choices together.'
-    elif not cuisines:
-        state, message = 'no_cuisine_overlap', 'Choose at least one cuisine you both enjoy.'
-    elif not budgets:
-        state, message = 'no_budget_overlap', 'Choose a budget band that works for both of you.'
+    elif not available[index]:
+        state, message = 'your_slots', 'Choose and save your weekend times below.'
+    elif not available[1-index]:
+        state, message = 'waiting_slots', 'Your times are saved. You can still edit them.'
     elif not slots:
         state, message = 'no_slot_overlap', 'Select a time that works for both of you.'
     else:
-        state, message = 'ready', 'Shared preferences are ready. Choose a time below.'
+        state, message = 'ready', 'Your times and areas overlap. Choose a plan together.'
     return {**base, 'market': {k: market[k] for k in ('id', 'country', 'city', 'currency', 'timezone')},
             'neighbourhoods': [{'id': p['id'], 'name': p['name']} for p in market['neighbourhoods']],
             'mine': choices[index], 'revision': mine['revision'] if mine else 0,
             'shared_neighbourhoods': shared_places, 'shared_cuisines': cuisines, 'shared_budgets': budgets,
+            'suggested_budget': None if budgets else estimate,
             'state': state, 'message': message, 'ready': state == 'ready'}
 
 
@@ -117,25 +130,33 @@ def update(conn, uid, lid, body):
             'places_json': json.dumps(sorted(chosen)), 'revision': current['revision'] + 1})
 
 
-def freeze(conn, uid, lid, pid, day, meal):
+def freeze(conn, uid, lid, pid, day, meal, *, week=None, area=None, accept_offer=False):
     """Called inside the date-confirmation transaction, BEFORE saving DatePlan."""
     import manual_restaurants
-    if manual_restaurants.modes():
-        return manual_restaurants.snapshot(conn, uid, lid, pid, day, meal)
-    current = view(conn, uid, lid)
+    current = view(conn, uid, lid, week=week, show_offers=accept_offer)
     if current is None:
+        if area or accept_offer:
+            raise ApiError('state_conflict', 'Refresh your calendar before choosing an area.', 409)
+        if manual_restaurants.modes():
+            return manual_restaurants.snapshot(conn, uid, lid, pid, day, meal)
         return None
-    if not current['ready']:
+    if accept_offer:
+        if (area not in current.get('offered_neighbourhoods', []) or
+                current['state'] not in ('ready', 'no_slot_overlap', 'no_neighbourhood_overlap')):
+            raise ApiError('state_conflict', 'This area is no longer offered. Refresh the calendar.', 409)
+    elif not current['ready'] or (area and area not in current['shared_neighbourhoods']):
         raise ApiError('booking_preferences_required', current['message'], 409)
+    places = [area] if area else current['shared_neighbourhoods']
+    bands = current['shared_budgets'] or [current['suggested_budget']]
     market = next(m for m in booking_markets.markets() if m['id'] == current['market']['id'])
     active = planning.pair(conn, uid, lid)
     diets = [db.load_json_field(db.fetch_one(conn, 'User', id=u)['stats_json'], {}).get('diet')
              for u in (active['user_a'], active['user_b'])]
     payload = {**current['market'], 'lockin_id': lid, 'scope': current['scope'],
         'currency_exponent': market.get('currency_exponent', 2),
-        'neighbourhoods': [p for p in market['neighbourhoods'] if p['id'] in current['shared_neighbourhoods']],
-        'cuisines': current['shared_cuisines'], 'budget_bands': current['shared_budgets'],
-        'budget_per_person_minor': market['budget_ranges_minor'][current['shared_budgets'][0]],
+        'neighbourhoods': [p for p in market['neighbourhoods'] if p['id'] in places],
+        'cuisines': current['shared_cuisines'] or ['Multi-cuisine'], 'budget_bands': bands,
+        'budget_per_person_minor': market['budget_ranges_minor'][bands[0]],
         'dietary_requirements': sorted(set(diets)), 'budget_basis': 'per_person',
         'slot': {'day': day, 'meal_slot': meal}, 'provider_routes': market['providers']}
     payload = booking_markets.search_request(payload, pid)

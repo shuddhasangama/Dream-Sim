@@ -9,13 +9,16 @@ import { restaurantPanel, bindRestaurant } from './restaurant.js';
 export function render(ctx) {
   const { data, safe } = ctx;
   if (!data) return skeleton('default');
+  if (data.can_retry_weekend) return `<section class="card"><h1>Last weekend’s plan expired</h1>
+    <p>You didn’t both sign. You can close this test plan, keep your match and choose new times from Wednesday at 18:00. Both of you will sign the new plan.</p>
+    <button type="button" class="primary" id="retry-weekend">Close this plan and try again</button></section>`;
   const suggestions = data.restaurant?.mode === 'suggest';
   const manual = data.restaurant?.mode === 'manual';
   const selected = manual ? data.restaurant.selected : null;
   return `<section class="intro"><span class="eyebrow">DATE PLAN</span><h1>${safe((ctx.journey?.current_date_plan?.id === data.id && ctx.journey.current_date_plan.display_status === 'completed_awaiting_agreement') || data.status === 'completed' ? 'Date completed' : data.status === 'cancelled' ? 'Date cancelled' : data.readiness?.label || (data.status === 'confirmed' ? 'Confirmed' : 'Pending signatures'))}</h1></section>
     ${pairContext(ctx)}
     ${restaurantPanel(data.restaurant, safe)}
-    ${data.booking && !manual && !suggestions ? `<section class="card"><h2>Agreed date preferences</h2><p>${data.booking.neighbourhoods.map(p => safe(p.name)).join(', ')}</p><p>${data.booking.cuisines.map(safe).join(', ')} · ${data.booking.budget_bands.map(safe).join(', ')} per person</p><p class="hint">Restaurant booking is pending. No table has been reserved.</p></section>` : ''}
+    ${data.booking && !manual && !suggestions ? `<section class="card"><h2>Date preferences</h2><p>${data.booking.neighbourhoods.map(p => safe(p.name)).join(', ')}</p><p>${data.booking.cuisines.map(safe).join(', ')} · ${data.booking.budget_bands.map(safe).join(', ')} per person</p><p class="hint">Cuisine and budget are suggestions. No table has been reserved.</p></section>` : ''}
     <section class="card">
       <div class="stat-row"><span>When</span><strong>${safe(data.datetime)}</strong></div>
       <div class="stat-row"><span>Meal</span><strong>${safe(data.meal)}</strong></div>
@@ -35,6 +38,15 @@ export function render(ctx) {
 }
 
 export function bind(root, ctx) {
+  root.querySelector('#retry-weekend')?.addEventListener('click', async () => {
+    let done = false;
+    await ctx.run(async () => {
+      await ctx.session.post(`/api/v1/date-plans/${encodeURIComponent(ctx.data.id)}/retry-weekend`, {});
+      await ctx.refreshJourney();
+      done = true;
+    });
+    if (done) ctx.navigateTo('week');
+  });
   bindRestaurant(root, ctx);
   // forms C12/C13: the phone's own calendar and maps. Only what the app already shows (time, venue).
   const note = root.querySelector('#date-action-note');

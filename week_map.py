@@ -103,7 +103,7 @@ MOMENTS: list[dict[str, Any]] = [
      "means": "Match 3 closes and the calendar opens. Offer the weekend slots that suit you."},
     {"key": "calendar_closes", "at": clock_module.CALENDAR_CLOSES, "label": "Publish",
      "tone": "publish", "kind": "Calendar",
-     "means": "The calendar closes and the overlap is published to you both."},
+     "means": "Choose a shared time and area, or accept an offer from your match."},
     {"key": "sign", "at": clock_module.DATES_LIVE, "label": "Sign",
      "tone": "publish", "kind": "Agreement",
      "means": "The date agreement opens. It needs both signatures; one on its own confirms nothing."},
@@ -133,7 +133,7 @@ PHASE_COPY = {
     "match_2_open": "Match 2 is live. You have until Wednesday midday.",
     "match_3_open": "Match 3 is live — the last of this week. It closes Wednesday evening.",
     "calendar_open": "The calendar is open. Offer your weekend slots before Thursday midday.",
-    "calendar_closed": "Slots are in. The overlap publishes Thursday evening, with the agreement to sign.",
+    "calendar_closed": "Review shared times and areas. Save one plan, then both sign the agreement.",
     "dates_live": "Dates are live this weekend.",
     "feedback_open": "Feedback is open. It closes the week and shapes the next one.",
 }

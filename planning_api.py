@@ -60,24 +60,32 @@ def register(api, get_db, get_clock, slot_datetime, agreement_context):
     def calendar(lid):
         active = service.pair(get_db(), uid(), lid)
         other = active['user_b'] if uid() == active['user_a'] else active['user_a']
-        mine, theirs = service.slots(get_db(), lid, uid()), service.slots(get_db(), lid, other)
+        clock = get_clock()
+        week = service.week_for(clock)
+        mine, theirs = service.slots(get_db(), lid, uid(), week), service.slots(get_db(), lid, other, week)
+        can_choose = service.offer_open(clock)
+        booking = booking_coordination.view(get_db(), uid(), lid, week=week, show_offers=can_choose)
+        if booking and week and not can_choose and booking.get('ready') and not booking.get('snapshot'):
+            booking.update(ready=False, message='Your times overlap. Choose a time on Thursday from noon.')
         stats = db.load_json_field(db.fetch_one(get_db(), 'User', id=uid())['stats_json'], {})
         partner_stats = db.load_json_field(db.fetch_one(get_db(), 'User', id=other)['stats_json'], {})
         plan = service.current_plan(get_db(), lid)
         valid = slot_view(calendar_dating.valid_slots())
         overlap = slot_view(calendar_dating.compute_overlap(mine, theirs))
         if manual_restaurants.enabled():
+            active = {**active, 'week': week or max(active['week'], clock.week)}
             valid = manual_restaurants.rank_slots(get_db(), active, valid, slot_datetime)
             overlap = manual_restaurants.rank_slots(get_db(), active, overlap, slot_datetime)
         return {'lock_in_id': lid, 'clock_mode': 'simulation', 'valid_slots': valid, 'manual_restaurants': manual_restaurants.enabled(),
                 'my_slots': slot_view(calendar_dating.compute_overlap(mine, mine)), 'partner_submitted': bool(theirs),
-                'overlap': overlap,
+                'overlap': overlap, 'planning_week': clock.week,
+                'selection_open': can_choose if week else True,
                 'preferences_reviewed': service.preferences_reviewed(get_db(),uid(),lid),
-                'date_neighbourhoods': {'options':neighbourhood_catalog.choices(stats.get('city')), 'mine':stats.get('neighbourhoods',[])},
+                'date_neighbourhoods': {'options':neighbourhood_catalog.choices(stats.get('city')), 'mine':(booking.get('mine') if booking and booking.get('mine') else stats.get('neighbourhoods',[]))},
                 'alignment': {'mine': {k: stats.get(k) for k in date_alignment.FIELDS},
                     'my_missing': date_alignment.missing(stats), 'partner_missing': date_alignment.missing(partner_stats),
                     'options': {k: date_alignment.options_for(k, stats.get('city')) for k in date_alignment.FIELDS}},
-                'booking': booking_coordination.view(get_db(), uid(), lid),
+                'booking': booking,
                 'current_plan_id': plan['id'] if plan else None, 'editable': plan is None,
                 'cycle': len(db.fetch_all(get_db(), 'DatePlan', lockin_id=lid))+(0 if plan else 1),
                 'payment': {**entitlement(payments.AVAILABILITY, service.availability_scope(get_db(),lid)),
@@ -103,6 +111,7 @@ def register(api, get_db, get_clock, slot_datetime, agreement_context):
         role = 'a' if uid() == active['user_a'] else 'b'
         sigs = db.fetch_all(get_db(), 'Signature', dateplan_id=pid)
         return {**allowlist(plan, ('id', 'lockin_id', 'datetime', 'meal', 'venue', 'cuisine', 'budget_estimate', 'bill_split', 'status', 'cancel_notice_hrs', 'cancel_fee')),
+                'can_retry_weekend': service.can_retry_weekend(get_db(), plan, get_clock()),
                 'readiness': date_readiness.describe(plan, any(s['user_id']==uid() and dateplan.is_fully_acknowledged(s) for s in sigs)),
                 'booking': booking_coordination.plan_summary(get_db(), pid),
                 'restaurant': restaurant_for_client(pid),
@@ -168,19 +177,34 @@ def register(api, get_db, get_clock, slot_datetime, agreement_context):
 
     @api.put('/lock-ins/<lid>/availability')
     def set_availability(lid):
-        body = json_object(required={'slots'})
-        service.availability(get_db(), uid(), lid, body['slots'])
+        body = json_object(required={'slots'}, optional={'week', 'share_offer'})
+        clock = get_clock()
+        service.check_window(clock, body.get('week'))
+        share = body.get('share_offer', False)
+        if type(share) is not bool:
+            raise ApiError('validation_error', 'Choose whether to offer your times and areas.')
+        service.availability(get_db(), uid(), lid, body['slots'], week=service.week_for(clock), share=share)
         return jsonify(calendar(lid))
 
     @api.post('/lock-ins/<lid>/date-plan')
     def confirm(lid):
-        body = json_object(required={'day', 'meal_slot'}, optional={'cycle'})
-        plan = service.confirm(get_db(), uid(), lid, body['day'], body['meal_slot'], slot_datetime, body.get('cycle'))
+        body = json_object(required={'day', 'meal_slot'}, optional={'cycle', 'week', 'accept_offer', 'neighbourhood'})
+        area, accept = body.get('neighbourhood'), body.get('accept_offer', False)
+        if type(accept) is not bool or ('neighbourhood' in body and (not isinstance(area, str) or not area)):
+            raise ApiError('validation_error', 'Select a listed area and time.')
+        plan = service.confirm(get_db(), uid(), lid, body['day'], body['meal_slot'], slot_datetime, body.get('cycle'),
+                               clock=get_clock(), supplied_week=body.get('week'), area=area, accept_offer=accept)
         return jsonify(plan_view(plan['id']))
 
     @api.get('/date-plans/<pid>')
     def get_plan(pid):
         return jsonify(plan_view(pid))
+
+    @api.post('/date-plans/<pid>/retry-weekend')
+    def retry_weekend(pid):
+        json_object()
+        service.retry_weekend(get_db(), uid(), pid, get_clock())
+        return jsonify({'retried': True})
 
     @api.put('/date-plans/<pid>/selections')
     def set_selections(pid):
@@ -197,7 +221,9 @@ def register(api, get_db, get_clock, slot_datetime, agreement_context):
         body = json_object(required={'step'}, optional={'signed_name', 'acks', 'document_sha256'})
         if body['step'] != 'sign' and set(body) - {'step', 'document_sha256'}:
             raise ApiError('validation_error', 'Only the sign step accepts name and acknowledgements.')
-        service.owned_plan(get_db(), uid(), pid)
+        _, plan = service.owned_plan(get_db(), uid(), pid)
+        if service.can_retry_weekend(get_db(), plan, get_clock()):
+            raise ApiError('state_conflict', 'This rehearsal date has passed. Open the plan to try again.', 409)
         document = agreement_view(pid)
         if 'document_sha256' in body and body['document_sha256'] != document['document_sha256']:
             raise ApiError('agreement_changed', 'The agreement changed. Refresh and read it again before signing.', 409)

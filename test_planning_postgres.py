@@ -73,8 +73,8 @@ class PostgresPlanningTests(unittest.TestCase):
                 if who == 'owner':
                     self.confirm(conn,who)
                     return 'confirmed'
-                service.availability(conn,who,'pair',[])
-                return 'cleared'
+                service.availability(conn,who,'pair',[{'day':'Sun','meal_slot':'lunch'}])
+                return 'changed'
             except ApiError as exc:
                 return exc.code
         results=self.run_pair(action)
@@ -83,4 +83,4 @@ class PostgresPlanningTests(unittest.TestCase):
             self.assertEqual(results,['confirmed','state_conflict'])
             self.assertTrue(service.slots(self.conn,'pair','partner'))
         else:
-            self.assertEqual(results,['overlap_required','cleared'])
+            self.assertEqual(results,['overlap_required','changed'])

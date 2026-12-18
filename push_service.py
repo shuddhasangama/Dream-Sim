@@ -53,6 +53,8 @@ EVENTS = {
     'partner_paid_date':  ('partner',      'DhaShu', 'Your match has paid their share. Your turn to open the next step.', 'dhashu://week'),
     'partner_paid_relationship': ('partner', 'DhaShu', 'Your partner has paid their share. Your turn to open the next step.', 'dhashu://home'),
     'partner_paid_engagement':   ('partner', 'DhaShu', 'Your partner has paid their share. Your turn to open the next step.', 'dhashu://home'),
+    'shared_time':        ('dates',        'DhaShu', 'You have a shared time. Review your calendar together.', 'dhashu://week'),
+    'date_proposed':      ('dates',        'DhaShu', 'Your date plan is ready to review and sign.', 'dhashu://plan'),
     'date_confirmed':     ('dates',        'DhaShu', 'Your date is confirmed.', 'dhashu://plan'),
     'date_changed':       ('dates',        'DhaShu', 'Your date plan has changed.', 'dhashu://plan'),
     'date_cancelled':     ('dates',        'DhaShu', 'A date was cancelled.', 'dhashu://week'),

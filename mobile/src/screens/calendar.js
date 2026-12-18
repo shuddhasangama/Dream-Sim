@@ -1,5 +1,5 @@
 import {skeleton} from '../ui/skeleton.js';   // dec3 item 4: skeletons, never a bare "Loading…"
-import { slotPicker } from './slotPicker.js';
+import { slotPicker, mealTimes } from './slotPicker.js';
 import * as payCard from '../ui/payCard.js';
 import {dietLabel} from '../choiceLabels.js';   // next-fixes item 8
 // Date calendar (§2.4). Structured {day, meal_slot} objects throughout, per
@@ -9,24 +9,64 @@ import {dietLabel} from '../choiceLabels.js';   // next-fixes item 8
 
 const MEAL_LABELS = { breakfast: 'Breakfast', lunch: 'Lunch', coffee: 'Coffee', dinner: 'Dinner' };
 
+function choices(data, safe, payLocked) {
+  const { booking, overlap = [] } = data;
+  if (!data.editable || payLocked) return '';
+  if (data.selection_open === false) {
+    return '<p class="hint">Choose a time and neighbourhood on Thursday from noon.</p>';
+  }
+  const areas = booking?.neighbourhoods || [];
+  const shared = areas.filter(p => booking.shared_neighbourhoods?.includes(p.id));
+  const offered = areas.filter(p => booking.offered_neighbourhoods?.includes(p.id));
+  function button(slot, area, flexible) {
+    const {day, meal_slot:meal} = slot;
+    const label = `${safe(day)} · ${safe(MEAL_LABELS[meal])} ${safe(mealTimes[meal])}${area ? ` · ${safe(area.name)}` : ''}`;
+    return `<div class="slot"><span>${label}</span>
+      <button class="primary confirm-slot" type="button" data-day="${safe(day)}" data-meal="${safe(meal)}"
+        ${area ? `data-area="${safe(area.id)}"` : ''} ${flexible ? 'data-accept="yes"' : ''}
+        ${!flexible && booking && !booking.ready ? 'disabled' : ''} style="width:auto;margin:0">${flexible ? 'Accept' : 'Confirm'}</button></div>`;
+  }
+  if (overlap.length && (!booking || booking.ready)) {
+    return `<section class="card"><h2>You're both free</h2>
+      <p>Choose one time and area. You’ll both review the plan and sign separately.</p>
+      ${overlap.map(slot => (shared.length ? shared : [null]).map(area => button(slot, area, false)).join('')).join('')}</section>`;
+  }
+  if (offered.length && booking.offered_slots?.length) {
+    const places = shared.length ? shared : offered;
+    const times = overlap.length ? overlap : booking.offered_slots;
+    return `<section class="card"><h2>${shared.length ? 'Different times' : overlap.length ? 'Different areas' : 'Different times and areas'}</h2>
+      <p>Your match offered these options. Accept one to save a plan for both of you to review and sign.</p>
+      ${times.map(slot => places.map(area => button(slot, area, true)).join('')).join('')}
+      <p class="hint">None work? Change your times or date areas below, or try again next Wednesday.</p></section>`;
+  }
+  if (overlap.length) return `<section class="card"><p>Choose a shared area to continue.</p>${overlap.map(s => button(s, null, false)).join('')}</section>`;
+  if (data.partner_submitted && data.my_slots?.length) return '<p role="status">No shared time yet. Change your times below or ask your match to save new offers.</p>';
+  return '';
+}
+
 export function render(ctx) {
   const { data, safe } = ctx;
   if (!data) return skeleton('default');
-  const { alignment, overlap = [], valid_slots = [], my_slots = [], payment } = data;
+  const { alignment, valid_slots = [], my_slots = [], payment } = data;
   const booking = data.booking;
 
   // Use the server's journey clock for both real weeks and accelerated rehearsals.
   const clock = ctx.journey?.clock;
   const waitingForSlots = !data.current_plan_id && !(clock?.day === 'Wed' && clock.hour >= 18
     || ['Thu','Fri','Sat','Sun'].includes(clock?.day));
-  const preferencesOnly = ctx.preferencesOnly || data.preferences_reviewed === false;
+  const needsPreferences = alignment?.my_missing?.length > 0 || booking?.state === 'your_preferences';
+  const preferencesOnly = ctx.preferencesOnly || (data.preferences_reviewed === false && (needsPreferences || !valid_slots.length));
+  if (data.current_plan_id) return `<section class="card guidance"><h1>Date plan saved</h1>
+    <p>Review the time, place and bill. Each of you signs separately.</p>
+    <button id="view-plan" class="primary" type="button">View date plan</button></section>`;
   // payments-verify: date planning opens only when BOTH members have paid their date share.
   const offer = payment?.offer;
   const payLocked = !!offer && !['paid', 'not_required'].includes(offer.state);
   const neighbourhoods = data.date_neighbourhoods;
-  return `<section class="intro"><span class="eyebrow">CALENDAR</span><h1>${preferencesOnly?"Date preferences":"Confirm Date"}</h1><p>${waitingForSlots?"Weekend slots open Wednesday at 18:00. You can save date preferences now.":preferencesOnly?"Review your neighbourhoods, budget, diet and cuisines before choosing availability.":"Set preferences, select slots, then confirm an overlap."}</p></section>
+  return `<section class="intro"><span class="eyebrow">CALENDAR</span><h1>${preferencesOnly?"Date preferences":"Confirm Date"}</h1><p>${waitingForSlots?"Weekend slots open Wednesday at 18:00. You can save date preferences now.":preferencesOnly?"Review your neighbourhoods, budget, diet and cuisines before choosing availability.":"Save your times. From Thursday at noon, choose one plan together."}</p></section>
 
-    <details class="card" ${preferencesOnly || alignment.my_missing.length ? 'open' : ''}><summary><strong>${alignment.my_missing.length ? 'Date preferences' : '<i class="icon-slot" data-icon="check" aria-hidden="true"></i> Date preferences saved'}</strong></summary>
+    ${!waitingForSlots && !preferencesOnly ? choices(data, safe, payLocked) : ''}
+    <details class="card" ${preferencesOnly || alignment.my_missing.length || booking?.state === 'your_preferences' ? 'open' : ''}><summary><strong>${alignment.my_missing.length || booking?.state === 'your_preferences' ? 'Date preferences' : '<i class="icon-slot" data-icon="check" aria-hidden="true"></i> Date preferences saved'}</strong></summary>
       ${alignment.my_missing.length ? `<p class="warn">Still needed: ${alignment.my_missing.map(safe).join(', ')}</p>` : ''}
       ${alignment.partner_missing.length ? `<p class="hint">Waiting on your match for: ${alignment.partner_missing.map(safe).join(', ')}</p>` : ''}
       <form id="alignment-form"><fieldset ${!data.editable ? 'disabled' : ''}>
@@ -40,27 +80,26 @@ export function render(ctx) {
       </form>
     </details>
 
-    ${booking ? `<section class="card"><h2>Where to meet · choose up to 3 areas</h2><p role="status">${safe(waitingForSlots && booking.state==='no_slot_overlap' ? 'Choose areas where you would like to meet.' : booking.message)}</p><p class="hint">These areas apply to all your selected time slots.</p>
+    ${booking ? `<section class="card"><h2>Where to meet · choose up to 3 areas</h2><p role="status">${safe(waitingForSlots && ['no_slot_overlap','your_slots','waiting_slots'].includes(booking.state) ? 'Choose areas where you would like to meet.' : booking.message)}</p><p class="hint">These areas apply to all your selected time slots.</p>
       ${booking.market ? `<p class="hint">${safe(booking.market.city)} · Restaurant search will use shared neighbourhoods, within 1–3 km.</p>` : ''}
-      ${booking.editable && booking.neighbourhoods.length && !neighbourhoods?.options?.length ? `<form id="neighbourhood-form"><div class="chips">${booking.neighbourhoods.map(p => `<label class="checkbox-row"><input type="checkbox" name="neighbourhood" value="${safe(p.id)}" ${booking.mine.includes(p.id) ? 'checked' : ''}> ${safe(p.name)}</label>`).join('')}</div><p class="hint">Save the areas you are comfortable meeting in. Only shared choices are shown to your match.</p><button class="secondary" type="submit">Save neighbourhoods</button></form>` : ''}
+      ${booking.editable && booking.neighbourhoods.length && !neighbourhoods?.options?.length ? `<form id="neighbourhood-form"><div class="chips">${booking.neighbourhoods.map(p => `<label class="checkbox-row"><input type="checkbox" name="neighbourhood" value="${safe(p.id)}" ${booking.mine.includes(p.id) ? 'checked' : ''}> ${safe(p.name)}</label>`).join('')}</div><p class="hint">Save the areas you are comfortable meeting in. These are the areas you offer for this date.</p><button class="secondary" type="submit">Save neighbourhoods</button></form>` : ''}
       ${booking.shared_neighbourhoods?.length ? `<p>Shared areas: ${booking.neighbourhoods.filter(p => booking.shared_neighbourhoods.includes(p.id)).map(p => safe(p.name)).join(', ')}</p>` : ''}
       ${booking.snapshot ? `<p>${booking.snapshot.neighbourhoods.map(p => safe(p.name)).join(', ')} · ${booking.snapshot.cuisines.map(safe).join(', ')} · ${booking.snapshot.budget_bands.map(safe).join(', ')}</p>` : ''}
+      ${booking.mine?.length && !booking.shared_neighbourhoods?.length ? `<p>Your areas: ${booking.neighbourhoods.filter(p => booking.mine.includes(p.id)).map(p => safe(p.name)).join(', ')}</p>` : ''}
       <p class="hint">This saves your date preferences. It does not reserve a table or collect a restaurant deposit.</p></section>` : ''}
 
     ${!waitingForSlots && payLocked ? payCard.render(offer, safe, {id: 'date-pay', title: 'Plan your date'}) : ''}
     ${waitingForSlots ? '' : preferencesOnly ? `<p class="hint">Preferences saved here carry into your date calendar. You can edit them until the date is confirmed.</p>${data.preferences_reviewed ? '<button id="choose-availability" class="primary" type="button">Next: choose availability <i class="icon-slot" data-icon="forward" aria-hidden="true"></i></button>' : ''}` : `<section class="card">
       <h2>${my_slots.length ? '<i class="icon-slot" data-icon="check" aria-hidden="true"></i> Your availability saved' : 'Your weekend availability'}</h2>
-      <p class="hint">${data.partner_submitted ? 'Your match has submitted theirs too.' : "Waiting on your match to submit theirs."}</p>
+      <p role="status">${!my_slots.length ? 'Select at least one time and save. Either of you can start.' : data.partner_submitted ? 'Both of you have saved times.' : 'Waiting for your match to submit availability. You can still edit yours.'}</p>
       <form id="availability-form">
         ${payLocked ? `<p class="hint" role="status">${offer.state === 'waiting_for_match' ? 'You have paid. Choosing times opens as soon as your match pays their share.' : 'Choosing times opens once you have both paid for this date.'}</p>` : ''}
         ${slotPicker(valid_slots, my_slots, safe, !data.editable || payLocked)}
-        <button class="secondary" type="submit" ${!data.editable || payLocked ? 'disabled' : ''}>Save availability</button>
+        ${booking?.market ? '<p class="hint">Saving shares your times and date areas with your match from Thursday noon, even when your choices differ.</p>' : ''}
+        <button class="primary" type="submit" ${!data.editable || payLocked || !my_slots.length ? 'disabled' : ''}>Save availability</button>
       </form>
     </section>
 
-    ${data.current_plan_id ? `<section class="card guidance"><p>A time is already set.</p><button id="view-plan" class="primary" type="button">View date plan <i class="icon-slot" data-icon="forward" aria-hidden="true"></i></button></section>`
-      : data.editable && overlap.length ? `<section class="card"><h2>You're both free</h2>${data.manual_restaurants ? '<p class="hint">Restaurant availability first. Either of you can confirm for both.</p>' : ''}${overlap.map((s) => `<div class="slot"><span>${safe(s.day)} · ${safe(MEAL_LABELS[s.meal_slot] || s.meal_slot)}${s.recommended ? ' · Restaurant options' : ''}</span><button class="primary confirm-slot" data-day="${safe(s.day)}" data-meal="${safe(s.meal_slot)}" type="button" ${booking && !booking.ready ? 'disabled' : ''} style="width:auto;margin:0;">Confirm</button></div>`).join('')}</section>`
-      : `<section class="card"><p class="hint">No overlap yet — once you've both submitted availability, matching times show up here.</p></section>`}
     `} `;
 }
 
@@ -68,9 +107,14 @@ function asArray(v) { return Array.isArray(v) ? v : v ? [v] : []; }
 
 export function bind(root, ctx) {
   const { session, run, patch, navigateTo } = ctx;
-  const lockInId = encodeURIComponent(ctx.data.lock_in_id);
+  const lockInId = encodeURIComponent(ctx.data?.lock_in_id);
   root.querySelector('#choose-availability')?.addEventListener('click',()=>navigateTo('calendar'));
   payCard.bind(root, {open: () => navigateTo('pay', {product: 'date_mechanics', reference: ctx.data.lock_in_id, returnTo: 'calendar'}), openPolicy: () => ctx.payments?.openPolicy?.()});
+  for (const form of root.querySelectorAll('#alignment-form, #neighbourhood-form')) {
+    form.addEventListener('change', () => {
+      root.querySelectorAll('.confirm-slot, #availability-form button, #availability-form input').forEach(el => {el.disabled = true;});
+    });
+  }
   const dateAreas=root.querySelectorAll('[name="date_neighbourhood"]');
   const limitDateAreas=()=>{const count=[...dateAreas].filter(i=>i.checked).length;dateAreas.forEach(i=>{i.disabled=!ctx.data.editable||!i.checked&&count>=3;});};
   dateAreas.forEach(i=>i.addEventListener('change',limitDateAreas));limitDateAreas();
@@ -96,8 +140,8 @@ export function bind(root, ctx) {
 
   root.querySelector('#alignment-form')?.addEventListener('submit', (e) => {
     e.preventDefault();
+    const form = new FormData(e.target);
     run(async () => {
-      const form = new FormData(e.target);
       const body = {
         diet: form.get('diet'),
         budget: form.getAll('budget'),
@@ -109,19 +153,33 @@ export function bind(root, ctx) {
     });
   });
 
-  root.querySelector('#availability-form')?.addEventListener('submit', (e) => {
+  const availability = root.querySelector('#availability-form');
+  availability?.addEventListener('change', () => {
+    availability.querySelector('button[type="submit"]').disabled = !availability.querySelector('[name="slot"]:checked:enabled');
+    root.querySelectorAll('.confirm-slot').forEach(btn => {btn.disabled = true;});
+  });
+  availability?.addEventListener('submit', (e) => {
     e.preventDefault();
+    const form = new FormData(e.target);
+    const slots = form.getAll('slot').map((v) => { const [day, meal_slot] = v.split('|'); return { day, meal_slot }; });
+    if (!slots.length) return;
     run(async () => {
-      const form = new FormData(e.target);
-      const slots = form.getAll('slot').map((v) => { const [day, meal_slot] = v.split('|'); return { day, meal_slot }; });
-      patch(await session.put(`/api/v1/lock-ins/${lockInId}/availability`, { slots }));
+      const body = {slots};
+      if (ctx.data.planning_week != null) {
+        body.week = ctx.data.planning_week;
+        body.share_offer = !!ctx.data.booking?.market;
+      }
+      patch(await session.put(`/api/v1/lock-ins/${lockInId}/availability`, body));
       await ctx.refreshJourney();
     });
   });
 
   root.querySelectorAll('.confirm-slot').forEach((btn) => btn.addEventListener('click', () => run(async () => {
-    await session.post(`/api/v1/lock-ins/${lockInId}/date-plan`, { day: btn.dataset.day, meal_slot: btn.dataset.meal, cycle: ctx.data.cycle });
-    patch(await session.get(`/api/v1/lock-ins/${lockInId}/calendar`));
+    const body = {day:btn.dataset.day, meal_slot:btn.dataset.meal, cycle:ctx.data.cycle, week:ctx.data.planning_week};
+    if (btn.dataset.area) body.neighbourhood = btn.dataset.area;
+    if (btn.dataset.accept) body.accept_offer = true;
+    const plan = await session.post(`/api/v1/lock-ins/${lockInId}/date-plan`, body);
+    patch({...ctx.data, current_plan_id:plan.id, editable:false});
     await ctx.refreshJourney();
   })));
 

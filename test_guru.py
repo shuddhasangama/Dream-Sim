@@ -333,10 +333,10 @@ class SavedProgressCopyTests(unittest.TestCase):
         self.assertEqual(action['endpoint'],'debrief_view')
 
 
-def test_saved_availability_waits_without_repeat_confirm_action():
+def test_saved_availability_remains_editable_while_waiting():
     result = guru.next_action(VERIFIED | {d.MATCHED}, facts={'aligned': True, 'my_slots_saved': True, 'partner_slots_saved': False})
     assert result['headline'] == 'Availability saved'
-    assert result['endpoint'] is None
+    assert result['endpoint'] == 'calendar_view'
 
 
 def test_available_match_takes_priority_over_previous_like():

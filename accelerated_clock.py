@@ -70,7 +70,10 @@ def read(plans=(), now=None):
         if date.minute or date.second or date.microsecond:
             date = date.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
         points.append(clock.SimulationClock(week, day, min(date.hour, 23)))
-    return max(points, default=clock.SimulationClock.at(week, "Thu", 18))
+    # With no proposal, still move through the weekend in repeat mode. This
+    # advances the shared clock only, never inventing a date or feedback.
+    fallback = ("Fri", 17 if step == 7 else 18) if repeating() else ("Thu", 18)
+    return max(points, default=clock.SimulationClock.at(week, *fallback))
 
 
 def metadata(now=None):

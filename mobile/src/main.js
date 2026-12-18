@@ -315,7 +315,7 @@ function buildCtx() {
     params: nav.current.params, simulatedClockBuild, navDepth: nav.depth, platform: native ? Capacitor.getPlatform() : 'web', realLife,
     celebrate(key) { if (success.MOMENTS[key]) { successKey = key; haptics[success.MOMENTS[key].haptic]?.(); } },
     run, navigateTo, goBack, payments: paymentHelpers,
-    patch(next) { screenData = next; if(nav.current.key==='verify')screenDirty=false; },
+    patch(next) { screenData = next; if(['verify','calendar','align'].includes(nav.current.key))screenDirty=false; },
     // For a mutation that can change eligibility/tabs (e.g. mutual interest
     // creating a lock-in, which closes REACH) — refetches journey/status
     // without touching this screen's own already-patched data.
@@ -1038,6 +1038,9 @@ async function refreshQuietly(key, params) {
 // The same data loadScreenFresh() fetches, returned instead of assigned (for quiet refresh and prefetch).
 async function fetchScreen(key, params, {readOnly = false} = {}) {
   const screen = screens[key];
+  if (['calendar','align'].includes(key) && journey?.current_date_plan?.id && journey?.surfaces?.some(s => s.key === 'plan' && s.eligible && s.request)) {
+    return {data:{current_plan_id:journey.current_date_plan.id, editable:false}, blocked:null, unavailable:false};
+  }
   if (screen?.load) return {data: await screen.load(session, params), blocked: null, unavailable: false};
   const surface = journey?.surfaces?.find(s=>s.key===key);
   if (!surface || !surface.eligible) return {data: null, blocked: surface?.blocked_reason || "This isn't available right now.", unavailable: false};

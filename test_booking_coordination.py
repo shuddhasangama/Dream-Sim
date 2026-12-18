@@ -82,19 +82,145 @@ class BookingTests(RouteTestCase):
         self.assertEqual(db.fetch_all(self.conn, 'DatePlan'), [])
         self.assertEqual(db.fetch_all(self.conn, 'BookingSnapshot'), [])
 
-    def test_missing_cuisine_and_budget_are_explicit(self):
+    def test_different_cuisine_and_budget_use_suggestions(self):
         self.prepare()
         stats = db.load_json_field(db.fetch_one(self.conn, 'User', id='partner')['stats_json'], {})
         stats['cuisine'] = ['unshared']
         self.conn.execute('UPDATE User SET stats_json=? WHERE id=?', (json.dumps(stats), 'partner'))
         self.conn.commit()
-        self.assertEqual(self.view()['state'], 'no_cuisine_overlap')
-        self.assertEqual(self.confirm().status_code, 409)
-        stats['cuisine'] = db.load_json_field(db.fetch_one(self.conn, 'User', id='owner')['stats_json'], {})['cuisine']
-        stats['budget'] = ['unshared']
+        self.assertTrue(self.view()['ready'])
+        stats['budget'] = [self.request(self.base+'/calendar').json['data']['alignment']['options']['budget'][-1]]
         self.conn.execute('UPDATE User SET stats_json=? WHERE id=?', (json.dumps(stats), 'partner'))
         self.conn.commit()
-        self.assertEqual(self.view()['state'], 'no_budget_overlap')
+        self.assertTrue(self.view()['ready'])
+        self.assertFalse(self.view()['shared_budgets'])
+        plan = self.confirm().json['data']
+        self.assertEqual(plan['cuisine'], 'Multi-cuisine')
+        self.assertEqual(plan['budget_estimate'], self.request(self.base+'/calendar').json['data']['alignment']['options']['budget'][0])
+
+    def test_repeating_week_flexible_offer_to_debrief(self):
+        from datetime import datetime, timedelta, timezone
+        import accelerated_clock
+        import ceremony
+        import guru_dating
+        import identity_capture
+        anchor = datetime(2026, 12, 18, tzinfo=timezone.utc)
+        self.conn.execute('UPDATE "LockIn" SET week=50')
+        self.conn.commit()
+
+        def save(who, slot, week=52):
+            return self.request(self.base+'/availability', uid=who, method='PUT',
+                                body={'slots': [slot] if slot else [], 'week': week, 'share_offer': True})
+
+        def accept(**changes):
+            body = {**self.slot, 'cycle': 1, 'week': 52, 'accept_offer': True,
+                    'neighbourhood': 'jayanagar', **changes}
+            return self.request(self.base+'/date-plan', method='POST', body=body)
+
+        def now(minutes):
+            return anchor + timedelta(minutes=minutes)
+
+        flags = {'DHASHU_TEST_START_UTC': anchor.isoformat(), 'DHASHU_TEST_START_WEEK':'52',
+                 'DHASHU_TEST_REPEAT':'true', 'DHASHU_ACCELERATED_TEST':'true', 'DHASHU_SIMULATED_CLOCK':'true',
+                 'DHASHU_ASYNC_TEST':'false', 'BETA_DATE_SIMULATION_ENABLED':'1',
+                 'DHASHU_RESTAURANT_MODE':'simulation','DHASHU_RESTAURANT_SCENARIO':'success',
+                 'DHASHU_IDENTITY_CAPTURE_ENABLED':'1','DHASHU_IDENTITY_TEST_AUTO_APPROVE':'0'}
+        with mock.patch.dict(os.environ, flags), mock.patch.object(app_module, 'datetime', wraps=datetime) as timer:
+            timer.now.return_value = now(9)
+            for who, area in [('owner','indiranagar'),('partner','jayanagar')]:
+                self.assertEqual(self.align(who).status_code,200)
+                self.assertEqual(self.choose(who,[area]).status_code,200)
+            sun = {'day':'Sun','meal_slot':'lunch'}
+            self.assertEqual(save('owner', sun).status_code,409)
+            timer.now.return_value = now(12)
+            self.assertEqual(save('owner', sun).status_code,200)
+            self.assertEqual(save('partner', self.slot).status_code,200)
+            self.assertEqual(save('partner', None).status_code,400)
+            self.assertNotIn('offered_slots', self.view())
+            self.assertEqual(accept().status_code,409)
+            timer.now.return_value = now(15)
+            self.assertEqual(self.view()['offered_slots'], [self.slot])
+            self.assertEqual(self.view('partner')['offered_slots'], [sun])
+            self.assertEqual(self.confirm().status_code,409)
+            self.assertEqual(accept(neighbourhood='indiranagar').status_code,409)
+            self.assertEqual(accept(**sun).status_code,409)
+            self.assertEqual(accept(week=51).status_code,409)
+            self.assertEqual(save('partner', sun).status_code,200)
+            self.assertEqual(accept().status_code,409)
+            self.assertEqual(save('partner', self.slot).status_code,200)
+            self.assertEqual(db.fetch_all(self.conn,'DatePlan'), [])
+            response = accept()
+            self.assertEqual(response.status_code,200,response.json)
+            plan = response.json['data']
+            self.assertEqual(plan['status'],'pending_signatures')
+            self.assertEqual(plan['datetime'],app_module.slot_datetime(52,'Sat','dinner'))
+            self.assertEqual(plan['booking']['neighbourhoods'][0]['id'],'jayanagar')
+            self.assertEqual(accept().json['data']['id'],plan['id'])
+            self.assertEqual(len(db.fetch_all(self.conn,'DatePlan')),1)
+            path = '/date-plans/'+plan['id']
+            timer.now.return_value = now(18)
+            with mock.patch.object(app_module.dateplan,'verify_face',side_effect=AssertionError('unexpected face simulation')):
+                for who in ('owner','partner'):
+                    for step in [{'step':'playbook'}, {'step':'sign','signed_name':who,
+                                  'acks':list(ceremony.ack_keys(ceremony.DATE_AGREEMENT))}, {'step':'face'}]:
+                        if step['step'] == 'face':
+                            pending = self.request(path+'/agreement/steps', uid=who, method='POST',body=step)
+                            self.assertEqual(pending.json['error']['code'],'identity_pending')
+                            db.insert_row(self.conn, 'IdentityCapture', {'id':who, 'capture_id':'fixture-'+who,
+                                'status':'submitted','account_binding_sha256':identity_capture.account_binding(self.conn,who),
+                                'provider':'fixture','image_sha256':'test','captured_at':identity_capture.stamp(),
+                                'image_expires_at':'2099-01-01','consent_version':'test','consent_text':'test'})
+                            self.conn.commit()
+                            identity_capture.provider_result(self.conn,who,'fixture-'+who,'fixture','test','verified')
+                        response = self.request(path+'/agreement/steps', uid=who, method='POST',body=step)
+                        self.assertEqual(response.status_code,200,response.json)
+            self.assertEqual(self.request(path).json['data']['status'],'confirmed')
+            for minute, hour in ((21,20),(24,21)):
+                timer.now.return_value = now(minute)
+                clock = accelerated_clock.read(db.fetch_all(self.conn,'DatePlan'),now(minute))
+                self.assertEqual((clock.week,clock.day,clock.hour),(52,'Sat',hour))
+                self.assertEqual(self.request(path+'/debrief').json['data']['feedback_open'],minute==24)
+            for who in ('owner','partner'):
+                self.assertEqual(self.request(path+'/feedback/flags',uid=who,method='PUT',
+                    body={'green_flags':guru_dating.GREEN_FLAGS[:2],'red_flags':[]}).status_code,200)
+                self.assertEqual(self.request(path+'/feedback/decision',uid=who,method='POST',
+                    body={'decision':'continue'}).status_code,200)
+            self.assertEqual(db.fetch_one(self.conn,'LockIn',id='lock-1')['status'],'active')
+
+    def test_unsigned_test_plan_can_be_retried_only_next_week(self):
+        self.prepare()
+        pid = self.confirm().json['data']['id']
+        path = '/date-plans/'+pid+'/retry-weekend'
+        def retry():
+            return self.request(path,method='POST',body={})
+        self.assertEqual(retry().status_code,409)
+        with mock.patch('planning_service.week_for',side_effect=lambda c: c.week):
+            self.assertEqual(retry().status_code,409)
+            self.set_clock(week=2,day='Wed',hour=18)
+            self.assertEqual(self.request(path,method='POST',body={},uid='stranger').status_code,404)
+            with mock.patch('billing_catalog.payment_bypass',return_value=False):
+                self.assertEqual(retry().status_code,409)
+            self.assertEqual(retry().status_code,200)
+            self.assertEqual(db.fetch_one(self.conn,'LockIn',id='lock-1')['status'],'active')
+            self.assertEqual(self.request(self.base+'/calendar').json['data']['cycle'],2)
+            self.assertEqual(retry().status_code,409)
+
+    def test_old_times_are_not_consent_for_a_new_week(self):
+        self.prepare()
+        with mock.patch('planning_service.week_for',side_effect=lambda c: c.week):
+            self.set_clock(week=52,day='Thu',hour=12)
+            data = self.request(self.base+'/calendar').json['data']
+            self.assertEqual(data['my_slots'],[])
+            self.assertFalse(data['partner_submitted'])
+            self.assertEqual(self.confirm().status_code,409)
+            for who in ('owner','partner'):
+                self.assertEqual(self.request(self.base+'/availability',uid=who,method='PUT',
+                                 body={'slots':[self.slot]}).status_code,200)
+            self.assertTrue(self.view()['ready'])
+            self.assertNotIn('offered_slots',self.view())
+            self.set_clock(week=53,day='Thu',hour=12)
+            self.assertFalse(self.view()['ready'])
+            self.assertEqual(self.confirm().status_code,409)
 
     def test_ownership_validation_and_stale_writes(self):
         self.assertEqual(self.request(self.base+'/calendar', uid='stranger').status_code, 404)

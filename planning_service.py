@@ -93,8 +93,48 @@ def require_paid(conn, uid, purpose, scope):
         raise ApiError('payment_required', 'The '+purpose+' entitlement is required.', 403)
 
 
-def slots(conn, lid, uid):
-    return [(r['day'], r['meal_slot']) for r in db.fetch_all(conn, 'Availability', lockin_id=lid, user_id=uid)]
+def week_for(clock):
+    # A pair can remain locked in for many weekends. Async rehearsals have
+    # their own per-pair clock and draft slot storage.
+    import accelerated_clock
+    if accelerated_clock.repeating() and not async_rehearsal.enabled():
+        return clock.week
+    return None
+
+
+def slot_rows(conn, lid, uid, week=None):
+    # Availability has a unique key per pair/member/day/meal. Namespace new
+    # row IDs so a new rehearsal week invalidates old offers without a reset.
+    rows = db.fetch_all(conn, 'Availability', lockin_id=lid, user_id=uid)
+    if week is None:
+        return [r for r in rows if not r['id'].startswith('week:')]
+    return [r for r in rows if r['id'].startswith(f'week:{week}:')]
+
+
+def slots(conn, lid, uid, week=None):
+    return [(r['day'], r['meal_slot']) for r in slot_rows(conn, lid, uid, week)]
+
+
+def offer_open(clock):
+    return clock.day == 'Thu' and clock.hour >= 12
+
+
+def offered_slots(conn, lid, uid, week):
+    # Older clients promised to show only shared choices. Never expose
+    # unmatched offers from those clients.
+    return [(r['day'], r['meal_slot']) for r in slot_rows(conn, lid, uid, week)
+            if r['id'].split(':')[-1].startswith('offer-')]
+
+
+def check_window(clock, supplied, *, confirm=False):
+    if supplied is not None and (type(supplied) is not int or supplied != clock.week):
+        raise ApiError('state_conflict', 'This week has changed. Refresh your calendar.', 409)
+    if week_for(clock) is None:
+        return
+    if confirm and not offer_open(clock):
+        raise ApiError('state_conflict', 'Choose your date on Thursday from noon.', 409)
+    if not (clock.day == 'Thu' or (clock.day == 'Wed' and clock.hour >= 18)):
+        raise ApiError('state_conflict', 'Save times from Wednesday at 18:00 through Thursday.', 409)
 
 
 def preferences_reviewed(conn, uid, lid):
@@ -146,7 +186,7 @@ def validate_slots(chosen):
     return parsed
 
 
-def availability(conn, uid, lid, chosen):
+def availability(conn, uid, lid, chosen, *, week=None, share=False):
     parsed = validate_slots(chosen)
     import date_preferences   # client answer 3: mandatory before a date is planned
     date_preferences.require(conn, uid, 'plan a date')
@@ -161,14 +201,25 @@ def availability(conn, uid, lid, chosen):
         other = active['user_b'] if active['user_a'] == uid else active['user_a']
         if not paid(conn, other, payments.AVAILABILITY, availability_scope(conn,lid)):
             raise ApiError('partner_payment_pending', 'Date planning opens once your match has paid their share too.', 409)
-        if set(slots(conn, lid, uid)) == set(parsed):
+        if not parsed:
+            raise ApiError('validation_error', 'Choose at least one weekend time. Your saved times have not changed.')
+        before = set(slots(conn, lid, uid, week))
+        if before == set(parsed) and bool(offered_slots(conn, lid, uid, week)) == share:
             return
+        prefix = (f'week:{week}:' if week is not None else '') + ('offer-' if share else '')
         sql(conn, 'DELETE FROM "Availability" WHERE lockin_id=? AND user_id=?', (lid, uid))
         for day, meal in parsed:
-            save(conn, 'Availability', {'id': uuid.uuid4().hex, 'lockin_id': lid, 'user_id': uid, 'day': day, 'meal_slot': meal})
+            save(conn, 'Availability', {'id': prefix + uuid.uuid4().hex, 'lockin_id': lid, 'user_id': uid, 'day': day, 'meal_slot': meal})
+
+        theirs = set(slots(conn, lid, other, week))
+        if theirs and not before.intersection(theirs) and theirs.intersection(parsed):
+            import push_service
+            for who in (uid, other):
+                push_service.notify(conn, who, 'shared_time', f'{availability_scope(conn,lid)}:{week}')
 
 
-def confirm(conn, uid, lid, day, meal, slot_datetime, cycle=None):
+def confirm(conn, uid, lid, day, meal, slot_datetime, cycle=None, *,
+            clock=None, accept_offer=False, area=None, supplied_week=None):
     if not isinstance(day, str) or not isinstance(meal, str) or (day, meal) not in calendar_dating.valid_slots():
         raise ApiError('validation_error', 'Select a valid weekend slot.')
     with transition(conn, uid, lid=lid):
@@ -178,16 +229,29 @@ def confirm(conn, uid, lid, day, meal, slot_datetime, cycle=None):
         expected = len(plans) if existing else len(plans)+1
         if (cycle is not None and (type(cycle) is not int or cycle != expected)) or (expected>1 and cycle is None):
             raise ApiError('state_conflict', 'Use the current calendar cycle number.', 409)
-        stamp = slot_datetime(active['week'], day, meal)
+        import booking_coordination
+        week = week_for(clock) if clock else None
+        target = week or (max(active['week'], clock.week) if clock else active['week'])
+        stamp = slot_datetime(target, day, meal)
         if existing:
-            if existing['datetime'] == stamp and existing['meal'] == meal:
+            summary = booking_coordination.plan_summary(conn, existing['id']) if area else None
+            if (existing['datetime'] == stamp and existing['meal'] == meal and
+                    (not area or (summary and area in [p['id'] for p in summary['neighbourhoods']]))):
                 return existing
             raise ApiError('state_conflict', 'A different date has already been selected.', 409)
+        if clock:
+            check_window(clock, supplied_week, confirm=True)
+        if accept_offer and (not clock or not offer_open(clock) or supplied_week is None or not area):
+            raise ApiError('state_conflict', 'Refresh the Thursday offers before accepting.', 409)
         a, b = [db.load_json_field(db.fetch_one(conn, 'User', id=who)['stats_json'], {}) for who in (active['user_a'], active['user_b'])]
         if not date_alignment.ready_for_pair(a, b):
             raise ApiError('alignment_required', 'Both partners must complete date alignment.', 409)
-        overlap = calendar_dating.compute_overlap(slots(conn, lid, active['user_a']), slots(conn, lid, active['user_b']))
-        if (day, meal) not in overlap:
+        other = active['user_b'] if uid == active['user_a'] else active['user_a']
+        mine = slots(conn, lid, uid, week)
+        if accept_offer:
+            if not mine or (day, meal) not in offered_slots(conn, lid, other, week):
+                raise ApiError('state_conflict', 'This offer changed. Refresh the calendar.', 409)
+        elif (day, meal) not in mine or (day, meal) not in slots(conn, lid, other, week):
             raise ApiError('overlap_required', 'Both partners must select this slot.', 409)
         for who in (active['user_a'], active['user_b']):
             async_rehearsal.require_intro_complete(conn, who)
@@ -205,8 +269,8 @@ def confirm(conn, uid, lid, day, meal, slot_datetime, cycle=None):
                 raise ApiError('state_conflict', 'The previous date cycle must be resolved first.', 409)
             pid += ':'+uuid.uuid4().hex
         plan = {'id': pid, **plan}
-        import booking_coordination
-        snapshot = booking_coordination.freeze(conn, uid, lid, pid, day, meal)
+        snapshot = booking_coordination.freeze(conn, uid, lid, pid, day, meal,
+                                               week=week, area=area, accept_offer=accept_offer)
         if snapshot:
             # Phase 3 agrees preferences, never fabricates a restaurant booking.
             plan['venue'] = 'Restaurant booking pending'
@@ -215,8 +279,8 @@ def confirm(conn, uid, lid, day, meal, slot_datetime, cycle=None):
         for key in ('selections_a_json', 'selections_b_json'):
             plan[key] = json.dumps(plan[key])
         save(conn, 'DatePlan', plan)
-        import push_service   # push batch: the other member hears "Your date is confirmed." (no place or time)
-        push_service.notify(conn, active['user_b'] if active['user_a'] == uid else active['user_a'], 'date_confirmed', pid)
+        import push_service
+        push_service.notify(conn, active['user_b'] if active['user_a'] == uid else active['user_a'], 'date_proposed', pid)
         return plan
 
 
@@ -234,6 +298,32 @@ def no_overlap(conn, uid, lid, choice):
             save(conn, 'LockIn', {**active, **lockin.release(active, 'no calendar overlap')})
         else:
             sql(conn, 'DELETE FROM "Availability" WHERE lockin_id=?', (lid,))
+
+
+def can_retry_weekend(conn, plan, clock):
+    # Explicit recovery for an unfinished rehearsal only. Never cancel or
+    # resolve a signed date, a real booking or an outstanding decision.
+    from datetime import date, timedelta
+    import billing_catalog
+    import manual_restaurants
+    import clock as timeline
+    if (week_for(clock) is None or not billing_catalog.payment_bypass() or manual_restaurants.modes()
+            or plan['status'] != 'pending_signatures'):
+        return False
+    monday = timeline.WEEK_ONE_MONDAY + timedelta(weeks=clock.week-1)
+    return (date.fromisoformat(plan['datetime'][:10]) < monday
+            and not db.fetch_one(conn, 'DateResolution', dateplan_id=plan['id']))
+
+
+def retry_weekend(conn, uid, pid, clock):
+    with transition(conn, uid, pid=pid):
+        _, plan = owned_plan(conn, uid, pid)
+        if not can_retry_weekend(conn, plan, clock):
+            raise ApiError('state_conflict', 'Only an unsigned plan from an earlier test week can be retried.', 409)
+        save(conn, 'DateResolution', {'id':pid, 'dateplan_id':pid, 'kind':'expired_rehearsal',
+                                       'actor_id':uid, 'created_at':str(clock)})
+        sql(conn, 'UPDATE "DatePlan" SET status=? WHERE id=?', ('cancelled', pid))
+        # Keep the match and all prior signatures. New plan IDs require fresh signatures.
 
 
 def selections(conn, uid, pid, body):
@@ -256,6 +346,9 @@ def persist_signature(conn, active, pid, uid, flags, now, verified):
     save(conn, 'Signature', {'id': pid+':'+uid, **sig})
     if dateplan.is_confirmed(db.fetch_all(conn, 'Signature', dateplan_id=pid), active['user_a'], active['user_b']):
         sql(conn, 'UPDATE "DatePlan" SET status=? WHERE id=?', ('confirmed', pid))
+        import push_service
+        for who in (active['user_a'], active['user_b']):
+            push_service.notify(conn, who, 'date_confirmed', pid)
 
 
 def legacy_sign(conn, uid, pid, flags, now, verify_face):

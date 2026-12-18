@@ -7,7 +7,7 @@
 
 {% if booking %}
 <section class="card">
-  <h2>Where to meet · choose up to 2 areas</h2><p role="status">{{ booking.message }}</p>
+  <h2>Where to meet · choose up to 3 areas</h2><p role="status">{{ booking.message }}</p>
   <p>These areas apply to all your selected time slots.</p>
   {% if booking.market %}<p>{{ booking.market.city }} · Shared neighbourhoods, within 1–3 km.</p>{% endif %}
   {% if booking.editable and booking.neighbourhoods %}
@@ -17,7 +17,7 @@
     {% for place in booking.neighbourhoods %}
       <label class="meal-slot-check"><input type="checkbox" name="neighbourhood" value="{{ place.id }}" {% if place.id in booking.mine %}checked{% endif %}>{{ place.name }}</label>
     {% endfor %}
-    <p>Only shared choices are shown to your match.</p>
+    <p>When you share your times, your match can also see the areas you offer.</p>
     <button type="submit" class="btn-primary">Save neighbourhoods</button>
   </form>
   {% endif %}
@@ -27,19 +27,22 @@
 </section>
 {% endif %}
 
-{% if overlap %}
+{% if not can_choose %}
+<p>Choose a time and area from Thursday at noon.</p>
+{% elif overlap %}
 <div class="micro section-label">Overlap with {{ partner.name }} — pick one</div>
 <div class="meal-grid">
   {% for day, meal in overlap %}
   <form method="post" action="{{ url_for('calendar_confirm') }}">
 <input type="hidden" name="cycle" value="{{ cycle }}">
+<input type="hidden" name="week" value="{{ planning_week }}">
     <input type="hidden" name="day" value="{{ day }}">
     <input type="hidden" name="meal_slot" value="{{ meal }}">
     <button type="submit" class="meal-slot-check overlap" style="width:100%;" {% if booking and not booking.ready %}disabled{% endif %}>{{ day }} · {{ meal|capitalize }}</button>
   </form>
   {% endfor %}
 </div>
-{% elif their_submitted %}
+{% elif their_submitted and my_slots %}
 <div class="card guru-card">
   <div class="guru-avatar">G</div>
   <div>No overlap yet between what you've each picked — offer next weekend, or head back to the pool.</div>
@@ -48,8 +51,26 @@
   <button type="submit" name="choice" value="next_weekend" class="btn-secondary">Try different times</button>
   <button type="submit" name="choice" value="return_to_pool" class="btn-primary">Return to the pool</button>
 </form>
-{% else %}
-<div class="card"><div class="micro">Waiting on {{ partner.name }} to submit their availability too.</div></div>
+{% elif my_slots %}
+<p>Your times are saved. Waiting for your match to share theirs.</p>
+{% endif %}
+{% if can_choose and booking and booking.offered_slots and not booking.ready %}
+<section class="card">
+  <h2>Could one of these work?</h2>
+  <p>Accept one of your match's offers to save a plan for both of you to review and sign.</p>
+  {% for slot in booking.offered_slots %}
+  <form method="post" action="{{ url_for('calendar_confirm') }}">
+    <input type="hidden" name="cycle" value="{{ cycle }}">
+    <input type="hidden" name="week" value="{{ planning_week }}">
+    <input type="hidden" name="day" value="{{ slot.day }}">
+    <input type="hidden" name="meal_slot" value="{{ slot.meal_slot }}">
+    <input type="hidden" name="accept_offer" value="yes">
+    {% for place in booking.neighbourhoods if place.id in booking.offered_neighbourhoods %}
+    <button type="submit" name="neighbourhood" value="{{ place.id }}" class="btn-primary">Accept {{ slot.day }} {{ slot.meal_slot }} in {{ place.name }}</button>
+    {% endfor %}
+  </form>
+  {% endfor %}
+</section>
 {% endif %}
 
 <div class="micro section-label" style="margin-top:18px;">Your availability</div>
@@ -67,6 +88,11 @@
     </div>
     {% endfor %}
   </div>
+  <input type="hidden" name="week" value="{{ planning_week }}">
+  {% if booking and booking.market %}
+  <input type="hidden" name="share_offer" value="yes">
+  <p>Saving shares these times and your date areas with your match from Thursday noon.</p>
+  {% endif %}
   <button type="submit" class="btn-primary" style="margin-top:16px;">Save my availability</button>
 </form>
 

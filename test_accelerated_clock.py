@@ -54,7 +54,8 @@ class AcceleratedClockTests(TestCase):
         plans = [{'datetime':'2026-09-27T19:30'}, {'datetime':'2026-10-03T14:30'}]
         self.assertEqual(self.read(51*60, plans), clock.SimulationClock.at(39, 'Sat', 15))
         self.assertEqual(self.read(54*60, plans), clock.SimulationClock.at(39, 'Sat', 16))
-        self.assertEqual(self.read(81*60, plans), clock.SimulationClock.at(40, 'Thu', 18))
+        self.assertEqual(self.read(81*60, plans), clock.SimulationClock.at(40, 'Fri', 17))
+        self.assertEqual(self.read(84*60, plans), clock.SimulationClock.at(40, 'Fri', 18))
         with mock.patch.dict('os.environ', {'DHASHU_SIMULATED_CLOCK':'false'}):
             self.assertFalse(accelerated.repeating())
             self.assertIsNone(accelerated.metadata())

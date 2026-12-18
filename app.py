@@ -1800,19 +1800,21 @@ def calendar_view():
 
     partner_id = _partner_id_in_lockin(active, user["user_id"])
     partner = named_for(user["user_id"], load_user(partner_id))
-    my_slots = {(r["day"], r["meal_slot"]) for r in db.fetch_all(get_db(), "Availability", lockin_id=active["id"], user_id=user["user_id"])}
-    their_rows = db.fetch_all(get_db(), "Availability", lockin_id=active["id"], user_id=partner_id)
-    their_slots = [(r["day"], r["meal_slot"]) for r in their_rows]
-    overlap = calendar_dating.compute_overlap(list(my_slots), their_slots) if their_rows else []
+    week = planning_service.week_for(get_clock())
+    my_slots = set(planning_service.slots(get_db(), active['id'], user['user_id'], week))
+    their_slots = planning_service.slots(get_db(), active['id'], partner_id, week)
+    overlap = calendar_dating.compute_overlap(list(my_slots), their_slots)
+    choose = planning_service.offer_open(get_clock())
 
     return render_template(
         "calendar.html",
-        booking=booking_coordination.view(get_db(), user['user_id'], active['id']),
+        booking=booking_coordination.view(get_db(), user['user_id'], active['id'], week=week, show_offers=choose),
+        planning_week=get_clock().week, can_choose=choose or week is None,
         cycle=len(db.fetch_all(get_db(), "DatePlan", lockin_id=active["id"]))+1,
         partner=partner,
         valid_slots=calendar_dating.valid_slots(),
         my_slots=my_slots,
-        their_submitted=bool(their_rows),
+        their_submitted=bool(their_slots),
         overlap=overlap,
     )
 
@@ -1853,7 +1855,9 @@ def calendar_submit():
         if item not in chosen:
             chosen.append(item)
     try:
-        planning_service.availability(get_db(), user['user_id'], active['id'], chosen)
+        planning_service.check_window(get_clock(), request.form.get('week', type=int))
+        planning_service.availability(get_db(), user['user_id'], active['id'], chosen,
+                                      week=planning_service.week_for(get_clock()), share=request.form.get('share_offer') == 'yes')
     except ApiError as exc:
         if exc.code == 'date_preferences_required':    # client answer 3: prompt, then come back
             session['date_prefs_prompt'] = {'message': exc.message, 'back': url_for('calendar_view')}
@@ -1899,7 +1903,9 @@ def calendar_confirm():
     try:
         planning_service.confirm(get_db(), user['user_id'], active['id'],
                                  request.form.get('day'), request.form.get('meal_slot'), slot_datetime,
-                                 int(request.form['cycle']) if request.form.get('cycle','').isdigit() else None)
+                                 int(request.form['cycle']) if request.form.get('cycle','').isdigit() else None,
+                                 clock=get_clock(), supplied_week=request.form.get('week', type=int),
+                                 area=request.form.get('neighbourhood'), accept_offer=request.form.get('accept_offer') == 'yes')
     except ApiError as exc:
         if exc.code == 'alignment_required':
             return redirect(url_for('align_view'))
@@ -4664,11 +4670,13 @@ def _guru_facts(user: dict) -> dict:
     gate_facts = _gate_facts(user, active)
     plan = _dateplan_for_lockin(active["id"])
     if plan is None:
-        mine = set(planning_service.slots(get_db(), active['id'], user['user_id']))
-        theirs = set(planning_service.slots(get_db(), active['id'], _partner_id_in_lockin(active, user['user_id'])))
+        week = planning_service.week_for(get_clock())
+        mine = set(planning_service.slots(get_db(), active['id'], user['user_id'], week))
+        theirs = set(planning_service.slots(get_db(), active['id'], _partner_id_in_lockin(active, user['user_id']), week))
         return {"aligned": aligned, "date_preferences_reviewed": planning_service.preferences_reviewed(get_db(),user["user_id"],active["id"]), "married": married, "has_current_plan": False,
                 "my_slots_saved": bool(mine), "partner_slots_saved": bool(theirs),
-                "overlap": bool(mine & theirs),
+                "overlap": bool(mine & theirs), "planning_day": get_clock().day,
+                "planning_hour": get_clock().hour,
                 "dates_completed": active.get("dates_completed",0), **gate_facts}
     signature = db.fetch_one(get_db(), "Signature", dateplan_id=plan["id"], user_id=user["user_id"])
     entries = db.fetch_all(get_db(), "ChemistryEntry", user_id=user["user_id"])
@@ -5030,7 +5038,8 @@ def _api_week_state(user):
 
     activity_status = week_activity.completed(get_db(), user['user_id'],
         state['current_lock_in'], state['current_date_plan'],
-        db.fetch_all(get_db(), 'Match', user_id=user['user_id'], week=clock.week))
+        db.fetch_all(get_db(), 'Match', user_id=user['user_id'], week=clock.week),
+        week=planning_service.week_for(clock))
     return {'clock': state['clock'], 'phase': clock_module.phase(clock), 'mode': mode,
             'activity_status': activity_status,
             'prepared': prepared,
@@ -5080,6 +5089,16 @@ def _api_journey_state(user):
                 target.update(eligible=True,blocked_reason=None,api_available=True,request={'method':'GET','path':'/api/v1/verification'})
     if active:
         partner=named_for(user['user_id'],load_user(_partner_id_in_lockin(active,user['user_id'])))
+        if not plan and user['journey_state'] == 'dating':
+            # Allow background refresh when the other member changes an offer.
+            # Never include the partner's private choices in journey/status.
+            import hashlib
+            lid = active['id']
+            week = planning_service.week_for(get_clock())
+            rows = planning_service.slot_rows(get_db(), lid, _partner_id_in_lockin(active, user['user_id']), week)
+            prefs = db.fetch_all(get_db(), 'BookingPreference', lockin_id=lid)
+            changes = sorted(r['id'] for r in rows) + sorted(f"{r['id']}:{r['revision']}" for r in prefs)
+            result['current_lock_in']['calendar_revision'] = hashlib.sha256('|'.join(changes).encode()).hexdigest()[:16]
         result['current_lock_in']['partner_name']=(partner or {}).get('name',MASKED_NAME)
         result['current_lock_in']['partner_summary']={k:(partner or {}).get('stats',{}).get(k) for k in ('city','age','profession')}
         result['current_lock_in']['partner_summary']['visions']=(partner or {}).get('visions',[])

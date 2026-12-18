@@ -59,7 +59,7 @@ test('a mutual-match (locked-in) member still sees Pick your times', () => {
 
 test('plain labels, each with a one-line description', () => {
   const expected = {rc_ends: 'Weekly matching closes', match_1: 'Match 1 revealed', match_1_closes: 'Decide on match 1 by Tue 12:00',
-    slots: 'Choose your date times', calendar_closes: 'Your date time is announced'};
+    slots: 'Choose your date times', calendar_closes: 'Choose a time and area'};
   for (const [key, label] of Object.entries(expected)) {
     const plain = plainMoment({key, hour: key === 'match_1_closes' ? 11 : 12}, 'Tue');
     assert.equal(plain.label, label, key);
