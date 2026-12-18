@@ -27,15 +27,21 @@ for (const width of [320, 375, 414]) {
     await expect(guide).not.toContainText(/coach repl|subscribe|renew|₹|chat history/i);
     await expect(guide.locator('.guide-contact a')).toHaveAttribute('href','mailto:hello@dhashu.com');
     await expect(guide.locator('[data-nav="debrief"]')).toHaveCount(0);
+    await expect(guide.locator('.guide-panel')).toHaveCount(5);
+    await expect(guide.locator('.guide-panel[open]')).toHaveCount(0);
+    await guide.locator('.guide-sharing>summary').click();
+    await expect(guide.locator('.guide-sharing p')).toContainText('first Date Debrief');
+    await guide.locator('.guide-starter>summary').click();
     const starter = guide.locator('.guide-starter p');
     const first = await starter.textContent();
     await guide.getByRole('button',{name:'Another question'}).click();
     await expect(starter).not.toHaveText(first);
-    const summaries = guide.locator('.guide-faq summary');
+    await guide.locator('.guide-faq>summary').click();
+    const summaries = guide.locator('.guide-faq details summary');
     expect(await summaries.count()).toBeGreaterThanOrEqual(6);
     for (const summary of await summaries.all()) {
       await summary.click();
-      await expect(guide.locator('details[open] p')).toBeVisible();
+      await expect(guide.locator('.guide-faq details[open] p')).toBeVisible();
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     const calls = await page.evaluate(() => window.guideCalls);

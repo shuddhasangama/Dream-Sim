@@ -3,11 +3,26 @@ from flask import g,jsonify
 import db,ceremony,escalations,invite_home,next_level,gate_service
 import after_date_service as service
 import identity_capture
+import guru_exchange
 from api_contract import ApiError,json_object,allowlist
 
 
 def register(api,get_db,get_clock,week_to_date):
     def uid():return g.api_user['user_id']
+
+    def sharing(lid, body=None):
+        response = jsonify(guru_exchange.exchange(get_db(), uid(), lid, get_clock(), body))
+        response.headers['Cache-Control'] = 'private, no-store'
+        return response
+
+    @api.get('/lock-ins/<lid>/sharing')
+    def read_sharing(lid):
+        return sharing(lid)
+
+    @api.post('/lock-ins/<lid>/sharing')
+    def change_sharing(lid):
+        return sharing(lid, json_object(required={'channel','action','reference'}, optional={'contact_value','activity','when'}))
+
     @api.get('/lock-ins/<lid>/gate')
     def gate_read(lid):
         return jsonify(gate_service.state(get_db(),uid(),lid,get_clock()))
@@ -100,12 +115,37 @@ def register(api,get_db,get_clock,week_to_date):
             raise ApiError('not_found','Agreement not found.',404)
         state=service.agreement_state(get_db(),uid(),lid,kind)
         other=active['user_b'] if active['user_a']==uid() else active['user_a']
+        identity = identity_capture.view(get_db(),uid())
+        if kind == ceremony.CONTACT_SHARE and ceremony.next_step(state) == ceremony.FACE and not identity['verified']:
+            import agreement_liveness as live
+            if live.enabled() and guru_exchange.eligible(get_db(), lid):
+                identity['live_check'] = live.view(get_db(),uid(),live.contact_scope(lid))
         return {'kind':kind,'step':ceremony.next_step(state),'complete':ceremony.is_complete(state),
             'partner_complete':service.complete(get_db(),other,lid,kind),'my_signed_name':state['signed_name'],
             'acknowledgements':ceremony.acks_for(kind),'acks':ceremony.acks_for(kind),'clauses':ceremony.clauses_for(kind),
             'face_mode':'provider_result' if identity_capture.enabled() else 'simulation','face_simulation_available':service.simulation_allowed(get_db(),uid()) and not identity_capture.enabled(),
             **ceremony.document_view(state,ceremony.clauses_for(kind)),
-            'identity':identity_capture.view(get_db(),uid())}
+            'identity':identity}
+
+    @api.post('/lock-ins/<lid>/agreements/contact_share/liveness', defaults={'action':'start'})
+    @api.post('/lock-ins/<lid>/agreements/contact_share/liveness/<action>')
+    def contact_live_check(lid,action):
+        import agreement_liveness as live
+        import liveness_secure_service as hosted
+        from signzy_digilocker_callback import LIVENESS_RETURN, AGREEMENT_RETURN
+        if not getattr(g,'auth_session',None):
+            raise ApiError('app_session_required','Sign in through the app.',401)
+        fields = {'start': {'consent','consent_version'}, 'complete': {'session_id'},
+                  'retry': {'consent','consent_version','tips_read'}}
+        if action not in fields:
+            raise ApiError('not_found','Unknown face check action.',404)
+        body = json_object(required=fields[action])
+        redirect = hosted.return_url()
+        if redirect:
+            redirect['redirectUrl'] = redirect['redirectUrl'].replace(LIVENESS_RETURN, AGREEMENT_RETURN)
+        scope = live.contact_scope(lid)
+        live.run(get_db(),uid(),scope,body,action,redirect,contact_pair=lid)
+        return jsonify(live.view(get_db(),uid(),scope))
 
     @api.get('/lock-ins/<lid>/agreements/<kind>')
     def agreement_read(lid,kind):return jsonify(agreement_view(lid,kind))

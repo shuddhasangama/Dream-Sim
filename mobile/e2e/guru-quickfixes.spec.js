@@ -16,7 +16,9 @@ test('Guru uses only known shared interests and an eligible date opens the exist
   await expect(page.locator('.guide-starter')).toContainText('Cooking');
   await expect(page.locator('.guide-debrief')).toContainText('On time');
   await expect(page.locator('[data-nav="debrief"]')).toHaveText('Review next steps');
-  await expect(page.locator('details[open] p')).toContainText('does not accept');
+  await page.locator('.guide-faq>summary').click();
+  await expect(page.locator('.guide-faq details[open] p')).toContainText('does not accept');
+  await page.locator('.guide-starter>summary').click();
   await page.getByRole('button',{name:'Another question'}).click();
   await expect(page.locator('.guide-starter')).toContainText('Music');
   await expect(page.locator('.guru-guide')).not.toContainText('Unknown words');

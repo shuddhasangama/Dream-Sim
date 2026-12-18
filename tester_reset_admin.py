@@ -17,7 +17,7 @@ TABLES = [
     'RestaurantEvent', 'RestaurantSuggestion', 'BookingSnapshot', 'RehearsalReady', 'RehearsalIntro', 'Signature', 'DateOutcome', 'DateFeedback',
     'DateResolution', 'JourneyAction', 'DateCharge', 'BookingPreference',
     'GateAsk', 'GateResponse', 'GateAnalysis', 'StageGate', 'ContactRequest',
-    'HomeInvite', 'NextLevelThread', 'GuruDiscussion', 'Ceremony',
+    'GuruExchange', 'HomeInvite', 'NextLevelThread', 'GuruDiscussion', 'Ceremony',
     'ComplianceEvent', 'Payment', 'Availability', 'DatePlan', 'Match',
     'MatchBatch', 'RoadProfile', 'CalendarEntry', 'Playbook', 'Difference',
     'GuruTopic', 'WeeklyReport', 'Exit', 'LockIn', 'Couple',

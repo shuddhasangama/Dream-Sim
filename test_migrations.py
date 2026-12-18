@@ -82,7 +82,7 @@ class BaselineMigrationTests(unittest.TestCase):
         self.assertEqual(actual[0] ^ expected[0], set())
         self.assertEqual(actual[1] ^ expected[1], set())
         version = self.control.execute(f'SELECT version_num FROM "{migrated}".alembic_version').fetchall()
-        self.assertEqual([r['version_num'] for r in version], ['0025_avatar_lock_release'])
+        self.assertEqual([r['version_num'] for r in version], ['0026_guru_exchange'])
 
     def test_query_indexes_upgrade_and_downgrade(self):
         schema = self.schema()

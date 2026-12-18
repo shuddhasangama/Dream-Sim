@@ -51,7 +51,7 @@ def registry():
         extra = [(t, i, c) for (t, i, c) in member_crypto.ENCRYPTED_COLUMNS]
     except ImportError:
         extra = []
-    return {**REGISTRY, 'DHASHU_DATA_ENCRYPTION_KEY': extra}
+    return {**REGISTRY, 'DHASHU_DATA_ENCRYPTION_KEY': extra + [('GuruExchange', 'id', 'sealed')]}
 
 
 def _table_exists(conn, table):

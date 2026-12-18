@@ -103,6 +103,7 @@ RESET_TABLES_IN_ORDER = [
     "GateAnalysis",    # -> StageGate's pair
     "StageGate",       # -> LockIn
     "ContactRequest",  # -> LockIn
+    "GuruExchange",
     "HomeInvite",      # -> LockIn
     "NextLevelThread", # -> LockIn
     "Match",           # -> User

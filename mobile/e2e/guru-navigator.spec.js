@@ -25,6 +25,7 @@ test('Old history and AI offers are ignored even if returned by a stale backend'
  await mount(page,'guruGuide',{topic_stage:'planning',navigator:{enabled:true,history:[{text:'private words'}],subscription:{locked:true}}});
  await expect(page.locator('.guru-guide')).not.toContainText(/private words|Subscribe|Renew|Coach/);
  await expect(page.getByRole('textbox')).toHaveCount(0);
+ await page.locator('.guide-starter>summary').click();
  await expect(page.getByRole('button',{name:'Another question'})).toBeVisible();
  expect(await page.evaluate(()=>window.sent)).toEqual([]);
 });

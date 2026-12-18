@@ -95,13 +95,21 @@ def agreement(conn,uid,lid,kind,body,clock):
         else:
             import identity_capture
             identity_ok=identity_capture.completion_method(conn,uid)
+            live_id = None
+            if kind == ceremony.CONTACT_SHARE and identity_ok != 'provider_result':
+                import agreement_liveness as live
+                if live.enabled():
+                    import guru_exchange
+                    guru_exchange.continuing(conn, uid, lid)
+                    live_id = live.passed(conn, uid, live.contact_scope(lid))
+                    identity_ok = 'signzy_sandbox_liveness' if live_id else None
             if identity_capture.enabled() and not identity_ok:
                 raise ApiError('identity_pending','Your identity check must be approved before completing this agreement.',409)
             if not identity_ok and not simulation_allowed(conn,uid):
                 raise ApiError('verification_unavailable','Face verification is only an explicitly enabled beta simulation.',409)
             state=ceremony.capture_face(state)
             state['face_method']=identity_ok if identity_ok else 'beta_simulation'
-            state['identity_capture_id']=db.fetch_one(conn,'IdentityCapture',id=uid)['capture_id'] if identity_ok else None
+            state['identity_capture_id']=live_id or (db.fetch_one(conn,'IdentityCapture',id=uid)['capture_id'] if identity_ok else None)
         state=ceremony.complete(state,str(clock))
         state['created_at']=state['created_at'] or str(clock)
         db.insert_row(conn,'Ceremony',state)

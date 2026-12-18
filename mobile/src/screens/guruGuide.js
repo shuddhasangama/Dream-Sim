@@ -2,6 +2,9 @@
 // The server supplies preset activity IDs and explicitly shared debrief flags.
 import {SUPPORT_EMAIL} from '../config.js';
 import {pageExplainer} from '../explainers.js';
+import {icon} from '../icons.js';
+import {summaryChevron} from '../ui/collapsible.js';
+import {bindSharing} from './guruSharing.js';
 import {markSeen, supportCard} from './guruCommon.js';
 import {skeleton} from '../ui/skeleton.js';
 export {BADGE_FLAG, hasBadge} from './guruCommon.js';
@@ -60,6 +63,12 @@ export async function load(session) {
   return session.get('/api/v1/guidance');
 }
 
+function section(key, glyph, title, hint, body) {
+  return `<details id="guide-${key}" class="guide-panel guide-${key} has-chevron">
+    <summary><span class="guide-icon">${icon(glyph)}</span><span class="guide-heading">${title}<small>${hint}</small></span>${summaryChevron()}</summary>
+    <div class="guide-inside">${body}</div></details>`;
+}
+
 function debrief(data, journey, safe) {
   const date = data.date_context;
   const phase = date?.phase || data.topic_stage;
@@ -74,11 +83,12 @@ function debrief(data, journey, safe) {
     : open ? 'Pick what went well, note any concerns and choose your next step. Your match will see the green and red flags you submit.'
     : phase === 'post_debrief' ? 'Check Week for the latest on your date and next steps.'
     : 'After a confirmed date, come back here to reflect and choose what happens next.';
-  return `<section class="card guide-debrief">
-    <h2>Date Debrief</h2><p>${copy}</p>
+  const status = review ? 'Review your next steps' : open ? 'Ready for your feedback'
+    : date?.sharing_pair_id ? 'You both chose to keep dating' : phase==='post_debrief' ? 'Review your feedback' : 'After your date';
+  return section('debrief','check','Date Debrief',status,`<p>${date?.sharing_pair_id && !review && !open ? 'Check Week for your next date. Sharing contact details is optional.' : copy}</p>
     ${open ? `<button class="primary" type="button" data-nav="debrief">${review ? 'Review next steps' : 'Open Date Debrief'}</button>` : ''}
     ${flags.length ? `<h3>Flags from your match</h3>${flags}` : ''}
-  </section>`;
+  `);
 }
 
 export function render({data, safe, journey}) {
@@ -92,30 +102,41 @@ export function render({data, safe, journey}) {
       <div class="guru-head-text"><h1 class="guru-name">Guru</h1><span class="p-guru-role">Free dating guide</span></div>
       <button type="button" class="text-button guru-help-link" aria-controls="guru-support" aria-expanded="false">Need help?</button>
     </section>
-    ${pageExplainer('guru', safe)}
     ${debrief(data, journey, safe)}
-    <section class="card guide-starter" aria-label="Conversation starter">
-      <div aria-live="polite" aria-atomic="true"><span class="eyebrow">${safe(topic)}</span>
-      <p>“${safe(question)}”</p></div>
-      <button type="button" class="secondary" data-another>Another question</button>
-    </section>
-    <section class="card guide-faq"><h2>Pick a question</h2>
-      ${questions.map(([q, a], i) => `<details name="guide" ${review && i === 4 ? 'open' : ''}><summary>${safe(q)}</summary><p>${safe(a)}</p></details>`).join('')}
-    </section>
+    ${section('sharing',data.date_context?.sharing_pair_id?'sliders':'lock','Sharing &amp; invitations',
+      'Consent &amp; boundaries · Optional',data.date_context?.sharing_pair_id ?
+      `<div data-pair="${safe(data.date_context.sharing_pair_id)}"><div data-exchanges></div><p role="status" data-result></p>
+      <button class="text-button" type="button" data-update>Refresh choices</button></div>` :
+      '<p>Once you both complete your first Date Debrief and choose to keep dating, you can invite each other out or exchange contact details here.</p>')}
+    ${section('starter','heart','Conversation starter',safe(topic),`
+      <p aria-live="polite">“${safe(question)}”</p>
+      <button type="button" class="secondary" data-another>Another question</button>`)}
+    ${section('faq','help','Pick a question','Dating, plans and personal choices',
+      questions.map(([q, a], i) => `<details name="guide" ${review && i === 4 ? 'open' : ''}><summary>${safe(q)}</summary><p>${safe(a)}</p></details>`).join(''))}
+    ${section('policy','lock','How consent works','What stays private and what changes',`
+      <h2>Sharing takes two yeses</h2>
+      <p>Saving a profile privately keeps it visible only to you. Each channel needs two yeses and both contact-sharing agreements before details appear.</p>
+      <p>Each pair can send one request per choice each week. Unanswered contact requests expire at the start of the next week.</p>
+      <p>You can decline without penalty, withdraw a request or stop sharing. This hides details here. It cannot erase anything already seen or saved.</p>
+      <p>An invitation shares the activity, day and time so your match can decide. It covers that plan only. A home visit needs a separate agreement. Always ask before physical contact.</p>
+      <p>Date Debrief flags are shared when you submit them. Safety reports stay private.</p>
+      ${pageExplainer('guru',safe)}`)}
     <p class="guide-contact">Something else? Email <a href="mailto:${SUPPORT_EMAIL}">${SUPPORT_EMAIL}</a></p>
   </div>`;
 }
 
-export function bind(root, {data, journey, navigateTo, safe}) {
+export function bind(root, ctx) {
+  const {data, journey, navigateTo, safe} = ctx;
   const guide = root.querySelector('.guru-guide');
   if (!guide) return;
   markSeen(journey, null);
+  bindSharing(guide, ctx);
   const options = starters(data.date_context?.shared_activities);
   let index = 0;
   guide.querySelector('[data-another]').addEventListener('click', () => {
     index = (index + 1) % options.length;
     const [label, prompt] = options[index];
-    guide.querySelector('.guide-starter .eyebrow').textContent = label;
+    guide.querySelector('.guide-starter .guide-heading small').textContent = label;
     guide.querySelector('.guide-starter p').textContent = `“${prompt}”`;
   });
   const help = guide.querySelector('.guru-help-link');

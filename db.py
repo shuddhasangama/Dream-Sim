@@ -93,6 +93,7 @@ TABLES = {
     "ComplianceEvent",
     # Progressive disclosure during Dating (docs/relationship-stage-spec.md Part A)
     "ContactRequest",
+    "GuruExchange",
     "HomeInvite",
     # Dating exit / Relationship entry gate (docs/relationship-stage-spec.md Part B)
     "StageGate",

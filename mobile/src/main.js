@@ -1409,7 +1409,7 @@ function openLink(url) {
     faceReturned();
     paymentHelpers.browser.close();
     if (busy || booting || !journey) { pendingLink=route; return; }
-    if (!signupActive && nav.current.key==='ceremony' && nav.current.params?.planId) {
+    if (!signupActive && nav.current.key==='ceremony' && (nav.current.params?.planId || nav.current.params?.kind==='contact_share')) {
       const ctx=buildCtx();
       run(()=>ceremonyScreen.checkLive(ctx,true));
     } else if (!signupActive) navigateTo('plan');

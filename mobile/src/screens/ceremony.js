@@ -43,7 +43,8 @@ export function render(ctx) {
       <details><summary>Read your signed playbook</summary>${(data.clauses||[]).map(c=>`<p>${safe(typeof c==='string'?c:c.text||[c.title,c.body].filter(Boolean).join(' — '))}</p>`).join('')}</details>
       ${data.signature_receipt ? `<p>Signed on ${safe(data.signature_receipt.signed_at_utc)}. Your signature and agreed terms are recorded.</p>` : ''}
       ${ctx.params?.coupleId ? `<button id="advance-stage" class="primary" ${data.partner_complete?'':'disabled'}>Continue to ${safe(data.to_stage)}</button>` : ''}
-      <button id="to-debrief" class="primary" type="button">Return to your journey <i class="icon-slot" data-icon="forward" aria-hidden="true"></i></button></section>`;
+      ${ctx.params?.returnTo==='guru' ? '<p>Your signature does not share any details. Return to Guru and select the channel you want to share.</p>' : ''}
+      <button id="to-debrief" class="primary" type="button">${ctx.params?.returnTo==='guru'?'Return to Guru':'Return to your journey'} <i class="icon-slot" data-icon="forward" aria-hidden="true"></i></button></section>`;
   }
   if (data.step === 'playbook') {
     return `<section class="intro"><span class="eyebrow">AGREEMENT · 1 of 3</span><h1>Rules of engagement</h1></section>${pairContext(ctx)}${track}
@@ -62,7 +63,7 @@ export function render(ctx) {
   if (data.step === 'face') {
     const live = data.identity?.live_check;
     if (live) return `<section class="intro"><span class="eyebrow">AGREEMENT · 3 of 3</span><h1>Confirm it’s you</h1></section>${pairContext(ctx)}${track}
-      <p>Your signature is saved. This Signzy test check applies only to this date.</p>
+      <p>Your signature is saved. This Signzy test check applies only to this ${ctx.params?.kind==='contact_share'?'contact-sharing agreement':'date'}.</p>
       ${faceMatch.render(live,safe)}
       ${live.state==='matched' ? '<button id="finish-live" class="primary">Finish agreement</button>' : ''}
       ${live.state==='pending' ? '<p id="live-wait" role="status">Checking again shortly…</p>' : ''}`;

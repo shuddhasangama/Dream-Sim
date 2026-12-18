@@ -293,6 +293,7 @@ test('Guru: quick replies answer from the same guidance response the dashboard r
 
   await expect(page.locator('.guru-avatar').first()).toHaveText('G');
   await expect(page.locator('.guru-guide input, .guru-guide textarea')).toHaveCount(0);
+  await page.locator('.guide-faq>summary').click();
   await page.getByText('How does matching work?', {exact:true}).click();
   await expect(page.locator('.guide-faq details[open]')).toContainText('both people');
   await expect(page.getByRole('button',{name:'Open Date Debrief',exact:true})).toHaveCount(0);

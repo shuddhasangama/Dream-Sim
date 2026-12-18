@@ -160,6 +160,29 @@ class AgreementMatchTests(RouteTestCase):
         self.assertTrue(info['can_request'])
         return dict(consent=True,consent_version=info['consent_version'])
 
+    def test_guru_contact_check_is_separate_from_date_and_requires_continue(self):
+        self.hosted()
+        path = self.base+'/agreements/contact_share'
+        self.live_path = path+'/liveness'
+        payload = dict(consent=True,consent_version='contact-liveness-v1')
+        self.assertEqual(self.live_post(**payload).status_code,409)
+        self.make_plan('lock-1',plan_id='prior',status='completed')
+        db.insert_row(self.conn,'DateResolution',dict(id='prior',dateplan_id='prior',kind='keep_dating',created_at='test'))
+        self.conn.execute('UPDATE LockIn SET dates_completed=1')
+        self.conn.commit()
+        self.portrait('owner',sid='latest',url='https://persist.signzy.tech/api/files/test/download/aadhaar.jpg')
+        def step(**body):
+            return self.request(path+'/steps',uid='owner',method='POST',body=body)
+        self.assertEqual(step(step='playbook').status_code,200)
+        signed=step(step='sign',signed_name='owner',acks=list(ceremony.ack_keys(ceremony.CONTACT_SHARE)))
+        self.assertEqual(signed.json['data']['identity']['live_check']['consent_version'],payload['consent_version'])
+        self.assertEqual(self.live_post(consent=True,consent_version='agreement-liveness-v1').status_code,409)
+        self.assertEqual(step(step='face').status_code,409)
+        sid=self.live_post(**payload).json['data']['session_id']
+        self.assertEqual(self.live_post('/complete',session_id=sid).json['data']['state'],'matched')
+        self.assertEqual(step(step='face').json['data']['step'],'done')
+        self.assertEqual(self.step('owner').status_code,409)
+
     def test_live_agreement_without_camera_upload_is_separate_from_signup(self):
         client = self.hosted()
         identity_capture.remove(self.conn,'owner')

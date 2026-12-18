@@ -23,6 +23,7 @@ test('Week, Guru, Payments and Verification each have exactly one, and it works 
   await page.keyboard.press(' ');await expect(filters).not.toHaveAttribute('open','');
   for (const [id, open] of pages) {
     await open();
+    if(id==='how-guru') await page.locator('.guide-policy>summary').click();
     const box = page.locator(`[data-explainer="${id}"]`);
     await expect(box, id).toHaveCount(1);
     await expect(page.locator('[data-explainer]'), id).toHaveCount(1);          // no duplicates on a page

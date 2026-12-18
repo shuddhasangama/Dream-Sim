@@ -24,6 +24,13 @@ CONSENT = ('I agree to Signzy capturing my live selfie and comparing it with my 
            'DhaShu records the result separately from signup and does not save a new avatar photo.')
 
 
+CONTACT_VERSION = 'contact-liveness-v1'
+
+
+def contact_scope(lid):
+    return 'contact-share:' + lid
+
+
 def enabled():
     return live.enabled() and match.environment() == 'preproduction'
 
@@ -85,7 +92,8 @@ def view(conn, uid, pid):
     return {**info, 'enabled': True, 'operation': 'liveness_secure', 'sandbox': True,
             'state': 'not_started' if restart else state, 'can_restart': False,
             'reference_ready': bool(ref), 'can_request': bool(ref and not paused and (restart or not event)),
-            'consent_text': CONSENT, 'consent_version': VERSION,
+            'consent_text': CONSENT.replace('date agreement','contact-sharing agreement') if pid.startswith('contact-share:') else CONSENT,
+            'consent_version': CONTACT_VERSION if pid.startswith('contact-share:') else VERSION,
             'session_id': event['capture_id'] if event else None,
             'can_complete': can_get and not paused and data['next_fetch'] <= live.stamp(),
             'capture_url': Protection().open(data['session'])['url'] if can_get and not paused else None,
@@ -93,11 +101,19 @@ def view(conn, uid, pid):
             'retries_left': left, 'retry_after': after, 'retry_limit': live.RETRY_LIMIT, 'tips': live.TIPS}
 
 
-def reserve(conn, uid, pid, body, action):
-    with planning.transition(conn, uid, pid=pid):
-        planning.owned_plan(conn, uid, pid)
-        planning.require_paid(conn, uid, payments.AGREEMENT, pid)
-        signed = planning.agreement_state(conn, uid, pid, live.stamp())
+def reserve(conn, uid, pid, body, action, *, contact_pair=None):
+    with planning.transition(conn, uid, pid=pid, lid=contact_pair):
+        if contact_pair:
+            import guru_exchange
+            import after_date_service
+            guru_exchange.continuing(conn, uid, contact_pair)
+            signed = after_date_service.agreement_state(conn, uid, contact_pair, ceremony.CONTACT_SHARE)
+            version = CONTACT_VERSION
+        else:
+            planning.owned_plan(conn, uid, pid)
+            planning.require_paid(conn, uid, payments.AGREEMENT, pid)
+            signed = planning.agreement_state(conn, uid, pid, live.stamp())
+            version = VERSION
         if ceremony.next_step(signed) != ceremony.FACE or not enabled():
             raise ApiError('state_conflict', 'Open the face step of this signed agreement first.', 409)
         ref = source(conn, uid)
@@ -113,7 +129,7 @@ def reserve(conn, uid, pid, body, action):
                 return
             data.update(state='retrieving', started=now.isoformat())
         else:
-            if body['consent'] is not True or body['consent_version'] != VERSION:
+            if body['consent'] is not True or body['consent_version'] != version:
                 raise ApiError('consent_required', 'Confirm the live agreement check first.', 409)
             if action == 'retry' and body.get('tips_read') is not True:
                 raise ApiError('validation_error', 'Read the tips before retrying.')
@@ -125,7 +141,7 @@ def reserve(conn, uid, pid, body, action):
             history = data.get('history', [])
             if event:
                 history.append([event['capture_id'], data['started'], data['state']])
-            data = dict(state='creating', started=now.isoformat(), version=VERSION, history=history,
+            data = dict(state='creating', started=now.isoformat(), version=version, history=history,
                         expires=(now+timedelta(hours=24)).isoformat(), fetches=0, next_fetch=now.isoformat(),
                         retry_window_start=now.isoformat() if left == live.RETRY_LIMIT else data['retry_window_start'],
                         retry_count=live.RETRY_LIMIT-left+int(bool(event)))
@@ -135,8 +151,8 @@ def reserve(conn, uid, pid, body, action):
         return event, data, ref[1]['url']
 
 
-def run(conn, uid, pid, body, action, redirect):
-    claim = reserve(conn, uid, pid, body, action)
+def run(conn, uid, pid, body, action, redirect, *, contact_pair=None):
+    claim = reserve(conn, uid, pid, body, action, contact_pair=contact_pair)
     if not claim:
         return
     event, data, portrait = claim
@@ -176,7 +192,10 @@ def run(conn, uid, pid, body, action, redirect):
         logging.getLogger(__name__).warning('Agreement live check unavailable (%s)', type(exc).__name__)
     if state not in ('awaiting_capture','pending'):
         data.pop('session', None)
-    with planning.transition(conn, uid, pid=pid):
+    with planning.transition(conn, uid, pid=pid, lid=contact_pair):
+        if contact_pair:
+            import guru_exchange
+            guru_exchange.continuing(conn, uid, contact_pair)
         row = db.fetch_one(conn, 'IdentityEvent', id=event['id'], user_id=uid)
         if row and row['capture_id'] == event['capture_id'] and status(row)['state'] == data['state']:
             data.update(state=state, updated=live.stamp())

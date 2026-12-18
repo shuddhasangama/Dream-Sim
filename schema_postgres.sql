@@ -420,6 +420,14 @@ CREATE TABLE IF NOT EXISTS "ComplianceEvent" (
 -- week isn't in the spec's own field list but is needed to enforce its
 -- "rate-limit to one request per channel per week" rule (A2) 
 -- escalations.request_contact() checks it against existing rows.
+CREATE TABLE IF NOT EXISTS "GuruExchange" (
+    id TEXT PRIMARY KEY,
+    pair_id TEXT NOT NULL REFERENCES "LockIn"(id) ON DELETE CASCADE,
+    channel TEXT NOT NULL,
+    sealed TEXT NOT NULL,
+    UNIQUE (pair_id, channel)
+);
+
 CREATE TABLE IF NOT EXISTS "ContactRequest" (
     id            TEXT PRIMARY KEY,
     pair_id       TEXT NOT NULL REFERENCES "LockIn"(id),

@@ -3673,6 +3673,88 @@
         }
       }
     },
+    "/lock-ins/{lid}/sharing": {
+      "get": {
+        "operationId": "getPairSharing",
+        "summary": "Read my choices and mutually released details only",
+        "responses": {
+          "200": {
+            "description": "Private, actor-scoped choices."
+          },
+          "401": {
+            "description": "Authentication required."
+          }
+        }
+      },
+      "post": {
+        "x-generated": true,
+        "operationId": "postLockInsLidSharing",
+        "responses": {
+          "200": {
+            "description": "Actor-scoped result in the data/error envelope."
+          },
+          "400": {
+            "description": "Invalid strict JSON body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "maxLength": 256,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "activity": {},
+                  "channel": {
+                    "maxLength": 256,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "contact_value": {
+                    "maxLength": 10000,
+                    "type": "string"
+                  },
+                  "reference": {
+                    "maxLength": 256,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "when": {}
+                },
+                "additionalProperties": false,
+                "required": [
+                  "action",
+                  "channel",
+                  "reference"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
     "/lock-ins/{lid}/contact-requests": {
       "post": {
         "operationId": "postLockInsLidContactRequests",
@@ -20067,6 +20149,274 @@
                 "type": "object",
                 "properties": {},
                 "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/lock-ins/{lid}/agreements/contact_share/liveness": {
+      "post": {
+        "x-generated": true,
+        "operationId": "postLockInsLidAgreementsContactShareLiveness",
+        "responses": {
+          "200": {
+            "description": "Actor-scoped result in the data/error envelope."
+          },
+          "400": {
+            "description": "Invalid strict JSON body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Start a face check with separate consent for this agreement",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "consent": {
+                    "type": "boolean"
+                  },
+                  "consent_version": {
+                    "maxLength": 256,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "consent",
+                  "consent_version"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/lock-ins/{lid}/agreements/contact_share/liveness/{action}": {
+      "post": {
+        "x-generated": true,
+        "operationId": "postLockInsLidAgreementsContactShareLivenessAction",
+        "responses": {
+          "200": {
+            "description": "Actor-scoped result in the data/error envelope."
+          },
+          "400": {
+            "description": "Invalid strict JSON body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Retry or complete an existing scoped face check",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "session_id": {
+                        "maxLength": 256,
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    },
+                    "additionalProperties": false,
+                    "required": [
+                      "session_id"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "consent": {
+                        "type": "boolean"
+                      },
+                      "consent_version": {
+                        "maxLength": 256,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "tips_read": {}
+                    },
+                    "additionalProperties": false,
+                    "required": [
+                      "consent",
+                      "consent_version",
+                      "tips_read"
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/date-plans/{pid}/agreement/liveness": {
+      "post": {
+        "x-generated": true,
+        "operationId": "postDatePlansPidAgreementLiveness",
+        "responses": {
+          "200": {
+            "description": "Actor-scoped result in the data/error envelope."
+          },
+          "400": {
+            "description": "Invalid strict JSON body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Start a face check with separate consent for this agreement",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "consent": {
+                    "type": "boolean"
+                  },
+                  "consent_version": {
+                    "maxLength": 256,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "consent",
+                  "consent_version"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/date-plans/{pid}/agreement/liveness/{action}": {
+      "post": {
+        "x-generated": true,
+        "operationId": "postDatePlansPidAgreementLivenessAction",
+        "responses": {
+          "200": {
+            "description": "Actor-scoped result in the data/error envelope."
+          },
+          "400": {
+            "description": "Invalid strict JSON body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Retry or complete an existing scoped face check",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "session_id": {
+                        "maxLength": 256,
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    },
+                    "additionalProperties": false,
+                    "required": [
+                      "session_id"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "consent": {
+                        "type": "boolean"
+                      },
+                      "consent_version": {
+                        "maxLength": 256,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "tips_read": {}
+                    },
+                    "additionalProperties": false,
+                    "required": [
+                      "consent",
+                      "consent_version",
+                      "tips_read"
+                    ]
+                  }
+                ]
               }
             }
           }
