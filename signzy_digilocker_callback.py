@@ -16,6 +16,8 @@ APP_LINK = 'dhashu://verify/digilocker'
 FACE_LINK = 'dhashu://verify/face'
 PACKAGE = 'com.dhashu.app'
 LIVENESS_RETURN = '/public/signzy/liveness/return/'
+AGREEMENT_RETURN = '/public/signzy/agreement/return/'
+AGREEMENT_LINK = 'dhashu://agreement/face'
 
 
 def intent_link(app_link, fallback):
@@ -24,7 +26,8 @@ def intent_link(app_link, fallback):
     installed. Fixed values only: nothing from the request is placed in the link."""
     from urllib.parse import quote
     path = app_link.split('://', 1)[1]
-    return f'intent://{path}#Intent;scheme=dhashu;package={PACKAGE};S.browser_fallback_url={quote(fallback, safe="")};end'
+    package = PACKAGE + '.simulation' if app_link == AGREEMENT_LINK else PACKAGE
+    return f'intent://{path}#Intent;scheme=dhashu;package={package};S.browser_fallback_url={quote(fallback, safe="")};end'
 
 
 def android_browser():
@@ -85,3 +88,9 @@ def register(app):
         if not re.fullmatch(r'[a-f0-9]{32}', nonce):
             return jsonify(error='Not found'), 404
         return return_page(app, FACE_LINK, 'Face check finished', 'Taking you back to the app to check your live face result…')
+
+    @app.get(AGREEMENT_RETURN + '<nonce>')
+    def agreement_liveness_return(nonce):
+        if not re.fullmatch(r'[a-f0-9]{32}', nonce):
+            return jsonify(error='Not found'), 404
+        return return_page(app, AGREEMENT_LINK, 'Return to your agreement', 'DhaShu will check your result.')

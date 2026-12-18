@@ -19,6 +19,7 @@ import manual_restaurants
 import async_rehearsal
 import identity_capture
 import agreement_face_match
+import agreement_liveness
 from api_contract import ApiError, allowlist, json_object
 
 
@@ -130,11 +131,14 @@ def register(api, get_db, get_clock, slot_datetime, agreement_context):
         evidence = identity_capture.view(get_db(), uid())
         if ceremony.next_step(state) == ceremony.FACE and not evidence['verified']:
             check = agreement_face_match.state(get_db(), uid(), pid)
+            past = service.can_retry_weekend(get_db(), plan, get_clock())
             if check:
-                if service.can_retry_weekend(get_db(), plan, get_clock()):
+                if past:
                     check = {'state': 'past_week'}
                 evidence.update(agreement_match=check, can_complete=check['state']=='matched',
                                 provider_connected=True, test_approved=False)
+            if not past and agreement_liveness.enabled() and (check or {}).get('state') not in ('pending','matched'):
+                evidence['live_check'] = agreement_liveness.view(get_db(), uid(), pid)
         return {'partner_complete': ceremony.is_complete(partner_state), 'plan_id': pid, 'step': ceremony.next_step(state), 'complete': ceremony.is_complete(state),
                 'my_signed_name': state.get('signed_name'), 'my_signed_at': state.get('signed_at'),
                 'acknowledgements': ceremony.acks_for(ceremony.DATE_AGREEMENT),
@@ -224,6 +228,27 @@ def register(api, get_db, get_clock, slot_datetime, agreement_context):
     @api.get('/date-plans/<pid>/agreement')
     def get_agreement(pid):
         return jsonify(agreement_view(pid))
+
+    @api.post('/date-plans/<pid>/agreement/liveness', defaults={'action':'start'})
+    @api.post('/date-plans/<pid>/agreement/liveness/<action>')
+    def agreement_live_check(pid, action):
+        if not getattr(g, 'auth_session', None):
+            raise ApiError('app_session_required', 'Sign in through the app.', 401)
+        fields = {'start': {'consent','consent_version'}, 'complete': {'session_id'},
+                  'retry': {'consent','consent_version','tips_read'}}
+        if action not in fields:
+            raise ApiError('not_found', 'Unknown face check action.', 404)
+        body = json_object(required=fields[action])
+        _, plan = service.owned_plan(get_db(), uid(), pid)
+        if service.can_retry_weekend(get_db(), plan, get_clock()):
+            raise ApiError('state_conflict', 'This date has passed. Open the plan to try again.', 409)
+        import liveness_secure_service as hosted
+        from signzy_digilocker_callback import LIVENESS_RETURN, AGREEMENT_RETURN
+        redirect = hosted.return_url()
+        if redirect:
+            redirect['redirectUrl'] = redirect['redirectUrl'].replace(LIVENESS_RETURN, AGREEMENT_RETURN)
+        agreement_liveness.run(get_db(), uid(), pid, body, action, redirect)
+        return jsonify(agreement_liveness.view(get_db(), uid(), pid))
 
     @api.post('/date-plans/<pid>/agreement/face-match')
     def compare_agreement_face(pid):

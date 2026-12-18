@@ -1,6 +1,7 @@
 import {skeleton} from '../ui/skeleton.js';   // dec3 item 4: skeletons, never a bare "Loading…"
 import { pairContext } from './pairContext.js';
 import { panel as identityPanel, bindPanel as bindIdentity } from './identity.js';
+import * as faceMatch from '../faceMatch.js';
 // Agreement ceremony (§2.4): playbook → sign → face, order-enforced. No
 // journey/status surface exists for this screen (its path always needs a
 // specific plan id), so it defines its own load() — main.js's loadScreen()
@@ -59,6 +60,12 @@ export function render(ctx) {
       </form></section>`;
   }
   if (data.step === 'face') {
+    const live = data.identity?.live_check;
+    if (live) return `<section class="intro"><span class="eyebrow">AGREEMENT · 3 of 3</span><h1>Confirm it’s you</h1></section>${pairContext(ctx)}${track}
+      <p>Your signature is saved. This Signzy test check applies only to this date.</p>
+      ${faceMatch.render(live,safe)}
+      ${live.state==='matched' ? '<button id="finish-live" class="primary">Finish agreement</button>' : ''}
+      ${live.state==='pending' ? '<p id="live-wait" role="status">Checking again shortly…</p>' : ''}`;
     if (data.identity?.enabled) return `<section class="intro"><span class="eyebrow">AGREEMENT · 3 of 3</span><h1>Identity check</h1></section>${pairContext(ctx)}${track}
       ${identityPanel(data.identity,safe)}
       ${data.identity.agreement_match ? (data.identity.agreement_match.state === 'matched' ? '<button id="do-face" class="primary" type="button">Finish agreement</button>' : '<p>Your signature is saved.</p>') : (data.identity.verified || data.identity.can_complete) ? `<p>${data.identity.test_approved?'Use your test-approved capture':'Use your valid identity check'} for this agreement. This does not capture a new photo or rerun BGV.</p><button id="do-face" class="primary" type="button">Complete this agreement’s identity step</button>` : '<p>Your signature is saved. Return here once your identity check is approved.</p>'}`;
@@ -69,9 +76,36 @@ export function render(ctx) {
   return `<section class="intro"><h1>Agreement</h1></section>${pairContext(ctx)}${track}`;
 }
 
+export async function checkLive(ctx, retrieve=false) {
+  const base = agreementPath(ctx.params);
+  let fresh = await ctx.session.get(base);
+  const live = fresh.identity?.live_check;
+  if (retrieve && fresh.step==='face' && live?.can_complete && live.session_id) {
+    await ctx.session.post(base+'/liveness/complete', {session_id:live.session_id});
+    fresh = await ctx.session.get(base);
+  }
+  if (fresh.step==='face' && fresh.identity?.live_check?.state==='matched') {
+    fresh = await ctx.session.post(base+'/steps', {step:'face'});
+    await ctx.refreshJourney();
+  }
+  ctx.patch(fresh);
+}
+
 export function bind(root, ctx) {
   const { session, run, patch, params, navigateTo } = ctx;
   const base = agreementPath(params);
+  const live = ctx.data?.identity?.live_check;
+  if (live && ctx.data.step==='face') {
+    const active = () => !ctx.isCurrent || ctx.isCurrent();
+    faceMatch.bind(root,{session,run:fn=>active() && run(fn)},live,()=>checkLive(ctx),
+      ctx.faceBrowser,undefined,base+'/liveness');
+    root.querySelector('#finish-live')?.addEventListener('click',()=>run(()=>checkLive(ctx)));
+    const waiting = root.querySelector('#live-wait');
+    if (waiting && !ctx.busy && !live.provider_paused) setTimeout(()=>{
+      if (waiting.isConnected && !document.hidden && active()) run(()=>checkLive(ctx,true));
+    },16000);
+    return;
+  }
   const reload = async () => { patch(await session.get(base)); await ctx.refreshJourney(); };
   root.querySelector('#advance-stage')?.addEventListener('click',()=>run(async()=>{await session.post(`${base}/advance`,{});await ctx.refreshJourney();navigateTo('relationship');}));
   const check = ctx.data?.identity?.agreement_match;

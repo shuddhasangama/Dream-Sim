@@ -56,9 +56,10 @@ export async function waitForStatus(session,current,pause=ms=>new Promise(resolv
  }
  return next;
 }
-export function bind(root,{session,run},data,refresh,browser=Browser,pause){
+export function bind(root,{session,run},data,refresh,browser=Browser,pause,base='/api/v1/profile/liveness'){
  if(data?.operation==='liveness_secure'){
-  const complete=async flow=>{const next=await session.post('/api/v1/profile/liveness/complete',{session_id:flow});await waitForStatus(session,next,pause);await refresh();};
+  const wait=async face=>base==='/api/v1/profile/liveness'?waitForStatus(session,face,pause):face;
+  const complete=async flow=>{const next=await session.post(base+'/complete',{session_id:flow});await wait(next);await refresh();};
   const open=async face=>{
    if(!face.capture_url)return;
    const url=new URL(face.capture_url);
@@ -66,7 +67,7 @@ export function bind(root,{session,run},data,refresh,browser=Browser,pause){
    if(returnListener){await returnListener.remove();returnListener=null;}
    returnListener=await browser.addListener('browserFinished',()=>{
     const listener=returnListener;returnListener=null;listener?.remove();
-    run(()=>complete(face.session_id));
+    if(listener)run(()=>complete(face.session_id));
    });
    expectExternal('facecheck');
    await browser.open({url:url.href});
@@ -79,16 +80,16 @@ export function bind(root,{session,run},data,refresh,browser=Browser,pause){
    const note=root.querySelector('#face-match-note');
    if(!root.querySelector('#face-retry-tips')?.checked||!root.querySelector('#face-retry-consent')?.checked){if(note)note.textContent='Read the tips and confirm consent first.';return;}
    preparing(root);
-   run(async()=>{const next=await session.post('/api/v1/profile/liveness/retry',{consent:true,consent_version:data.consent_version,tips_read:true});await openReady(await waitForStatus(session,next,pause));});
+   run(async()=>{const next=await session.post(base+'/retry',{consent:true,consent_version:data.consent_version,tips_read:true});await openReady(await wait(next));});
   });
-  root.querySelector('#face-match-refresh')?.addEventListener('click',()=>run(async()=>{await waitForStatus(session,data,pause);await refresh();}));
+  root.querySelector('#face-match-refresh')?.addEventListener('click',()=>run(async()=>{await wait(data);await refresh();}));
   root.querySelector('#face-match-start')?.addEventListener('click',()=>{
    if(!root.querySelector('#face-match-consent')?.checked){root.querySelector('#face-match-note').textContent='Confirm Signzy consent first.';return;}
    preparing(root);
-   run(async()=>{const next=await session.post('/api/v1/profile/liveness',{consent:true,consent_version:data.consent_version});await openReady(await waitForStatus(session,next,pause));});
+   run(async()=>{const next=await session.post(base,{consent:true,consent_version:data.consent_version});await openReady(await wait(next));});
   });
   root.querySelector('#face-hosted-open')?.addEventListener('click',()=>run(()=>open(data)));
-  root.querySelector('#face-try-again')?.addEventListener('click',()=>{preparing(root);run(async()=>{const next=await session.post('/api/v1/profile/liveness',{consent:true,consent_version:data.consent_version});await openReady(await waitForStatus(session,next,pause));});});
+  root.querySelector('#face-try-again')?.addEventListener('click',()=>{preparing(root);run(async()=>{const next=await session.post(base,{consent:true,consent_version:data.consent_version});await openReady(await wait(next));});});
   root.querySelector('#face-hosted-complete')?.addEventListener('click',()=>run(()=>complete(data.session_id)));
   return;
  }

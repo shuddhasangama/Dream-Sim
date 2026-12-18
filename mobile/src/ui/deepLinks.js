@@ -32,6 +32,7 @@ export function parse(url) {
   if (['verify', 'verification'].includes(first.toLowerCase()) && second === 'digilocker') return {kind: 'digilocker-return'};
   // bgv-results 6c: dhashu://verify/face, back from the Signzy live face check (its redirectUrl page).
   if (['verify', 'verification'].includes(first.toLowerCase()) && second === 'face') return {kind: 'face-return'};
+  if (first === 'agreement' && second === 'face' && parts.length === 2) return {kind:'agreement-return'};
   const key = ROUTES[first.toLowerCase()];
   return key ? {kind: 'screen', key} : null;
 }

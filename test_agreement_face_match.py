@@ -68,11 +68,11 @@ class AgreementMatchTests(RouteTestCase):
             'consent':True,'consent_version':identity_capture.CONSENT_VERSION})
         self.assertEqual(r.status_code,200,r.json)
 
-    def portrait(self,uid,env='preproduction',expiry='2099-01-01',sid='reference'):
+    def portrait(self,uid,env='preproduction',expiry='2099-01-01',sid='reference',url=None):
         db.insert_row(self.conn,'DigiLockerSession',dict(id=sid+uid,user_id=uid,environment=env,state='complete',
             consent_version='digilocker-screening-v3',created_at=identity_capture.stamp(),updated_at=identity_capture.stamp(),
             expires_at='2099-01-01',protected_photo=Protection().seal(dict(image_base64=base64.b64encode(b'portrait').decode(),
-            mime_type='image/jpeg',image_expires_at=expiry))))
+            mime_type='image/jpeg',image_expires_at=expiry,url=url))))
         self.conn.commit()
 
     def consent(self,uid):
@@ -136,6 +136,87 @@ class AgreementMatchTests(RouteTestCase):
         self.submit()
         self.run_job(False)
         self.assertEqual(match.state(self.conn,'owner',self.pid)['state'],'mismatch')
+        self.assertEqual(self.step().status_code,409)
+
+    def hosted(self):
+        import liveness_secure_service as live
+        from test_liveness_secure_service import FakeClient
+        client = FakeClient(None)
+        client.calls = []
+        for p in (patch.dict(os.environ, DHASHU_LIVENESS_SECURE_ENABLED='1'),
+                  patch.object(live, 'inline_client', return_value=client),
+                  patch.object(live, 'return_url', return_value={'redirectUrl':'https://test.example/public/signzy/liveness/return/'+'a'*32})):
+            p.start()
+            self.addCleanup(p.stop)
+        self.live_path = self.path+'/liveness'
+        return client
+
+    def live_post(self, suffix='', uid='owner', **body):
+        return self.request(self.live_path+suffix, uid=uid, method='POST', body=body)
+
+    def live_consent(self, uid='owner'):
+        self.portrait(uid,sid='live',url='https://persist.signzy.tech/api/files/test/download/aadhaar.jpg')
+        info = self.request(self.path, uid=uid).json['data']['identity']['live_check']
+        self.assertTrue(info['can_request'])
+        return dict(consent=True,consent_version=info['consent_version'])
+
+    def test_live_agreement_without_camera_upload_is_separate_from_signup(self):
+        client = self.hosted()
+        identity_capture.remove(self.conn,'owner')
+        self.assertEqual(self.live_post(consent=True,consent_version='wrong').status_code,409)
+        self.assertEqual(self.live_post(consent=True,consent_version='agreement-liveness-v1').status_code,409)
+        payload = self.live_consent()
+        self.assertEqual(self.live_post(uid='stranger',**payload).status_code,404)
+        self.assertEqual(self.live_post(uid='partner',**payload).status_code,409)
+        self.assertEqual(self.live_post(**{**payload,'consent':False}).status_code,409)
+        for uid in ('owner','partner'):
+            if uid == 'partner':
+                self.sign(uid)
+                payload = self.live_consent(uid)
+            first = self.live_post(uid=uid,**payload).json['data']
+            self.assertEqual(first['state'],'awaiting_capture',first)
+            sid = first['session_id']
+            self.assertEqual(self.live_post(uid=uid,**payload).json['data']['session_id'],sid)
+            self.assertEqual(self.live_post('/complete',uid,session_id='wrong').status_code,404)
+            self.assertEqual(self.step(uid).status_code,409)
+            for _ in range(2):
+                self.assertEqual(self.live_post('/complete',uid,session_id=sid).json['data']['state'],'matched')
+            self.assertEqual(self.step(uid).json['data']['step'],'done')
+            self.assertFalse(identity_capture.verified(self.conn,uid))
+            self.assertIsNone(db.fetch_one(self.conn,'LivenessSession',id=uid))
+        self.assertEqual(client.calls,['liveness_secure_create','liveness_secure_data']*2)
+        self.assertEqual(db.fetch_one(self.conn,'DatePlan',id=self.pid)['status'],'confirmed')
+        link = self.client.get('/public/signzy/agreement/return/'+'a'*32,headers={'User-Agent':'Android'})
+        self.assertIn('intent://agreement/face',link.location)
+        self.assertIn('package=com.dhashu.app.simulation;',link.location)
+
+    def test_live_retry_fresh_consent_and_wrong_provider_session(self):
+        client = self.hosted()
+        payload = self.live_consent()
+        first = self.live_post(**payload).json['data']
+        client.fail_match = True
+        self.assertEqual(self.live_post('/complete',session_id=first['session_id']).json['data']['state'],'not_matched')
+        self.assertEqual(self.step().status_code,409)
+        self.assertEqual(self.live_post('/retry',tips_read=False,**payload).status_code,400)
+        second = self.live_post('/retry',tips_read=True,**payload).json['data']
+        self.assertNotEqual(first['session_id'],second['session_id'])
+        self.assertEqual(self.live_post('/complete',session_id=first['session_id']).status_code,404)
+        client.fail_match = False
+        client.mismatch = True
+        self.assertEqual(self.live_post('/complete',session_id=second['session_id']).json['data']['state'],'unknown')
+        self.assertEqual(self.step().status_code,409)
+
+    def test_live_cancel_and_expired_reference(self):
+        client = self.hosted()
+        payload = self.live_consent()
+        first = self.live_post(**payload).json['data']
+        client.pending = True
+        for _ in range(2):
+            self.assertEqual(self.live_post('/complete',session_id=first['session_id']).json['data']['state'],'pending')
+        self.assertEqual(len(client.calls),2)
+        self.assertEqual(self.step().status_code,409)
+        self.portrait('owner',expiry='2000-01-01',sid='expired')
+        self.assertEqual(self.live_post('/complete',session_id=first['session_id']).status_code,409)
         self.assertEqual(self.step().status_code,409)
 
     def test_signzy_http_contract(self):

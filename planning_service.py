@@ -394,8 +394,12 @@ def agreement(conn, uid, pid, body, now, verify_face, clauses=None):
         else:
             import identity_capture
             import agreement_face_match
+            import agreement_liveness
+            live_id = agreement_liveness.passed(conn, uid, pid)
             identity_ok = identity_capture.completion_method(conn, uid)
-            if identity_ok != 'provider_result' and agreement_face_match.environment():
+            if live_id:
+                identity_ok = 'signzy_sandbox_liveness'
+            elif identity_ok != 'provider_result' and agreement_face_match.environment():
                 identity_ok = agreement_face_match.method(conn, uid, pid)
             if identity_capture.enabled() and not identity_ok:
                 raise ApiError('identity_pending', 'Your identity check must be approved before completing this agreement.', 409)
@@ -403,7 +407,7 @@ def agreement(conn, uid, pid, body, now, verify_face, clauses=None):
                 raise ApiError('face_simulation_failed', 'The simulated face step failed; you may retry.', 409)
             state = ceremony.capture_face(state)
             state['face_method'] = identity_ok if identity_ok else 'beta_simulation'
-            state['identity_capture_id'] = db.fetch_one(conn, 'IdentityCapture', id=uid)['capture_id'] if identity_ok else None
+            state['identity_capture_id'] = live_id or (db.fetch_one(conn, 'IdentityCapture', id=uid)['capture_id'] if identity_ok else None)
         if ceremony.is_complete(state):
             state = ceremony.complete(state, now)
         save(conn, 'Ceremony', state)

@@ -118,9 +118,9 @@ const transport = preview ? previewTransport() : localProxy ? sameOriginTranspor
   const device = deviceId();
   breadcrumb('http', {method, path: String(path).split('?')[0]});   // signup native-crash fix
   return CapacitorHttp.request({url:API+path,method,data,headers:{'Content-Type':'application/json','X-DhaShu-Booking-Version': '2',...extra,...(device?{'X-DhaShu-Device':device}:{}),...(token?{Authorization:`Bearer ${token}`}:{})},
-    // speed-verify Part B: DigiLocker link creation and retrieval wait up to 20 s for the provider
+    // DigiLocker and the signed agreement's live check wait up to 20 s for the provider
     // on the server; the app waits longer, so it never reports a timeout for a call that then succeeds.
-    connectTimeout:15000,readTimeout:/^\/api\/v1\/verification\/digilocker\/sessions/.test(path)?35000:15000,disableRedirects:true,responseType:'json'});
+    connectTimeout:15000,readTimeout:path.includes('/agreement/liveness') || /^\/api\/v1\/verification\/digilocker\/sessions/.test(path)?35000:15000,disableRedirects:true,responseType:'json'});
 };
 // feat-session: a bad network shows "Reconnecting…" and keeps the member signed in.
 let connection='online';
@@ -311,7 +311,10 @@ const DASHBOARD_RING_KEYS = ['vision', 'chemistry', 'stats'];
 // without a full reload (e.g. optimistic-ish but still server-confirmed —
 // every screen actually assigns the server's own response, never a guess).
 function buildCtx() {
+  const visit = nav.current;
+  const member = journey?.user?.user_id;
   return {
+    isCurrent: () => !!journey && visit===nav.current && member===journey.user?.user_id,
     session, journey, profile, data: screenData, busy, safe, identityDraft,
     params: nav.current.params, simulatedClockBuild, navDepth: nav.depth, platform: native ? Capacitor.getPlatform() : 'web', realLife,
     celebrate(key) { if (success.MOMENTS[key]) { successKey = key; haptics[success.MOMENTS[key].haptic]?.(); } },
@@ -1393,6 +1396,16 @@ function openRoute(route) {
 function openLink(url) {
   const route = deepLinks.parse(url);
   if (!route) return;
+  if (route.kind === 'agreement-return') {
+    faceReturned();
+    paymentHelpers.browser.close();
+    if (busy || booting || !journey) { pendingLink=route; return; }
+    if (!signupActive && nav.current.key==='ceremony' && nav.current.params?.planId) {
+      const ctx=buildCtx();
+      run(()=>ceremonyScreen.checkLive(ctx,true));
+    } else if (!signupActive) navigateTo('plan');
+    return;
+  }
   // payments-verify: back from the hosted checkout or from DigiLocker. Close the in-app
   // browser and ask the server for the result; the link itself proves nothing.
   if (route.kind === 'pay-return' || route.kind === 'digilocker-return' || route.kind === 'face-return') {
@@ -1424,6 +1437,11 @@ function openLink(url) {
 function openPendingLink() {
   if (!pendingLink || busy || booting) return;
   const route = pendingLink;
+  if (route.kind==='agreement-return' && journey && !signupActive) {
+    pendingLink=null;
+    openLink('dhashu://agreement/face');
+    return;
+  }
   if (route.kind === 'invite') { pendingLink = null; openLink('dhashu://invite/' + route.code); return; }
   // dec3 (P0): the app was CLOSED while the member was in DigiLocker / the live face check, and the
   // return link started it during sign-up. This used to wait forever (sign-up is not "signed in" for

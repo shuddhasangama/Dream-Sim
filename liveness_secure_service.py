@@ -320,6 +320,32 @@ def return_url(env=None):
     return {'redirectUrl': origin.rstrip('/') + LIVENESS_RETURN + secrets.token_hex(16)}
 
 
+def create_capture(conn, config, client, photo_url, redirect, sink):
+    return signzy_guard.execute(conn, config, client, 'liveness_secure_create',
+        {'matchImage': [photo_url], 'faceMatchThreshold': .6, 'piiDeletionTTL': '6 months', **redirect},
+        consent_confirmed=True, evidence_sink=sink)
+
+
+def capture_session(evidence):
+    token, url, consumer = session(evidence['provider_response']['json'])
+    if urlsplit(url).hostname != HOST:
+        raise ValueError('Unexpected capture host')
+    return {'token': token, 'url': url, 'consumer': consumer}
+
+
+def capture_result(conn, config, client, link, sink):
+    return signzy_guard.execute(conn, config, client, 'liveness_secure_data', {'token': link['token']},
+                                consent_confirmed=True, evidence_sink=sink)
+
+
+def bound_result(evidence, link):
+    body = ((evidence or {}).get('provider_response') or {}).get('json') or {}
+    provider = body.get('result') if isinstance(body, dict) else None
+    if not isinstance(provider, dict) or provider.get('token') != link['token'] or provider.get('consumerId') != link['consumer']:
+        return None
+    return provider
+
+
 def work_one(conn, client_factory=Client, download=None, uid=None):
     from digilocker_photo_cache import download as download_image
     download = download or download_image
@@ -369,19 +395,15 @@ def work_one(conn, client_factory=Client, download=None, uid=None):
             raise ValueError('Sandbox only')
         if creating:
             original = Protection().open(r['protected_input'])
-            summary = signzy_guard.execute(conn, config, client_factory(config), 'liveness_secure_create', {'matchImage': [original['photo_url']],
-                'faceMatchThreshold': .6, 'piiDeletionTTL': '6 months', **return_url()}, consent_confirmed=True, evidence_sink=sink)
+            summary = create_capture(conn, config, client_factory(config), original['photo_url'], return_url(), sink)
             if summary.get('error_code'):
                 state = _refused_state(summary, 'queued_create', 'failed')
             elif summary.get('capture_link_received') is True and evidence and not summary.get('error_code'):
-                token, url, consumer = session(evidence['provider_response']['json'])
-                if urlsplit(url).hostname != HOST:
-                    raise ValueError('Unexpected capture host')
-                protected_session = Protection().seal({'token': token, 'url': url, 'consumer': consumer})
+                protected_session = Protection().seal(capture_session(evidence))
                 state = 'awaiting_capture'
         else:
             link = Protection().open(r['protected_session'])
-            summary = signzy_guard.execute(conn, config, client_factory(config), 'liveness_secure_data', {'token': link['token']}, consent_confirmed=True, evidence_sink=sink)
+            summary = capture_result(conn, config, client_factory(config), link, sink)
             if summary.get('error_code'):
                 # A4: the member's own session refused (left, cancelled, expired at Signzy) -> 'abandoned';
                 # a pause -> back in the queue (continues automatically, the fetch is not counted); any other
@@ -393,9 +415,8 @@ def work_one(conn, client_factory=Client, download=None, uid=None):
                 if state == 'queued_get':
                     count -= 1
                 raise _Handled()
-            body = ((evidence or {}).get('provider_response') or {}).get('json') or {}
-            provider = body.get('result') if isinstance(body, dict) else None
-            if not isinstance(provider, dict) or provider.get('token') != link['token'] or provider.get('consumerId') != link['consumer']:
+            provider = bound_result(evidence, link)
+            if provider is None:
                 summary={'outcome':'session_binding_mismatch','combined_passed':None}
                 raise ValueError('Session binding not confirmed')
             if summary.get('combined_passed') is True:

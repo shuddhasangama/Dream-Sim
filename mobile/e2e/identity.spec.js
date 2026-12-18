@@ -1,5 +1,50 @@
 import {test,expect} from '@playwright/test';
 
+test('a signed date uses the Signzy live check with consent and returns to Done',async({page})=>{
+ await page.goto('/');
+ await page.evaluate(async()=>{
+  const screen=await import('/src/screens/ceremony.js');
+  const links=await import('/src/ui/deepLinks.js');
+  window.route=links.parse('dhashu://agreement/face');
+  const root=document.createElement('main');
+  document.body.replaceChildren(root);
+  const base='/api/v1/date-plans/date1/agreement';
+  const face={enabled:true,operation:'liveness_secure',state:'not_started',can_request:true,
+    reference_ready:true,consent_version:'v1',consent_text:'Test agreement only',user_message:'Ready'};
+  const data={step:'face',identity:{enabled:true,status:'not_captured',live_check:face}};
+  window.sent=[];
+  const ctx={params:{planId:'date1'},data,safe:String,refreshJourney:async()=>{},
+   faceBrowser:{addListener:async(_,cb)=>{window.closedCapture=cb;return {remove(){}};},open:async({url})=>{window.opened=url;}},
+   run:async fn=>{await fn();paint();},patch:value=>{ctx.data=value;},
+   session:{get:async path=>{if(path!==base)throw Error(path);return data;},post:async(path,body)=>{
+    window.sent.push({path,body});
+    if(path===base+'/liveness')return Object.assign(face,{state:'awaiting_capture',session_id:'flow1',can_complete:true,
+      capture_url:'https://liveliness-preproduction.signzy.app/example'});
+    if(path===base+'/liveness/complete')return Object.assign(face,{state:'matched',can_complete:false});
+    if(path===base+'/steps' && face.state==='matched')return {complete:true,step:'done',partner_complete:true};
+    throw Error(path);
+   }}};
+  function paint(){root.innerHTML=screen.render(ctx);screen.bind(root,ctx);}
+  paint();
+ });
+ expect(await page.evaluate(()=>window.route.kind)).toBe('agreement-return');
+ await expect(page.locator('#identity-camera')).toHaveCount(0);
+ await page.locator('#face-match-start').click();
+ expect(await page.evaluate(()=>window.sent)).toEqual([]);
+ await page.locator('#face-match-consent').check();
+ await page.locator('#face-match-start').click();
+ await expect(page.locator('#face-hosted-complete')).toBeVisible();
+ expect(await page.evaluate(()=>window.opened)).toBe('https://liveliness-preproduction.signzy.app/example');
+ await page.evaluate(()=>window.closedCapture());
+ await expect(page.getByRole('heading',{name:'All set'})).toBeVisible();
+ const base='/api/v1/date-plans/date1/agreement';
+ expect(await page.evaluate(()=>window.sent)).toEqual([
+  {path:base+'/liveness',body:{consent:true,consent_version:'v1'}},
+  {path:base+'/liveness/complete',body:{session_id:'flow1'}},
+  {path:base+'/steps',body:{step:'face'}}
+ ]);
+});
+
 async function mount(page,cancel=false){
  await page.goto('/');
  await page.evaluate(async(cancel)=>{
