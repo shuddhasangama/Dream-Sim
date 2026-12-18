@@ -97,7 +97,8 @@ def week_for(clock):
     # A pair can remain locked in for many weekends. Async rehearsals have
     # their own per-pair clock and draft slot storage.
     import accelerated_clock
-    if accelerated_clock.repeating() and not async_rehearsal.enabled():
+    import manual_clock
+    if manual_clock.enabled() or (accelerated_clock.repeating() and not async_rehearsal.enabled()):
         return clock.week
     return None
 

@@ -12,6 +12,7 @@ log = logging.getLogger("dhashu.prod_guard")
 
 TRUTHY = frozenset({"1", "true", "yes", "on"})
 TEST_SWITCHES = {
+    "DHASHU_MANUAL_CLOCK_START": "nonempty",
     "DHASHU_SIMULATED_CLOCK": "truthy",
     "DHASHU_TESTER_NO_OTP": "truthy",
     "DHASHU_IDENTITY_TEST_AUTO_APPROVE": "truthy",
@@ -60,6 +61,13 @@ def guru_testers_with_live_billing(env=None) -> bool:
 def assert_safe_startup(env=None) -> None:
     """Fail closed in production if any test-only behavior is configured."""
     env = os.environ if env is None else env
+    manual = str(env.get("DHASHU_MANUAL_CLOCK_START", "")).strip()
+    if manual and not production(env):
+        from manual_clock import parse
+        parse(manual)
+        if any(str(env.get(k, '')).strip().lower() in TRUTHY for k in (
+                'DHASHU_SIMULATED_CLOCK','DHASHU_ASYNC_TEST','DHASHU_ACCELERATED_TEST','DHASHU_TEST_REPEAT')):
+            raise RuntimeError('Turn off simulated, async, accelerated and repeating clocks before using manual time.')
     if guru_testers_with_live_billing(env):
         # Any environment: live billing means real members and real money.
         log.error("Startup refused: DHASHU_GURU_TESTERS is set while DHASHU_BILLING_MODE=live; remove DHASHU_GURU_TESTERS")

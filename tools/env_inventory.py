@@ -22,6 +22,7 @@ SECRET = re.compile(r'(KEY|SALT|SECRET|TOKEN|PASSWORD|PASSWD|DSN|PRIVATE|CREDENT
 
 # The settings people actually set, in plain words. Anything not listed falls back to its group.
 PURPOSE = {
+    'DHASHU_MANUAL_CLOCK_START': 'Internal dating clock start in IST (YYYY-MM-DDTHH:00). Held in PostgreSQL until an operator advances it. Forbidden in production.',
     'DHASHU_AGREEMENT_SIGNZY_LIVE': 'Opt in to Signzy production date photo matching only with production DigiLocker evidence and Signzy production enabled.',
     'DATABASE_URL': 'The PostgreSQL database (Railway sets it).',
     'SECRET_KEY': 'Signs web sessions and peppers codes. 32+ characters. Required in production.',

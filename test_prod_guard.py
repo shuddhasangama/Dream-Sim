@@ -13,6 +13,7 @@ import service_entrypoint
 
 REPO = Path(__file__).resolve().parent
 TEST_SWITCH_VALUES = {
+    "DHASHU_MANUAL_CLOCK_START": "2026-01-05T10:00",
     "DHASHU_SIMULATED_CLOCK": "true",
     "DHASHU_TESTER_NO_OTP": "true",
     "DHASHU_IDENTITY_TEST_AUTO_APPROVE": "1",

@@ -34,6 +34,7 @@ import ceremony
 import chemistry
 import clock as clock_module
 import accelerated_clock
+import manual_clock
 import async_rehearsal
 import week_activity
 import date_alignment
@@ -167,6 +168,10 @@ def get_clock() -> clock_module.SimulationClock:
     reads real wall-clock time — the file-backed override below is never
     consulted, so nothing a client sent earlier can leak into a build
     that has since turned simulation off."""
+    if manual_clock.enabled():
+        if not hasattr(g, 'held_dating_clock'):
+            g.held_dating_clock = manual_clock.snapshot(get_db())
+        return g.held_dating_clock
     if not clock_module.simulated():
         return clock_module.real_time_clock()
     if async_rehearsal.enabled():
@@ -188,6 +193,8 @@ def get_clock() -> clock_module.SimulationClock:
 
 
 def set_clock(c: clock_module.SimulationClock) -> None:
+    if manual_clock.enabled():
+        raise ApiError('state_conflict', 'Only the test operator can change the shared date.', 409)
     if async_rehearsal.enabled():
         raise ApiError('rehearsal_active', 'Partner actions control the rehearsal; manual clock jumps are disabled.', 409)
     if accelerated_clock.enabled():
@@ -5075,7 +5082,7 @@ def _api_journey_state(user):
         user, active=active, plan=plan, couple=couple,
         reached=_milestones_for(user), contact=verification_status(user['user_id']),
         clock=get_clock(), reach_is_locked=reach_locked(user), facts=_guru_facts(user),
-        display_name=own_display_name(user['user_id'], user['gender']), simulated=clock_module.simulated(),
+        display_name=own_display_name(user['user_id'], user['gender']), simulated=clock_module.simulated() and not manual_clock.enabled(),
         partner_greeting=partner_greeting)
     # Simulated testers may already carry the legacy "verified" milestone.
     # An explicitly assigned sandbox case must still expose its private Verify
