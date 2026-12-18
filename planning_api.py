@@ -18,6 +18,7 @@ import suggest_restaurants
 import manual_restaurants
 import async_rehearsal
 import identity_capture
+import agreement_face_match
 from api_contract import ApiError, allowlist, json_object
 
 
@@ -122,10 +123,18 @@ def register(api, get_db, get_clock, slot_datetime, agreement_context):
                 'face_simulation_available': simulation_enabled() and not identity_capture.enabled()}
 
     def agreement_view(pid):
-        active, _ = service.owned_plan(get_db(), uid(), pid)
+        active, plan = service.owned_plan(get_db(), uid(), pid)
         other = active['user_b'] if active['user_a'] == uid() else active['user_a']
         partner_state = service.agreement_state(get_db(), other, pid, str(get_clock()))
         state = service.agreement_state(get_db(), uid(), pid, str(get_clock()))
+        evidence = identity_capture.view(get_db(), uid())
+        if ceremony.next_step(state) == ceremony.FACE and not evidence['verified']:
+            check = agreement_face_match.state(get_db(), uid(), pid)
+            if check:
+                if service.can_retry_weekend(get_db(), plan, get_clock()):
+                    check = {'state': 'past_week'}
+                evidence.update(agreement_match=check, can_complete=check['state']=='matched',
+                                provider_connected=True, test_approved=False)
         return {'partner_complete': ceremony.is_complete(partner_state), 'plan_id': pid, 'step': ceremony.next_step(state), 'complete': ceremony.is_complete(state),
                 'my_signed_name': state.get('signed_name'), 'my_signed_at': state.get('signed_at'),
                 'acknowledgements': ceremony.acks_for(ceremony.DATE_AGREEMENT),
@@ -138,7 +147,7 @@ def register(api, get_db, get_clock, slot_datetime, agreement_context):
                 'payment': entitlement(payments.AGREEMENT, pid),
                 **ceremony.document_view(state, [{**c, 'text': f"{c['n']}. {c['title']} — {c['body']}"}
                     for c in ceremony.clauses_for(ceremony.DATE_AGREEMENT, agreement_context(pid))]),
-                'identity': {**identity_capture.view(get_db(), uid()), 'agreement_scope': pid,
+                'identity': {**evidence, 'agreement_scope': pid,
                     'agreement_identity_complete': bool(state.get('face_method')),
                     'agreement_identity_method': state.get('face_method')}}
 
@@ -214,6 +223,17 @@ def register(api, get_db, get_clock, slot_datetime, agreement_context):
 
     @api.get('/date-plans/<pid>/agreement')
     def get_agreement(pid):
+        return jsonify(agreement_view(pid))
+
+    @api.post('/date-plans/<pid>/agreement/face-match')
+    def compare_agreement_face(pid):
+        body = json_object(required={'consent','consent_version','reference'})
+        if not getattr(g, 'auth_session', None):
+            raise ApiError('app_session_required', 'Sign in through the app.', 401)
+        _, plan = service.owned_plan(get_db(), uid(), pid)
+        if service.can_retry_weekend(get_db(), plan, get_clock()):
+            raise ApiError('state_conflict', 'This rehearsal date has passed. Open the plan to try again.', 409)
+        agreement_face_match.queue(get_db(), uid(), pid, body)
         return jsonify(agreement_view(pid))
 
     @api.post('/date-plans/<pid>/agreement/steps')

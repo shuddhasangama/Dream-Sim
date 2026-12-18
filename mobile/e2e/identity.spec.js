@@ -57,3 +57,43 @@ test('retaking the photo requires fresh consent and a failed save can be retried
  await expect(page.locator('#identity-preview')).toBeHidden();
  expect(await page.evaluate(()=>window.sent.length)).toBe(1);
 });
+
+for (const outcome of ['matched','mismatch','review']) {
+ test('Signzy consent and agreement completion with '+outcome,async({page})=>{
+  await page.goto('/');
+  await page.evaluate(async outcome=>{
+   const screen=await import('/src/screens/ceremony.js');
+   const root=document.createElement('main');
+   document.body.replaceChildren(root);
+   window.sent=[];
+   const view=state=>({step:'face',identity:{enabled:true,status:'captured',agreement_match:{
+    state,sandbox:true,consent_text:'Compare these photos',consent_version:'v1',reference:'pair'
+   }}});
+   const ctx={params:{planId:'one'},safe:v=>String(v??''),data:view('ready'),
+    run:async fn=>{ctx.busy=true;paint();try{await fn();}finally{ctx.busy=false;paint();}},
+    refreshJourney:async()=>{},patch:data=>{ctx.data=data;},
+    session:{get:async()=>view(outcome),post:async(path,body)=>{
+     window.sent.push({path,body});
+     return path.endsWith('/face-match')?view('pending'):{step:'done',complete:true};
+    }}};
+   function paint(){root.innerHTML=screen.render(ctx);screen.bind(root,ctx);}
+   paint();
+  },outcome);
+  const button=page.getByRole('button',{name:'Compare and finish'});
+  await expect(button).toBeDisabled();
+  await page.locator('#compare-face input').check();
+  expect(await page.evaluate(()=>window.sent)).toEqual([]);
+  await button.click();
+  await expect(page.locator('#compare-progress')).toContainText('Signzy is comparing');
+  const base='/api/v1/date-plans/one/agreement';
+  const sent=[{path:base+'/face-match',body:{consent:true,consent_version:'v1',reference:'pair'}}];
+  if(outcome==='matched'){
+   await expect(page.getByRole('heading',{name:'All set'})).toBeVisible();
+   sent.push({path:base+'/steps',body:{step:'face'}});
+  }else{
+   await expect(page.locator('#compare-progress')).toContainText('hello@dhashu.com');
+   await expect(page.locator('#do-face')).toHaveCount(0);
+  }
+  expect(await page.evaluate(()=>window.sent)).toEqual(sent);
+ });
+}

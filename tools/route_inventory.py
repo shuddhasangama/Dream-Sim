@@ -45,6 +45,7 @@ PUBLIC = {
     'privacy_policy': 'public privacy policy page (docs/privacy-source.html), cacheable, no data',
 }
 SERVER_TO_SERVER = {
+    '/agreement-image/<token>/<kind>': 'Signzy face comparison, expiring single-capture token, revoked after the request',
     '/billing/webhooks/razorpay': 'Razorpay webhook, raw-body HMAC',
     '/api/v1/payments/payu/webhook': 'PayU webhook: reverse hash, then confirmed with the PayU API; idempotent',
     '/public/waitlist': 'public waitlist, origin allow-list + consent + rate limit',

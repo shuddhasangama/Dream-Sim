@@ -9,6 +9,7 @@ import bgv_bundle
 import platform_settings
 import avatar_service
 import face_image_lease
+import agreement_face_match  # registers the single-attempt date photo comparison
 import face_match_service
 import liveness_secure_service
 import provider_jobs
@@ -85,7 +86,7 @@ def bgv_step(once=False):
             _signzy_recheck(conn)
         else:
             # Leave identity jobs queued. Continue account deletion, push and billing reconciliation.
-            kinds=set(provider_jobs.HANDLERS)-{'digilocker_create'}
+            kinds=set(provider_jobs.HANDLERS)-{'digilocker_create', agreement_face_match.KIND}
             if kinds:processed=provider_jobs.work_one(conn,kinds=kinds) or processed
         _exit_deadlines(conn)
         _guru_reminders(conn)

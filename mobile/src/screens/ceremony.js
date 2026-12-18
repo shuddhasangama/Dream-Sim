@@ -61,7 +61,7 @@ export function render(ctx) {
   if (data.step === 'face') {
     if (data.identity?.enabled) return `<section class="intro"><span class="eyebrow">AGREEMENT · 3 of 3</span><h1>Identity check</h1></section>${pairContext(ctx)}${track}
       ${identityPanel(data.identity,safe)}
-      ${(data.identity.verified || data.identity.can_complete) ? `<p>${data.identity.test_approved?'Use your test-approved capture':'Use your valid identity check'} for this agreement. This does not capture a new photo or rerun BGV.</p><button id="do-face" class="primary" type="button">Complete this agreement’s identity step</button>` : '<p>Your signature is saved. Return here once your identity check is approved.</p>'}`;
+      ${data.identity.agreement_match ? (data.identity.agreement_match.state === 'matched' ? '<button id="do-face" class="primary" type="button">Finish agreement</button>' : '<p>Your signature is saved.</p>') : (data.identity.verified || data.identity.can_complete) ? `<p>${data.identity.test_approved?'Use your test-approved capture':'Use your valid identity check'} for this agreement. This does not capture a new photo or rerun BGV.</p><button id="do-face" class="primary" type="button">Complete this agreement’s identity step</button>` : '<p>Your signature is saved. Return here once your identity check is approved.</p>'}`;
     return `<section class="intro"><span class="eyebrow">AGREEMENT · 3 of 3</span><h1>Verify it's you</h1></section>${pairContext(ctx)}${track}
       <section class="card"><p>${data.face_simulation_available ? "This is a beta simulation — it doesn't run a real biometric check." : 'Verification is not available in this build yet.'}</p>
       <button id="do-face" class="primary" type="button" ${data.face_simulation_available ? '' : 'disabled'}>Verify <i class="icon-slot" data-icon="forward" aria-hidden="true"></i></button></section>`;
@@ -74,7 +74,57 @@ export function bind(root, ctx) {
   const base = agreementPath(params);
   const reload = async () => { patch(await session.get(base)); await ctx.refreshJourney(); };
   root.querySelector('#advance-stage')?.addEventListener('click',()=>run(async()=>{await session.post(`${base}/advance`,{});await ctx.refreshJourney();navigateTo('relationship');}));
-  if(ctx.data?.identity?.enabled) bindIdentity(root,ctx,ctx.data.identity,reload);
+  const check = ctx.data?.identity?.agreement_match;
+  const refreshMatch = async () => {
+    const fresh = await session.get(base);
+    if (fresh.step === 'face' && fresh.identity?.agreement_match?.state === 'matched') {
+      patch(await session.post(base+'/steps', {step:'face'}));
+      await ctx.refreshJourney();
+    } else {
+      patch(fresh);
+    }
+  };
+  if(ctx.data?.identity?.enabled) bindIdentity(root,ctx,ctx.data.identity,check ? refreshMatch : reload);
+  const compare = root.querySelector('#compare-face');
+  if (compare && check?.state === 'ready') {
+    const box = compare.elements.compare;
+    const submit = compare.querySelector('button');
+    box.checked = false;
+    box.addEventListener('change', () => { submit.disabled = !box.checked || ctx.busy; });
+    compare.addEventListener('submit', e => {
+      e.preventDefault();
+      if (!box.checked || submit.disabled) return;
+      run(async () => {
+        const fresh = await session.post(base+'/face-match', {
+          consent:true, consent_version:check.consent_version, reference:check.reference,
+        });
+        patch(fresh);
+        if (fresh.identity?.agreement_match?.state === 'matched') await refreshMatch();
+      });
+    });
+  }
+  if (check?.state === 'pending' && !ctx.busy) {
+    const status = root.querySelector('#compare-progress');
+    // Only watch the currently visible agreement. A refresh never repeats a paid request.
+    const poll = async () => {
+      if (!status?.isConnected || document.hidden) return;
+      try {
+        const fresh = await session.get(base);
+        if (!status.isConnected || document.hidden) return;
+        if (fresh.identity?.agreement_match?.state === 'pending') {
+          setTimeout(poll, 2500);
+        } else {
+          run(async () => {
+            patch(fresh);
+            if (fresh.identity?.agreement_match?.state === 'matched') await refreshMatch();
+          });
+        }
+      } catch {
+        if (status.isConnected) status.textContent = 'Could not check the result. Tap Refresh status to try again.';
+      }
+    };
+    setTimeout(poll, 1800);
+  }
 
   root.querySelector('#to-debrief')?.addEventListener('click', () => navigateTo(params.returnTo || 'plan'));
 

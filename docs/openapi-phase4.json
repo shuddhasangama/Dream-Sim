@@ -3,7 +3,7 @@
   "info": {
     "title": "DreamContract API \u2014 Phase 4 Blocks 1\u20137",
     "version": "0.7.0",
-    "description": "Implemented journey APIs. Authentication is required. Face/payment/Guru simulations are identified explicitly; no real provider services are added by these endpoints."
+    "description": "Implemented journey APIs. Authentication is required. Agreement face comparisons require separate consent and use the configured Signzy environment."
   },
   "servers": [
     {
@@ -1242,11 +1242,13 @@
                 "type": "object",
                 "$ref": "#/components/schemas/PlanningAvailabilityInput",
                 "properties": {
+                  "share_offer": {},
                   "slots": {
                     "items": {},
                     "maxItems": 500,
                     "type": "array"
-                  }
+                  },
+                  "week": {}
                 },
                 "additionalProperties": false,
                 "required": [
@@ -1370,6 +1372,7 @@
                 "type": "object",
                 "$ref": "#/components/schemas/CycleConfirmInput",
                 "properties": {
+                  "accept_offer": {},
                   "cycle": {
                     "maximum": 1000000,
                     "minimum": -1000000,
@@ -1380,7 +1383,9 @@
                     "maxLength": 256,
                     "minLength": 1,
                     "type": "string"
-                  }
+                  },
+                  "neighbourhood": {},
+                  "week": {}
                 },
                 "additionalProperties": false,
                 "required": [
@@ -19958,6 +19963,110 @@
                   "action",
                   "avatar_revision"
                 ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/date-plans/{pid}/agreement/face-match": {
+      "post": {
+        "operationId": "compareAgreementFace",
+        "summary": "Compare a consented saved agreement photo against the current DigiLocker portrait using Signzy.",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Agreement with the comparison state"
+          },
+          "401": {
+            "description": "App sign-in required"
+          },
+          "409": {
+            "description": "Agreement, capture or consent changed"
+          },
+          "429": {
+            "description": "Comparison limit reached"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "consent": {
+                    "type": "boolean"
+                  },
+                  "consent_version": {
+                    "maxLength": 256,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "reference": {
+                    "maxLength": 256,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "consent",
+                  "consent_version",
+                  "reference"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/date-plans/{pid}/retry-weekend": {
+      "post": {
+        "x-generated": true,
+        "operationId": "postDatePlansPidRetryWeekend",
+        "responses": {
+          "200": {
+            "description": "Actor-scoped result in the data/error envelope."
+          },
+          "400": {
+            "description": "Invalid strict JSON body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
               }
             }
           }

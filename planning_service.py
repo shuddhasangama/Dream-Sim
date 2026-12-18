@@ -392,7 +392,10 @@ def agreement(conn, uid, pid, body, now, verify_face, clauses=None):
             state = ceremony.sign(state, body['signed_name'], body['acks'], now)
         else:
             import identity_capture
+            import agreement_face_match
             identity_ok = identity_capture.completion_method(conn, uid)
+            if identity_ok != 'provider_result' and agreement_face_match.environment():
+                identity_ok = agreement_face_match.method(conn, uid, pid)
             if identity_capture.enabled() and not identity_ok:
                 raise ApiError('identity_pending', 'Your identity check must be approved before completing this agreement.', 409)
             if not identity_ok and not verify_face(uid):
