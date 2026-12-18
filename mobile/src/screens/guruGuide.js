@@ -1,6 +1,7 @@
 // Launch Guru has no composer, voice, provider, chat history or payment path.
 // The server supplies preset activity IDs and explicitly shared debrief flags.
 import {SUPPORT_EMAIL} from '../config.js';
+import {expectExternal} from '../appLock.js';
 import {pageExplainer} from '../explainers.js';
 import {icon} from '../icons.js';
 import {summaryChevron} from '../ui/collapsible.js';
@@ -121,7 +122,7 @@ export function render({data, safe, journey}) {
       <p>An invitation shares the activity, day and time so your match can decide. It covers that plan only. A home visit needs a separate agreement. Always ask before physical contact.</p>
       <p>Date Debrief flags are shared when you submit them. Safety reports stay private.</p>
       ${pageExplainer('guru',safe)}`)}
-    <p class="guide-contact">Something else? Email <a href="mailto:${SUPPORT_EMAIL}">${SUPPORT_EMAIL}</a></p>
+    <p class="guide-contact">Something else? Email <a href="mailto:${SUPPORT_EMAIL}">${SUPPORT_EMAIL}</a><span role="status"></span></p>
   </div>`;
 }
 
@@ -131,6 +132,10 @@ export function bind(root, ctx) {
   if (!guide) return;
   markSeen(journey, null);
   bindSharing(guide, ctx);
+  guide.querySelector('.guide-contact a').addEventListener('click',()=>{
+    expectExternal('mail');
+    guide.querySelector('.guide-contact [role=status]').textContent=' If your email app does not open, copy the address above.';
+  });
   const options = starters(data.date_context?.shared_activities);
   let index = 0;
   guide.querySelector('[data-another]').addEventListener('click', () => {

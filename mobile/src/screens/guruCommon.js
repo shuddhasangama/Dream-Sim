@@ -5,7 +5,7 @@ import {SUPPORT_EMAIL} from '../config.js';
 export function supportCard(safe) {
   return `<section class="card guru-support" id="guru-support" role="region" aria-labelledby="guru-support-title" tabindex="-1">
     <h2 id="guru-support-title">Need help?</h2>
-    <p>For a current match, open Week and expand Your comfort and safety. Reporting alone keeps your match active. Blocking ends it. Safety reports are private and separate from shared debrief flags.</p>
+    <p>You can decline a request or stop sharing at any time. In Week, expand Your comfort and safety to report or block a match. Reporting alone keeps your match active. Blocking ends it. Safety reports stay private.</p>
     <p class="guru-support-urgent"><strong>If you feel unsafe</strong>, leave and go somewhere public, contact someone you trust, and call <a href="tel:112">112</a> (India emergency) if you are in danger.</p>
     <div class="guru-support-actions"><button type="button" class="primary" data-support="report">Report a problem</button>
       <a class="secondary button-link" href="mailto:${safe(SUPPORT_EMAIL)}" data-support="mail">Contact support</a>
