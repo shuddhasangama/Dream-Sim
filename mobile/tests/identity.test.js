@@ -32,3 +32,24 @@ test('test-approved capture offers Continue without claiming BGV verification',(
   assert.match(html,/BGV authentication is still pending/);
   assert.doesNotMatch(html,/Return here once/);
 });
+test('a late camera result cannot cross accounts, visits or consent versions', async () => {
+  const {createDraft} = await import('../src/screens/identity.js');
+  const draft = createDraft(), visit = {key:'ceremony'}, data = {status:'not_captured',consent_version:'v1'};
+  draft.visit(visit, 'one');
+  const first = draft.forCapture(data);
+  first.taking = true;
+  draft.visit(visit, 'one');
+  assert.equal(draft.forCapture({...data}), first);
+  assert.equal(draft.pending(), true);
+  draft.visit(visit, 'two');
+  assert.equal(first.current(), false);
+  assert.equal(draft.pending(), false);
+  const second = draft.forCapture(data);
+  draft.visit({key:'ceremony'}, 'two');
+  assert.equal(second.current(), false);
+  const third = draft.forCapture(data);
+  const fourth = draft.forCapture({...data, consent_version:'v2'});
+  assert.equal(third.current(), false);
+  draft.visit(null);
+  assert.equal(fourth.current(), false);
+});

@@ -1,3 +1,4 @@
+import {syncChoices} from '../ui/choices.js';
 import {skeleton} from '../ui/skeleton.js';   // dec3 item 4: skeletons, never a bare "Loading…"
 import {expectExternal} from '../appLock.js';   // quick-fixes item 14: hand-offs that must not re-lock
 import { Camera, CameraDirection, CameraResultType, CameraSource } from '@capacitor/camera';
@@ -32,7 +33,7 @@ export function panel(data, safe) {
       <button id="identity-camera" type="button">Take a face photo</button>
       <img id="identity-preview" class="profile-portrait" hidden alt="Review your identity image before uploading">
       <p id="identity-note" role="status"></p>
-      <form id="identity-form"><label class="checkbox-row"><input type="checkbox" name="consent" required> I agree to store this photo for BGV review.</label><details><summary>How your photo is used</summary><p>${safe(data.consent_text)}</p></details>
+      <form id="identity-form"><label class="checkbox-row"><input type="checkbox" name="consent" required disabled> I agree to store this photo for BGV review.</label><details><summary>How your photo is used</summary><p>${safe(data.consent_text)}</p></details>
       <button id="identity-upload" class="primary" type="submit" disabled>Save private image</button></form>` : ''}
     ${data.test_approved ? '<p>You can continue testing now. BGV authentication is still pending.</p>' : ''}
     ${data.status === 'captured' && !data.test_approved ? '<p>Your image has not been sent automatically. DhaShu must submit it to the verification provider.</p>' : ''}
@@ -50,47 +51,126 @@ export function render({data,safe}) {
   return '<section class="intro"><h1>Identity check</h1></section>' + (data ? panel(data,safe) : skeleton('default'));
 }
 
-export function bindPanel(root, {session, run}, data, reload, takePhoto = () => (expectExternal('picker'), Camera.getPhoto(captureOptions)), permit = cameraPermission) {
+// A camera callback can arrive on either side of resume. Replace the draft
+// on navigation, sign-out or a changed capture, invalidating late callbacks.
+export function createDraft() {
+  let visit, member, draft;
+  return {
+    visit(next, user) {
+      if (!next || next !== visit || member !== user) draft = null;
+      visit = next;
+      member = user;
+    },
+    pending: () => !!(draft?.taking || draft?.image),
+    clear() { draft = null; },
+    forCapture(data) {
+      const key = JSON.stringify([data.capture_id, data.status, data.consent_version]);
+      if (draft?.key !== key) {
+        const state = {key, current: () => draft === state};
+        draft = state;
+      }
+      return draft;
+    },
+  };
+}
+
+async function reviewable(url) {
+  if (!/^data:image\/(jpeg|png|webp);base64,/.test(url || '') || url.length > 2_800_000) return false;
+  const image = new Image();
+  return new Promise(resolve => {
+    image.onload = () => resolve(Math.min(image.naturalWidth, image.naturalHeight) >= 160);
+    image.onerror = () => resolve(false);
+    image.src = url;
+  });
+}
+
+function bindCapture(root, {session, run, busy, identityDraft = createDraft()}, data, reload, takePhoto, permit) {
+  const form = root.querySelector('#identity-form');
+  if (!form) { identityDraft.clear(); return; }
+  const draft = identityDraft.forCapture(data);
+  const button = root.querySelector('#identity-camera');
+  const preview = root.querySelector('#identity-preview');
+  const consent = form.elements.consent;
+  const save = root.querySelector('#identity-upload');
+  // Rebind to the newest screen on each render. Never insert a photo into
+  // the privacy cover, another agreement, or a different member's screen.
+  draft.paint = () => {
+    if (!form.isConnected || !draft.current()) return;
+    const locked = busy || draft.taking || draft.saving;
+    button.disabled = !!locked;
+    button.textContent = draft.image ? 'Retake photo' : 'Take a face photo';
+    if (draft.image && preview.src !== draft.image) preview.src = draft.image;
+    if (!draft.image) preview.removeAttribute('src');
+    preview.hidden = !draft.image;
+    consent.checked = !!draft.consent;
+    consent.disabled = !draft.image || !!locked;
+    save.disabled = consent.disabled || !draft.consent;
+    root.querySelector('#identity-note').textContent = draft.note || '';
+    syncChoices(form);
+  };
+  draft.paint();
+  consent.addEventListener('change', () => {
+    draft.consent = consent.checked && !!draft.image;
+    draft.paint();
+  });
+  button.addEventListener('click', async () => {
+    if (draft.taking || draft.saving || !draft.current()) return;
+    draft.taking = true;
+    draft.note = 'Waiting for the camera…';
+    draft.paint();
+    try {
+      if (!(await permit())) { draft.note = 'Camera access is needed. Nothing was uploaded.'; return; }
+      if (!draft.current()) return;
+      const image = await takePhoto();
+      if (!draft.current()) return;
+      if (!(await reviewable(image?.dataUrl))) {
+        draft.note = 'Could not display this photo. Please retake it. Nothing was uploaded.';
+        return;
+      }
+      if (!draft.current()) return;
+      draft.image = image.dataUrl;
+      draft.consent = false;
+      draft.note = 'Review your photo, then consent and save. Nothing has been uploaded yet.';
+    } catch {
+      draft.note = 'No new photo received. Please try again. Nothing was uploaded.';
+    } finally {
+      draft.taking = false;
+      draft.paint();
+    }
+  });
+  form.addEventListener('submit', e => {
+    e.preventDefault();
+    if (!draft.current() || !draft.image || !draft.consent || !consent.checked || save.disabled) return;
+    run(async () => {
+      draft.saving = true;
+      draft.paint();
+      try {
+        await session.post('/api/v1/identity-capture', {image:draft.image, consent:true, consent_version:data.consent_version});
+        if (!draft.current()) return;
+        draft.image = null;
+        draft.consent = false;
+        draft.note = 'Photo saved. Refresh status to check progress.';
+        await reload();
+      } catch (error) {
+        if (draft.image) draft.note = 'Upload not confirmed. Refresh status before trying again.';
+        throw error;
+      } finally {
+        draft.saving = false;
+        draft.paint();
+      }
+    });
+  });
+}
+
+export function bindPanel(root, ctx, data, reload, takePhoto = () => (expectExternal('picker'), Camera.getPhoto(captureOptions)), permit = cameraPermission) {
+  const {session, run} = ctx;
   let verificationRequestId=null;
   root.querySelector('#identity-simulate')?.addEventListener('click',()=>run(async()=>{
     verificationRequestId ||= crypto.randomUUID();
     await session.post('/api/v1/identity-capture/verification/simulate',{request_id:verificationRequestId});
     await reload();
   }));
-  let staged = null;
-  root.querySelector('#identity-camera')?.addEventListener('click', async () => {
-    const button=root.querySelector('#identity-camera');
-    const note=root.querySelector('#identity-note');
-    if (!(await permit())) { note.textContent='Camera access is needed to take this photo. Nothing was uploaded.'; return; }
-    staged=null;
-    root.querySelector('#identity-upload').disabled=true;
-    root.querySelector('#identity-preview').hidden=true;
-    root.querySelector('[name="consent"]').checked=false;
-    button.disabled=true;
-    note.textContent='';
-    try {
-      const image=await takePhoto();
-      if (!button.isConnected) return;
-      if (!image.dataUrl || image.dataUrl.length>2_800_000) throw new Error('Use a smaller image and try again.');
-      staged=image.dataUrl;
-      const preview=root.querySelector('#identity-preview');
-      preview.src=staged;preview.hidden=false;
-      root.querySelector('#identity-upload').disabled=false;
-      button.textContent='Retake photo';
-      note.textContent='Review your photo, then consent and save. Nothing has been uploaded yet.';
-      root.dispatchEvent(new Event('input',{bubbles:true}));
-    } catch {
-      if (button.isConnected) note.textContent='No photo saved. If camera access was denied, allow it in your phone settings and try again.';
-    } finally { if(button.isConnected) button.disabled=false; }
-  });
-  root.querySelector('#identity-form')?.addEventListener('submit', e => {
-    e.preventDefault();
-    if(!staged || !new FormData(e.target).has('consent')) return;
-    const payload={image:staged,consent:true,consent_version:data.consent_version};
-    // Keep the image in memory only; the global render can replace this DOM.
-    staged=null;
-    run(async()=>{await session.post('/api/v1/identity-capture',payload);await reload();});
-  });
+  bindCapture(root, ctx, data, reload, takePhoto, permit);
   root.querySelector('#identity-refresh')?.addEventListener('click',()=>run(reload));
   root.querySelector('#identity-delete')?.addEventListener('click',()=>run(async()=>{
     await session.delete('/api/v1/identity-capture');await reload();

@@ -264,6 +264,7 @@ const statsFields = { editableFieldsForm, changedFields, fieldErrorsFromServer, 
 
 const busyBar = (() => { const host = document.createElement('div'); host.innerHTML = renderBar(); const el = host.firstElementChild; document.body.appendChild(el); return el; })();
 const nav = createNav(render);
+const identityDraft = identityScreen.createDraft();
 
 // ── screen registry (§1) ───────────────────────────────────────────────
 // Unimplemented surfaces show an honest availability message, never raw API data. Bespoke screens are
@@ -311,11 +312,11 @@ const DASHBOARD_RING_KEYS = ['vision', 'chemistry', 'stats'];
 // every screen actually assigns the server's own response, never a guess).
 function buildCtx() {
   return {
-    session, journey, profile, data: screenData, busy, safe,
+    session, journey, profile, data: screenData, busy, safe, identityDraft,
     params: nav.current.params, simulatedClockBuild, navDepth: nav.depth, platform: native ? Capacitor.getPlatform() : 'web', realLife,
     celebrate(key) { if (success.MOMENTS[key]) { successKey = key; haptics[success.MOMENTS[key].haptic]?.(); } },
     run, navigateTo, goBack, payments: paymentHelpers,
-    patch(next) { screenData = next; if(['verify','calendar','align'].includes(nav.current.key))screenDirty=false; },
+    patch(next) { screenData = next; if(['verify','calendar','align','ceremony','identity'].includes(nav.current.key))screenDirty=false; },
     // For a mutation that can change eligibility/tabs (e.g. mutual interest
     // creating a lock-in, which closes REACH) — refetches journey/status
     // without touching this screen's own already-patched data.
@@ -398,6 +399,9 @@ function render() {
   lastKeep = keep;
   busyBar.hidden = true;   // one-loader: afterRender shows it again only when nothing else indicates busy
   const signedIn = !!journey;
+  // The privacy cover destroys the DOM. Keep an unsaved photo only for this
+  // signed-in visit, outside screenData and the last-good response cache.
+  identityDraft.visit(signedIn ? nav.current : null, journey?.user?.user_id);
   privacy?.setPrivate(signedIn);   // Android FLAG_SECURE only while signed in; iOS blur always
   // ui-ux 1: splash while start-up checks run; sign-in only after a real refusal.
   const view = bootView({booting, bootError, signedIn});
@@ -1268,6 +1272,7 @@ async function backgroundRefresh() {
   // A newly captured private selfie is unsaved screen memory. App-resume or
   // clock polling must not replace its preview while the person reviews it.
   if (nav.current.key==='avatar' && screenData?._stagedSelfie) return;
+  if (identityDraft.pending()) return;
   try {
     if(nav.current.key==='verify' && verificationScreen.canAutoRefresh(screenData) && !document.querySelector('#avatar-consent:checked') && !screenDirty && !document.activeElement?.closest?.('form')) {
       const nextVerification=await verificationScreen.load(session);

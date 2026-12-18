@@ -7,7 +7,7 @@ async function mount(page,cancel=false){
   const root=document.createElement('main');root.className='container';document.body.replaceChildren(root);
   window.sent=[];
   const data={enabled:true,status:'not_captured',consent_text:'I consent to private storage and BGV review.',consent_version:'identity-image-v1'};
-  const ctx={data,safe:v=>String(v??''),session:{post:async(path,body)=>{window.sent.push({path,body});}},run:async fn=>fn()};
+  const ctx={data,safe:v=>String(v??''),session:{post:async(path,body)=>{if(window.failSave){window.failSave=false;throw Error("offline");} window.sent.push({path,body});}},run:async fn=>{try{await fn();}catch(e){if(e.message!=="offline")throw e;}}};
   root.innerHTML=screen.render(ctx);
   screen.bindPanel(root,ctx,data,async()=>{},async()=>{
    if(cancel)throw new Error('User cancelled');
@@ -22,7 +22,7 @@ test('capture preview stays local until explicit consent and save',async({page})
  await page.getByRole('button',{name:'Take a face photo'}).click();
  await expect(page.getByAltText('Review your identity image before uploading')).toBeVisible();
  expect(await page.evaluate(()=>window.sent)).toEqual([]);
- await page.getByRole('button',{name:'Save private image'}).click();
+ await expect(page.getByRole('button',{name:'Save private image'})).toBeDisabled();
  expect(await page.evaluate(()=>window.sent)).toEqual([]);
  await page.getByRole('checkbox').check();
  await page.getByRole('button',{name:'Save private image'}).click();
@@ -36,4 +36,24 @@ test('cancelling camera does not upload or strand the capture control',async({pa
  await expect(page.getByRole('button',{name:'Take a face photo'})).toBeEnabled();
  await expect(page.getByRole('button',{name:'Save private image'})).toBeDisabled();
  expect(await page.evaluate(()=>window.sent)).toEqual([]);
+});
+test('retaking the photo requires fresh consent and a failed save can be retried',async({page})=>{
+ await mount(page);
+ const save=page.locator('#identity-upload');
+ const consent=page.locator('#identity-form input');
+ await page.locator('#identity-camera').click();
+ await consent.check();
+ await expect(save).toBeEnabled();
+ await page.getByRole('button',{name:'Retake photo'}).click();
+ await expect(consent).not.toBeChecked();
+ await expect(save).toBeDisabled();
+ await consent.check();
+ await page.evaluate(()=>{ window.failSave=true; });
+ await save.click();
+ await expect(page.locator('#identity-note')).toContainText('Upload not confirmed');
+ await expect(page.locator('#identity-preview')).toBeVisible();
+ await expect(save).toBeEnabled();
+ await save.click();
+ await expect(page.locator('#identity-preview')).toBeHidden();
+ expect(await page.evaluate(()=>window.sent.length)).toBe(1);
 });

@@ -785,3 +785,89 @@ test('Vision: four pillars only, additive Add Detail, and Declare a Change gated
   await expect(page.getByLabel('Remove Emotional')).toBeEnabled();
   await expect(page.getByLabel('Required: Emotional')).toHaveCount(0);
 });
+
+// Use the normal agreement, camera plugin and resume guard. Only the server
+// response is different from the standard preview's no-camera ceremony.
+for (const timing of ['before', 'after']) test('agreement photo arrives '+timing+' foreground', async ({page}) => {
+  await page.route('**/src/preview.js*', async route => {
+    const response = await route.fetch();
+    const body = (await response.text()).replace('export function previewTransport()', 'function fixtureTransport()');
+    await route.fulfill({response, body:body + `
+      export function previewTransport() {
+        const preview = fixtureTransport();
+        window.uploads = 0;
+        return async (...args) => {
+          const [path, method, payload] = args;
+          if (path.endsWith('/identity-capture') && method === 'POST') {
+            if (payload.consent && payload.image.startsWith('data:image/jpeg;base64,')) window.uploads++;
+            return {status:200,data:{data:{status:'captured'},error:null}};
+          }
+          const result = await preview(...args);
+          if (path.endsWith('/agreement') && result.data?.data?.step === 'face') {
+            result.data.data.identity = {enabled:true, status:window.uploads?'captured':'not_captured',
+              consent_text:'Private review', consent_version:'v1', verified:false};
+          }
+          return result;
+        };
+      }
+    `});
+  });
+  await signIn(page);
+  await tabbar(page).getByRole('button',{name:'Week'}).click();
+  await eventCard(page,'Match 1').click();
+  await page.getByRole('button',{name:'Interested'}).click();
+  await page.getByRole('button',{name:'Plan your date'}).click();
+  await openWeekendSlots(page);
+  await page.getByLabel('Fri Dinner').check();
+  await page.getByLabel('Sat Dinner').check();
+  await page.getByRole('button',{name:'Save availability'}).click();
+  await page.getByRole('button',{name:'Confirm'}).first().click();
+  await page.getByRole('button',{name:'View date plan'}).click();
+  await page.getByRole('button',{name:'Read and sign'}).click();
+  await page.locator('#do-playbook').click();
+  await page.getByLabel('Your name').fill('Test Member');
+  for (const ack of await page.locator('#sign-form input[name=ack]').all()) await ack.check();
+  await page.locator('#sign-form button[type=submit]').click();
+  const photo = page.locator('#identity-preview');
+  const save = page.locator('#identity-upload');
+  const consent = page.locator('#identity-form input');
+  const picker = page.waitForEvent('filechooser');
+  await page.locator('#identity-camera').click();
+  const file = await picker;
+  const setHidden = hidden => page.evaluate(hidden => {
+    Object.defineProperty(document,'hidden',{configurable:true,value:hidden});
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, hidden);
+  await setHidden(true);
+  await expect(page.locator('#identity-camera')).toHaveCount(0);
+  const resume = async () => {
+    await setHidden(false);
+    await expect(page.locator('#identity-camera')).toBeVisible();
+  };
+  if (timing === 'after') await resume();
+  const jpeg = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width=320;canvas.height=400;
+    return canvas.toDataURL('image/jpeg').split(',')[1];
+  });
+  await file.setFiles({name:'test.jpg',mimeType:'image/jpeg',buffer:Buffer.from(jpeg,'base64')});
+  if (timing === 'before') {
+    await expect(page.locator('#_capacitor-camera-input')).toHaveCount(0);
+    await expect(photo).toHaveCount(0);
+    await resume();
+  }
+  await expect(photo).toBeVisible();
+  await expect.poll(() => photo.evaluate(img => img.naturalWidth)).toBe(320);
+  await expect(save).toBeDisabled();
+  await consent.check();
+  await page.locator('#identity-refresh').click();
+  await expect(photo).toBeVisible();
+  await expect(consent).toBeChecked();
+  await expect(save).toBeEnabled();
+  expect(await page.evaluate(() => window.uploads)).toBe(0);
+  await save.click();
+  await expect(page.getByText(/Photo captured/)).toBeVisible();
+  await expect(photo).toHaveCount(0);
+  await expect(page.locator('#do-face')).toHaveCount(0);
+  expect(await page.evaluate(() => window.uploads)).toBe(1);
+});
