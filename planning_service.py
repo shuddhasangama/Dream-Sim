@@ -352,6 +352,51 @@ def persist_signature(conn, active, pid, uid, flags, now, verified):
             push_service.notify(conn, who, 'date_confirmed', pid)
 
 
+def venue_step(conn, uid, plan):
+    """Use the saved pair selection. A vote alone never unlocks signing."""
+    if plan['status'] != 'pending_signatures':
+        return None
+    import restaurant_service, suggest_restaurants, manual_restaurants
+    pid = plan['id']
+    saved = db.fetch_one(conn, 'BookingSnapshot', dateplan_id=pid)
+    if not saved:  # Older fixed-venue plans have no picker.
+        return None
+    if db.load_json_field(saved['payload_json'], {}).get('mode') == 'manual':
+        if db.fetch_one(conn, 'ManualRestaurantAllocation', id=pid):
+            return None
+        if not manual_restaurants.modes():
+            return None
+        votes = suggest_restaurants.load(conn, pid)
+        if votes.get('selected'):
+            return None
+        if votes.get('state') == 'different':
+            return 'You chose different venues. Choose the same option to sign.'
+        pair_row = db.fetch_one(conn, 'LockIn', id=plan['lockin_id'])
+        choices = votes.get('votes', {})
+        mine = choices.get('a' if pair_row['user_a']==uid else 'b')
+    elif restaurant_service.enabled():
+        booking = restaurant_service.load(conn, pid)
+        if booking.get('selected') and booking['state'] in ('ready_to_pay','payment_failed','confirmed','unknown'):
+            return None
+        choices = booking.get('approvals', {}) if booking['state']=='shortlist' else {}
+        mine = choices.get(uid)
+    else:
+        return None
+    if mine and len(set(choices.values())) > 1:
+        return 'Your choices differ. Choose the same venue to unlock the agreement.'
+    if mine:
+        return 'You selected a venue. Waiting for your match to choose the same option.'
+    if choices:
+        return 'Your match selected a venue. Review their choice and agree on one option.'
+    return 'Time saved. Choose a venue before reading and signing the agreement.'
+
+
+def require_venue(conn, uid, plan):
+    message = venue_step(conn, uid, plan)
+    if message:
+        raise ApiError('venue_required', message, 409)
+
+
 def legacy_sign(conn, uid, pid, flags, now, verify_face):
     """Preserve the older HTML checkbox flow, with the same atomic mirror."""
     with transition(conn, uid, pid=pid):
@@ -359,6 +404,7 @@ def legacy_sign(conn, uid, pid, flags, now, verify_face):
         if identity_capture.enabled():
             raise ApiError('agreement_required', 'Use the agreement signing flow in the updated app.', 409)
         active, plan = owned_plan(conn, uid, pid)
+        require_venue(conn, uid, plan)
         require_paid(conn, uid, payments.AGREEMENT, pid)
         existing = db.fetch_one(conn, 'Signature', dateplan_id=pid, user_id=uid)
         if existing and dateplan.is_fully_acknowledged(existing):
@@ -369,6 +415,7 @@ def legacy_sign(conn, uid, pid, flags, now, verify_face):
 def agreement(conn, uid, pid, body, now, verify_face, clauses=None):
     with transition(conn, uid, pid=pid):
         active, plan = owned_plan(conn, uid, pid)
+        require_venue(conn, uid, plan)
         require_paid(conn, uid, payments.AGREEMENT, pid)
         state = agreement_state(conn, uid, pid, now)
         if 'document_sha256' in body and body['document_sha256'] != ceremony.freeze_document(state, clauses or ceremony.clauses_for(ceremony.DATE_AGREEMENT))['document_sha256']:

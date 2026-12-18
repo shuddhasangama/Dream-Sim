@@ -122,8 +122,6 @@ def next_action(milestones: set[str], *, facts: dict[str, Any] | None = None) ->
     def action(headline, body, endpoint=None, cta=None):
         copy = {
             'week': ('Review your matches', 'Choose Like or Pass when a match opens.'),
-            'align_view': ('Date preferences', 'Review neighbourhoods, budget, diet and cuisines before choosing availability.'),
-            'plan_view': ('Review your agreement', 'Read the terms and sign for this date.'),
             'boundaries_view': ('Choose your greeting', 'Let your partner know what feels comfortable.'),
 
         }
@@ -180,35 +178,35 @@ def next_action(milestones: set[str], *, facts: dict[str, Any] | None = None) ->
             return action("Like saved", "Waiting for mutual interest. You can review your week.")
         return action("Waiting for a match", "Your next match will appear here when available.")
 
-    if (d.DATE_SET not in milestones or f.get("has_current_plan") is False) and (not f.get("aligned", True) or f.get("date_preferences_reviewed") is False):
-        return action(
-            "Review your date preferences",
-            "Check neighbourhoods, budget, diet and cuisines for this date before choosing your availability.",
-            "align_view", "Review preferences")
-
-    if f.get('has_current_plan') is False and f.get('planning_day') in ('Fri', 'Sat', 'Sun'):
-        return action("No date planned this weekend", "Your match stays active. Share new times next Wednesday from 18:00.", "week", "View week")
-
-    if (d.DATE_SET not in milestones or f.get("has_current_plan") is False) and f.get("my_slots_saved"):
-        if f.get('planning_day') == 'Wed' or (f.get('planning_day') == 'Thu' and f.get('planning_hour', 0) < 12):
-            return action("Availability saved", "Choose a time and area on Thursday from noon.", "calendar_view", "Review slots")
+    if not f.get("date_done") and not f.get("has_current_plan", d.DATE_SET in milestones):
+        day, hour = f.get('planning_day'), f.get('planning_hour', 0)
+        if day in ('Fri', 'Sat', 'Sun'):
+            return action("No date planned this weekend", "Your match stays active. Share new times next Wednesday from 18:00.", "week", "View week")
+        if not f.get("aligned", True) or f.get("date_preferences_reviewed") is False:
+            return action("Date preferences", "Review neighbourhoods, budget, diet and cuisines before choosing availability.", "align_view", "Review preferences")
+        if day in ('Mon','Tue') or (day == 'Wed' and hour < 18):
+            return action("Date preferences saved", "Weekend availability opens Wednesday at 18:00 IST.", "align_view", "View preferences")
+        if not f.get("my_slots_saved"):
+            return action("Confirm weekend availability", "Your match has saved their times. Choose yours now." if f.get("partner_slots_saved") else "Date preferences saved. Choose your weekend times.", "calendar_view", "Choose times")
         if not f.get("partner_slots_saved"):
-            return action("Availability saved", "Waiting for your partner to share their slots.", "calendar_view", "Review slots")
+            return action("Availability saved", "Waiting for your match to share their times. You can still edit yours.", "calendar_view", "Review times")
+        if day == 'Wed' or (day == 'Thu' and hour < 12):
+            return action("Both schedules saved", "Choose a time and area on Thursday from noon.", "calendar_view", "Review times")
         if not f.get("overlap"):
-            return action("Find a shared time", "Review your match’s offers or change your times.", "calendar_view", "Review slots")
-        return action("Choose your date", "You both have a shared slot. Check the neighbourhood and confirm.", "calendar_view", "Confirm Date")
+            return action("Find a shared time", "Review your match’s offers or change your times.", "calendar_view", "Review times")
+        return action("Choose your date", "You both have a shared slot. Check the neighbourhood and confirm.", "calendar_view", "Choose time and area")
 
-    if d.DATE_SET not in milestones or f.get("has_current_plan") is False:
-        return action(
-            "Confirm Date",
-            "Share your weekend times from Wednesday at 18:00. Choose a time and area together from Thursday at noon.",
-            "calendar_view", "Confirm Date")
+    if not f.get('date_done') and f.get('venue_step'):
+        return action('Choose a venue', f['venue_step'], 'plan_view', 'Review venues')
+    if not f.get('date_done') and f.get('needs_face'):
+        return action('Finish your identity check', 'Signature saved. Open your agreement to complete the face check.', 'plan_view', 'Continue agreement')
+    if not f.get('date_done') and f.get('agreement_signed') and f.get('date_confirmed') is False:
+        return action('Waiting for your partner', 'You completed your agreement. Waiting for your match to finish theirs.', 'plan_view', 'View plan')
 
     if not f.get("date_done") and not f.get("agreement_signed"):
         return action(
-            "Sign the agreement",
-            "Both of you sign before the date is confirmed. It is a readback of what you already "
-            "told us, not a negotiation.",
+            "Review your agreement",
+            "Review your plan, sign and complete your face check. Both of you must finish.",
             "plan_view", "Read and sign")
 
     if not f.get("date_done") and not f.get("boundary_set"):

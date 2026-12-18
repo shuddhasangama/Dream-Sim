@@ -10,7 +10,7 @@
 // - Register: the FCM token goes to POST /api/v1/push/devices (bearer, the member's own); a new
 //   token (Firebase rotates them) is sent again. Removed at sign-out and account deletion.
 // - Tap: the notification's data.link (a dhashu:// deep link) opens the right screen.
-// - Foreground: shown as our in-app toast, never a system banner.
+// - Foreground: native alert and sound, plus the existing in-app text.
 // The plugin is passed in (load), so the web preview and tests never need the native plugin.
 import {expectExternal} from './appLock.js';   // quick-fixes item 14: hand-offs that must not re-lock
 import {EXPLAIN, DENIED} from './ui/permissions.js';

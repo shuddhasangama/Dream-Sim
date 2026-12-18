@@ -63,7 +63,7 @@ export function render(ctx) {
   const offer = payment?.offer;
   const payLocked = !!offer && !['paid', 'not_required'].includes(offer.state);
   const neighbourhoods = data.date_neighbourhoods;
-  return `<section class="intro"><span class="eyebrow">CALENDAR</span><h1>${preferencesOnly?"Date preferences":"Confirm Date"}</h1><p>${waitingForSlots?"Weekend slots open Wednesday at 18:00. You can save date preferences now.":preferencesOnly?"Review your neighbourhoods, budget, diet and cuisines before choosing availability.":"Save your times. From Thursday at noon, choose one plan together."}</p></section>
+  return `<section class="intro"><span class="eyebrow">CALENDAR</span><h1>${preferencesOnly?"Date preferences":waitingForSlots?"Plan your date":my_slots.length?"Your saved times":"Choose your times"}</h1><p>${waitingForSlots?"Weekend slots open Wednesday at 18:00. You can save date preferences now.":preferencesOnly?"Review your neighbourhoods, budget, diet and cuisines before choosing availability.":"Save your times. From Thursday at noon, choose one plan together."}</p></section>
 
     ${!waitingForSlots && !preferencesOnly ? choices(data, safe, payLocked) : ''}
     <details class="card" ${preferencesOnly || alignment.my_missing.length || booking?.state === 'your_preferences' ? 'open' : ''}><summary><strong>${alignment.my_missing.length || booking?.state === 'your_preferences' ? 'Date preferences' : '<i class="icon-slot" data-icon="check" aria-hidden="true"></i> Date preferences saved'}</strong></summary>
@@ -92,12 +92,14 @@ export function render(ctx) {
     ${waitingForSlots ? '' : preferencesOnly ? `<p class="hint">Preferences saved here carry into your date calendar. You can edit them until the date is confirmed.</p>${data.preferences_reviewed ? '<button id="choose-availability" class="primary" type="button">Next: choose availability <i class="icon-slot" data-icon="forward" aria-hidden="true"></i></button>' : ''}` : `<section class="card">
       <h2>${my_slots.length ? '<i class="icon-slot" data-icon="check" aria-hidden="true"></i> Your availability saved' : 'Your weekend availability'}</h2>
       <p role="status">${!my_slots.length ? 'Select at least one time and save. Either of you can start.' : data.partner_submitted ? 'Both of you have saved times.' : 'Waiting for your match to submit availability. You can still edit yours.'}</p>
+      ${my_slots.length ? '<details class="saved-availability"><summary>Edit saved times</summary>' : ''}
       <form id="availability-form">
         ${payLocked ? `<p class="hint" role="status">${offer.state === 'waiting_for_match' ? 'You have paid. Choosing times opens as soon as your match pays their share.' : 'Choosing times opens once you have both paid for this date.'}</p>` : ''}
         ${slotPicker(valid_slots, my_slots, safe, !data.editable || payLocked)}
         ${booking?.market ? '<p class="hint">Saving shares your times and date areas with your match from Thursday noon, even when your choices differ.</p>' : ''}
         <button class="primary" type="submit" ${!data.editable || payLocked || !my_slots.length ? 'disabled' : ''}>Save availability</button>
       </form>
+      ${my_slots.length ? '</details>' : ''}
     </section>
 
     `} `;

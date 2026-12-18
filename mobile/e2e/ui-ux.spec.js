@@ -287,7 +287,7 @@ for (const width of WIDTHS) {
       await noOverflow(page);
       await shot(page, '14-success-match', width);
       await page.getByRole('button', {name: 'Plan your date'}).click();
-      await expect(page.getByText('WEEK · LOCKED IN')).toBeVisible();
+      await expect(page.locator('.pair-context > summary')).toBeVisible();
     });
 
     test('date preferences fit a phone: one column, wrapping chips, nothing cut off', async ({page}) => {

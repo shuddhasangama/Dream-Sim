@@ -35,11 +35,11 @@ class DigiLockerTests(unittest.TestCase):
         for extra in [{'getEAadhaarPdf':True},{'extraDigitalCertificateParams':True}]:
             with self.assertRaises(ValueError):fetch.payload({'requestId':'synthetic_123',**extra})
 
-    def test_pan_document_consent_is_explicit_and_not_aadhaar_output(self):
+    def test_link_is_aadhaar_only_even_with_legacy_pan_flag(self):
         values={'callbackUrl':'https://dhashu.com/callback','internalId':'synthetic_123','serviceName':'DhaShu'}
         self.assertEqual(create.payload(values)['docType'],['ADHAR'])
         requested=create.payload({**values,'includePan':True,'includePhoto':True})
-        self.assertEqual(requested['docType'],['ADHAR','PANCR'])
+        self.assertEqual(requested['docType'],['ADHAR'])
         self.assertIs(requested['getEAadhaarJpeg'],True)
         for invalid in ['true',1,None]:
             with self.assertRaises(ValueError):create.payload({**values,'includePan':invalid})

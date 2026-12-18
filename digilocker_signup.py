@@ -21,7 +21,7 @@ from signzy.digilocker_eaadhaar import identity_fields
 VERSION = 'digilocker-identity-photo-v2'
 BUNDLE_VERSION = 'digilocker-screening-v3'
 PHOTO_VERSIONS = {VERSION, BUNDLE_VERSION}
-BUNDLE_CONSENT = 'I consent to sharing Aadhaar name, date of birth, document address and photo, and available PAN document identifiers and mobile from DigiLocker through Signzy. DhaShu may use these details for criminal court, FIR and current-employer screening and a future selfie-to-document face comparison, and securely store the results.'
+BUNDLE_CONSENT = 'I consent to sharing Aadhaar name, date of birth, document address, photo and available mobile number from DigiLocker through Signzy. DhaShu may use these details for criminal court, FIR and current-employer screening and a future selfie-to-document face comparison, and securely store the results.'
 CONSENT = 'I consent to sharing my DigiLocker name, date of birth, document address and document photo with DhaShu through Signzy for identity checks and a future selfie-to-document face comparison.'
 
 def now():

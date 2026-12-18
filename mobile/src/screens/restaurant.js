@@ -47,6 +47,7 @@ export function bindRestaurant(root, ctx) {
   })));
   root.querySelector('#restaurant-refresh')?.addEventListener('click', () => ctx.run(async () => {
     const restaurant = await ctx.session.get(`/api/v1/date-plans/${encodeURIComponent(ctx.data.id)}/restaurant`);
+    await ctx.refreshJourney?.().catch(()=>{});
     updateRestaurant(ctx, restaurant);
   }));
   root.querySelectorAll('.restaurant-action').forEach(button => button.addEventListener('click', () => ctx.run(async () => {
@@ -57,6 +58,7 @@ export function bindRestaurant(root, ctx) {
     if (body.action === 'search' && cap?.value) body.max_per_person_minor = Math.round(Number(cap.value) * (10 ** ctx.data.restaurant.currency_exponent));
     try {
       const restaurant = await ctx.session.post(`${path}/actions`, body);
+      await ctx.refreshJourney?.().catch(()=>{});
       ctx.patch({...ctx.data, restaurant});
     } catch (error) {
       // Another couple/member may have selected while this screen was open.

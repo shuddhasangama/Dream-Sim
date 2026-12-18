@@ -159,6 +159,21 @@ class BookingTests(RouteTestCase):
             self.assertEqual(len(db.fetch_all(self.conn,'DatePlan')),1)
             path = '/date-plans/'+plan['id']
             timer.now.return_value = now(18)
+            def blocked():
+                res = self.request(path+'/agreement/steps', method='POST',body={'step':'playbook'})
+                self.assertEqual(res.json['error']['code'], 'venue_required')
+            blocked()
+            def restaurant(who, action, **fields):
+                res = self.request(path+'/restaurant/actions', uid=who, method='POST',body={'action':action,**fields})
+                self.assertEqual(res.status_code,200,res.json)
+                return res.json['data']
+            menu = restaurant('owner','search',revision=0)
+            quote = menu['options'][0]['quote_id']
+            vote = restaurant('owner','approve',revision=menu['revision'],quote_id=quote)
+            blocked()
+            self.assertIn('Waiting for your match', self.request(path).json['data']['venue_step'])
+            restaurant('partner','approve',revision=vote['revision'],quote_id=quote)
+            self.assertIsNone(self.request(path).json['data']['venue_step'])
             with mock.patch.object(app_module.dateplan,'verify_face',side_effect=AssertionError('unexpected face simulation')):
                 for who in ('owner','partner'):
                     for step in [{'step':'playbook'}, {'step':'sign','signed_name':who,
@@ -182,7 +197,7 @@ class BookingTests(RouteTestCase):
                 self.assertEqual(self.request(path+'/debrief').json['data']['feedback_open'],minute==24)
             for who in ('owner','partner'):
                 self.assertEqual(self.request(path+'/feedback/flags',uid=who,method='PUT',
-                    body={'green_flags':guru_dating.GREEN_FLAGS[:2],'red_flags':[]}).status_code,200)
+                    body={'green_flags':guru_dating.GREEN_FLAGS[:2],'red_flags':[],'share_feedback':True}).status_code,200)
                 self.assertEqual(self.request(path+'/feedback/decision',uid=who,method='POST',
                     body={'decision':'continue'}).status_code,200)
             self.assertEqual(db.fetch_one(self.conn,'LockIn',id='lock-1')['status'],'active')

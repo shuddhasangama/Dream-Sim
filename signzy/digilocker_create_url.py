@@ -45,7 +45,7 @@ def payload(values):
     return {'signup':True,'callbackUrl':https_url(values['callbackUrl']),
             'successRedirectUrl':back,'successRedirectTime':'2',
             'failureRedirectUrl':back,'failureRedirectTime':'2',
-            'logoVisible':'true','logo':logo,'docType':['ADHAR','PANCR'] if values.get('includePan',False) else ['ADHAR'],'purpose':'kyc',
+            'logoVisible':'true','logo':logo,'docType':['ADHAR'],'purpose':'kyc',
             'serviceName':service.strip(),'getScope':True,'internalId':identifier(values['internalId']),
             'getBase64Files':False,'getEAadhaarPdf':False,'getEAadhaarJpeg':values.get('includePhoto',False)}
 

@@ -4,6 +4,11 @@ import {Camera} from '@capacitor/camera';
 import {captureOptions, cameraPermission} from './identity.js';
 import * as cropper from '../ui/photoCrop.js';
 import {openAvatarSheet} from './settings.js';
+export const generating = data => ['queued','submitting'].includes(data?.state);
+export function refreshDelay(data, now = Date.now()) {
+ const start = Date.parse(data?.generation_started_at);
+ return generating(data) ? Math.max(0, Math.min(30000, 30000 - (now - (Number.isFinite(start) ? start : now)))) : 0;
+}
 export async function load(session){
  const [avatar]=await Promise.allSettled([session.get('/api/v1/profile/avatar')]);
  // A member who has an avatar only views it here: the live face check is neither read nor shown.
@@ -34,7 +39,7 @@ export function render({data,safe,busy,embedded=false}){
  ${!data._stagedSelfie&&data.can_generate?'<p>Your latest saved selfie is ready. Capture it again to review it before generation.</p>':''}
  <div class="avatar-options">${(data.state==='ready'&&!data.avatar?.photo?data.options||[]:[]).map((src,i)=>`<div><img src="${safe(src)}" alt="Avatar option ${i+1}"><button type="button" data-avatar-accept="${i}">${data.selected===i?'Selected':'Choose avatar '+(i+1)}</button></div>`).join('')}</div>
  ${data.avatar?.photo?`<h2>Your selected avatar</h2><img class="profile-portrait" src="${safe(data.avatar.photo)}" alt="Your selected avatar"><p>Visible on your profile and to matches</p>`:''}
- ${embedded?'':`<button type="button" id="avatar-refresh" class="secondary" ${busy?'disabled':''}>${busy?'Checking…':'Refresh avatar status'}</button>`}
+ ${embedded&&!generating(data)?'':`<button type="button" id="avatar-refresh" ${refreshDelay(data)?'hidden':''} class="secondary" ${busy?'disabled':''}>${busy?'Checking…':'Refresh status'}</button>`}
 </section>${embedded||data.state==='unavailable'?'':`<details class="card"><summary>Face verification · ${safe(data.face?.state==='matched'?'Matched':'Pending')}</summary>${data._faceError?'<p>Face status unavailable. Refresh to try again.</p>':faceMatch.render(data.face,safe)}</details>`}`;
 }
 export function captureError(error){
@@ -57,7 +62,9 @@ export function bind(root,{session,run,patch,data,navigateTo,embedded=false},tak
   }catch(error){if(error?.status===401)throw error;patch({...data,_requestNote:'Status could not be refreshed. Check your connection and try again.'});}
  };
  if(!embedded)faceMatch.bind(root,{session,run},data?.face,refresh);
- root.querySelector('#avatar-refresh')?.addEventListener('click',()=>run(refresh));
+ const button=root.querySelector('#avatar-refresh');
+ if(button?.hidden) setTimeout(()=>{if(button.isConnected)button.hidden=false;},refreshDelay(data));
+ button?.addEventListener('click',()=>run(refresh));
  function capture(source){
   // Global busy state suppresses app-resume polling and navigation while the
   // native picker is open. Stage the result in screen memory, not a stale DOM.

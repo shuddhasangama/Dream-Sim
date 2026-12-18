@@ -17,7 +17,7 @@ test('DigiLocker leads; live capture and avatar are minimizable',async({page})=>
  await mount(page,'start');
  expect(await page.locator('#digilocker-start').evaluate(e=>e.getBoundingClientRect().top)).toBeLessThan(await page.locator('#verification-checks').evaluate(e=>e.getBoundingClientRect().top));
  // f0623e1 (2026-11-18): PAN became required for employment screening.
- await expect(page.getByText('Aadhaar is required for this link. PAN is required for employment screening separately.')).toBeVisible();
+ await expect(page.getByText('Aadhaar is required for this link.')).toBeVisible();
  await expect(page.locator('#face-match-refresh,#avatar-refresh')).toHaveCount(0);
  // verify-screen-reorg: the live face check and the avatar are locked until DigiLocker is done: no card, the stepper says why
  await expect(page.locator('#verification-face,#verification-avatar')).toHaveCount(0);
@@ -34,7 +34,7 @@ test('the current step is open and can be minimised; a finished step is collapse
 test('processing jobs suppress duplicate buttons and private identity stays collapsed',async({page})=>{
  await mount(page,'working');
  await expect(page.getByText(/Checks are running in the background/)).toBeVisible();
- await expect(page.locator('#bgv-refresh,#face-match-refresh,#avatar-refresh,#avatar-generate,#avatar-camera')).toHaveCount(0);
+ await expect(page.locator('#bgv-refresh,#face-match-refresh,#avatar-refresh:visible,#avatar-generate,#avatar-camera')).toHaveCount(0);
  await expect(page.getByText('Synthetic Private Name',{exact:true})).not.toBeVisible();
  await page.locator('#verification-avatar>summary').click();
  await expect(page.getByText('Generating your two avatars…',{exact:true})).toBeVisible();
@@ -72,4 +72,21 @@ test('avatar capture is available after Aadhaar while Court or FIR is still runn
  await expect(page.getByText(/Checks are running in the background/)).toBeVisible();
  await expect(page.locator('#verification-face')).not.toHaveAttribute('open','');
  await page.screenshot({path:'../outputs/verification-avatar-after-aadhaar.png',fullPage:true});
+});
+
+test('avatar refresh appears after 30 seconds of generation',async({page})=>{
+ await page.goto('/');
+ await page.clock.install();
+ await page.evaluate(async()=>{
+  const avatar=await import('/src/screens/avatar.js');
+  const root=document.querySelector('#app');
+  const ctx={data:{enabled:true,state:'queued',generation_started_at:new Date().toISOString()},safe:String,embedded:true};
+  root.innerHTML=avatar.render(ctx);
+  avatar.bind(root,ctx);
+ });
+ const button=page.locator('#avatar-refresh');
+ await expect(button).toHaveCount(1);
+ await expect(button).toBeHidden();
+ await page.clock.fastForward(31000);
+ await expect(button).toBeVisible();
 });

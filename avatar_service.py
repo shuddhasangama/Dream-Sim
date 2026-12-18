@@ -83,7 +83,8 @@ def view(conn,uid):
         regen['avatar_revision']=r['updated_at']
     elif r.get('protected_selected'):
         options=[]
-    return {**regen,'verified_selfie_preview':verified_selfie,'enabled':enabled(),'state':r.get('state','not_started'),'consent_version':VERSION,'consent_text':CONSENT,
+    return {**regen,'generation_started_at':r.get('consent_at') if r.get('state') in ('queued','submitting') else None,
+        'verified_selfie_preview':verified_selfie,'enabled':enabled(),'state':r.get('state','not_started'),'consent_version':VERSION,'consent_text':CONSENT,
         'options':options,'selected':r.get('selected_index'),'avatar':public(conn,uid),'verification':'pending',
         'can_capture':enabled() and live_ready and r.get('state','draft')=='draft','can_generate':enabled() and live_ready and r.get('state')=='draft' and bool(r.get('protected_selfie')),
         'message':{'queued':'Two avatars are queued. Refresh to check progress.','submitting':'Generating two avatars. No retry is needed.',

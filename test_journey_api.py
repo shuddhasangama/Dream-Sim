@@ -64,7 +64,7 @@ class JourneyApiTests(RouteTestCase):
             stats['date_preferences_reviewed_scope']=planning_service.availability_scope(self.conn,'lock-1')
             db.insert_row(self.conn,'User',{**user,'stats_json':json.dumps(stats)})
             action=self.get().json['data']['next_action']
-        self.assertEqual(action['headline'],'Confirm Date')
+        self.assertEqual(action['headline'],'Confirm weekend availability')
         self.assertEqual(action['destination']['key'],'calendar')
         self.assertTrue(action['destination']['eligible'])
         self.assertIsNotNone(action['destination']['request'])

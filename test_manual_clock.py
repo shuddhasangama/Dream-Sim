@@ -42,6 +42,7 @@ class ManualClockTests(RouteTestCase):
             status=self.request('/journey/status',uid=uid).json['data']
             self.assertEqual(status['clock']['hour'],11)
             self.assertFalse(status['simulated_clock'])
+            self.assertTrue(status['clock']['held'])
             self.assertFalse(status.get('accelerated_test'))
             self.assertEqual(self.request('/simulated-clock',uid=uid,method='POST',body={'advance_hours':1}).status_code,403)
         with db.get_connection() as new_conn:

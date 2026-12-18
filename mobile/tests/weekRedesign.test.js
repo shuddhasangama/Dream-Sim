@@ -59,7 +59,7 @@ test('day strip: past / today / ahead from the server flag, and an icon on event
 
 test('stage pill for each phase, and for a set date / locked-in pair / after dating', () => {
   for (const [phase, label] of Object.entries(STAGES)) assert.equal(stageLabel({mode: 'dating', phase}), label);
-  assert.equal(stageLabel({mode: 'dating', phase: 'dates_live', date_plan: {id: 'p'}}), 'Date is set');
+  assert.equal(stageLabel({mode: 'dating', phase: 'dates_live', date_plan: {id: 'p',status:'confirmed'}}), 'Date is set');
   assert.equal(stageLabel({mode: 'locked_in', phase: 'calendar_open'}), 'Pick your times');
   assert.equal(stageLabel({mode: 'post_dating', phase: 'dates_live'}), 'Together');
 });
@@ -112,10 +112,10 @@ test('state walk: every mode / state renders its words and buttons, never a blan
   assert.match(none, /No match this week/); assert.match(none, /Nobody fit both REACH filters/); assert.match(none, /new matches arrive Monday at 12:00/); assert.match(none, /data-week-nav="reach"/);
   // 6. mutual interest: the mutual moment + the next step
   const mutual = html({...data(), mode: 'locked_in', phase: 'match_3_open', lock_in: {status: 'active', week: 48, dates_completed: 0}});
-  assert.match(mutual, /It's mutual/); assert.match(mutual, /from Thu 12:00/); assert.match(mutual, /Pick your times/);
+  assert.match(mutual, /Your match/); assert.doesNotMatch(mutual, /Confirm Date|Pick your times/);
   // 8. date set: the hero card with the plan's actions
   const set = html({...data(), mode: 'locked_in', phase: 'dates_live', lock_in: {status: 'active', week: 48, dates_completed: 0}, date_plan: {id: 'p', status: 'pending_signatures', datetime: '2026-12-05T19:00'}});
-  assert.match(set, /YOUR DATE/); assert.match(set, /5 Dec 2026, 7:00 pm/); assert.match(set, /Review and sign/); assert.match(set, /Date is set/);
+  assert.match(set, /YOUR DATE/); assert.match(set, /5 Dec 2026, 7:00 pm/); assert.match(set, /Open date plan/); assert.match(set, /Planning your date/);
   assert.doesNotMatch(set, /It's mutual/);
   const confirmed = html({...data(), mode: 'locked_in', phase: 'dates_live', lock_in: {status: 'active', week: 48, dates_completed: 0}, date_plan: {id: 'p', status: 'confirmed', datetime: '2026-12-05T19:00'}});
   assert.match(confirmed, /Signed by both of you/); assert.match(confirmed, /Open date plan/);

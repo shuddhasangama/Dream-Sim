@@ -65,7 +65,7 @@ export function createSignup({session, run, safe, finish, getBusy=()=>false, lat
   const h = () => helpers() || {};
   const member = () => h().memberId?.() || 'member';   // bug-setup: drafts are per member
   const key = () => SIGNUP_STEPS[step].toLowerCase();
-  const waitingForAvatar = () => step===3 && !data?.verification_paused && (!data || verification.avatarPending(data.avatar));
+  const waitingForAvatar = () => step===3 && (!data || verification.avatarPending(data.avatar) || ['queued','submitting'].includes(data.avatar?.state));
   async function openStep(target, params) {
     paying = null; showingReach = false; stepNote = '';
     const previous = step; step = target;

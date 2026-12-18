@@ -26,7 +26,7 @@ test('app: compact Home status and Verification/Stats buttons retain their theme
   await signInMember(page);
   await expect(page.locator('[data-ring]').first()).toBeVisible();
   // The approved compact status is a rounded two-line card, not the former pill.
-  const status=page.locator('#home-next-step');
+  const status=page.locator('.home-status');
   await expect(status).toBeVisible();
   const style=await status.evaluate(el=>{const s=getComputedStyle(el);return {bg:s.backgroundColor,fg:s.color,radius:s.borderRadius,height:el.getBoundingClientRect().height};});
   expect(style.bg).toBe('rgb(248, 239, 233)');expect(style.fg).toBe('rgb(37, 33, 31)');

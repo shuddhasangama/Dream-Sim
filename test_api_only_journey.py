@@ -78,10 +78,10 @@ class ApiOnlyJourneyTests(RouteTestCase):
             plan=self.post(base+'/date-plan',{'day':'Sat','meal_slot':'dinner','cycle':cycle})
             path='/date-plans/'+plan['id'];plans.append(plan['id'])
             for uid in ('owner','partner'):self.sign(path+'/agreement/steps',ceremony.DATE_AGREEMENT,uid)
-            self.call(path+'/feedback/flags',{'green_flags':guru_dating.GREEN_FLAGS[:2],'red_flags':[]},method='PUT',expected=409)
+            self.call(path+'/feedback/flags',{'green_flags':guru_dating.GREEN_FLAGS[:2],'red_flags':[],'share_feedback':True},method='PUT',expected=409)
             self.set_clock(week=cycle,day='Sat',hour=21)
             for uid in ('partner','owner'):
-                self.call(path+'/feedback/flags',{'green_flags':guru_dating.GREEN_FLAGS[:2],'red_flags':[]},uid,'PUT')
+                self.call(path+'/feedback/flags',{'green_flags':guru_dating.GREEN_FLAGS[:2],'red_flags':[],'share_feedback':True},uid,'PUT')
                 self.post(path+'/feedback/decision',{'decision':'continue'},uid)
             self.post(path+'/feedback/decision',{'decision':'continue'})
             self.assertEqual(self.call('/lock-ins/current')['lock_in']['dates_completed'],cycle)

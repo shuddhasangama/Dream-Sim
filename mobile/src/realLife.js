@@ -90,11 +90,24 @@ export function reminderPlan(state, prefs = {}, now = Date.now()) {
 
 // Cancel every DhaShu reminder, then schedule the plan. Returns the number scheduled.
 // notifications: the LocalNotifications plugin (or a fake in tests).
+// A held test clock does not trigger time-based cloud reminders. Let the
+// device announce a new milestone on a foreground poll, once per change.
+export function milestoneAlert(before, after, preferences) {
+  if(!before?.clock?.held || !after?.clock?.held || !after.user?.user_id ||
+     before.user?.user_id !== after.user.user_id || !preferences) return null;
+  const old = before.next_action, next = after.next_action;
+  if(!old || !next || (old.headline===next.headline && old.body===next.body)) return null;
+  const paired = !!after.current_lock_in;
+  if(paired ? (!preferences.dates || !preferences.partner) : !preferences.matches) return null;
+  return {id: 20801, sound:'default', title:'DhaShu', body:'Your next step has changed. Open DhaShu to see it.',
+    extra:{kind:'week'}};
+}
+
 export async function syncReminders(notifications, plan) {
   if (!notifications) return 0;
   await notifications.cancel({notifications: Object.values(REMINDER_IDS).map((id) => ({id}))});
   if (!plan.length) return 0;
-  await notifications.schedule({notifications: plan.map((n) => ({id: n.id, title: n.title, body: n.body, schedule: {at: n.at, allowWhileIdle: true}, extra: n.extra}))});
+  await notifications.schedule({notifications: plan.map((n) => ({id: n.id, title: n.title, body: n.body, sound:'default', schedule: {at: n.at, allowWhileIdle: true}, extra: n.extra}))});
   return plan.length;
 }
 export async function clearReminders(notifications) { return syncReminders(notifications, []); }

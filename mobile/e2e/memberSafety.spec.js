@@ -12,7 +12,9 @@ async function setup(page){
 }
 test('report submits independently of mandatory green flags',async({page})=>{
  await setup(page);
- await expect(page.getByRole('button',{name:'Save feedback',exact:true})).toBeDisabled();
+ await expect(page.locator('.member-safety')).not.toHaveAttribute('open','');
+ await page.locator('.member-safety > summary').click();
+ await expect(page.getByRole('button',{name:'Share flags and continue',exact:true})).toBeDisabled();
  await page.getByRole('button',{name:'Report user',exact:false}).first().click();
  await page.getByLabel('What happened?').selectOption('consent');
  await page.getByRole('button',{name:'Submit report',exact:true}).click();
@@ -20,7 +22,9 @@ test('report submits independently of mandatory green flags',async({page})=>{
  expect(await page.evaluate(()=>window.calls[0].body.action)).toBe('report');
 });
 test('failed send preserves text and retry identifier; block is explicit',async({page})=>{
- await setup(page);await page.evaluate(()=>window.failSafety=true);
+ await setup(page);
+ await expect(page.locator('.member-safety')).not.toHaveAttribute('open','');
+ await page.locator('.member-safety > summary').click();await page.evaluate(()=>window.failSafety=true);
  await page.getByRole('button',{name:'Report & block user'}).click();
  await page.getByLabel('What happened?').selectOption('unsafe');
  await page.getByLabel('Anything else?').fill('Unsafe behaviour at the venue');
@@ -34,7 +38,9 @@ test('failed send preserves text and retry identifier; block is explicit',async(
  await page.getByRole('button',{name:'Done',exact:true}).click();expect(await page.evaluate(()=>window.destination)).toBe('week');
 });
 test('cancel sends nothing and mobile layout fits',async({page})=>{
- await setup(page);await page.getByRole('button',{name:'Block without reporting'}).click();
+ await setup(page);
+ await expect(page.locator('.member-safety')).not.toHaveAttribute('open','');
+ await page.locator('.member-safety > summary').click();await page.getByRole('button',{name:'Block without reporting'}).click();
  await page.getByRole('button',{name:'Cancel',exact:true}).click();
  expect(await page.evaluate(()=>window.calls.length)).toBe(0);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);

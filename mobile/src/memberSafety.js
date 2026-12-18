@@ -1,10 +1,10 @@
 
 export function safetyActions(kind, id, safe) {
   if (!id) return '';
-  return `<section class="card member-safety" aria-label="Your comfort and safety">
-    <h2>Your comfort and safety</h2><p>Something didn’t feel right?</p>
+  return `<details class="card member-safety" aria-label="Your comfort and safety">
+    <summary><strong>Your comfort and safety</strong> · Report or block</summary><p>Something didn’t feel right?</p>
     <div class="safety-actions">${[['report','Report user'],['report_block','Report & block user'],['block','Block without reporting']].map(([action,label])=>`<button type="button" class="secondary" data-safety-action="${action}" data-safety-kind="${safe(kind)}" data-safety-id="${safe(id)}">${label}<span aria-hidden="true"> ›</span></button>`).join('')}</div>
-    <p class="hint">Reports go privately to the DhaShu team, not to your match. Red flags alone do not submit a report.</p></section>`;
+    <p class="hint">Reports go privately to the DhaShu team, not to your match. Red flags alone do not submit a report.</p></details>`;
 }
 
 export function safetyForScreen(key, ctx) {

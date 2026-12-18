@@ -26,15 +26,27 @@ test('required basics come first; optional details sit in one collapsible Option
   await expect(basics.locator('legend')).toHaveText('Basics · required');
   for (const name of ['age', 'gender', 'city']) await expect(basics.locator(`[name="${name}"]`)).toHaveCount(1);
   const toggle = form(page).locator('.is-basics > summary');
-  await toggle.click();
   await expect(basics).toBeHidden();
   await toggle.click();
   await expect(basics).toBeVisible();
+  await toggle.click();
+  await expect(basics).toBeHidden();
   const optional = form(page).locator('#signup-optional');
   await expect(optional.locator('> summary')).toContainText('Optional');
   await expect(optional).not.toHaveAttribute('open', '');
   await expect(optional.locator('#signup-date-preferences')).toHaveCount(1);
   await expect(optional.locator('#date-preferences-later')).toHaveText('Set up later');   // inside the collapsed section
+  await optional.locator('> summary').click();
+  for(const id of ['signup-date-preferences','signup-work','signup-background','signup-lifestyle','signup-health']) {
+    const section = form(page).locator('#'+id);
+    const body = section.locator('> .form-section-body');
+    await expect(body).toBeHidden();
+    const toggle = section.locator('> summary');
+    await toggle.click();
+    await expect(body).toBeVisible();
+    await toggle.click();
+    await expect(body).toBeHidden();
+  }
   await page.screenshot({path: shotPath('about-you-375.png'), fullPage: true});
 });
 
@@ -50,6 +62,7 @@ test('the required fields block with the error next to each field, a summary abo
     Element.prototype.scrollIntoView = function (...args) { window.__scrolls++; return scroll.apply(this, args); };
   });
   await toStats(page);
+  await page.locator('#signup-basics > summary').click();
   await form(page).locator('[name="age"]').selectOption('');
   await form(page).getByRole('button', {name: 'Save and continue'}).click();
   for (const key of ['age', 'gender', 'city']) {
@@ -81,6 +94,7 @@ test('the required fields block with the error next to each field, a summary abo
 
 test('"Set up later" skips only the optional fields: the required basics alone continue', async ({page}) => {
   await toStats(page);
+  await page.locator('#signup-basics > summary').click();
   await form(page).locator('[name="age"]').selectOption('18');
   await form(page).locator('[name="gender"]').selectOption({index: 1});
   await form(page).locator('[name="city"]').selectOption({index: 1});
@@ -99,6 +113,7 @@ test('"Set up later" skips only the optional fields: the required basics alone c
 
 test('unsaved answers survive closing the app and come back on the same step', async ({page}) => {
   await toStats(page);
+  await page.locator('#signup-basics > summary').click();
   await form(page).locator('[name="age"]').selectOption('29');
   await form(page).locator('[name="age"]').dispatchEvent('change');
   const stored = await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('dhashu.signupDraft.')));

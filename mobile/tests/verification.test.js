@@ -58,9 +58,10 @@ test('background work shows progress without refresh or duplicate avatar actions
  const data={enabled:true,results:[{operation:'fir_search',state:'queued'}],digilocker:{enabled:true,session:{state:'retrieving'},consent_text:'Consent'},avatar:{enabled:true,state:'submitting',can_capture:true,options:[]},face:{enabled:true,state:'queued_get',operation:'liveness_secure',message:'Retrieving',can_complete:true}};
  const html=render({safe,data});
  assert.ok(html.indexOf('Connect DigiLocker')<html.indexOf('Verification checklist'));
- assert.match(html,/Aadhaar is required/);assert.match(html,/PAN is required for employment screening/);
+ assert.match(html,/Aadhaar is required/);assert.doesNotMatch(html,/PAN is required for employment screening/);
+ assert.match(html,/id="avatar-refresh" hidden/);
  assert.match(html,/background/);assert.match(html,/Generating/);
- assert.doesNotMatch(html,/id="(?:bgv-refresh|face-match-refresh|avatar-refresh|avatar-camera|avatar-generate|face-hosted-complete)"/);
+ assert.doesNotMatch(html,/id="(?:bgv-refresh|face-match-refresh|avatar-camera|avatar-generate|face-hosted-complete)"/);
  assert.equal(processing(data),true);assert.equal(canAutoRefresh({...data,_verificationEditing:true}),false);
 });
 

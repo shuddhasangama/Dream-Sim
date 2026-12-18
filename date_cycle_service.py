@@ -113,10 +113,12 @@ def flags(conn, uid, pid, body, clock, epoch):
             raise ApiError('validation_error', 'Select at least two green flags and up to two red flags. Choose from the listed options.')
     if any(type(body.get(key,False)) is not bool for key in ('together_photo','bill_photo','share_feedback')):
         raise ApiError('validation_error', 'Photo consent values must be booleans.')
+    if body.get('share_feedback') is not True:
+        raise ApiError('sharing_required', 'Update DhaShu and review the sharing notice before submitting your flags.', 409)
     captured = guru_dating.capture_flags(green,red)
     value = {'green_flags':captured['green'], 'red_flags':captured['red'],
         'together_photo':body.get('together_photo',False),'bill_photo':body.get('bill_photo',False),
-        'share_feedback':body.get('share_feedback',False)}
+        'share_feedback':True}
     with planning.transition(conn, uid, pid=pid):
         pair, plan = owned(conn,uid,pid)
         mine = submission(conn,uid,pid)

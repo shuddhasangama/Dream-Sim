@@ -122,6 +122,8 @@ def snapshot(user, *, active, plan, couple, reached, contact, clock,
                                  partner_greeting=partner_greeting),
     }
     if result['current_date_plan']:
+        if facts.get('venue_step'):
+            result['current_date_plan']['venue_step'] = facts['venue_step']
         import date_readiness
         result['current_date_plan']['readiness']=date_readiness.describe(plan, facts.get('agreement_signed',False), bool(facts.get('next_step_agreement')))
     if result['current_date_plan'] and facts.get('next_step_agreement'):
@@ -144,7 +146,7 @@ def snapshot(user, *, active, plan, couple, reached, contact, clock,
         if user['journey_state'] == 'married':
             routes['married'] = base
     for item in [*result['surfaces'], result['next_action'].get('destination'), *[c.get('destination') for c in result['next_action']['also_open']]]:
-        if item and item['key'] == 'calendar' and (plan or clock.day_index > 3):
+        if item and (item['key'] == 'calendar' and (plan or clock.day_index > 3) or item['key'] == 'align' and plan):
             item.update(eligible=False, request=None, blocked_reason='Date planning is complete or closed for this week.')
         if item and item['key'] in routes:
             item['api_available'] = True

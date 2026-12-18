@@ -81,7 +81,7 @@ class AsyncRehearsalTests(RouteTestCase):
             self.assertEqual(self.ready(path,'partner',stage).status_code,200)
         self.assertTrue(self.request(path+'/debrief').json['data']['feedback_open'])
         for who in ('owner','partner'):
-            r=self.request(path+'/feedback/flags',uid=who,method='PUT',body={'green_flags':guru_dating.GREEN_FLAGS[:2],'red_flags':[]})
+            r=self.request(path+'/feedback/flags',uid=who,method='PUT',body={'green_flags':guru_dating.GREEN_FLAGS[:2],'red_flags':[],'share_feedback':True})
             self.assertEqual(r.status_code,200,r.json)
             r=self.request(path+'/feedback/decision',uid=who,method='POST',body={'decision':'continue'})
             self.assertEqual(r.status_code,200,r.json)
@@ -109,7 +109,7 @@ class AsyncRehearsalTests(RouteTestCase):
             for who in ('partner','owner'):
                 self.assertEqual(self.ready(next_path,who,stage).status_code,200)
         for who in ('partner','owner'):
-            self.request(next_path+'/feedback/flags',uid=who,method='PUT',body={'green_flags':guru_dating.GREEN_FLAGS[:2],'red_flags':[]})
+            self.request(next_path+'/feedback/flags',uid=who,method='PUT',body={'green_flags':guru_dating.GREEN_FLAGS[:2],'red_flags':[],'share_feedback':True})
             self.assertEqual(self.request(next_path+'/feedback/decision',uid=who,method='POST',body={'decision':'continue'}).status_code,200)
         self.assertEqual(db.fetch_one(self.conn,'LockIn',id='lock-1')['dates_completed'],2)
         self.assertEqual(len(db.fetch_all(self.conn,'DateResolution')),2)

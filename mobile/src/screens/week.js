@@ -68,19 +68,16 @@ function discoveryView({data,safe}) {
 
 function postDating(ctx) {
   return `<section class="intro"><span class="p-eyebrow">WEEK</span></section>
-    ${pairContext(ctx)}
     ${weekHeader(ctx)}
+    ${pairContext(ctx)}
     <section class="p-card wk-calm"><i class="icon-slot wk-calm-icon" data-icon="together" aria-hidden="true"></i><p>REACH and the weekly matches have sunset for you — Guru and Journey are where things continue from here.</p></section>`;
 }
 
 function lockedIn(ctx) {
   const { data, safe } = ctx;
   const li = data.lock_in;
-  return `<section class="intro"><span class="p-eyebrow">WEEK · LOCKED IN</span></section>
-    ${!data.date_plan && ['Fri','Sat','Sun'].includes(data.clock?.day) ? '<section class="p-card"><h2>No date planned this weekend</h2><p>Your match stays active. Share new times next Wednesday from 18:00.</p></section>' : !data.date_plan && !(li?.dates_completed > 0) ? `<section class="p-card wk-mutual" aria-labelledby="wk-mutual-title"><span class="wk-ring" aria-hidden="true"><i class="icon-slot" data-icon="heart"></i></span><h2 id="wk-mutual-title">It's mutual</h2><p>You both said Interested. Weekend slots open Wed 18:00. Choose a plan together from Thu 12:00.</p></section>` : ''}
-    ${confirmDateAvailable(ctx) ? '<section class="p-card guidance"><h2>Confirm Date</h2><p>Save times from Wednesday at 18:00. Choose your time and area from Thursday at noon.</p><button id="to-calendar" class="primary" type="button">Confirm Date <i class="icon-slot" data-icon="forward" aria-hidden="true"></i></button></section>' : ''}
+  return `${weekHeader(ctx)}
     ${pairContext(ctx)}
-    ${weekHeader(ctx)}
     <section class="p-card wk-stats">
       <div class="stat-row"><span>Status</span><strong>${safe(li?.status)}</strong></div>
       <div class="stat-row"><span>Since</span><strong>${safe(formatWeek(li?.week, {current: data.clock?.week}) || '—')}</strong></div>
@@ -103,9 +100,10 @@ export const STAGES = {
 export function stageLabel(data) {
   if (!data) return '';
   if (data.mode === 'post_dating') return 'Together';
-  if (data.date_plan && ['calendar_open', 'calendar_closed', 'dates_live'].includes(data.phase)) return 'Date is set';
+  if (data.date_plan && ['calendar_open', 'calendar_closed', 'dates_live'].includes(data.phase)) return data.date_plan.status==='confirmed' ? 'Date is set' : 'Planning your date';
   if (data.waiting && data.mode === 'dating' && data.phase !== 'before_week_start') return 'Waiting for next week';   // next-fixes item 9
-  if (data.mode === 'locked_in' && !data.date_plan && ['calendar_open', 'match_3_open', 'match_2_open', 'match_1_open'].includes(data.phase)) return 'Pick your times';
+  if (data.mode === 'locked_in' && !data.date_plan && data.phase==='calendar_open') return 'Pick your times';
+  if (data.mode==='locked_in' && ['match_1_open','match_2_open','match_3_open'].includes(data.phase)) return 'Matched';
   return STAGES[data.phase] || 'This week';
 }
 const CHECKPOINTS = [['Mon', 12, 'Match 1'], ['Tue', 12, 'Match 2'], ['Wed', 12, 'Match 3'], ['Wed', 18, 'Calendar opens'],
@@ -115,7 +113,7 @@ const SIMULATED = new Set(['simulation', 'accelerated', 'rehearsal', 'async_rehe
 // minute), or the server's simulated clock (whole hours; it only moves when stepped).
 export function weekMinute(clock, nowMs = Date.now()) {
   if (!clock || DAY_ORDER.indexOf(clock.day) < 0) return null;
-  if (SIMULATED.has(clock.mode)) return DAY_ORDER.indexOf(clock.day) * 1440 + (clock.hour || 0) * 60;
+  if (clock.held || SIMULATED.has(clock.mode)) return DAY_ORDER.indexOf(clock.day) * 1440 + (clock.hour || 0) * 60;
   const ist = new Date(nowMs + 330 * 60000);
   return ((ist.getUTCDay() + 6) % 7) * 1440 + ist.getUTCHours() * 60 + ist.getUTCMinutes();
 }
@@ -285,9 +283,9 @@ const MATCH_KEY_TO_SLOT = { match_1: 1, match_2: 2, match_3: 3 };
 // uses for its CTA (calendar.js/plan.js), so nothing new is invented.
 const NAV_FOR_MOMENT = {
   actual_date: {surface:'plan',label:'View date plan'},
-  slots: { surface: 'calendar', label: 'Confirm Date' },
+
   calendar_closes: { surface: 'plan', label: 'View plan' },
-  sign: { surface: 'plan', label: 'Review & sign' },
+  sign: { surface: 'plan', label: 'Open plan' },
   debrief: { surface: 'debrief', label: 'Open debrief' },
   // The one surviving "date" moment (withRealDateOnly above) is this
   // couple's own confirmed date — its own plan is one tap away too.
@@ -359,7 +357,7 @@ function weekHeader(ctx) {
 
   const simClock = journey?.simulated_clock && simulatedClockBuild && !journey?.accelerated_test?.enabled && !journey?.async_rehearsal?.enabled ? `<div class="demo-bar">
       <span class="demo-tag">SIMULATION</span>
-      <span class="demo-clock">${safe(data.clock?.day)} ${String(data.clock?.hour ?? 0).padStart(2, '0')}:00 · ${safe(formatWeek(data.clock?.week,{current:data.clock?.week}))}</span>
+      <span class="demo-clock">${safe(data.clock?.day)} ${String(data.clock?.hour ?? 0).padStart(2, '0')}:${String(journey?.clock?.minute ?? 0).padStart(2, '0')} IST · ${safe(formatWeek(data.clock?.week,{current:data.clock?.week}))}</span>
       <div class="demo-steps">
         <button class="demo-step" type="button" data-advance="1">+1 hour</button>
         <button class="demo-step" type="button" data-advance="24">+1 day</button>
@@ -369,13 +367,25 @@ function weekHeader(ctx) {
   const rehearsalCopy = journey?.async_rehearsal?.enabled
     ? '<p class="hint wk-rehearsal">Test clock: 3-minute steps until Wednesday 18:00, then partner actions. Revealed matches stay open.</p>' : '';
   const states = dayStates(grid);
-  const stage = stageLabel(data);
+  const stage = data.mode==='locked_in' && journey?.next_action?.date_context?.phase==='debrief' ? 'Date Debrief' : stageLabel(data);
 
-  return `<section class="card"><h2>Next step</h2><p>${safe(nextStepText(ctx))}</p>${data.fixed_test_pair?'<p><strong>Test mode:</strong> you have an assigned partner.</p>':''}</section>${pageExplainer('week', safe)}${simClock}${rehearsalCopy}
+  const action = journey?.next_action;
+  const planning = confirmDateAvailable(ctx) && !['debrief','post_debrief','next_step_agreement'].includes(action?.date_context?.phase);
+  const prefs = action?.destination?.key==='align';
+  const showTimes = data.clock?.day==='Thu' || data.clock?.day==='Wed' && data.clock.hour>=18;
+  const planningLabel = prefs || action?.destination?.key==='calendar' ? action.cta : null;
+  const dest = action?.destination;
+  const secondaryAction = dest?.eligible && dest.request && !['week','plan','align','calendar'].includes(dest.key);
+  const next = data.mode==='locked_in' ? `<section class="card guidance">
+    <h2>${safe(action?.headline || 'Next step')}</h2>
+    <p>${safe(action?.body || 'Plan your weekend together.')}</p>
+    ${planning ? `<button id="to-calendar" data-target="${prefs?'align':'calendar'}" class="primary" type="button">${safe(planningLabel || (showTimes ? 'Choose times' : 'Review preferences'))}</button>` : secondaryAction ? `<button class="primary" data-week-nav="${safe(action.destination.key)}">${safe(action.cta||'Continue')}</button>` : ''}
+    </section>` : `<section class="card"><h2>Next step</h2><p>${safe(nextStepText(ctx))}</p>${data.fixed_test_pair?'<p><strong>Test mode:</strong> you have an assigned partner.</p>':''}</section>`;
+  return `
     <div class="p-week-header wk-head">
       <span class="p-week-title">This week</span>
       <span class="wk-range">${safe(rangeOnly(data.clock?.week, data.clock?.week))}</span>
-      <span class="p-now-pill">NOW · ${safe(String(data.clock?.day || '').toUpperCase())} ${String(data.clock?.hour ?? 0).padStart(2, '0')}:00</span>
+      <span class="p-now-pill">NOW · ${safe(String(data.clock?.day || '').toUpperCase())} ${String(data.clock?.hour ?? 0).padStart(2, '0')}:${String(journey?.clock?.minute ?? 0).padStart(2, '0')} IST</span>
     </div>
     <div class="wk-stage-row">
       <span class="wk-stage" role="status" aria-live="polite">${safe(stage)}</span>
@@ -396,6 +406,7 @@ function weekHeader(ctx) {
       </button>`;
     }).join('')}</div>
     ${dayLegend()}
+    ${next}${simClock}${rehearsalCopy}
 
     <div class="p-day-label-row">
       <span class="p-day-label">${safe(DAY_FULL_NAMES[selected.day] || selected.day)}${selected.is_today ? ' · today' : ''}</span>
@@ -404,6 +415,7 @@ function weekHeader(ctx) {
     ${dateHero(ctx)}
     <div class="p-event-list" data-swipe-days>${events.length ? events.map((m) => eventCard(m, selected.day, matchBySlot, ctx)).join('') : '<p class="hint wk-day-empty"><i class="icon-slot" data-icon="calendar" aria-hidden="true"></i> Nothing scheduled this day.</p>'}</div>
 
+    ${pageExplainer('week', safe)}
     <details class="tw-video" ${videoOpen ? 'open' : ''}><summary>How the week works (short video)</summary>
       <div class="tw-video-body" data-video-body>${videoOpen ? videoPlayerHtml(CALENDAR_VIDEO, safe) : ''}</div></details>`;
 }
@@ -417,14 +429,15 @@ function dateHero(ctx) {
   if (!plan?.datetime) return '';
   const when = dateTime(plan.datetime.length <= 16 ? plan.datetime + ':00+05:30' : plan.datetime);
   const signed = plan.status === 'confirmed';
-  const label = plan.readiness?.label || (plan.display_status === 'completed_awaiting_agreement' ? 'Date completed' : signed ? 'Your date is confirmed' : 'Date set: waiting for both signatures');
-  const debrief = ctx.journey?.next_action?.date_context?.phase === 'debrief';
+  const action = ctx.journey?.next_action;
+  const debrief = ['debrief','next_step_agreement','post_debrief'].includes(action?.date_context?.phase);
+  const label = debrief ? 'Date completed' : signed ? 'Signed by both of you' :
+    ctx.journey?.current_date_plan?.venue_step ? 'Venue pending' :
+    plan.readiness?.label || 'Date proposed';
   const planOk = ctx.journey?.surfaces?.find((s) => s.key === 'plan')?.eligible;
   return `<section class="p-card wk-hero" aria-labelledby="wk-hero-title"><span class="wk-hero-eyebrow">YOUR DATE</span>
     <h2 id="wk-hero-title">${safe(when || 'This weekend')}</h2><p>${safe(label)}</p>
-    <ul class="wk-hero-status"><li class="${signed ? 'is-done' : ''}"><i class="icon-slot" data-icon="${signed ? 'check' : 'todo'}" aria-hidden="true"></i> ${signed ? 'Signed by both of you' : 'Each of you needs to sign the plan'}</li></ul>
-    ${debrief ? '<button type="button" class="primary" data-week-nav="debrief">Open debrief</button>' : ''}
-    ${planOk ? `<div class="wk-hero-actions"><button type="button" class="primary" data-week-nav="plan">${signed ? 'Open date plan' : 'Review and sign'} <i class="icon-slot" data-icon="forward" aria-hidden="true"></i></button><button type="button" class="secondary" data-week-nav="plan">Directions and calendar</button></div>` : ''}</section>`;
+    ${planOk ? `<div class="wk-hero-actions"><button type="button" class="primary" data-week-nav="plan">${action?.destination?.key==='plan' ? safe(action.cta || 'Open date plan') : 'Open date plan'} <i class="icon-slot" data-icon="forward" aria-hidden="true"></i></button>${signed&&!debrief?'<button type="button" class="secondary" data-week-nav="plan">Directions and calendar</button>':''}</div>` : ''}</section>`;
 }
 
 function eventCard(m, day, matchBySlot, ctx) {
@@ -434,7 +447,7 @@ function eventCard(m, day, matchBySlot, ctx) {
   const slot = MATCH_KEY_TO_SLOT[m.key];
   const match = slot ? matchBySlot[slot] : null;
   const navHere = m.key === 'calendar_closes' && !ctx.data.date_plan
-    ? {surface:'calendar', label:'Confirm Date'} : NAV_FOR_MOMENT[m.key];
+    ? null : NAV_FOR_MOMENT[m.key];
   const navEligible = navHere && ctx.journey?.surfaces?.find((s) => s.key === navHere.surface)?.eligible
     && (navHere.surface !== 'calendar' || confirmDateAvailable(ctx));
   const hasDetail = !!(m.means || (match && match.status !== 'not_yet_revealed') || navEligible);
@@ -540,7 +553,7 @@ export function bind(root, ctx) {
   if (countdownTimer) { clearInterval(countdownTimer); countdownTimer = null; }
   const countdown = root.querySelector('[data-countdown]');
   const clock = ctx.data?.clock;
-  if (countdown && clock && !SIMULATED.has(clock.mode)) {
+  if (countdown && clock && !clock.held && !SIMULATED.has(clock.mode)) {
     countdownTimer = setInterval(() => {
       if (!countdown.isConnected) { clearInterval(countdownTimer); countdownTimer = null; return; }
       const text = countdownFor(ctx.data);
@@ -574,7 +587,7 @@ export function bind(root, ctx) {
     else if (!videoOpen) { videoBody.querySelector('video')?.pause(); videoBody.innerHTML = ''; }
   });
 
-  root.querySelector('#to-calendar')?.addEventListener('click', () => navigateTo('calendar'));
+  root.querySelector('#to-calendar')?.addEventListener('click', e => navigateTo(e.currentTarget.dataset.target));
   root.querySelectorAll('.demo-step').forEach((btn) => btn.addEventListener('click', () => run(async () => {
     await session.post('/api/v1/simulated-clock', { advance_hours: Number(btn.dataset.advance) });
     // The clock moving can change everything about this screen — reveal

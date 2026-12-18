@@ -2065,7 +2065,7 @@ def plan_feedback_flags():
     pid = _feedback_plan_id()
     if not pid:
         return redirect(url_for(_feedback_back()))
-    body = {'green_flags':request.form.getlist('green_flags') + ([request.form['custom_green_flag'].strip()] if request.form.get('custom_green_flag','').strip() else []),
+    body = {'share_feedback':request.form.get('share_feedback') == 'yes', 'green_flags':request.form.getlist('green_flags') + ([request.form['custom_green_flag'].strip()] if request.form.get('custom_green_flag','').strip() else []),
             'red_flags':request.form.getlist('red_flags') + ([request.form['custom_red_flag'].strip()] if request.form.get('custom_red_flag','').strip() else []),
             'together_photo':'together_photo' in request.form,'bill_photo':'bill_photo' in request.form}
     try:
@@ -4692,6 +4692,8 @@ def _guru_facts(user: dict) -> dict:
     role = _my_role_in_lockin(active, user["user_id"])
     timing = date_cycle_service.timing(plan, get_clock(), WEEK_ONE_MONDAY)
     return {
+        "venue_step": planning_service.venue_step(get_db(), user['user_id'], plan),
+        "needs_face": not signature and planning_service.agreement_state(get_db(),user['user_id'],plan['id'],str(get_clock())).get('signed_name') is not None,
         "agreement_signed": signature is not None and dateplan.is_fully_acknowledged(dict(signature)),
         "boundary_set": any(e["key"] == "physical_boundary" and e["value"] for e in entries),
         # An unsigned agreement for a date that already happened is not a
@@ -5084,6 +5086,11 @@ def _api_journey_state(user):
         clock=get_clock(), reach_is_locked=reach_locked(user), facts=_guru_facts(user),
         display_name=own_display_name(user['user_id'], user['gender']), simulated=clock_module.simulated() and not manual_clock.enabled(),
         partner_greeting=partner_greeting)
+    if manual_clock.enabled():
+        result['clock']['held'] = True
+    elif not clock_module.simulated():
+        from datetime import timezone
+        result['clock']['minute'] = datetime.now(timezone(timedelta(hours=5, minutes=30))).minute
     # Simulated testers may already carry the legacy "verified" milestone.
     # An explicitly assigned sandbox case must still expose its private Verify
     # screen; this does not alter the milestone or unlock any other account.

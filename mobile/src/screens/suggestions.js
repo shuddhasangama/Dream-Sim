@@ -75,6 +75,7 @@ export function bindSuggestions(root, ctx) {
       return ctx.run(async () => {
         try {
           const next = await ctx.session.post(`${path}/suggestions/${action}`, body);
+          if (action === 'choose') await ctx.refreshJourney?.().catch(()=>{});
           if (action === 'search') ctx.patch({...ctx.data, restaurant: next});
           else updateRestaurant(ctx, next);
         } catch (error) {

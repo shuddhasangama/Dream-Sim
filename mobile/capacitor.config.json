@@ -27,7 +27,7 @@
       "iconColor": "#9E4F35"
     },
     "PushNotifications": {
-      "presentationOptions": []
+      "presentationOptions": ["alert", "sound"]
     }
   }
 }

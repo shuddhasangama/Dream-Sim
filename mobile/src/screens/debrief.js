@@ -38,10 +38,10 @@ export function render(ctx) {
       <section class="card"><form id="flags-form">
         <div class="field"><label>Pick at least 2 green flags</label><div class="flag-grid" data-max="20">${(data.green_flag_options || []).map((g) => `<button type="button" class="flag" data-group="green" data-value="${safe(g)}">${safe(g)}</button>`).join('')}</div></div>
         <div class="field"><label>Up to 2 red flags — optional</label><div class="flag-grid red" data-max="2">${(data.red_flag_options || []).map((r) => `<button type="button" class="flag" data-group="red" data-value="${safe(r)}">${safe(r)}</button>`).join('')}</div></div>
-        <label class="checkbox-row"><input type="checkbox" name="share_feedback"> Share these green and red flags with my match through Guru (optional)</label>
+        <p class="form-info"><strong>Your match will see all the green and red flags you select through Guru.</strong> Sharing is required to finish this debrief. Safety reports stay private.</p>
         <label class="checkbox-row"><input type="checkbox" name="together_photo"> We took a selfie together</label>
         <label class="checkbox-row"><input type="checkbox" name="bill_photo"> We photographed the bill</label>
-        <button class="primary" type="submit" disabled>Save feedback</button>
+        <button class="primary" type="submit" disabled>Share flags and continue</button>
       </form></section>`;
   }
   if (!f.decision) {
@@ -97,7 +97,7 @@ export function bind(root, ctx) {
       const form = new FormData(e.target);
       patch(await session.put(`/api/v1/date-plans/${planId}/feedback/flags`, {
         green_flags: [...picked.green], red_flags: [...picked.red],
-        together_photo: form.has('together_photo'), bill_photo: form.has('bill_photo'), share_feedback: form.has('share_feedback'),
+        together_photo: form.has('together_photo'), bill_photo: form.has('bill_photo'), share_feedback: true,
       }));
       await refreshJourney();
     });

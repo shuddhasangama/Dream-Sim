@@ -99,10 +99,10 @@ for (const width of WIDTHS) {
       await expect(page.getByRole('heading', {name: 'It is a match'})).toBeVisible();
       await shot(page, '12-match', width);
       await page.getByRole('button', {name: 'Plan your date'}).click();
-      await expect(page.getByText('WEEK · LOCKED IN')).toBeVisible();
+      await expect(page.locator('.pair-context > summary')).toBeVisible();
       await expect(tabbar(page).getByRole('button', {name: 'Reach'})).toHaveCount(0);   // REACH pauses at lock-in (rule)
-      await page.getByRole('button', {name: 'Confirm Date'}).click();
-      await expect(page.getByRole('heading', {name: 'Confirm Date'})).toBeVisible();
+      await page.locator('#to-calendar').click();
+      await expect(page.getByRole('heading', {name: /Plan your date|Date preferences|Choose your times/})).toBeVisible();
       await expect(page.getByRole('button', {name: 'Back to the previous screen'})).toBeVisible();   // every inner screen can be left
       await shot(page, '13-date-planning', width);
       await page.getByRole('button', {name: 'Back to the previous screen'}).click();

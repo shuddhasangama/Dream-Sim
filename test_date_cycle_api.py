@@ -27,7 +27,7 @@ class DateCycleFixture(RouteTestCase):
         self.set_clock(day='Sat',hour=21)
 
     def flags(self,who,path=None,**extra):
-        return self.request((path or self.path)+'/feedback/flags',uid=who,method='PUT',body={'green_flags':guru_dating.GREEN_FLAGS[:2],'red_flags':[],**extra})
+        return self.request((path or self.path)+'/feedback/flags',uid=who,method='PUT',body={'green_flags':guru_dating.GREEN_FLAGS[:2],'red_flags':[],'share_feedback':True,**extra})
 
     def decision(self,who,choice='continue',path=None):
         return self.request((path or self.path)+'/feedback/decision',uid=who,method='POST',body={'decision':choice})
@@ -40,13 +40,14 @@ class DateCycleApiTests(DateCycleFixture):
         plan=db.fetch_one(self.conn,'DatePlan',id='plan:lock-1')
         def prompts():
             return dating_guidance.context(self.conn,'partner',pair,plan,app_module.get_clock())['prompts']
-        self.flags('owner',red_flags=guru_dating.RED_FLAGS[:1])
+        response=self.request(self.path+'/feedback/flags',uid='owner',method='PUT',body={'green_flags':guru_dating.GREEN_FLAGS[:2],'red_flags':[]})
+        self.assertEqual(response.json['error']['code'],'sharing_required')
         self.assertFalse(any(p['title']=='Your partner appreciated' for p in prompts()))
         self.flags('owner',red_flags=guru_dating.RED_FLAGS[:1],share_feedback=True)
         self.assertTrue(any(p['title']=='Your partner appreciated' for p in prompts()))
         self.assertTrue(any(p['title']=='Something to reflect on' for p in prompts()))
-        self.flags('owner',share_feedback=False)
-        self.assertFalse(any(p['title']=='Your partner appreciated' for p in prompts()))
+        self.assertEqual(self.flags('owner',share_feedback=False).status_code,409)
+        self.assertTrue(any(p['title']=='Your partner appreciated' for p in prompts()))
 
     def test_reverse_roles_wait_and_both_relationship_opens_gate(self):
         for who in ('owner','partner'):

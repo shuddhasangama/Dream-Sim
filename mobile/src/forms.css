@@ -166,3 +166,14 @@ form.stats-form .form-section + .form-section,form.stats-form .stats-group + .st
 .chip-wrap,.chip-wrap.limit-chips{gap:8px!important;margin:0!important}
 .chip-wrap > label.chip-option,fieldset.chip-wrap > label.chip-option{margin:0!important;max-width:100%}
 fieldset.chip-group > legend.q-label{font-size:.875rem;margin:0 0 6px}
+
+.home-time {margin:4px 0 0;font-size:15px;font-weight:600}
+.profile-readback {margin:12px 0;overflow-wrap:anywhere}
+.profile-readback dt {font-size:14px;font-weight:600;padding-top:12px;border-top:1px solid var(--brand-clay)}
+.profile-readback dt::first-letter {text-transform:uppercase}
+.profile-readback dd {margin:4px 0 12px;font-size:16px;line-height:1.5}
+.saved-availability>summary,.pair-context>summary,.member-safety>summary {cursor:pointer;padding:12px 0;min-height:44px}
+.signup-stats-modern details:not([open]) > :not(summary) {display:none!important}
+.signup-stats-modern details > summary {touch-action:manipulation}
+
+#avatar-refresh[hidden] {display:none!important}

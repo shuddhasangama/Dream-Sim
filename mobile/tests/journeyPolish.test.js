@@ -19,14 +19,14 @@ test('Boundaries shows selectable greeting preferences rather than a raw plan', 
   assert.doesNotMatch(html,/lockin_id|<pre/);
 });
 
-test('Week shows persisted completion and puts the planning action before the schedule', () => {
+test('Week shows persisted completion and puts the planning action after the schedule', () => {
   const ctx={safe:String,data:{mode:'locked_in',clock:{week:39,day:'Thu',hour:12},lock_in:{status:'active',week:39},
     activity_status:{calendar_closes:'Completed'},schedule:{grid:{days:[{day:'Thu',is_today:true}],rows:[{days:[{day:'Thu',moments:[{key:'calendar_closes',label:'Publish',hour:12,tone:'publish'}]}]}]}}},
     journey:{surfaces:[{key:'calendar',eligible:true,request:{path:'/calendar'}}]}};
   const html=week(ctx);
   // owner icon rule (1 Dec; deliberately changed): status labels are the word + our SVG icon, never emoji.
   assert.match(html,/data-icon="check" aria-hidden="true"><\/i> Completed/);
-  assert.ok(html.indexOf('id="to-calendar"') < html.indexOf('p-week-header'));
+  assert.ok(html.indexOf('id="to-calendar"') > html.indexOf('p-day-strip'));
   assert.doesNotMatch(week({...ctx,data:{...ctx.data,date_plan:{status:'confirmed'}}}),/id="to-calendar"/);
   assert.doesNotMatch(week({...ctx,data:{...ctx.data,activity_status:{}}}),/data-icon="check" aria-hidden="true"><\/i> Completed/);
 });

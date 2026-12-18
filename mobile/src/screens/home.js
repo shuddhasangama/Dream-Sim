@@ -161,7 +161,10 @@ export function partCompletion(key, ctx) {
   return key === 'vision' ? visionCompletion(f.data) : chemistryCompletion(f.data);
 }
 // The single most important next action (dark card). null: everything is done (the card hides).
+const datingPair = j => !!(j?.current_lock_in && (!j.user?.journey_state || j.user.journey_state === 'dating'));
+const milestoneFirst = j => !!(j?.current_lock_in || j?.current_date_plan || j?.user?.journey_state === 'dating' && isCleared(j.user) && j.next_action);
 export function nextStep(ctx) {
+  if (milestoneFirst(ctx.journey)) return null;
   const parts = PARTS.map((p) => ({ ...p, ...partCompletion(p.key, ctx) }));
   const gap = parts.find((p) => p.state === 'progress' || p.state === 'todo');
   const verified = isCleared(ctx.journey?.user);   // nothing to finish while background checks are switched off
@@ -336,8 +339,8 @@ export function nextUpCard(journey, weekSummary) {
   if (!action || (!action.headline && !action.body)) return null;
   const dest = action.destination;
   return {
-    title: compactStatus(action)[0],
-    body: compactStatus(action)[1],
+    title: milestoneFirst(journey) ? action.headline : compactStatus(action)[0],
+    body: milestoneFirst(journey) ? action.body : compactStatus(action)[1],
     eyebrowTime: null,
     actionable: !!(dest && dest.eligible && dest.request),
     destinationKey: dest?.key,
@@ -360,6 +363,7 @@ export function render(ctx) {
   const user = journey.user;
   const nextUp = nextUpCard(journey, weekSummary);
 
+  const readOnly = datingPair(journey) && ['stats','vision'].includes(selectedRing);
   const detail = ringTiles(selectedRing, ctx);
   const ringDef = RING_DEFS.find((r) => r.key === selectedRing);
   const editorOpen = selectedRing === 'stats' ? !!dashboardStats : !!folds[selectedRing]?.open;
@@ -382,7 +386,7 @@ export function render(ctx) {
       <div class="h-greet-copy">
         <p class="h-eyebrow">${greeting()}</p>
         <h1 class="h-title">${safe(title.name || 'Welcome')}</h1>
-
+        ${journey.clock?.day ? `<p class="home-time">${safe(journey.clock.day)} · ${String(journey.clock.hour ?? 0).padStart(2,'0')}:${String(journey.clock.minute ?? 0).padStart(2,'0')} IST</p>` : ''}
       </div>
       <div class="h-avatar-stack"><button type="button" id="p-avatar" class="p-avatar" aria-label="${journey.own_avatar?.photo ? 'View' : 'Choose'} your avatar" ${busy ? 'disabled' : ''}>${avatarMarkup({photo: journey.own_avatar?.photo, name: user.display_name, size: 'sm', alt: 'Your avatar'}, safe)}</button>${journey.clock ? `<p class="h-week-label">${safe(weekRange(journey.clock.week))}</p>` : ''}</div>
     </section>
@@ -395,7 +399,7 @@ export function render(ctx) {
       </div>`).join('')}
     </div>` : ''}
 
-    ${loading ? '<div class="home-status" aria-busy="true"><strong>Loading your profile</strong><span>Please wait a moment.</span></div>' : step ? `<button type="button" class="home-status" id="home-next-step" data-step="${safe(step.key)}"><strong>${safe(step.key==='verify'?'Verification needed':`Complete ${PARTS.find(p=>p.key===step.key)?.label || 'your profile'}`)}</strong><span>${safe(step.key==='verify'?'Complete your identity checks.':'Review and save your choices.')}</span></button>` : `<${nextUp?.actionable?`button type="button" id="p-next-up" data-destination="${safe(nextUp.destinationKey || '')}"`:'div'} class="home-status"><strong>${safe(nextUp?.title || 'You’re up to date')}</strong><span>${safe(nextUp?.body || 'Your next step will appear here.')}</span></${nextUp?.actionable?'button':'div'}>`}
+    ${loading && !milestoneFirst(journey) ? '<div class="home-status" aria-busy="true"><strong>Loading your profile</strong><span>Please wait a moment.</span></div>' : step ? `<button type="button" class="home-status" id="home-next-step" data-step="${safe(step.key)}"><strong>${safe(step.key==='verify'?'Verification needed':`Complete ${PARTS.find(p=>p.key===step.key)?.label || 'your profile'}`)}</strong><span>${safe(step.key==='verify'?'Complete your identity checks.':'Review and save your choices.')}</span></button>` : `<${nextUp?.actionable?`button type="button" id="p-next-up" data-destination="${safe(nextUp.destinationKey || '')}"`:'div'} class="home-status"><strong>${safe(nextUp?.title || 'You’re up to date')}</strong><span>${safe(nextUp?.body || 'Your next step will appear here.')}</span></${nextUp?.actionable?'button':'div'}>`}
 
     <section class="h-rings${enter(2)}" aria-label="Your profile" ${loading ? 'data-skeleton="rings" aria-busy="true"' : ''}>
       ${parts.map(({part, c}) => ringColumn(part, c, selectedRing === part.key, {animate, turn: step?.key === part.key, pop: pops.has(part.key)}, safe)).join('')}
@@ -405,26 +409,51 @@ export function render(ctx) {
       <div class="p-detail-head"><span class="h-part-head">${partIcon(selectedRing, 'h-part-icon')}<span class="p-detail-title">${ringDef.label}</span></span></div>
 
       ${detail.blocked ? `<p class="hint">${safe(detail.blocked)}</p>` : `<div class="p-fact-grid">${(detail.tiles || []).map((t) => `<div class="p-fact-tile"><div class="p-fact-key">${safe(t.key)}</div><div class="p-fact-value">${t.verified ? '<i class="icon-slot" data-icon="verified" aria-hidden="true"></i> ' : ''}${safe(t.value)}</div></div>`).join('')}</div>`}
-      ${!detail.blocked ? (editorOpen ? '' : `<button type="button" class="p-outline-cta" data-open-editor="${selectedRing}">${ringDef.cta} <i class="icon-slot" data-icon="forward" aria-hidden="true"></i></button>`) : ''}
+      ${!detail.blocked ? (editorOpen ? '' : `<button type="button" class="p-outline-cta" data-open-editor="${selectedRing}">${readOnly ? 'View full ' + ringDef.label : ringDef.cta} <i class="icon-slot" data-icon="forward" aria-hidden="true"></i></button>`) : ''}
     </div>
 
     ${uploadPrompt(!!journey.own_avatar?.photo, safe, 'home-avatar-prompt')}
     ${testModeNote(journey)}
     ${exitCard(journey, safe)}
 
-    ${journey.background_prompt ? `<section class="p-card background-prompt" role="status" aria-label="Background details">
+    ${!datingPair(journey) && journey.background_prompt ? `<section class="p-card background-prompt" role="status" aria-label="Background details">
       <h2>Please confirm your background details</h2>
       <p>Your ethnicity / cultural background is empty. It is optional — add it if you would like it on your match profile.</p>
       <button type="button" class="primary" id="background-prompt-review">Review background</button>
       <button type="button" class="text-button" id="background-prompt-dismiss">Not now</button>
     </section>` : ''}
 
-    ${laterCard(journey, safe)}
+    ${journey.current_lock_in || journey.current_date_plan ? '' : laterCard(journey, safe)}
 
     ${editorOpen ? `<div class="p-editor-panel" data-editor-body="${selectedRing}">
-      ${selectedRing === 'stats' ? renderStatsEditor(ctx) : renderFoldBody(selectedRing, ctx)}
+      ${readOnly ? readProfile(selectedRing,ctx) : selectedRing === 'stats' ? renderStatsEditor(ctx) : renderFoldBody(selectedRing, ctx)}
       <button type="button" class="secondary" id="p-close-editor" style="margin-top:10px;">${selectedRing === 'stats' && dashboardStats?._saved ? 'Done' : 'Close'}</button>
     </div>` : ''}`;
+}
+
+export function readProfile(key,ctx) {
+  const {safe,dashboardStats,profile,folds}=ctx;
+  const show = value => Array.isArray(value) ? value.map(show).join(', ')
+    : value && typeof value === 'object' ? Object.entries(value).map(([k,v])=>k.replaceAll('_',' ')+' · '+show(v)).join(', ')
+    : typeof value==='boolean' ? (value?'Yes':'No') : String(value??'');
+  const rows=[];
+  if(key==='vision') {
+    for(const goal of folds.vision.data.goals||[]) rows.push([goal.key,stanceOf(goal).length ? stanceOf(goal) : 'Selected']);
+  } else {
+    const stats=dashboardStats?.rows || [];
+    for(const k of ['gender','city','neighbourhoods','food_needs','venue_accessibility','employer','profession']) {
+      const value=dashboardStats?.details?.[k] ?? profile?.[k] ?? profile?.stats?.[k];
+      if(value && !stats.some(r=>r.key===k)) rows.push([k,value]);
+    }
+    for(const {key:k,value} of stats) {
+      const label=({height_cm:'Height',weight_kg:'Weight (kg)',waist_in:'Waist (inches)'})[k] || k;
+      rows.push([label,k==='height_cm'&&value!=null?heightLabel(value):optionLabel(k,value)]);
+    }
+    const health=personalData?.health;
+    if(health) rows.push(['Health & accessibility',[health.disclosure,...(health.categories||[]).map(k=>personalData.categories?.[k]||k),health.note].filter(Boolean)]);
+  }
+  return `<h2>Your ${key==='vision'?'Vision':'Stats'}</h2><p class="hint">View only while matched.</p>
+    <dl class="profile-readback">${rows.map(([label,value])=>`<dt>${safe(label.replaceAll('_',' '))}</dt><dd>${safe(show(value)||'Not provided')}</dd>`).join('')}</dl>`;
 }
 
 function renderStatsEditor(ctx) {
@@ -464,7 +493,7 @@ export function bind(root, ctx) {
   root.querySelectorAll('[data-profile-details]').forEach(el => el.addEventListener('toggle', () => { folds[el.dataset.profileDetails].detailsOpen = el.open; }));
 
   root.querySelector('#exit-home-open')?.addEventListener('click', (e) => { const d = e.currentTarget.dataset; navigateTo('exit', {coupleId: d.couple, exitId: d.exit, stage: d.stage}); });
-  if(personalData&&selectedRing==='stats'&&dashboardStats) personal.bind(root,{...ctx,data:personalData,patch:next=>{personalData=next;}});
+  if(!datingPair(ctx.journey)&&personalData&&selectedRing==='stats'&&dashboardStats) personal.bind(root,{...ctx,data:personalData,patch:next=>{personalData=next;}});
   root.querySelector('#p-avatar')?.addEventListener('click', () => navigateTo('avatar'));
   root.querySelectorAll('[data-open-avatar]').forEach((b) => b.addEventListener('click', () => navigateTo('avatar')));
   root.querySelector('#p-next-up')?.addEventListener('click', (e) => navigateTo(e.currentTarget.dataset.destination));
@@ -533,6 +562,7 @@ export function bind(root, ctx) {
   });
 
   const editorBody = root.querySelector(`[data-editor-body="${selectedRing}"]`);
+  if (editorBody && datingPair(ctx.journey) && ['stats','vision'].includes(selectedRing)) return;
   if (editorBody) {
     if (selectedRing === 'stats' && dashboardStats) bindStatsEditor(editorBody, ctx);
     else if (folds[selectedRing]?.data) ctx.screens[selectedRing].bind?.(editorBody, { ...ctx, data: folds[selectedRing].data, patch: (next) => { folds[selectedRing].data = next; } });

@@ -72,7 +72,9 @@
            {% if remembered.fields.get('together_photo') %}checked{% endif %}> We took a selfie together</label>
     <label class="checkbox-row"><input type="checkbox" name="bill_photo"
            {% if remembered.fields.get('bill_photo') %}checked{% endif %}> We photographed the bill</label>
-    <button type="submit" class="btn-primary">Save the flags</button>
+    <p><strong>Guru will show your match all selected green and red flags.</strong> Sharing is required to finish this debrief. Safety reports stay private.</p>
+    <input type="hidden" name="share_feedback" value="yes">
+    <button type="submit" class="btn-primary">Share flags and continue</button>
   </form>
 </div>
 
@@ -98,8 +100,7 @@
     Waiting on {{ partner_name }}.
   </div>
   <div class="hint" style="margin-top:10px;">
-    Neither of you sees the other's answer until both are in, and neither sees the other's flags
-    at all.
+    You see each other’s decisions once both are in. Guru shares the green and red flags you submit with your match.
   </div>
 </div>
 

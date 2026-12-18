@@ -28,7 +28,7 @@ class PostgresDateCycleTests(unittest.TestCase):
 
     def flags(self):
         for who in ('owner','partner'):
-            service.flags(self.conn,who,'plan',{'green_flags':guru_dating.GREEN_FLAGS[:2],'red_flags':[]},self.clock,self.epoch)
+            service.flags(self.conn,who,'plan',{'green_flags':guru_dating.GREEN_FLAGS[:2],'red_flags':[],'share_feedback':True},self.clock,self.epoch)
 
     def race(self,action,users=('owner','partner')):
         def worker(who):

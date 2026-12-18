@@ -330,7 +330,7 @@ def message(event: str, token: str) -> dict:
     _, title, body, link = EVENTS[event]
     return {'message': {'token': token, 'notification': {'title': title, 'body': body},
                         'data': {'link': link, 'event': event},
-                        'android': {'priority': 'high', 'notification': {'channel_id': 'dhashu_updates'}},
+                        'android': {'priority': 'high', 'notification': {'channel_id': 'dhashu_updates', 'sound': 'default'}},
                         'apns': {'payload': {'aps': {'sound': 'default'}}}}}
 
 
@@ -494,7 +494,8 @@ def send_test(conn, owner_member_id: str) -> dict:
     for row in rows:
         token = cipher.decrypt(row['protected_token'].encode('ascii')).decode()
         body = {'message': {'token': token, 'notification': {'title': 'DhaShu', 'body': TEST_TEXT}, 'data': {'link': 'dhashu://settings', 'event': 'owner_test'},
-                            'android': {'priority': 'high', 'notification': {'channel_id': 'dhashu_updates'}}}}
+                            'android': {'priority': 'high', 'notification': {'channel_id': 'dhashu_updates', 'sound': 'default'}},
+                            'apns': {'payload': {'aps': {'sound': 'default'}}}}}
         try:
             code, data = _post(SEND_URL.format(project=account['project_id']), json.dumps(body).encode(),
                                {'Authorization': 'Bearer ' + access_token(), 'Content-Type': 'application/json'}, _timeout())

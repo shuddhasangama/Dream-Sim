@@ -117,6 +117,7 @@ def register(api, get_db, get_clock, slot_datetime, agreement_context):
                 'readiness': date_readiness.describe(plan, any(s['user_id']==uid() and dateplan.is_fully_acknowledged(s) for s in sigs)),
                 'booking': booking_coordination.plan_summary(get_db(), pid),
                 'restaurant': restaurant_for_client(pid),
+                'venue_step': service.venue_step(get_db(), uid(), plan),
                 'my_selections': db.load_json_field(plan['selections_'+role+'_json'], {}),
                 'my_signed': any(s['user_id'] == uid() and dateplan.is_fully_acknowledged(s) for s in sigs),
                 'partner_signed': any(s['user_id'] != uid() and dateplan.is_fully_acknowledged(s) for s in sigs),

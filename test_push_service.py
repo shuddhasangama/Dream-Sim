@@ -130,6 +130,8 @@ class PushTests(_Week):
             self.assertLessEqual(len(body), 90, event)
             message = push_service.message(event, TOKEN)['message']
             self.assertEqual(set(message['data']), {'link', 'event'})
+            self.assertEqual(message['android']['notification']['sound'], 'default')
+            self.assertEqual(message['apns']['payload']['aps']['sound'], 'default')
 
     def test_sending_runs_on_the_worker_and_cleans_up_invalid_tokens(self):
         self.api('POST', '/push/devices', body={'token': TOKEN, 'platform': 'android'})

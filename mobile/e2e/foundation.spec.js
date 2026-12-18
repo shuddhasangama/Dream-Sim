@@ -97,8 +97,8 @@ test('navigation: the floating tab bar, no back button between primary tabs, and
   await tabbar(page).getByRole('button',{name:'Home'}).click();
   await expect(page.getByRole('heading',{name:/^Preview$/})).toBeVisible();
 
-  // The compact status follows the current action: this fixture needs Stats.
-  await page.locator('#home-next-step').click();
+  await page.locator('[data-ring="stats"]').click();
+  await page.locator('[data-open-editor="stats"]').click();
   await expect(page.locator('#dashboard-stats-form')).toBeVisible();
 });
 
@@ -134,16 +134,16 @@ test('mutual interest locks in and REACH disappears from the tab bar live, not j
 
   await page.getByRole('button',{name:'Interested'}).click();
   await page.getByRole('button',{name:'Plan your date'}).click();   // ui-ux 9: the lock-in moment
-  await expect(page.getByText('WEEK · LOCKED IN')).toBeVisible();
+  await expect(page.locator('.pair-context > summary')).toBeVisible();
   await expect(page.getByText('Status')).toBeVisible();
   // The tab bar re-renders from the freshly refetched journey/status —
   // REACH is gone without needing a manual reload (mobile-journey-build-
   // spec.md §2.1: "REACH sunsets at lock-in").
   await expect(tabbar(page).getByRole('button',{name:'Reach'})).toHaveCount(0);
 
-  await page.getByRole('button',{name:'Confirm Date'}).click();
+  await page.locator('#to-calendar').click();
   // Calendar now has its own bespoke screen (Stage 3) — untouched by Pulse.
-  await expect(page.getByRole('heading',{name:'Confirm Date'})).toBeVisible();
+  await expect(page.getByRole('heading',{name:/Plan your date|Date preferences/})).toBeVisible();
   await expect(page.getByText(/Weekend slots open Wednesday/)).toBeVisible();
   await expect(page.locator('#availability-form')).toHaveCount(0);
 });
@@ -153,7 +153,7 @@ async function openWeekendSlots(page) {
     await page.locator('.demo-step',{hasText:'+1 day'}).click();
     await expect(page.locator('.demo-clock')).toContainText(day+' 12:00');
   }
-  await page.getByRole('button',{name:'Confirm Date'}).click();
+  await page.locator('#to-calendar').click();
 }
 
 test('full date pipeline: calendar overlap, plan, order-enforced ceremony, and two-green-flag debrief',async({page})=>{
@@ -172,6 +172,10 @@ test('full date pipeline: calendar overlap, plan, order-enforced ceremony, and t
   await page.getByLabel('Sat Dinner').check();
   await page.getByRole('button',{name:'Save availability'}).click();
   await expect(page.getByRole('heading',{name:'You\'re both free'})).toBeVisible();
+  await expect(page.locator('#availability-form')).toBeHidden();
+  await page.getByText('Edit saved times').click();
+  await expect(page.getByLabel('Fri Dinner')).toBeChecked();
+  await page.getByText('Edit saved times').click();
   await page.getByRole('button',{name:'Confirm'}).first().click();
   await expect(page.getByRole('button',{name:'View date plan'})).toBeVisible();
 
@@ -206,7 +210,7 @@ test('full date pipeline: calendar overlap, plan, order-enforced ceremony, and t
 
   // flagsValid requires exactly two green flags (§2.5) — the submit button
   // must stay disabled until exactly two are picked.
-  const submit = page.getByRole('button',{name:'Save feedback'});
+  const submit = page.getByRole('button',{name:'Share flags and continue'});
   await expect(submit).toBeDisabled();
   await page.getByRole('button',{name:'Actually listened'}).click();
   await expect(submit).toBeDisabled();
@@ -239,6 +243,10 @@ test('Week: the fixed weekend meal-slot template never reads as real bookings �
   await page.getByLabel('Fri Dinner').check();
   await page.getByLabel('Sat Dinner').check();
   await page.getByRole('button',{name:'Save availability'}).click();
+  await expect(page.locator('#availability-form')).toBeHidden();
+  await page.getByText('Edit saved times').click();
+  await expect(page.getByLabel('Fri Dinner')).toBeChecked();
+  await page.getByText('Edit saved times').click();
   await page.getByRole('button',{name:'Confirm'}).first().click();
 
   await tabbar(page).getByRole('button',{name:'Week'}).click();
@@ -273,10 +281,10 @@ test('Week: a "Today" action returns from any other day, and the day label never
 
 test('Home: compact status shows the next required action without a countdown',async({page})=>{
   await signIn(page);
-  await expect(page.locator('.home-status strong')).toHaveText('Complete Stats');
-  await expect(page.locator('.home-status > span')).toHaveText('Review and save your choices.');
+  await expect(page.locator('.home-status strong')).toHaveText('Your next chapter starts here');
+  await expect(page.locator('.home-status > span')).toHaveText('Take a moment to review your profile before meeting someone new.');
   await expect(page.locator('.home-status')).not.toContainText(/in \d+ days|\d+ hours/);
-  await expect(page.locator('#p-next-up')).toHaveCount(0);
+  await expect(page.locator('#p-next-up')).toHaveCount(1);
 });
 
 test('Guru: quick replies answer from the same guidance response the dashboard reads, never nudging escalation',async({page})=>{
@@ -550,6 +558,10 @@ test('ROAD: reachable at Relationship entry (now behind the avatar sheet), routi
   await page.getByLabel('Fri Dinner').check();
   await page.getByLabel('Sat Dinner').check();
   await page.getByRole('button',{name:'Save availability'}).click();
+  await expect(page.locator('#availability-form')).toBeHidden();
+  await page.getByText('Edit saved times').click();
+  await expect(page.getByLabel('Fri Dinner')).toBeChecked();
+  await page.getByText('Edit saved times').click();
   await page.getByRole('button',{name:'Confirm'}).first().click();
   await page.getByRole('button',{name:'View date plan'}).click();
   await page.getByRole('button',{name:'Read and sign'}).click();
@@ -567,7 +579,7 @@ test('ROAD: reachable at Relationship entry (now behind the avatar sheet), routi
   await page.getByRole('button',{name:'Open debrief'}).click();
   await page.getByRole('button',{name:'Actually listened'}).click();
   await page.getByRole('button',{name:'On time'}).click();
-  await page.getByRole('button',{name:'Save feedback'}).click();
+  await page.getByRole('button',{name:'Share flags and continue'}).click();
   await page.getByRole('button',{name:'Move to Relationship'}).click();
 
   // Relationship appears in the avatar sheet immediately — no extra manual
@@ -821,6 +833,10 @@ for (const timing of ['before', 'after']) test('agreement photo arrives '+timing
   await page.getByLabel('Fri Dinner').check();
   await page.getByLabel('Sat Dinner').check();
   await page.getByRole('button',{name:'Save availability'}).click();
+  await expect(page.locator('#availability-form')).toBeHidden();
+  await page.getByText('Edit saved times').click();
+  await expect(page.getByLabel('Fri Dinner')).toBeChecked();
+  await page.getByText('Edit saved times').click();
   await page.getByRole('button',{name:'Confirm'}).first().click();
   await page.getByRole('button',{name:'View date plan'}).click();
   await page.getByRole('button',{name:'Read and sign'}).click();

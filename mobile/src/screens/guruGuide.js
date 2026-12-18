@@ -67,15 +67,17 @@ function debrief(data, journey, safe) {
   const ready = journey?.surfaces?.some(s => s.key === 'debrief' && s.eligible && s.request);
   const open = ready && (review || phase === 'debrief');
   const shared = date?.shared_feedback;
-  const flags = [shared?.green_flags, shared?.red_flags].filter(Array.isArray).flat();
+  const flags = [['Green flags',shared?.green_flags],['Red flags',shared?.red_flags]]
+    .filter(([,items])=>Array.isArray(items) && items.length)
+    .map(([label,items])=>`<h4>${label}</h4><ul>${items.map(f=>`<li>${safe(f)}</li>`).join('')}</ul>`).join('');
   const copy = review ? 'You can take time or end the pairing. Another date needs two yeses.'
-    : open ? 'Pick what went well, note any concerns and choose your next step. Sharing flags is optional.'
+    : open ? 'Pick what went well, note any concerns and choose your next step. Your match will see the green and red flags you submit.'
     : phase === 'post_debrief' ? 'Check Week for the latest on your date and next steps.'
     : 'After a confirmed date, come back here to reflect and choose what happens next.';
   return `<section class="card guide-debrief">
     <h2>Date Debrief</h2><p>${copy}</p>
     ${open ? `<button class="primary" type="button" data-nav="debrief">${review ? 'Review next steps' : 'Open Date Debrief'}</button>` : ''}
-    ${flags.length ? `<h3>Your match chose to share</h3><ul>${flags.map(f => `<li>${safe(f)}</li>`).join('')}</ul>` : ''}
+    ${flags.length ? `<h3>Flags from your match</h3>${flags}` : ''}
   </section>`;
 }
 

@@ -243,7 +243,7 @@ export function render({data,safe,busy=false,journey}) {
     ${detailsFold}
     ${identity&&bundle.pan_retry_available?keep('digilocker',PAN_MISSING):''}
     ${identity&&bundle.enabled&&!bundle.consented?`<form id="bgv-bundle-form" class="card"><h2>Continue background checks</h2><label class="bgv-consent"><input type="checkbox" name="consent" required> ${safe(bundle.consent_text)}</label><button type="submit" class="primary">Start relevant checks</button><p class="hint">Employment screening requires your issued PAN document from DigiLocker. Aadhaar alone does not supply PAN; an employer name is not required.</p></form>`:''}
-    ${!processing(data)||data._statusError?`<button type="button" id="bgv-refresh" class="secondary" ${busy?'disabled':''}>Check for updates</button>`:''}
+    ${!avatarScreen.generating(data.avatar)&&(!processing(data)||data._statusError)?`<button type="button" id="bgv-refresh" class="secondary" ${busy?'disabled':''}>Check for updates</button>`:''}
     <details class="bgv-details verify-details verification-fold has-chevron" id="verification-hints" ${foldOpen('verification-hints',false)}><summary class="verify-fold-summary"><span class="verify-fold-title">How to read these results</span><span class="verify-chevron" aria-hidden="true">${ICON_SLOT('expand')}</span></summary>
       <p class="hint">${identity?'Your name and age have been updated from DigiLocker. Age is calculated from your Aadhaar date of birth, which we keep private.':'Your name and age will update automatically from confirmed DigiLocker details.'} Your name is revealed later in the matching journey.</p>
       <p class="hint">An earlier employment record does not confirm where you work now.</p>

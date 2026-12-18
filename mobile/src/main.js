@@ -811,7 +811,7 @@ function startPush() {
   if (!native || pushStarted) return;
   pushStarted = true;
   setTimeout(async () => {
-    const result = await push.setup({load: () => import('@capacitor/push-notifications'), session, ask: confirmAction, reported: pushReported,
+    const result = await push.setup({env:{VITE_PUSH_ENABLED:import.meta.env.VITE_PUSH_ENABLED},load: () => import('@capacitor/push-notifications'), session, ask: confirmAction, reported: pushReported,
       toast: (text) => { message = text; messageKind = 'info'; render(); }, openLink: (url) => openLink(url), interactive: true});
     pushOs = result.enabled ? 'granted' : result.reason === 'denied' ? 'denied' : pushOs;
     try { pushServer = await session.get('/api/v1/push/devices/status'); } catch { /* Settings shows the saved choices either way */ }
@@ -1167,7 +1167,7 @@ async function scheduleReminders() {
       session.get('/api/v1/payments/guru').catch(() => null),
     ]);
     const plan = realLife.reminderPlan({date: weekSummary?.date_plan || null, guru}, prefs);
-    if (plan.length) {
+    if (plan.length || journey?.clock?.held && (prefs.dates || prefs.matches)) {
       let state = (await plugin.checkPermissions()).display;
       if (permissions.nextStep(state) === 'explain' && !reminderAsked) {
         reminderAsked = true;
@@ -1176,7 +1176,7 @@ async function scheduleReminders() {
       if (state !== 'granted') return;
     }
     await realLife.syncReminders(plugin, plan);
-    if (!reminderTapWired) { reminderTapWired = true; plugin.addListener?.('localNotificationActionPerformed', (e) => openLink(String(e?.notification?.extra?.kind || '').startsWith('date') ? 'dhashu://plan' : 'dhashu://settings')); }
+    if (!reminderTapWired) { reminderTapWired = true; plugin.addListener?.('localNotificationActionPerformed', (e) => openLink(e?.notification?.extra?.kind==='week' ? 'dhashu://week' : String(e?.notification?.extra?.kind || '').startsWith('date') ? 'dhashu://plan' : 'dhashu://settings')); }
   } catch { /* reminders are best effort; the app never fails because of them */ }
 }
 async function clearLocalReminders() { try { const {plugin} = await localNotifications(); await realLife.clearReminders(plugin); } catch { /* none set */ } }
@@ -1296,7 +1296,16 @@ async function backgroundRefresh() {
     }
     // next-fixes item 10: was run(reloadCurrent), which showed the busy state and cleared the screen data (a skeleton)
     // before the same content came back. A quiet reload keeps the screen until the new data has arrived.
+    const previous = journey;
     await reloadCurrent({quiet: true});clockPending=false;render();
+    if (native && journey?.clock?.held && !document.hidden && previous?.next_action &&
+        (previous.next_action.headline!==journey.next_action?.headline || previous.next_action.body!==journey.next_action?.body)) {
+      const {plugin}=await localNotifications();
+      if (!plugin || (await plugin.checkPermissions()).display!=='granted') return;
+      const {preferences}=await session.get('/api/v1/settings/notifications');
+      const alert=realLife.milestoneAlert(previous, journey, preferences);
+      if (alert && !document.hidden) await plugin.schedule({notifications:[alert]}).catch(()=>{});
+    }
   } catch {
     if(nav.current.key==='verify'&&screenData&&!busy){screenData={...screenData,_statusError:'Status updates paused. Check your connection.'};render();}
   }

@@ -49,7 +49,7 @@ const PAGES = {
   guru: () => ({title: 'How Guru works', steps: [
     ['Pick a question', 'Read a short, prewritten answer. Guru is free and has no live chat.'],
     ['Start a conversation', 'Try a question about a shared interest. Nothing is sent to your match.'],
-    ['After a date', 'Choose flags in Date Debrief and decide what you want next. Sharing flags is optional.'],
+    ['After a date', 'Choose flags in Date Debrief and decide what you want next. Guru shares the green and red flags you submit with your match.'],
   ]}),
   // payments.js.
   payments: () => ({title: 'How payments work', steps: [

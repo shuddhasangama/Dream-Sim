@@ -473,7 +473,7 @@ class DebriefRouteTests(RouteTestCase):
 
     def test_the_decision_only_appears_once_the_flags_are_in(self):
         self.client.post("/plan/feedback/flags", data={
-            "green_flags": guru_dating.GREEN_FLAGS[:2], "back": "debrief_view"})
+            "share_feedback":"yes", "green_flags": guru_dating.GREEN_FLAGS[:2], "back": "debrief_view"})
         body = self.client.get("/debrief").get_data(as_text=True)
         self.assertIn("continue dating", body)
 
@@ -481,12 +481,12 @@ class DebriefRouteTests(RouteTestCase):
         """The one change the existing routes needed: the same rules, a
         different destination, chosen by the screen that posted."""
         response = self.client.post("/plan/feedback/flags", data={
-            "green_flags": guru_dating.GREEN_FLAGS[:2], "back": "debrief_view"})
+            "share_feedback":"yes", "green_flags": guru_dating.GREEN_FLAGS[:2], "back": "debrief_view"})
         self.assertIn("/debrief", response.headers["Location"])
 
     def test_without_that_field_it_still_comes_back_to_the_week(self):
         response = self.client.post("/plan/feedback/flags", data={
-            "green_flags": guru_dating.GREEN_FLAGS[:2]})
+            "share_feedback":"yes", "green_flags": guru_dating.GREEN_FLAGS[:2]})
         self.assertIn("/week", response.headers["Location"])
 
     def test_a_decision_without_flags_is_refused_by_the_route_not_just_hidden(self):
@@ -495,13 +495,13 @@ class DebriefRouteTests(RouteTestCase):
 
     def test_the_three_way_branch_is_recorded(self):
         self.client.post("/plan/feedback/flags", data={
-            "green_flags": guru_dating.GREEN_FLAGS[:2], "back": "debrief_view"})
+            "share_feedback":"yes", "green_flags": guru_dating.GREEN_FLAGS[:2], "back": "debrief_view"})
         self.client.post("/plan/feedback", data={"decision": "continue", "back": "debrief_view"})
         self.assertEqual(self.outcome()["a_decision"], "continue")
 
     def test_the_screen_says_it_is_waiting_on_the_partner(self):
         self.client.post("/plan/feedback/flags", data={
-            "green_flags": guru_dating.GREEN_FLAGS[:2], "back": "debrief_view"})
+            "share_feedback":"yes", "green_flags": guru_dating.GREEN_FLAGS[:2], "back": "debrief_view"})
         self.client.post("/plan/feedback", data={"decision": "continue", "back": "debrief_view"})
         self.assertIn("Waiting on", self.client.get("/debrief").get_data(as_text=True))
 
@@ -513,17 +513,17 @@ class DebriefRouteTests(RouteTestCase):
         self.set_clock(week=1, day="Wed", hour=12)
         body = self.client.get("/debrief").get_data(as_text=True)
         self.assertIn("Sat 21:00", body)
-        self.assertNotIn("Save the flags", body)
+        self.assertNotIn("Share flags and continue", body)
 
     def test_it_is_still_shut_while_the_date_is_happening(self):
         """Dinner starts 19:30. At 20:00 they are at the table, and the
         old Sunday-night rule was not the only way to get this wrong."""
         self.set_clock(week=1, day="Sat", hour=20)
-        self.assertNotIn("Save the flags", self.client.get("/debrief").get_data(as_text=True))
+        self.assertNotIn("Share flags and continue", self.client.get("/debrief").get_data(as_text=True))
 
     def test_it_opens_an_hour_after_the_date_starts(self):
         self.set_clock(week=1, day="Sat", hour=21)
-        self.assertIn("Save the flags", self.client.get("/debrief").get_data(as_text=True))
+        self.assertIn("Share flags and continue", self.client.get("/debrief").get_data(as_text=True))
 
     def test_a_plan_with_an_unreadable_slot_does_not_allow_early_feedback(self):
         """Unknown timing must be corrected before time-gated feedback is filed."""
@@ -531,7 +531,7 @@ class DebriefRouteTests(RouteTestCase):
                       {**dict(db.fetch_one(self.conn, "DatePlan", id=self.plan)), "datetime": "unknown"})
         self.conn.commit()
         self.set_clock(week=1, day="Mon", hour=1)
-        self.assertNotIn("Save the flags", self.client.get("/debrief").get_data(as_text=True))
+        self.assertNotIn("Share flags and continue", self.client.get("/debrief").get_data(as_text=True))
 
     # ── the no-show path ────────────────────────────────────────────────
 
