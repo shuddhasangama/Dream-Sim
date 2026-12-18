@@ -1,3 +1,5 @@
+import {savedVision} from '../signupVision.js';
+import {savedStats} from '../signupStats.js';
 import {compactStatus} from '../homeStatus.js';
 import {skeleton} from '../ui/skeleton.js';   // dec3 item 4: skeletons, never a bare "Loading…"
 import {pageExplainer} from '../explainers.js';   // dec3 item 1a
@@ -432,28 +434,10 @@ export function render(ctx) {
 }
 
 export function readProfile(key,ctx) {
-  const {safe,dashboardStats,profile,folds}=ctx;
-  const show = value => Array.isArray(value) ? value.map(show).join(', ')
-    : value && typeof value === 'object' ? Object.entries(value).map(([k,v])=>k.replaceAll('_',' ')+' · '+show(v)).join(', ')
-    : typeof value==='boolean' ? (value?'Yes':'No') : String(value??'');
-  const rows=[];
-  if(key==='vision') {
-    for(const goal of folds.vision.data.goals||[]) rows.push([goal.key,stanceOf(goal).length ? stanceOf(goal) : 'Selected']);
-  } else {
-    const stats=dashboardStats?.rows || [];
-    for(const k of ['gender','city','neighbourhoods','food_needs','venue_accessibility','employer','profession']) {
-      const value=dashboardStats?.details?.[k] ?? profile?.[k] ?? profile?.stats?.[k];
-      if(value && !stats.some(r=>r.key===k)) rows.push([k,value]);
-    }
-    for(const {key:k,value} of stats) {
-      const label=({height_cm:'Height',weight_kg:'Weight (kg)',waist_in:'Waist (inches)'})[k] || k;
-      rows.push([label,k==='height_cm'&&value!=null?heightLabel(value):optionLabel(k,value)]);
-    }
-    const health=personalData?.health;
-    if(health) rows.push(['Health & accessibility',[health.disclosure,...(health.categories||[]).map(k=>personalData.categories?.[k]||k),health.note].filter(Boolean)]);
-  }
-  return `<h2>Your ${key==='vision'?'Vision':'Stats'}</h2><p class="hint">View only while matched.</p>
-    <dl class="profile-readback">${rows.map(([label,value])=>`<dt>${safe(label.replaceAll('_',' '))}</dt><dd>${safe(show(value)||'Not provided')}</dd>`).join('')}</dl>`;
+  if(key==='stats') return savedStats(ctx,personalData);
+  const vision=ctx.folds.vision;
+  if(vision.error) return `<p class="warn">${ctx.safe(vision.error)}</p>`;
+  return vision.data ? savedVision(vision.data,ctx.safe) : skeleton('default');
 }
 
 function renderStatsEditor(ctx) {

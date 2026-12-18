@@ -168,10 +168,12 @@ form.stats-form .form-section + .form-section,form.stats-form .stats-group + .st
 fieldset.chip-group > legend.q-label{font-size:.875rem;margin:0 0 6px}
 
 .home-time {margin:4px 0 0;font-size:15px;font-weight:600}
-.profile-readback {margin:12px 0;overflow-wrap:anywhere}
-.profile-readback dt {font-size:14px;font-weight:600;padding-top:12px;border-top:1px solid var(--brand-clay)}
-.profile-readback dt::first-letter {text-transform:uppercase}
-.profile-readback dd {margin:4px 0 12px;font-size:16px;line-height:1.5}
+.saved-stats .p-fact-value,.saved-stats .p-fact-key {white-space:normal;overflow:visible;overflow-wrap:anywhere;max-height:none;display:block}
+.saved-stats .p-fact-key {font:inherit;font-size:14px;letter-spacing:normal;text-transform:none}
+.saved-stats .p-fact-grid {grid-template-columns:repeat(auto-fit,minmax(min(100%,125px),1fr))}
+.saved-stats .p-fact-tile:has(.p-fact-key.long-label) {grid-column:1/-1}
+.saved-stats .p-fact-value {font-size:16px;line-height:1.4}
+@media(max-width:360px){.saved-stats .p-fact-grid {grid-template-columns:1fr}}
 .saved-availability>summary,.pair-context>summary,.member-safety>summary {cursor:pointer;padding:12px 0;min-height:44px}
 .signup-stats-modern details:not([open]) > :not(summary) {display:none!important}
 .signup-stats-modern details > summary {touch-action:manipulation}

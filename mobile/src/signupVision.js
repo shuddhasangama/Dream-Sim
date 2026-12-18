@@ -40,24 +40,36 @@ export function choose(data,key){
  if(['grow','two'].includes(key))pillars.Intimacy=[...new Set([...(pillars.Intimacy||[]),'Physical'])];
  return {plan:key,pillars,kids_intent:item.kids_intent,focus:'Intimacy',custom_pillars:[]};
 }
-export function render({data,safe}){
+// Matched Home uses the same Twogether rows and pillar grid, populated only
+// from saved choices. Never apply a signup preset to an existing member.
+export function savedVision(data,safe){
+ const pillars=Object.fromEntries((data.goals||[]).map(({key,stance})=>[key,Array.isArray(stance)?stance:stance?[stance]:[]]));
+ const custom=data.custom_pillars||[];
+ const plan=data.template_key || (Object.keys(pillars).length ? inferPlan(pillars,custom) : null);
+ return render({data:{...data,_signupVision:{plan,pillars,custom_pillars:custom}},safe,readOnly:true});
+}
+export function render({data,safe,readOnly=false}){
  const draft=data?._signupVision||empty(),focus='Intimacy';
- const available=!!data?.signup_presets;
+ const available=readOnly||!!data?.signup_presets;
+ const choices=data.signup_pillar_options?.[focus]||data.pillar_options?.[focus]||[];
+ const options=readOnly?[...new Set([...choices,...(draft.pillars[focus]||[])])]:choices;
  const active=Object.hasOwn(draft.pillars,focus);
- return `<section class="card signup-vision"><h1>Twogether plan</h1><p class="hint">Choose a starting point. Make it yours.</p>
- ${planRows.render({selected:draft.plan,safe,attr:'data-signup-plan',disabled:!available})}
- ${available?`<form id="signup-vision-form"><h2 class="pillars-heading">Your pillars</h2><p class="hint">Your plan includes these pillars. Adjust the optional ones.</p><div class="signup-focus-grid">${PILLARS.map(key=>{
+ return `<section class="card signup-vision"><h1>Twogether plan</h1><p class="hint">${readOnly?'View only while matched.':'Choose a starting point. Make it yours.'}</p>
+ ${planRows.render({selected:draft.plan,safe,attr:readOnly?'data-vision-plan':'data-signup-plan',readOnly,disabled:!available})}
+ ${available?`${readOnly?'<div>':'<form id="signup-vision-form">'}<h2 class="pillars-heading">Your pillars</h2><p class="hint">${readOnly?'Your saved choices.':'Your plan includes these pillars. Adjust the optional ones.'}</p><div class="signup-focus-grid">${PILLARS.map(key=>{
   const included=Object.hasOwn(draft.pillars,key),detailed=key==='Intimacy',optional=emotionalOptional(draft);
   return `<div class="signup-pillar-tile ${focus===key?'is-focused':''}"><div class="signup-pillar-heading">
-   ${detailed?`<button type="button" class="signup-focus-title" data-signup-focus="${safe(key)}" aria-expanded="${focus===key}" aria-controls="signup-pillar-detail">${safe(LABELS[key]||key)}</button>`:`<span>${safe(LABELS[key]||key)}</span>`}
-   ${key==='Intimacy'&&!optional?'':`<label class="signup-switch"><input type="checkbox" role="switch" data-signup-pillar="${safe(key)}" aria-label="Include ${safe(LABELS[key]||key)}" ${included?'checked':''}><span aria-hidden="true"></span></label>`}
-   </div><small>${key==='Intimacy'&&!optional?'Required':included?'Included':'Optional'}</small></div>`;
+   ${detailed&&!readOnly?`<button type="button" class="signup-focus-title" data-signup-focus="${safe(key)}" aria-expanded="${focus===key}" aria-controls="signup-pillar-detail">${safe(LABELS[key]||key)}</button>`:`<span>${safe(LABELS[key]||key)}</span>`}
+   ${key==='Intimacy'&&!optional&&(!readOnly||included)?'':`<label class="signup-switch"><input type="checkbox" role="switch" ${readOnly?'disabled':''} data-signup-pillar="${safe(key)}" aria-label="Include ${safe(LABELS[key]||key)}" ${included?'checked':''}><span aria-hidden="true"></span></label>`}
+   </div><small>${key==='Intimacy'&&!optional&&(!readOnly||included)?'Required':included?'Included':'Optional'}</small></div>`;
  }).join('')}</div>
  <section id="signup-pillar-detail" aria-label="${safe(focus)} choices"><h2>${focus==='Intimacy'?'Closeness that matters':'Sharing a home'}</h2>
- ${!active?`<p class="hint">Switch on ${focus==='Intimacy'?'Intimacy':'Cohabitate'} to choose your priorities.</p>`:''}
+ ${!active&&!readOnly?`<p class="hint">Switch on ${focus==='Intimacy'?'Intimacy':'Cohabitate'} to choose your priorities.</p>`:''}
  ${focus==='Intimacy'&&emotionalOptional(draft)?'<p class="hint">On the Custom plan, Emotional intimacy is optional.</p>':''}
- ${draft.plan==='custom'&&!OTHER_PILLARS.some(k=>Object.hasOwn(draft.pillars,k))?'<p class="hint" data-vision-needs>Switch on at least one of Kids, Cohabitate or Travel to continue.</p>':''}
- <div class="signup-focus-choices">${(data.signup_pillar_options?.[focus]||[]).map(value=>`<label><input type="checkbox" data-signup-choice="${safe(focus)}" value="${safe(value)}" ${(value==='Emotional'&&!emotionalOptional(draft))||active&&draft.pillars[focus].includes(value)?'checked':''} ${(value==='Emotional'&&!emotionalOptional(draft))||!active?'disabled':''}><span>${safe(LABELS[value]||value)}</span></label>`).join('')}</div></section></form>`:'<p role="alert">The updated signup is not available on this server yet.</p>'}
+ ${!readOnly&&draft.plan==='custom'&&!OTHER_PILLARS.some(k=>Object.hasOwn(draft.pillars,k))?'<p class="hint" data-vision-needs>Switch on at least one of Kids, Cohabitate or Travel to continue.</p>':''}
+ <div class="signup-focus-choices">${options.map(value=>`<label><input type="checkbox" data-signup-choice="${safe(focus)}" value="${safe(value)}" ${(!readOnly&&value==='Emotional'&&!emotionalOptional(draft))||active&&draft.pillars[focus].includes(value)?'checked':''} ${readOnly||(value==='Emotional'&&!emotionalOptional(draft))||!active?'disabled':''}><span>${safe(LABELS[value]||value)}</span></label>`).join('')}</div></section>
+ ${readOnly&&draft.custom_pillars.length?`<section class="signup-own-pillars"><h2>Your own pillars</h2><ul>${draft.custom_pillars.map(name=>`<li>${safe(name)}</li>`).join('')}</ul></section>`:''}
+ ${readOnly?'</div>':'</form>'}`:'<p role="alert">The updated signup is not available on this server yet.</p>'}
 
  ${data?._error?`<p class="warn" role="alert">${safe(data._error)}</p>`:''}</section>`;
 }

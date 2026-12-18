@@ -1,4 +1,5 @@
-import {ftInInputs, readHeight} from './heightUnits.js';
+import {optionLabel} from './choiceLabels.js';
+import {ftInInputs, readHeight, heightLabel} from './heightUnits.js';
 import {limitGroup, bindLimits, bindFilters, bindFormKit, refreshCounts, sectionCard, progressBar, errorHtml} from './ui/limitChoice.js';   // dec3: count, gentle 4th tap, wraps
 import {statQuestion, NEVER_MARRIED, neverMarriedNote} from './statsFields.js';   // dec3 phone fixes D: one set of answer rules
 const LABELS={nationality:'Nationality',education:'Education',employment_category:'Employment category',profession:'Profession',employer:'Employer / business',income_band:'Income band',marital_history:'Marital history',has_children:'Already have children?',ethnicity:'Ethnicity',religion:'Religion',languages:'Languages',height_cm:'Height (cm, or feet and inches)',weight_kg:'Weight (kg)',waist_in:'Waist (in)',diet:'Diet',smoking:'Smoking',drinking:'Drinking',fitness_routine:'Fitness routine',cuisine:'Cuisine',budget:'Food budget per person',neighbourhoods:'Neighbourhoods',food_needs:'Dietary needs / food allergies',venue_accessibility:'Venue accessibility',share_verification_summary:'Share check summaries and dates with matches'};
@@ -23,6 +24,42 @@ export function neighbourhoodFields(city, selected, options, safe){
   empty:city?'No neighbourhoods are listed for your city yet. You can leave this for now.':'Choose your city in Basics to see neighbourhoods.'});
 }
 const filled=v=>Array.isArray(v)?v.length>0:v!==null&&v!==undefined&&v!=='';
+// Use signup's own categories and field names for the member's saved Stats.
+export function savedStats({dashboardStats,profile,safe},personal){
+ const values={...dashboardStats.details};
+ for(const row of dashboardStats.rows||[]) values[row.key]=row.value;
+ for(const key of ['gender','city','neighbourhoods','food_needs','venue_accessibility','employer','profession']){
+  values[key]??=profile?.[key]??profile?.stats?.[key];
+ }
+ values.ethnicity??=personal?.ethnicity;
+ const labels={age:'Age',gender:'Gender',city:'City',...LABELS,height_cm:'Height',children_count:'Number of children',
+  disclosure:'Disclosure',categories:'Health & accessibility',note:'Anything else a match should know?'};
+ const health=personal?.health;
+ if(health){
+  values.disclosure=({undisclosed:'Prefer not to share',none:'Nothing I wish to disclose',shared:'I want to share details'})[health.disclosure];
+  values.categories=(health.categories||[]).map(k=>personal.categories?.[k]||k);
+  values.note=health.note;
+ }
+ const show=v=>Array.isArray(v)?v.map(show).join(', '):typeof v==='boolean'?(v?'Yes':'No'):String(v??'');
+ const tile=k=>{
+  const v=values[k];
+  const answer=k==='height_cm'?heightLabel(v):show(optionLabel(k,v));
+  return `<div class="p-fact-tile"><div class="p-fact-key${labels[k].length>16?' long-label':''}">${safe(labels[k])}</div><div class="p-fact-value">${safe(answer||'Not provided')}</div></div>`;
+ };
+ const card=(title,keys,open=false)=>sectionCard({title,tag:'details',open,safe,
+  answered:keys.filter(k=>filled(values[k])).length,total:keys.length,
+  body:`<div class="p-fact-grid">${keys.map(tile).join('')}</div>`});
+ return `<section class="card signup-stats-modern form-card saved-stats">
+  <header class="section-banner"><h1>About you</h1><p class="hint">View only while matched.</p></header>
+  <div class="stats-form" data-multi-open>
+   ${card('Basics',['age','gender','city'],true)}
+   ${card('Date preferences',GROUPS.date)}
+   ${card('Work &amp; education',GROUPS.work)}
+   ${card('Background &amp; family',GROUPS.background.concat(filled(values.children_count)?['children_count']:[]))}
+   ${card('Lifestyle',GROUPS.lifestyle)}
+   ${health?card('Health &amp; accessibility',['disclosure','categories','note'].filter(k=>k==='disclosure'||filled(values[k]))):''}
+  </div></section>`;
+}
 export function render({data,safe}){
  const values=data.values||{},opts=data.options||{},health=values.health||{};
  const errors=data._fieldErrors||{};
