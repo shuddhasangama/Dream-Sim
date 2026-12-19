@@ -92,7 +92,7 @@ test('two members: match -> lock-in -> date planned and held -> debrief -> pairi
   expect(debrief.eligible).toBe(true);
   expect(debrief.request.path).toContain('/debrief');
   // Debrief: both give feedback; one member decides not to continue -> the pairing ends.
-  for (const m of [partner, owner]) await m.put(path + '/feedback/flags', {green_flags: constants.green_flags, red_flags: []});
+  for (const m of [partner, owner]) await m.put(path + '/feedback/flags', {green_flags: constants.green_flags, red_flags: [], share_feedback: true});
   await partner.post(path + '/feedback/decision', {decision: 'continue'});
   await owner.post(path + '/feedback/decision', {decision: 'pass'});
   const after = await owner.get('/lock-ins/current');

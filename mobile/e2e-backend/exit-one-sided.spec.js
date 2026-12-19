@@ -58,7 +58,7 @@ test('one-sided exit: the partner cannot block it; 72 hours, then the 14-day coo
     for (const m of [owner, partner]) await m.sign(`/date-plans/${plan.id}/agreement/steps`, constants.kinds.date, constants.acks);
     await tick(cycle, 'Sat', 21);
     for (const m of [partner, owner]) {
-      await m.put(`/date-plans/${plan.id}/feedback/flags`, {green_flags: constants.green_flags, red_flags: []});
+      await m.put(`/date-plans/${plan.id}/feedback/flags`, {green_flags: constants.green_flags, red_flags: [], share_feedback: true});
       await m.post(`/date-plans/${plan.id}/feedback/decision`, {decision: 'continue'});
     }
     await owner.post(`/date-plans/${plan.id}/feedback/decision`, {decision: 'continue'});

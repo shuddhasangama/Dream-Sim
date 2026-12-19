@@ -71,7 +71,7 @@ test('two members: matched -> two dates -> gate -> Relationship -> Engaged -> Ma
     for (const m of [owner, partner]) await m.sign(path + '/agreement/steps', constants.kinds.date, constants.acks);
     await tick(cycle, 'Sat', 21);
     for (const m of [partner, owner]) {
-      await m.put(path + '/feedback/flags', {green_flags: constants.green_flags, red_flags: []});
+      await m.put(path + '/feedback/flags', {green_flags: constants.green_flags, red_flags: [], share_feedback: true});
       await m.post(path + '/feedback/decision', {decision: 'continue'});
     }
     await owner.post(path + '/feedback/decision', {decision: 'continue'});
