@@ -321,7 +321,7 @@ test('Home: compact Vision/Stats/Chemistry sections retain edit and persistence 
   await expect(page.locator('.p-detail-title')).toHaveText('Vision');
   await expect(page.locator('.p-fact-tile',{hasText:'Intimacy'})).toContainText('Emotional');
   await page.locator('[data-open-editor]').click();
-  await page.locator('[data-profile-details=vision] > summary').click();
+  await expect(page.locator('[data-editor-body=vision] .plan-row')).toHaveCount(4);
   // dec3 (owner, 3 Dec: no dead buttons; behaviour replaced): outside Reality Check, with nothing left to add,
   // neither panel is shown; one line says when a change can be declared.
   await expect(page.locator('.vision-editor')).toHaveCount(0);
@@ -337,6 +337,7 @@ test('Home: compact Vision/Stats/Chemistry sections retain edit and persistence 
   await expect(page.locator('.p-fact-tile',{hasText:'Age'}).locator('svg.icon-verified')).toHaveCount(1);
   await page.locator('[data-open-editor]').click(); // "Edit stats →"
   await expect(page.locator('#dashboard-stats-form')).toBeVisible();
+  await page.locator('#dashboard-stats-form-lifestyle > summary').click();
   await page.locator('input[name="waist_in"]').fill('30');
   await page.locator('#dashboard-stats-form').getByRole('button',{name:'Save changes'}).click();
   await expect(page.getByText('Saved.')).toBeVisible();
@@ -455,7 +456,6 @@ test('Stats: verified group and self-declared fields, existing children, editabl
   const answers = () => form.evaluate(el => [...new FormData(el)]);
   const before = await answers();
   for (const group of await groups.all()) {
-    await group.locator('> summary').click();
     await expect(group.locator('> .form-section-body')).toBeHidden();
     await group.locator('> summary').click();
     await expect(group.locator('> .form-section-body')).toBeVisible();
@@ -506,6 +506,7 @@ test('Editing one unrelated stat sends only that field — untouched Age is neve
   await expect(page.getByText('Nothing changed yet')).toBeVisible();
   expect(patches).toHaveLength(0);
 
+  await page.locator('#dashboard-stats-form-lifestyle > summary').click();
   await page.locator('input[name="waist_in"]').fill('33');
   await page.locator('#dashboard-stats-form').getByRole('button',{name:'Save changes'}).click();
   await expect(page.getByText('Saved.')).toBeVisible();
@@ -515,6 +516,7 @@ test('Editing one unrelated stat sends only that field — untouched Age is neve
   expect(patches[0]).not.toContain('age');
   expect(patches[0]).not.toContain('"height_cm"');
 
+  await page.locator('#dashboard-stats-form-basics > summary').click();
   await page.locator('input[name="age"]').fill('150');
   await page.locator('#dashboard-stats-form').getByRole('button',{name:'Save changes'}).click();
   await expect(page.locator('[data-error-for="age"]')).toContainText('Age must be between 21 and 75');
@@ -742,12 +744,8 @@ test('Vision: four pillars only, additive Add Detail, and Declare a Change gated
   await page.locator('[data-ring="vision"]').click();
   await page.locator('[data-open-editor]').click();
 
-  const details=page.locator('[data-profile-details=vision]');
-  await expect(details).not.toHaveAttribute('open','');
-  await details.locator(':scope > summary').click();
-  // §7.1: the explanatory copy, and no Relocation/Career anywhere.
-  // 451efb5 (2026-11-23): curated Vision — only Intimacy carries detail now.
-  await expect(page.getByText('Emotional intimacy is required on Family, Together and Travel together, and optional on Custom.',{exact:false})).toBeVisible();
+  await expect(page.locator('[data-vision-plan]')).toHaveCount(4);
+  await expect(page.locator('[data-vision-plan=grow]')).toBeDisabled();
   await expect(page.getByText(/Relocation|Career/)).toHaveCount(0);
 
   // Owner decision (2026-11-25): Add detail / Declare a change only for items that
@@ -771,32 +769,24 @@ test('Vision: four pillars only, additive Add Detail, and Declare a Change gated
   await expect(page.getByText(/Locked right now/)).toHaveCount(0);
   await expect(page.locator('#vision-change-later')).toHaveCount(0);
 
-  await page.locator('[data-vision-panel=change]').evaluate(el=>el.open=true);
-  // It lists only the item with detail (moved here from the locked state, which no longer shows a form).
-  await expect(page.locator('#change-pillar option')).toHaveText(['Intimacy']);
-  await expect(page.locator('.change-options[data-pillar="Kids"], .change-options[data-pillar="Cohabitate"]')).toHaveCount(0);
-  await expect(page.locator('[data-vision-panel=add]')).toHaveCount(0);
-  await page.getByLabel('Remove Physical').check();
-  await page.getByLabel("I've disclosed this to my match").check();
-  await page.getByRole('button',{name:'Declare change'}).click();
-  await expect(page.locator('.chips').getByText('Intimacy · Emotional',{exact:true})).toBeVisible();
-
-  // Additive: what was removed can be added back through Add detail (Intimacy only).
-  await page.locator('[data-vision-panel=add]').evaluate(el=>el.open=true);
-  await expect(choice.locator('option')).toHaveText(['Intimacy — Physical']);
-  for (const pillar of ['Kids','Cohabitate','Travel together']) {
-    await expect(page.locator(`#detail-choice option[value^="${pillar}|"]`)).toHaveCount(0);
-  }
-  await page.getByRole('button',{name:'Add',exact:true}).click();
-  await expect(page.getByText('Saved.')).toBeVisible();
-  await expect(page.locator('.chips').getByText('Intimacy · Emotional, Physical')).toBeVisible();
-
-  // Owner decision 2026-11-28: this preview member is on the Custom plan, where Emotional
-  // intimacy is optional, so it is offered for removal (on Family, Together and Travel
-  // together it stays "Required": mobile/tests/visionEmotionalCustom.test.js).
-  await page.locator('[data-vision-panel=change]').evaluate(el=>el.open=true);
-  await expect(page.getByLabel('Remove Emotional')).toBeEnabled();
-  await expect(page.getByLabel('Required: Emotional')).toHaveCount(0);
+  await page.locator('[data-vision-plan=grow]').click();
+  const physical=page.locator('[data-signup-choice][value=Physical]');
+  const emotional=page.locator('[data-signup-choice][value=Emotional]');
+  await expect(physical).toBeChecked();
+  await expect(emotional).toBeChecked();
+  await expect(emotional).toBeDisabled();
+  await physical.locator('..').click();
+  await expect(physical).not.toBeChecked();
+  await page.getByRole('button',{name:'Declare a change'}).click();
+  await expect(page.getByText('Saved.',{exact:true})).toBeVisible();
+  await page.locator('#p-close-editor').click();
+  await page.locator('[data-open-editor]').click();
+  await expect(page.locator('[data-vision-plan=grow]')).toHaveAttribute('aria-pressed','true');
+  await expect(physical).not.toBeChecked();
+  await page.locator('[data-vision-plan=two]').click();
+  await expect(physical).toBeChecked();
+  await page.locator('[data-vision-plan=custom]').click();
+  await expect(emotional).toBeEnabled();
 });
 
 // Use the normal agreement, camera plugin and resume guard. Only the server

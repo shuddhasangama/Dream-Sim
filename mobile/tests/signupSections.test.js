@@ -4,7 +4,7 @@ import {render as signup,neighbourhoodFields} from '../src/signupStats.js';
 import {render as calendar} from '../src/screens/calendar.js';
 test('Basics required and date preferences precede remaining sections',()=>{
  const html=signup({safe:String,data:{values:{},options:{}}});
- const labels=['Basics · required','Date preferences · optional','Work &amp; education','Background &amp; family','Lifestyle','Health &amp; accessibility'];
+ const labels=['Basics · required','Date preferences','Work &amp; education','Background &amp; family','Lifestyle','Health &amp; accessibility'];
  for(let i=1;i<labels.length;i++)assert.ok(html.indexOf(labels[i])>html.indexOf(labels[i-1]));
  assert.doesNotMatch(html,/name="(?:name|dob)"/);
  for(const field of ['age','gender','city'])assert.match(html,new RegExp(`name="${field}"[^>]*required`));

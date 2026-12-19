@@ -1,5 +1,5 @@
-import {savedVision} from '../signupVision.js';
-import {savedStats} from '../signupStats.js';
+import * as plans from '../signupVision.js';
+import {savedStats,GROUPS,LABELS} from '../signupStats.js';
 import {compactStatus} from '../homeStatus.js';
 import {skeleton} from '../ui/skeleton.js';   // dec3 item 4: skeletons, never a bare "Loading…"
 import {pageExplainer} from '../explainers.js';   // dec3 item 1a
@@ -261,7 +261,7 @@ function ringColumn(part, c, selected, { animate, turn, pop }, safe) {
 
 const RING_DEFS = [
   { key: 'vision', label: 'Vision', color: 'var(--p-vision)', cta: 'Review Vision' },
-  { key: 'stats', label: 'Stats', color: 'var(--p-success)', cta: 'Edit stats' },
+  { key: 'stats', label: 'Stats', color: 'var(--p-success)', cta: 'Review Stats' },
   { key: 'chemistry', label: 'Chemistry', color: 'var(--p-grad2)', cta: 'Review Chemistry' },
 ];
 
@@ -370,6 +370,7 @@ export function render(ctx) {
   const ringDef = RING_DEFS.find((r) => r.key === selectedRing);
   const editorOpen = selectedRing === 'stats' ? !!dashboardStats : !!folds[selectedRing]?.open;
 
+  const inline = ['vision','stats'].includes(selectedRing);
   const parts = PARTS.map((p) => ({ part: p, c: partCompletion(p.key, ctx) }));
   const complete = parts.filter((x) => x.c.state === 'done').length;
   const loading = parts.some((x) => x.c.state === 'loading');
@@ -408,10 +409,14 @@ export function render(ctx) {
     </section>
 
     <div class="p-detail-card" id="home-part">
-      <div class="p-detail-head"><span class="h-part-head">${partIcon(selectedRing, 'h-part-icon')}<span class="p-detail-title">${ringDef.label}</span></span></div>
+      ${inline && editorOpen ? `<button class="p-outline-cta profile-review-toggle" type="button" id="p-close-editor" aria-expanded="true">${readOnly?'View full '+ringDef.label:ringDef.cta}</button>
+      <div class="p-editor-panel" data-editor-body="${selectedRing}">
+        ${readOnly ? readProfile(selectedRing,ctx) : selectedRing==='stats' ? renderStatsEditor(ctx) : renderFoldBody(selectedRing,ctx)}
+        ${pageExplainer(selectedRing,safe)}
+      </div>` : `<div class="p-detail-head"><span class="h-part-head">${partIcon(selectedRing, 'h-part-icon')}<span class="p-detail-title">${ringDef.label}</span></span></div>
 
       ${detail.blocked ? `<p class="hint">${safe(detail.blocked)}</p>` : `<div class="p-fact-grid">${(detail.tiles || []).map((t) => `<div class="p-fact-tile"><div class="p-fact-key">${safe(t.key)}</div><div class="p-fact-value">${t.verified ? '<i class="icon-slot" data-icon="verified" aria-hidden="true"></i> ' : ''}${safe(t.value)}</div></div>`).join('')}</div>`}
-      ${!detail.blocked ? (editorOpen ? '' : `<button type="button" class="p-outline-cta" data-open-editor="${selectedRing}">${readOnly ? 'View full ' + ringDef.label : ringDef.cta} <i class="icon-slot" data-icon="forward" aria-hidden="true"></i></button>`) : ''}
+      ${!detail.blocked ? (editorOpen ? '' : `<button type="button" class="p-outline-cta${inline?' profile-review-toggle':''}" ${inline?'aria-expanded="false"':''} data-open-editor="${selectedRing}">${readOnly ? 'View full ' + ringDef.label : ringDef.cta} ${inline?'':'<i class="icon-slot" data-icon="forward" aria-hidden="true"></i>'}</button>`) : ''}`}
     </div>
 
     ${uploadPrompt(!!journey.own_avatar?.photo, safe, 'home-avatar-prompt')}
@@ -427,9 +432,9 @@ export function render(ctx) {
 
     ${journey.current_lock_in || journey.current_date_plan ? '' : laterCard(journey, safe)}
 
-    ${editorOpen ? `<div class="p-editor-panel" data-editor-body="${selectedRing}">
-      ${readOnly ? readProfile(selectedRing,ctx) : selectedRing === 'stats' ? renderStatsEditor(ctx) : renderFoldBody(selectedRing, ctx)}
-      <button type="button" class="secondary" id="p-close-editor" style="margin-top:10px;">${selectedRing === 'stats' && dashboardStats?._saved ? 'Done' : 'Close'}</button>
+    ${editorOpen && !inline ? `<div class="p-editor-panel" data-editor-body="${selectedRing}">
+      ${renderFoldBody(selectedRing, ctx)}
+      <button type="button" class="secondary" id="p-close-editor" style="margin-top:10px;">Close</button>
     </div>` : ''}`;
 }
 
@@ -437,24 +442,32 @@ export function readProfile(key,ctx) {
   if(key==='stats') return savedStats(ctx,personalData);
   const vision=ctx.folds.vision;
   if(vision.error) return `<p class="warn">${ctx.safe(vision.error)}</p>`;
-  return vision.data ? savedVision(vision.data,ctx.safe) : skeleton('default');
+  return vision.data ? plans.savedVision(vision.data,ctx.safe) : skeleton('default');
 }
 
 function renderStatsEditor(ctx) {
   const { dashboardStats, safe } = ctx;
   const { editableFieldsForm } = ctx.statsFields;
-  const done = statsCompletion(dashboardStats);   // dec3: the same count Home's Stats ring shows
-  return `${pageExplainer('stats', safe)}
-    ${editableFieldsForm({...dashboardStats,rows:(dashboardStats.rows||[]).filter(r=>r.key!=='ethnicity')}, safe, 'dashboard-stats-form')}
-    ${personalData?personal.render({...ctx,data:personalData,statsOnly:true}):''}
-    ${dashboardStats._error && !(dashboardStats.rows || []).some((r) => r.editable) ? `<p class="warn">${safe(dashboardStats._error)}</p>` : ''}`;
+  const details=dashboardStats._health?{...personalData,health:dashboardStats._health}:personalData;
+  const health=details?personal.render({data:details,safe,healthOnly:true,expanded:!!dashboardStats._health}):'';
+  return editableFieldsForm(dashboardStats,safe,'dashboard-stats-form',{
+    groups:GROUPS, labels:LABELS, health,
+    values:{...ctx.profile?.stats,...dashboardStats.details}
+  });
 }
 
 function renderFoldBody(key, ctx) {
   const f = ctx.folds[key];
   if (f.error) return `<p class="warn">${ctx.safe(f.error)}</p>`;
   if (!f.data) return skeleton('default');
-  return `<details class="home-profile-details" data-profile-details="${key}" ${f.detailsOpen ? 'open' : ''}><summary>${key === 'vision' ? 'Where you’re headed' : 'Chemistry'}</summary>${ctx.screens[key].render({ ...ctx, data: f.data, patch: (next) => { f.data = next; } })}</details>`;
+  if(key==='vision') return ctx.screens.vision.render({...ctx,data:f.data,homeReview:true});
+  return `<details class="home-profile-details" data-profile-details="${key}" ${f.detailsOpen ? 'open' : ''}><summary>Chemistry</summary>${ctx.screens[key].render({ ...ctx, data: f.data, patch: (next) => { f.data = next; } })}</details>`;
+}
+
+export async function loadStatsReview(session){
+  const [stats,details]=await Promise.all([session.get('/api/v1/profile/stats'),session.get('/api/v1/profile/personal')]);
+  personalData=details;
+  return stats;
 }
 
 // bug-setup: one gentle reminder for optional sign-up details left with "Set up later". "Not now"
@@ -477,7 +490,10 @@ export function bind(root, ctx) {
   root.querySelectorAll('[data-profile-details]').forEach(el => el.addEventListener('toggle', () => { folds[el.dataset.profileDetails].detailsOpen = el.open; }));
 
   root.querySelector('#exit-home-open')?.addEventListener('click', (e) => { const d = e.currentTarget.dataset; navigateTo('exit', {coupleId: d.couple, exitId: d.exit, stage: d.stage}); });
-  if(!datingPair(ctx.journey)&&personalData&&selectedRing==='stats'&&dashboardStats) personal.bind(root,{...ctx,data:personalData,patch:next=>{personalData=next;}});
+  if(!datingPair(ctx.journey)&&personalData&&selectedRing==='stats'&&dashboardStats) personal.bind(root,{...ctx,data:personalData,patch:next=>{
+    personalData=next;
+    ctx.setDashboardStats({...dashboardStats,_health:null,_saved:true,_error:null});
+  }});
   root.querySelector('#p-avatar')?.addEventListener('click', () => navigateTo('avatar'));
   root.querySelectorAll('[data-open-avatar]').forEach((b) => b.addEventListener('click', () => navigateTo('avatar')));
   root.querySelector('#p-next-up')?.addEventListener('click', (e) => navigateTo(e.currentTarget.dataset.destination));
@@ -498,7 +514,7 @@ export function bind(root, ctx) {
     revealPart = true;
     run(async () => {
       leaveGuard.disarm(); selectedRing = key;
-      if (key === 'stats') { const [stats, details] = await Promise.all([session.get('/api/v1/profile/stats'), session.get('/api/v1/profile/personal')]); personalData = details; ctx.setDashboardStats(stats); return; }
+      if (key === 'stats') { ctx.setDashboardStats(await loadStatsReview(session)); return; }
       ctx.toggleFold(key, true);
     });
   });
@@ -521,7 +537,7 @@ export function bind(root, ctx) {
   // editor where Background & health lives; "Not now" dismisses it for good.
   root.querySelector('#background-prompt-review')?.addEventListener('click', () => run(async () => {
     selectedRing = 'stats';
-    const [stats,details]=await Promise.all([session.get('/api/v1/profile/stats'),session.get('/api/v1/profile/personal')]);personalData=details;ctx.setDashboardStats(stats);
+    ctx.setDashboardStats(await loadStatsReview(session));
   }));
   root.querySelector('#setup-later-open')?.addEventListener('click', () => ctx.openDatePrefs?.());
   root.querySelector('#setup-later-hide')?.addEventListener('click', () => run(async () => {
@@ -533,7 +549,8 @@ export function bind(root, ctx) {
   }));
   root.querySelector('[data-open-editor]')?.addEventListener('click', () => run(async () => {
     const key = selectedRing;
-    if (key === 'stats') { const [stats,details]=await Promise.all([session.get('/api/v1/profile/stats'),session.get('/api/v1/profile/personal')]);personalData=details;ctx.setDashboardStats(stats); return; }
+    revealPart = key!=='chemistry';
+    if (key === 'stats') { ctx.setDashboardStats(await loadStatsReview(session)); return; }
     ctx.toggleFold(key, true);
   }));
   root.querySelector('#p-close-editor')?.addEventListener('click', async () => {
@@ -541,6 +558,10 @@ export function bind(root, ctx) {
     run(async () => {
       leaveGuard.disarm();
       if (selectedRing === 'stats') { ctx.setDashboardStats(null); return; }
+      if (selectedRing==='vision' && folds.vision.data) {
+        const {_signupVision,_signupDirty,_saved,_error,...saved}=folds.vision.data;
+        folds.vision.data=saved;
+      }
       ctx.toggleFold(selectedRing, false);
     });
   });
@@ -549,7 +570,7 @@ export function bind(root, ctx) {
   if (editorBody && datingPair(ctx.journey) && ['stats','vision'].includes(selectedRing)) return;
   if (editorBody) {
     if (selectedRing === 'stats' && dashboardStats) bindStatsEditor(editorBody, ctx);
-    else if (folds[selectedRing]?.data) ctx.screens[selectedRing].bind?.(editorBody, { ...ctx, data: folds[selectedRing].data, patch: (next) => { folds[selectedRing].data = next; } });
+    else if (folds[selectedRing]?.data) ctx.screens[selectedRing].bind?.(editorBody, { ...ctx, homeReview:selectedRing==='vision', data: folds[selectedRing].data, patch: (next) => { folds[selectedRing].data = next; } });
   }
 }
 
@@ -559,13 +580,18 @@ function bindStatsEditor(root, ctx) {
   bindStatsForm?.(root.querySelector('#dashboard-stats-form'));   // bug-reach / bug-children: same rules as REACH
   root.querySelector('#dashboard-stats-form')?.addEventListener('submit', (e) => {
     e.preventDefault();
+    const form = new FormData(e.target);
+    const health = {categories:form.getAll('categories'),note:String(form.get('note')||'').trim(),share_health:form.has('share_health')};
+    const previous=personalData?.health||{};
+    const healthChanged=form.has('note') && (health.share_health!==!!previous.consent ||
+      health.note!==(previous.note||'') || !fieldsEqual(health.categories,previous.categories||[]));
     run(async () => {
-      const current = ctx.getDashboardStats();
+      const current = {...ctx.getDashboardStats(),_health:healthChanged?{...health,consent:health.share_health}:null};
       const { fields, errors, entered } = changedFields(e.target, current);
       if (errors) { ctx.setDashboardStats({ ...withSubmittedValues(current, entered), _saved: false, _error: null, _fieldErrors: errors }); return; }
-      if (!Object.keys(fields).length) { ctx.setDashboardStats({ ...current, _saved: false, _error: 'Nothing changed yet — edit a field, then save.', _fieldErrors: null }); return; }
+      if (!healthChanged && !Object.keys(fields).length) { ctx.setDashboardStats({ ...current, _saved: false, _error: 'Nothing changed yet — edit a field, then save.', _fieldErrors: null }); return; }
       console.info('[home] PATCH /api/v1/profile/stats request', { fields: Object.keys(fields) });  // sec-logs: names only
-      try { await session.patch('/api/v1/profile/stats', { fields }); }
+      try { await session.patch('/api/v1/profile/stats', { fields, ...(healthChanged?{health}:{}) }); }
       catch (err) {
         console.error('[home] PATCH failed', err?.message);
         const parsed = fieldErrorsFromServer(err.message, current);
@@ -573,7 +599,14 @@ function bindStatsEditor(root, ctx) {
         return;
       }
       let confirmed;
-      try { confirmed = await session.get('/api/v1/profile/stats'); console.info('[home] confirmation GET response received'); }
+      try {
+        confirmed = await loadStatsReview(session);
+        const saved = personalData?.health;
+        if (healthChanged && (!saved || !!saved.consent!==health.share_health ||
+          !fieldsEqual(saved.categories,health.categories) || (saved.note||'')!==health.note)) {
+          throw Error('Could not confirm the health choices.');
+        }
+      }
       catch (err) {
         console.error('[home] confirmation GET failed', err?.message);
         ctx.setDashboardStats({ ...withSubmittedValues(current, fields), _saved: false, _error: 'Saved, but could not confirm — reload to check.' });
@@ -587,7 +620,6 @@ function bindStatsEditor(root, ctx) {
         return;
       }
       ctx.setDashboardStats({ ...confirmed, _saved: true, _error: null, _fieldErrors: null });
-      if(personalData)personalData=await session.get('/api/v1/profile/personal');
       await ctx.refreshProfile();
     });
   });

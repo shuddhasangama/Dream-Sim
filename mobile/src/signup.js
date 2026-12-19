@@ -1,3 +1,4 @@
+import {pageExplainer} from './explainers.js';
 import * as verification from './screens/verification.js';
 import * as reach from './screens/reach.js';
 import * as vision from './signupVision.js';
@@ -65,7 +66,7 @@ export function createSignup({session, run, safe, finish, getBusy=()=>false, lat
   const h = () => helpers() || {};
   const member = () => h().memberId?.() || 'member';   // bug-setup: drafts are per member
   const key = () => SIGNUP_STEPS[step].toLowerCase();
-  const waitingForAvatar = () => step===3 && (!data || verification.avatarPending(data.avatar) || ['queued','submitting'].includes(data.avatar?.state));
+  const waitingForAvatar = () => step===3 && !data?.verification_paused && data?.avatar?.state!=='accepted';
   async function openStep(target, params) {
     paying = null; showingReach = false; stepNote = '';
     const previous = step; step = target;
@@ -124,7 +125,7 @@ export function createSignup({session, run, safe, finish, getBusy=()=>false, lat
     }
     data = step===3 ? withPay(await verification.load(session, params)) : step===1&&modern?{...await session.get('/api/v1/signup/state/lite'),options:await session.catalog('signup-options')}:await session.get(`/api/v1/profile/${key()}`);
     if(step===0){
-      if(modern&&!visionDraft&&data.schema_version===2&&Array.isArray(data.goals)&&data.goals.length)visionDraft={plan:data.template_key,pillars:Object.fromEntries(data.goals.map(g=>[g.key,g.stance||[]])),focus:'Intimacy',kids_intent:data.kids_intent};
+      if(modern&&!visionDraft&&data.schema_version===2&&Array.isArray(data.goals)&&data.goals.length)visionDraft=vision.savedDraft(data);
       data={...data,_signupVision:visionDraft||vision.empty()};
     }
     dirty = false; error = ''; draft = [];
@@ -230,6 +231,7 @@ export function createSignup({session, run, safe, finish, getBusy=()=>false, lat
           ${(data.rows || []).filter(r=>!r.editable).map(r=>`<p class="hint">${safe(r.key.replaceAll('_',' '))}: ${safe(optionLabel(r.key,r.value))} · locked by your current journey</p>`).join('')}
           </section>`;   // bug-reach: "Saved." and errors show by the Save button (editableFieldsForm)
       return `${header()}
+        ${step===0||step===1?pageExplainer(step===0?'vision':'stats',safe):''}
         ${body}${error ? `<p class="warn" role="alert">${safe(error)}</p>` : ''}
         <div class="signup-actions">
           ${step>1?'<button id="signup-reach" type="button" class="secondary">Explore REACH</button>':''}

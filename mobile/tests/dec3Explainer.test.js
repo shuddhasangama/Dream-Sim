@@ -42,7 +42,7 @@ test('the text follows each page\'s real rules', () => {
   assert.match(pageExplainer('reach', safe, {unverified: true}), /unverified members are included/);
   assert.match(pageExplainer('chemistry', safe, {data: {min_activities: 5}}), /at least 5 activities/);
   assert.match(pageExplainer('chemistry', safe, {data: {}}), /at least 4 activities/);
-  assert.match(pageExplainer('vision', safe), /Emotional intimacy plus at least one more pillar/);
+  assert.match(pageExplainer('vision', safe), /Emotional intimacy is required except on Custom/);
   assert.match(pageExplainer('vision', safe), /Sunday 9pm to Monday 11am/);
   assert.match(pageExplainer('stats', safe), /Profession is self-declared/);
   const verify = pageExplainer('verify', safe);

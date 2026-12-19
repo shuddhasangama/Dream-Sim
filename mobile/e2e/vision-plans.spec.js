@@ -31,6 +31,14 @@ for (const width of [320, 375, 414]) {
       await page.getByRole('button', {name: 'Family', exact: true}).click();
       await expect(page.locator('[data-signup-plan="grow"]')).toHaveAttribute('aria-pressed', 'true');
       await expect(page.locator('[data-signup-choice][value="Physical"]')).toBeChecked();
+      const ticks=await page.locator('.signup-focus-choices label:has(input:checked)').evaluateAll(labels=>labels.map(label=>{
+        const tick=getComputedStyle(label,'::before');
+        return [tick.content,tick.backgroundColor,tick.color,getComputedStyle(label).backgroundColor];
+      }));
+      expect(ticks).toHaveLength(2);
+      expect(ticks[0][0]).toContain('✓');
+      expect(ticks[1]).toEqual(ticks[0]);
+      await expect(page.locator('[data-explainer=how-vision] ~ .signup-vision')).toHaveCount(1);
       await page.locator('[data-signup-choice][value="Physical"]').uncheck();
       await expect(page.locator('[data-signup-choice][value="Physical"]')).not.toBeChecked();
       await expect(page.locator('.plan-row.is-selected .plan-check')).toHaveCount(1);
@@ -50,11 +58,10 @@ for (const width of [320, 375, 414]) {
       await signInMember(page);
       await expect(page.locator('[data-ring]').first()).toBeVisible();
       await page.evaluate(() => window.dispatchEvent(new CustomEvent('dhashu:link', {detail: 'dhashu://vision'})));
-      const details=page.locator('[data-profile-details=vision]');
-      await expect(details).not.toHaveAttribute('open','');
-      await details.locator(':scope > summary').click();
+      await expect(page.locator('#p-close-editor')).toHaveAttribute('aria-expanded','true');
       const rows = page.locator('.plan-row');
       await expect(rows.first()).toBeVisible();
+      await expect(page.locator('[data-editor-body=vision] > [data-explainer=how-vision]:last-child')).toHaveCount(1);
       for(const row of await rows.all())await expect(row).toBeDisabled();
       await expect(rows).toHaveCount(4);
       await expect(page.locator('.plan-row.is-selected')).toHaveCount(1);

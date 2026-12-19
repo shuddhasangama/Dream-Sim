@@ -126,7 +126,7 @@ test('payments-verify B4: back from DigiLocker retrieves once, only for an open 
 
 test('signup hides approval while generating an avatar and until the member chooses one', async () => {
   const {createSignup} = await import('../src/signup.js');
-  for (const state of ['queued','submitting','ready','accepted']) {
+  for (const state of [undefined,'not_started','failed','queued','submitting','ready','accepted']) {
     const session = {get: async path => path.endsWith('/lite') ? {modern:true,next_step:3}
       : {checks:{enabled:true,results:[]},avatar:{enabled:true,state,options:[]}}};
     const signup = createSignup({session,safe:String});

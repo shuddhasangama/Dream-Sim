@@ -20,8 +20,9 @@ async function toStats(page) {
 }
 const form = (page) => page.locator('#signup-stats-modern');
 
-test('required basics come first; optional details sit in one collapsible Optional section', async ({page}) => {
+test('required basics come first; five collapsed groups with health inside Lifestyle', async ({page}) => {
   await toStats(page);
+  await expect(page.locator('[data-explainer=how-stats] ~ .signup-stats-modern')).toHaveCount(1);
   const basics = form(page).locator('fieldset').first();
   await expect(basics.locator('legend')).toHaveText('Basics · required');
   for (const name of ['age', 'gender', 'city']) await expect(basics.locator(`[name="${name}"]`)).toHaveCount(1);
@@ -31,13 +32,11 @@ test('required basics come first; optional details sit in one collapsible Option
   await expect(basics).toBeVisible();
   await toggle.click();
   await expect(basics).toBeHidden();
-  const optional = form(page).locator('#signup-optional');
-  await expect(optional.locator('> summary')).toContainText('Optional');
-  await expect(optional).not.toHaveAttribute('open', '');
-  await expect(optional.locator('#signup-date-preferences')).toHaveCount(1);
-  await expect(optional.locator('#date-preferences-later')).toHaveText('Set up later');   // inside the collapsed section
-  await optional.locator('> summary').click();
+  await expect(form(page).locator(':scope > details')).toHaveCount(5);
+  await expect(form(page).locator('#signup-lifestyle #signup-health')).toHaveCount(1);
+  await expect(form(page).locator('#date-preferences-later')).toHaveText('Set up later');
   for(const id of ['signup-date-preferences','signup-work','signup-background','signup-lifestyle','signup-health']) {
+    if(id==='signup-health')await form(page).locator('#signup-lifestyle > summary').click();
     const section = form(page).locator('#'+id);
     const body = section.locator('> .form-section-body');
     await expect(body).toBeHidden();
@@ -98,12 +97,12 @@ test('"Set up later" skips only the optional fields: the required basics alone c
   await form(page).locator('[name="age"]').selectOption('18');
   await form(page).locator('[name="gender"]').selectOption({index: 1});
   await form(page).locator('[name="city"]').selectOption({index: 1});
-  await form(page).locator('#signup-optional > summary').click();
   await form(page).locator('#signup-date-preferences > summary').click();
   await form(page).getByRole('button', {name: 'Set up later'}).click();
   await expect(form(page).locator('#signup-date-preferences')).not.toHaveAttribute('open', '');
   await form(page).getByRole('button', {name: 'Save and continue'}).click();
   await expect(page.getByRole('heading', {name: 'Step 3 of 4 · Chemistry'})).toBeVisible();
+  await expect(page.locator('[data-explainer=how-chemistry] ~ #activities-form')).toHaveCount(1);
   // Back keeps answers: the saved basics are there.
   await page.locator('[data-signup-go="1"]').click();
   await expect(page.getByRole('heading', {name: 'Step 2 of 4 · Stats'})).toBeVisible();

@@ -63,8 +63,15 @@ def register(api,get_db,get_clock,stats_situation,milestones,reach_locked=None):
 
     @api.patch('/profile/stats')
     def stats_update():
-        body=json_object(required={'fields'})
-        return jsonify(service.save_stats(get_db(),uid(),body['fields'],lambda:stats_situation(g.api_user),get_clock(),strict=True))
+        body=json_object(required={'fields'},optional={'health'})
+        health=None
+        if 'health' in body:
+            value=body['health']
+            if type(value) is not dict or set(value)!={'categories','share_health','note'}:
+                raise ApiError('validation_error','Provide the health choices, note and consent.')
+            health,_=profile_choices.validate({**value,'openness':'any','open_categories':[], 'include_undisclosed':True})
+            health['disclosure']='shared' if health['consent'] else 'undisclosed'
+        return jsonify(service.save_stats(get_db(),uid(),body['fields'],lambda:stats_situation(g.api_user),get_clock(),strict=True,health=health))
 
     @api.post('/profile/stats/reverification')
     def reverification():
@@ -212,11 +219,14 @@ def register(api,get_db,get_clock,stats_situation,milestones,reach_locked=None):
 
     @api.put('/profile/vision/template')
     def vision_template_write():
-        body=json_object(required={'template'},optional={'pillars','kids_intent','travel','schema_version','custom_pillars'})
+        body=json_object(required={'template'},optional={'pillars','kids_intent','travel','schema_version','custom_pillars','declare'})
         import vision_plans
         version=body.get('schema_version',1)
         if type(version) is not int or version not in (1,2):raise ApiError('validation_error','Unsupported Vision version.')
         modern=version==2
+        declare=body.get('declare',False)
+        if type(declare) is not bool or (declare and not modern):
+            raise ApiError('validation_error','Invalid Vision declaration.')
         item=next((t for t in (vision_plans.PRESETS if modern else profile_choices.TEMPLATES) if t['key']==body['template']),None)
         if not item: raise ApiError('validation_error','Choose a listed Vision template.')
         with service.transaction(get_db(), uid()):
@@ -224,6 +234,8 @@ def register(api,get_db,get_clock,stats_situation,milestones,reach_locked=None):
             if state.get('keenness') or state.get('live_match') or state.get('in_relationship'):
                 raise ApiError('profile_locked','Your current match or relationship holds this Vision. Use the disclosed-change flow or return after the match window.',409)
             row=db.fetch_one(get_db(),'User',id=uid())
+            if declare and not vision.rc_open(get_clock()):
+                raise ApiError('profile_locked','Declare changes during Reality Check, Sunday 9pm to Monday 11am.',409)
             pillars=body.get('pillars') if modern else item['choices'] if item['choices'] is not None else body.get('pillars')
             custom=vision_plans.validate_custom_pillars(body.get('custom_pillars'))   # client answer 1
             if custom and not (modern and body['template']=='custom'):
@@ -244,6 +256,16 @@ def register(api,get_db,get_clock,stats_situation,milestones,reach_locked=None):
             if intent not in ('want','open','no','undecided') or (intent=='no' and 'Kids' in pillars) or (intent=='want' and 'Kids' not in pillars):
                 raise ApiError('validation_error','Children intention must agree with your Kids pillar.')
             stats=db.load_json_field(row['stats_json'],{})
+            if declare:
+                # A change without a current partner is a private profile entry.
+                # Never fabricate the partner disclosure required by VisionChange.
+                import uuid
+                if (stats.get('vision_template')!=item['key'] or
+                        db.load_json_field(row['vision_json'],[])!=vision._as_vision_json(pillars) or
+                        stats.get('vision_custom_pillars',[])!=custom):
+                    db.insert_row(get_db(),'VisionEntry',{'id':uuid.uuid4().hex,'user_id':uid(),
+                        'element_key':'Twogether plan','detail_text':vision_plans.LABELS[item['key']],
+                        'added_at':str(get_clock()),'parent_id':None})
             stats.update(vision_template=item['key'],kids_intent=intent,vision_schema_version=version)
             if custom: stats['vision_custom_pillars']=custom
             else: stats.pop('vision_custom_pillars',None)

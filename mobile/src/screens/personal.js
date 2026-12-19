@@ -1,14 +1,12 @@
 // Optional disclosures are never inferred from a photo or a missing answer.
 // The uploaded profile portrait was retired on 2026-11-25 (the AI avatar replaces it).
-export function render({data,safe,statsOnly=false}) {
+export function render({data,safe,statsOnly=false,healthOnly=false,expanded=false}) {
  if(!data) return '<p>Loading profile…</p>';
  const h=data.health||{}, p=data.openness||{};
  // A single stored value (older profiles) or a list: never let the screen crash on either.
  data={...data,ethnicity:Array.isArray(data.ethnicity)?data.ethnicity:data.ethnicity?[data.ethnicity]:[]};
- const options=(name,selected)=>(Object.entries(data.categories||{}).map(([k,v])=>`<label class="checkbox-row"><input type="checkbox" name="${name}" value="${k}" ${selected.includes(k)?'checked':''}> ${safe(v)}</label>`).join(''));
- return `${statsOnly?'':'<h1>Your Bio</h1>'}<form id="personal-form"><details><summary><strong>Ethnicity / cultural background</strong> · ${safe((data.ethnicity||[]).join(", ")||"Optional")}</summary><p>Optional, up to two. Separate from nationality; shown on your match profile.</p>
- ${(data.ethnicity_options||[]).map(v=>`<label class="checkbox-row"><input type="checkbox" name="ethnicity" value="${safe(v)}" ${(data.ethnicity||[]).includes(v)?'checked':''}> ${safe(v)}</label>`).join('')}
- </details><details><summary><strong>Health &amp; accessibility</strong></summary>
+ const options=(name,selected)=>(Object.entries(data.categories||{}).map(([k,v])=>`<label class="checkbox-row"><input type="checkbox" name="${name}" value="${safe(k)}" ${selected.includes(k)?'checked':''}> ${safe(v)}</label>`).join(''));
+ const healthDetails=`<details${expanded?' open':''}><summary><strong>Health &amp; accessibility</strong></summary>
  ${h.consent?'<button type="button" id="health-withdraw">Withdraw health disclosure</button>':''}
  <p>Optional and self-declared. Share only what you are comfortable showing to potential matches. This is not a medical assessment. An unanswered profile does not mean no conditions.</p>
  ${options('categories',h.categories||[])}
@@ -16,7 +14,11 @@ export function render({data,safe,statsOnly=false}) {
  <label class="checkbox-row"><input name="share_health" type="checkbox" ${h.consent?'checked':''}> I consent to displaying these details to potential matches and using the selected categories for matching.</label>
  <p class="hint">You can withdraw disclosure at any time. Previously viewed information cannot be recalled.</p>
  <p>Partner preferences are managed privately in REACH.</p>
- </details><button type="submit" class="primary">${statsOnly?'Save background & health':'Save Bio'}</button></form>
+ </details>`;
+ if(healthOnly)return healthDetails;
+ return `${statsOnly?'':'<h1>Your Bio</h1>'}<form id="personal-form"><details><summary><strong>Ethnicity / cultural background</strong> · ${safe((data.ethnicity||[]).join(", ")||"Optional")}</summary><p>Optional, up to two. Separate from nationality; shown on your match profile.</p>
+ ${(data.ethnicity_options||[]).map(v=>`<label class="checkbox-row"><input type="checkbox" name="ethnicity" value="${safe(v)}" ${(data.ethnicity||[]).includes(v)?'checked':''}> ${safe(v)}</label>`).join('')}
+ </details>${healthDetails}<button type="submit" class="primary">${statsOnly?'Save background & health':'Save Bio'}</button></form>
  ${data._saved?'<p role="status"><i class="icon-slot" data-icon="check" aria-hidden="true"></i> Saved</p>':''}${data._error?`<p role="alert" class="warn">${safe(data._error)}</p>`:''}`;
 }
 export function bind(root,ctx) {

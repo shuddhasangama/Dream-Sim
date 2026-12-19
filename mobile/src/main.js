@@ -982,7 +982,7 @@ function openHomeRing(key) {
   screenData=null; screenBlocked=null; screenUnavailable=false; avatarSheetOpen=false;
   if (nav.current.key !== 'dashboard') nav.resetTo('dashboard');
   homeScreen.selectRing(key);
-  if (key === 'stats') { dashboardStats=null; run(async () => { dashboardStats = await session.get('/api/v1/profile/stats'); }); return; }
+  if (key === 'stats') { dashboardStats=null; run(async () => { dashboardStats = await homeScreen.loadStatsReview(session); }); return; }
   folds[key].open = true;
   run(loadOpenFolds);
 }

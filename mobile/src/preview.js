@@ -654,6 +654,7 @@ export function previewTransport() {
         statsData[key] = after;
       }
       if (statsData.marital_history === 'Never married') { statsData.has_children = 'No'; delete statsData.children_count; }   // dec3: as the server
+      if(body.health)personalProfile.health={categories:body.health.categories,note:body.health.note,consent:body.health.share_health};
       return ok({ saved: Object.keys(body.fields || {}), reopened });
     }
     if (path.endsWith('/profile/stats/reverification')) return ok({ status: 'in_review', provider_mode: 'manual_review_required', verification_granted: false });

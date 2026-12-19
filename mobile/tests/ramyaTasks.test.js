@@ -36,7 +36,7 @@ test('Custom shows a hint when no pillar is on yet, and its Emotional box is a r
     _signupVision: {plan: 'custom', pillars: {Intimacy: []}, custom_pillars: []}};
   assert.match(renderSignupVision({data, safe}), /data-vision-needs/);
   const css = read('src/brand-review.css');
-  assert.match(css, /label:has\(input\[value=Emotional\]:disabled\):before/);
+  assert.match(css, /label:has\(input:checked\):before/);
   assert.doesNotMatch(css, /label:has\(input\[value=Emotional\]\):before/);
 });
 

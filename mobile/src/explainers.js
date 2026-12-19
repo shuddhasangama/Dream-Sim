@@ -28,8 +28,8 @@ const PAGES = {
   // vision.validate_pillars + vision.js (changes only during Reality Check, disclosed).
   vision: () => ({title: 'How Vision works', steps: [
     ['Your plan', 'A starting point sets your pillars. You review them before saving.'],
-    ['What is needed', 'Emotional intimacy plus at least one more pillar.'],
-    ['Changing it later', 'Declare a change during Reality Check (Sunday 9pm to Monday 11am) and tell your match.'],
+    ['What is needed', 'Choose Kids, Cohabitate or Travel. Emotional intimacy is required except on Custom.'],
+    ['Changing it later', 'Change your plan during Reality Check, Sunday 9pm to Monday 11am. While matched, you can only view your plan.'],
   ]}),
   // home.js statsCompletion, stats_edit.VERIFIED (the checked group) + REACH (filters use Stats).
   stats: () => ({title: 'How Stats work', steps: [

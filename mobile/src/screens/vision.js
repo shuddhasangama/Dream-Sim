@@ -1,3 +1,5 @@
+import * as plans from '../signupVision.js';
+import * as leaveGuard from '../leaveGuard.js';
 import {visionCompletion} from './home.js';   // dec3: the same rule as Home's Vision ring
 import {statusChip} from '../ui/chip.js';
 import {skeleton} from '../ui/skeleton.js';   // dec3 item 4: skeletons, never a bare "Loading…"
@@ -52,6 +54,21 @@ export function render(ctx) {
   // dec3 phone fixes D (owner, 3 Dec): the Vision screen uses the same section cards as Stats: a titled card per
   // part with a helper line and its own count, the overall bar (Home's Vision ring rule), chips for every choice.
   const done = visionCompletion(data);
+  const addDetail=showAdd ? `<details class="card form-section vision-editor" data-vision-panel="add" ${ctx.onboarding || data._panels?.add ? 'open' : ''}><summary class="form-section-head"><span class="form-section-title">Add detail</span><span class="form-section-count">${addable.length} to add</span></summary>
+    <p class="hint">A pillar or choice you haven't set yet. This only ever adds — it never removes anything.</p>
+    ${addable.length ? `<form id="detail-form">
+      <div class="field field-cell"><label for="detail-choice" class="q-label">What to add</label>
+        <select id="detail-choice" name="choice">${addable.map((a) => `<option value="${safe(a.pillar)}|${safe(a.sub)}">${safe(a.sub ? `${a.pillar} — ${a.sub}` : a.pillar)}</option>`).join('')}</select></div>
+      <button class="primary" type="submit">Add</button>
+    </form>` : '<p class="hint">Everything on offer is already part of your Vision.</p>'}</details>` : '';
+  const history=changes.length ? `<section class="card form-section vision-section"><div class="form-section-head"><h2 class="form-section-title">History</h2><span class="form-section-count">${changes.length} ${changes.length === 1 ? 'change' : 'changes'}</span></div>${changes.map((c) => `<div class="clause">${safe(label(c.element_key))}: ${safe(c.from_value)} → ${safe(c.to_value)}</div>`).join('')}</section>` : '';
+  if(ctx.homeReview){
+    const draft=data._signupVision||plans.savedDraft(data);
+    const body=plans.render({data:{...data,_signupVision:draft},safe,home:true,readOnly:!rc_open});
+    return `${body}${saved}
+      ${rc_open?`<button id="declare-plan" type="button" class="primary" ${data._signupDirty?'':'disabled'}>Declare a change</button>`:addDetail}
+      ${history}`;
+  }
   return `<section class="intro"><span class="eyebrow">VISION</span><h1>Where you're headed</h1></section>
     ${pageExplainer('vision', safe)}
 
@@ -70,13 +87,7 @@ export function render(ctx) {
       <button class="primary" type="submit">Save Vision</button></form>
     </section>` : `<section class="card form-section vision-section"><div class="form-section-head"><span class="form-eyebrow">Current choices</span><h2 class="form-section-title">${safe((data.template_key === 'two' ? '2together' : data.template_label) || 'Your current Vision')}</h2></div>${data.template_key ? planRows.render({selected: data.template_key, safe, attr: 'data-vision-plan', readOnly: true, label: 'Your plan'}) : ''}<p>Current choices.${showAdd && showChange ? ' Use Add detail or Declare a change below.' : showAdd ? ' Use Add detail below.' : showChange ? ' Use Declare a change below.' : ''}</p><fieldset disabled class="chip-wrap vision-held">${element_keys.map(k=>`<label class="chip-option${byKey.has(k)?' is-selected':''}"><input type="checkbox" ${byKey.has(k)?'checked':''}>${safe(k)}${k==='Intimacy'&&byKey.has(k)?' · '+safe(stanceOf(byKey.get(k)).join(', ')):''}</label>`).join('')}</fieldset></section>`}
 
-    ${showAdd ? `<details class="card form-section vision-editor" data-vision-panel="add" ${ctx.onboarding || data._panels?.add ? 'open' : ''}><summary class="form-section-head"><span class="form-section-title">Add detail</span><span class="form-section-count">${addable.length} to add</span></summary>
-    <p class="hint">A pillar or choice you haven't set yet. This only ever adds — it never removes anything.</p>
-    ${addable.length ? `<form id="detail-form">
-      <div class="field field-cell"><label for="detail-choice" class="q-label">What to add</label>
-        <select id="detail-choice" name="choice">${addable.map((a) => `<option value="${safe(a.pillar)}|${safe(a.sub)}">${safe(a.sub ? `${a.pillar} — ${a.sub}` : a.pillar)}</option>`).join('')}</select></div>
-      <button class="primary" type="submit">Add</button>
-    </form>` : '<p class="hint">Everything on offer is already part of your Vision.</p>'}</details>` : ''}
+    ${addDetail}
 
     ${changeLater ? `<p class="hint vision-change-later" id="vision-change-later"><i class="icon-slot" data-icon="clock" aria-hidden="true"></i> You can declare a change to your Vision during Reality Check, Sunday 9pm to Monday 11am.</p>` : ''}
     ${showChange ? `<details class="card form-section vision-editor" data-vision-panel="change" ${ctx.onboarding || data._panels?.change ? 'open' : ''}><summary class="form-section-head"><span class="form-section-title">Declare a change</span></summary>
@@ -95,7 +106,7 @@ export function render(ctx) {
       <button class="secondary" type="submit" ${rc_open ? '' : 'disabled'}>Declare change</button>
     </form>` : '<p class="hint">No pillar with choices to change yet.</p>'}
     </details>` : ''}${error}${saved}
-    ${changes.length ? `<section class="card form-section vision-section"><div class="form-section-head"><h2 class="form-section-title">History</h2><span class="form-section-count">${changes.length} ${changes.length === 1 ? 'change' : 'changes'}</span></div>${changes.map((c) => `<div class="clause">${safe(label(c.element_key))}: ${safe(c.from_value)} → ${safe(c.to_value)}</div>`).join('')}</section>` : ''}`;
+    ${history}`;
 }
 
 async function reload(session) { return session.get('/api/v1/profile/vision'); }
@@ -106,6 +117,20 @@ export function bind(root, ctx) {
   root.querySelectorAll('[data-vision-panel]').forEach(panel=>panel.addEventListener('toggle',()=>{
     data._panels={...data._panels,[panel.dataset.visionPanel]:panel.open};
   }));
+  if(ctx.homeReview && data.rc_open){
+    const active={...data,_signupVision:data._signupVision||plans.savedDraft(data)};
+    leaveGuard.arm(()=>!!data._signupDirty);
+    plans.bind(root,{...ctx,data:active});
+    root.querySelector('#declare-plan')?.addEventListener('click',()=>run(async()=>{
+      if(!active._signupDirty)return;
+      try {
+        const saved=await plans.save(session,active,true);
+        leaveGuard.disarm();
+        patch({...saved,_saved:true});
+      } catch(err){patch({...active,_saved:false,_error:err.message});}
+    }));
+    return;
+  }
   const templateForm=root.querySelector('#vision-template-form');
   const showTemplate=()=>{
     const item=(data.presets||[]).find(p=>p.key===templateForm.elements.template.value);

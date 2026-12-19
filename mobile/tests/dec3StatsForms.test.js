@@ -74,7 +74,7 @@ test('sign-up Stats: section cards with counts, the overall bar, one Save, never
   assert.match(html, /data-has-children hidden/);
   assert.match(html, /data-error-for="religion" role="alert"><i class="icon-slot q-error-icon" data-icon="warning"[\s\S]*Religion: choose up to two\./);
   assert.match(html, /id="signup-background" data-form-section open/);   // the section with an error opens
-  assert.match(html, /<details class="optional-section" id="signup-optional" open>/);
+  assert.doesNotMatch(html, /id="signup-optional"/);
   assert.match(html, /name="s__budget" value="B1" checked/);
   assert.match(html, /type="radio" name="s__budget"/);
   assert.deepEqual(fieldErrors('Food budget per person: choose one; Religion: choose up to two.').byField,

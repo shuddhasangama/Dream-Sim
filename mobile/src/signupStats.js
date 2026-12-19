@@ -2,10 +2,10 @@ import {optionLabel} from './choiceLabels.js';
 import {ftInInputs, readHeight, heightLabel} from './heightUnits.js';
 import {limitGroup, bindLimits, bindFilters, bindFormKit, refreshCounts, sectionCard, progressBar, errorHtml} from './ui/limitChoice.js';   // dec3: count, gentle 4th tap, wraps
 import {statQuestion, NEVER_MARRIED, neverMarriedNote} from './statsFields.js';   // dec3 phone fixes D: one set of answer rules
-const LABELS={nationality:'Nationality',education:'Education',employment_category:'Employment category',profession:'Profession',employer:'Employer / business',income_band:'Income band',marital_history:'Marital history',has_children:'Already have children?',ethnicity:'Ethnicity',religion:'Religion',languages:'Languages',height_cm:'Height (cm, or feet and inches)',weight_kg:'Weight (kg)',waist_in:'Waist (in)',diet:'Diet',smoking:'Smoking',drinking:'Drinking',fitness_routine:'Fitness routine',cuisine:'Cuisine',budget:'Food budget per person',neighbourhoods:'Neighbourhoods',food_needs:'Dietary needs / food allergies',venue_accessibility:'Venue accessibility',share_verification_summary:'Share check summaries and dates with matches'};
+export const LABELS={nationality:'Nationality',education:'Education',employment_category:'Employment category',profession:'Profession',employer:'Employer / business',income_band:'Income band',marital_history:'Marital history',has_children:'Already have children?',ethnicity:'Ethnicity',religion:'Religion',languages:'Languages',height_cm:'Height (cm, or feet and inches)',weight_kg:'Weight (kg)',waist_in:'Waist (in)',diet:'Diet',smoking:'Smoking',drinking:'Drinking',fitness_routine:'Fitness routine',cuisine:'Cuisine',budget:'Food budget per person',neighbourhoods:'Neighbourhoods',food_needs:'Dietary needs / food allergies',venue_accessibility:'Venue accessibility',share_verification_summary:'Share check summaries and dates with matches'};
 const MULTI=['neighbourhoods','religion','ethnicity','languages','cuisine','budget'];
 const TEXT=['profession','employer','food_needs','venue_accessibility'];
-const GROUPS={work:['education','employment_category','profession','employer','income_band'],background:['nationality','marital_history','has_children','ethnicity','religion','languages','share_verification_summary'],lifestyle:['height_cm','weight_kg','waist_in','smoking','drinking','fitness_routine'],date:['neighbourhoods','diet','budget','cuisine','food_needs','venue_accessibility']};
+export const GROUPS={work:['education','employment_category','profession','employer','income_band'],background:['nationality','marital_history','has_children','ethnicity','religion','languages','share_verification_summary'],lifestyle:['height_cm','weight_kg','waist_in','smoking','drinking','fitness_routine'],date:['neighbourhoods','diet','budget','cuisine','food_needs','venue_accessibility']};
 // dec3 phone fixes D: a server refusal names its field first ("Religion: choose up to two."), so it shows under that field.
 export function fieldErrors(message){
  const byField={},rest=[];
@@ -46,18 +46,17 @@ export function savedStats({dashboardStats,profile,safe},personal){
   const answer=k==='height_cm'?heightLabel(v):show(optionLabel(k,v));
   return `<div class="p-fact-tile"><div class="p-fact-key${labels[k].length>16?' long-label':''}">${safe(labels[k])}</div><div class="p-fact-value">${safe(answer||'Not provided')}</div></div>`;
  };
- const card=(title,keys,open=false)=>sectionCard({title,tag:'details',open,safe,
+ const card=(title,keys,extra='')=>sectionCard({title,tag:'details',safe,
   answered:keys.filter(k=>filled(values[k])).length,total:keys.length,
-  body:`<div class="p-fact-grid">${keys.map(tile).join('')}</div>`});
+  body:`<div class="p-fact-grid">${keys.map(tile).join('')}</div>`+extra});
  return `<section class="card signup-stats-modern form-card saved-stats">
   <header class="section-banner"><h1>About you</h1><p class="hint">View only while matched.</p></header>
   <div class="stats-form" data-multi-open>
-   ${card('Basics',['age','gender','city'],true)}
+   ${card('Basics',['age','gender','city'])}
    ${card('Date preferences',GROUPS.date)}
    ${card('Work &amp; education',GROUPS.work)}
    ${card('Background &amp; family',GROUPS.background.concat(filled(values.children_count)?['children_count']:[]))}
-   ${card('Lifestyle',GROUPS.lifestyle)}
-   ${health?card('Health &amp; accessibility',['disclosure','categories','note'].filter(k=>k==='disclosure'||filled(values[k]))):''}
+   ${card('Lifestyle',GROUPS.lifestyle,health?card('Health &amp; accessibility',['disclosure','categories','note'].filter(k=>k==='disclosure'||filled(values[k]))):'')}
   </div></section>`;
 }
 export function render({data,safe}){
@@ -82,7 +81,6 @@ export function render({data,safe}){
  const basicsDone=['age','gender','city'].filter(k=>filled(values[k])).length;
  const count=keys=>{const asked=keys.filter(k=>!(k==='has_children'&&never));return [asked.filter(k=>filled(values[k])).length,asked.length];};
  const card=(id,title,helper,keys,extra='')=>{const [n,total]=count(keys);return sectionCard({id,title,helper,tag:'details',safe,answered:n,total,open:keys.some(k=>errors[k]),body:keys.map(field).join('')+extra});};
- const anyError=Object.keys(errors).some(k=>!['age','gender','city'].includes(k));
  const sums=[GROUPS.date,GROUPS.work,GROUPS.background,GROUPS.lifestyle].map(count);
   return `<section class="card signup-stats-modern form-card"><header class="section-banner"><h1>About you</h1><p class="hint">Start with the required details. Everything else is optional.</p></header><form id="signup-stats-modern" class="stats-form" novalidate>
  ${progressBar({answered:basicsDone+sums.reduce((a,[n])=>a+n,0),total:3+sums.reduce((a,[,t])=>a+t,0),safe,label:'Your answers'}).replace('data-form-progress','data-form-progress data-live')}
@@ -90,13 +88,10 @@ export function render({data,safe}){
  ${data.age_discrepancy?'<p role="status" class="form-info">Your verified age differs from the age you entered. Your profile now uses the DigiLocker age. Contact support if the document is incorrect.</p>':''}<details class="form-section is-basics" id="signup-basics" data-form-section ${['age','gender','city'].some(k=>errors[k])?'open':''}><summary class="form-section-head"><span class="form-section-title">Basics · required</span><span class="form-section-count" data-section-count aria-live="polite">${basicsDone} of 3 answered</span></summary><fieldset><legend class="visually-hidden">Basics · required</legend>
  <div class="form-section-body"><label class="field-cell" data-question><span class="field-label q-label">Age</span>${ageField}</label><p class="hint">${data.identity_confirmed?'Age confirmed by DigiLocker.':'You must be 18 or older. DigiLocker will confirm your age during verification.'}</p>
  <label class="field-cell" data-question><span class="field-label q-label">Gender · self-declared</span><select name="gender" required><option value="">Choose for matching</option>${(opts.gender||[]).map(v=>`<option value="${safe(v)}" ${values.gender===v?'selected':''}>${safe(v)}</option>`).join('')}</select></label><label class="field-cell" data-question><span class="field-label q-label">City</span><select name="city" required><option value="">Choose your city</option>${(opts.cities||[]).map(c=>`<option value="${safe(c.name)}" ${values.city===c.name?'selected':''}>${safe(c.name)}</option>`).join('')}</select></label></div></fieldset></details>
- <details class="optional-section" id="signup-optional" ${anyError?'open':''}><summary>Optional · add now or set up later</summary><p class="hint">None of these are needed to continue. You can finish them later from Home.</p>
- ${card('signup-date-preferences','Date preferences · optional for now','Set these now or return after matching, before choosing availability. Your date neighbourhoods can differ from where you live. You can choose up to three.',GROUPS.date,'<button type="button" id="date-preferences-later" class="text-button">Set up later</button>')}
+ ${card('signup-date-preferences','Date preferences','Set these now or return after matching, before choosing availability. Your date neighbourhoods can differ from where you live. You can choose up to three.',GROUPS.date,'<button type="button" id="date-preferences-later" class="text-button">Set up later</button>')}
  ${card('signup-work','Work &amp; education','Self-declared. Education and income are checked during verification.',GROUPS.work)}
  ${card('signup-background','Background &amp; family','Shown on your match profile. Religion and ethnicity: one or two.',GROUPS.background)}
- ${card('signup-lifestyle','Lifestyle','Numbers can be typed or set with − and +.',GROUPS.lifestyle)}
- ${sectionCard({id:'signup-health',title:'Health &amp; accessibility · optional',helper:'Self-declared; not medically verified. Shared only with your consent.',tag:'details',safe,attrs:'data-count-skip',body:`<label class="field-cell" data-question><span class="field-label q-label">Disclosure</span><select name="health_disclosure"><option value="undisclosed" ${!health.disclosure||health.disclosure==='undisclosed'?'selected':''}>Prefer not to share</option><option value="none" ${health.disclosure==='none'?'selected':''}>Nothing I wish to disclose</option><option value="shared" ${health.disclosure==='shared'?'selected':''}>I want to share details</option></select></label><div id="signup-health-details" ${health.disclosure==='shared'?'':'hidden'}>${Object.entries(opts.health||{}).map(([key,label])=>`<label class="checkbox-row"><input type="checkbox" name="health_category" value="${safe(key)}" ${(health.categories||[]).includes(key)?'checked':''}> ${safe(label)}</label>`).join('')}<label class="field-cell">Anything else a match should know?<textarea name="health_note" maxlength="500">${safe(health.note||'')}</textarea></label><label class="checkbox-row"><input type="checkbox" name="health_consent" ${health.consent?'checked':''}> I consent to storing and sharing these health/accessibility details with my matches.</label></div>`})}
- </details>
+ ${card('signup-lifestyle','Lifestyle','Numbers can be typed or set with − and +.',GROUPS.lifestyle,sectionCard({id:'signup-health',title:'Health &amp; accessibility · optional',helper:'Self-declared; not medically verified. Shared only with your consent.',tag:'details',safe,attrs:'data-count-skip',body:`<label class="field-cell" data-question><span class="field-label q-label">Disclosure</span><select name="health_disclosure"><option value="undisclosed" ${!health.disclosure||health.disclosure==='undisclosed'?'selected':''}>Prefer not to share</option><option value="none" ${health.disclosure==='none'?'selected':''}>Nothing I wish to disclose</option><option value="shared" ${health.disclosure==='shared'?'selected':''}>I want to share details</option></select></label><div id="signup-health-details" ${health.disclosure==='shared'?'':'hidden'}>${Object.entries(opts.health||{}).map(([key,label])=>`<label class="checkbox-row"><input type="checkbox" name="health_category" value="${safe(key)}" ${(health.categories||[]).includes(key)?'checked':''}> ${safe(label)}</label>`).join('')}<label class="field-cell">Anything else a match should know?<textarea name="health_note" maxlength="500">${safe(health.note||'')}</textarea></label><label class="checkbox-row"><input type="checkbox" name="health_consent" ${health.consent?'checked':''}> I consent to storing and sharing these health/accessibility details with my matches.</label></div>`}))}
  <div class="form-savebar" data-savebar><div class="form-message-area" aria-live="polite">${data._error?`<p role="alert" class="warn form-error-summary">${safe(data._error)}</p>`:''}${data._saved?'<p class="save-note is-saved">Saved.</p>':''}</div><button class="primary" type="submit">Save and continue</button></div></form></section>`;
 }
 // Re-count the sections and the bar (after answers are put back from a draft).

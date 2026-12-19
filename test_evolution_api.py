@@ -94,6 +94,23 @@ class EvolutionApiTests(RouteTestCase):
         self.assertIn('only applies',r.json['error']['message'])
         self.assertNotIn('children_count',stored())
 
+    def test_stats_and_health_save_together_or_neither(self):
+        def patch(fields,health):
+            return self.request('/profile/stats',method='PATCH',uid='stranger',
+                                body={'fields':fields,'health':health})
+        health={'categories':['diabetes'],'note':'Test note','share_health':True}
+        before=self.domain_snapshot()
+        self.assertEqual(patch({'waist_in':30},{**health,'share_health':False}).status_code,400)
+        self.assertEqual(patch({'age':'invalid'},health).status_code,400)
+        self.assertEqual(self.domain_snapshot(),before)
+        response=patch({'waist_in':30,'ethnicity':['Indian']},health)
+        self.assertEqual(response.status_code,200,response.json)
+        personal=self.request('/profile/personal',uid='stranger').json['data']
+        self.assertEqual(personal['health']['note'],'Test note')
+        self.assertEqual(personal['ethnicity'],['Indian'])
+        self.assertEqual(patch({},{'categories':[],'note':'','share_health':False}).status_code,200)
+        self.assertFalse(self.request('/profile/personal',uid='stranger').json['data']['health']['consent'])
+
     def test_vision_retry_and_reversal_disclosure(self):
         import json
         row=db.fetch_one(self.conn,'User',id='owner')

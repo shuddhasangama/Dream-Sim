@@ -39,7 +39,7 @@ for(const width of [320,390]) test('matched Home keeps Twogether and full Stats 
  await expect(panel.getByText('Closeness that matters')).toBeVisible();
  await expect(panel.locator('[value=Emotional]')).toBeChecked();
  await expect(panel.locator('[value=Physical]')).not.toBeChecked();
- await expect(panel.locator('form, input:enabled, button:enabled:not(#p-close-editor)')).toHaveCount(0);
+ await expect(panel.locator('form, input:enabled, button:enabled:not(.explainer-head)')).toHaveCount(0);
  await expect(panel.locator('[data-signup-pillar="Kids"]')).not.toBeChecked();
  await expect(panel.locator('[data-signup-pillar="Cohabitate"]')).toBeChecked();
  await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
@@ -48,6 +48,7 @@ for(const width of [320,390]) test('matched Home keeps Twogether and full Stats 
  await page.locator('[data-ring=stats]').click();
  await page.locator('[data-open-editor=stats]').click();
  const stats=page.locator('.saved-stats');
+ await stats.locator('summary',{hasText:'Basics'}).click();
  await expect(stats.getByText('Bengaluru')).toBeVisible();
  await expect(stats.locator('input,button,form,select,textarea')).toHaveCount(0);
  for(const label of ['Work & education','Date preferences']){

@@ -6,19 +6,23 @@ test('Home bounds avatar, keeps disclosures in Stats and locks the avatar after 
   const root=document.querySelector('#app');
   const photo='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1536"><rect width="1024" height="1536" fill="#d9b87c"/></svg>');
   const ctx={journey:{user:{user_id:'synthetic',display_name:'Example Person'},own_avatar:{photo}},safe:x=>String(x??''),busy:false,folds:{vision:{data:{goals:[]}},chemistry:{data:{}}},statsSummary:{rows:[]},statsFields:stats,
-   session:{get:async path=>path.endsWith('/personal')?{categories:{mobility:'Mobility'},ethnicity_options:['Indian'],ethnicity:[],health:{}}:{rows:[]}},
+   session:{get:async path=>path.endsWith('/personal')?{categories:{mobility:'Mobility'},ethnicity_options:['Indian'],ethnicity:[],health:{}}:{rows:[{key:'ethnicity',editable:true,value:[]}],options:{ethnicity:['Indian']}}},
    navigateTo:key=>window.destination=key,setDashboardStats:value=>{ctx.dashboardStats=value;},run:async fn=>{await fn();paint();}};
   const paint=()=>{root.innerHTML=home.render(ctx);home.bind(root,ctx);};paint();window.avatarPhoto=photo;
  });
  const avatar=page.getByRole('button',{name:'View your avatar'});await expect(avatar).toBeVisible();
- const bounds=await avatar.boundingBox();expect(bounds.width).toBe(52);expect(bounds.height).toBe(52);
- const image=await avatar.locator('img').boundingBox();expect(image.width).toBe(52);expect(image.height).toBe(52);
+ const bounds=await avatar.boundingBox();expect(bounds.width).toBeCloseTo(52,3);expect(bounds.height).toBeCloseTo(52,3);
+ const image=await avatar.locator('img').boundingBox();expect(image.width).toBeCloseTo(52,3);expect(image.height).toBeCloseTo(52,3);
  await expect(page.getByText('Private identity check',{exact:true})).toHaveCount(0);await expect(page.locator('#portrait-file')).toHaveCount(0);
  await expect(page.getByText('Ethnicity / cultural background',{exact:true})).toHaveCount(0);
  await page.screenshot({path:'../outputs/home-clean.png',fullPage:true});
  await avatar.click();expect(await page.evaluate(()=>window.destination)).toBe('avatar');
- await page.locator('[data-ring=stats]').click();await page.getByRole('button',{name:/Edit stats/}).click();
- await expect(page.locator('#personal-form summary',{hasText:'Ethnicity / cultural background'})).toBeVisible();await expect(page.locator('#personal-form summary',{hasText:'Health & accessibility'})).toBeVisible();await expect(page.locator('#portrait-file')).toHaveCount(0);
+ await page.locator('[data-ring=stats]').click();await page.getByRole('button',{name:/Review Stats/}).click();
+ await page.locator('#dashboard-stats-form-background > summary').click();
+ await expect(page.locator('input[name=ethnicity]')).toHaveCount(1);
+ await page.locator('#dashboard-stats-form-lifestyle > summary').click();
+ await expect(page.locator('summary',{hasText:'Health & accessibility'})).toBeVisible();
+ await expect(page.locator('#portrait-file')).toHaveCount(0);
  await page.evaluate(async()=>{
   const flow=await import('/src/screens/avatar.js');
   const root=document.querySelector('#app');

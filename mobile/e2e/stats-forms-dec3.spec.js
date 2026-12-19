@@ -85,6 +85,7 @@ test.describe('Home › Stats editor', () => {
     await page.goto('/'); await signInMember(page);
     await page.locator('[data-ring="stats"]').click(); await page.locator('[data-open-editor]').click();
     const form = page.locator('#dashboard-stats-form');
+    for(const key of ['date', 'background', 'lifestyle'])await form.locator(`#dashboard-stats-form-${key} > summary`).click();
     const chip = (name, value) => form.locator('label.chip-option', {has: page.locator(`input[name="${name}"][value="${value}"]`)});
     await expect(form.locator('[data-form-section]').first()).toBeVisible();
     // The compact Stats editor deliberately has no completion counter.

@@ -19,6 +19,20 @@ class VisionTemplateTests(RouteTestCase):
     def stats(self):
         return json.loads(db.fetch_one(self.conn, 'User', id='owner')['stats_json'])
 
+    def test_home_declaration_checks_the_clock_and_retains_physical_opt_out(self):
+        family = next(p for p in vision_plans.PRESETS if p['key']=='grow')
+        body = dict(template='grow',pillars=family['choices'],kids_intent='want',declare=True)
+        self.set_clock(day='Wed',hour=18)
+        self.assertEqual(self.put(body).status_code,409)
+        self.set_clock(day='Sun',hour=21)
+        response = self.put(body)
+        self.assertEqual(response.status_code,200,response.json)
+        data = self.client.get('/api/v1/profile/vision').json['data']
+        self.assertEqual(data['template_key'],'grow')
+        self.assertEqual(next(g['stance'] for g in data['goals'] if g['key']=='Intimacy'),['Emotional'])
+        self.assertEqual(data['changes'],[])
+        self.assertEqual(self.put({**body,'declare':'yes'}).status_code,400)
+
     def test_templates_are_the_clients(self):
         self.assertEqual(vision_plans.OPTIONS['Intimacy'], ['Emotional', 'Physical'])
         self.assertEqual(set(vision_plans.OPTIONS), {'Intimacy', 'Kids', 'Cohabitate', 'Travel together'})

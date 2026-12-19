@@ -6,15 +6,14 @@ for(const width of [320,390]){
   await page.goto('/');await signInMember(page);
   await page.locator('[data-ring="vision"]').click();
   await page.locator('[data-open-editor="vision"]').click();
-  const vision=page.locator('[data-profile-details="vision"]');
-  await expect(vision).not.toHaveAttribute('open','');
-  await vision.locator(':scope > summary').click();
+  const vision=page.locator('[data-editor-body="vision"]');
   await expect(vision.locator('h1')).toBeVisible();
   await page.locator('[data-ring="chemistry"]').click();
   await page.locator('[data-open-editor="chemistry"]').click();
   const chem=page.locator('[data-profile-details="chemistry"]');
   await expect(chem).not.toHaveAttribute('open','');
   await chem.locator(':scope > summary').click();
+  await expect(chem.locator('[data-explainer=how-chemistry]:last-child')).toHaveCount(1);
   await expect(page.locator('#chem-summary')).toHaveCount(0);
   await expect(page.locator('.chem-group[data-open="true"]')).toHaveCount(0);
   const group=page.locator('.chem-group').filter({has:page.locator('.activity-name',{hasText:'Cooking'})}).first();

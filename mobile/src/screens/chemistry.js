@@ -107,7 +107,7 @@ export function render(ctx) {
     <section class="intro chem-head"><div class="chem-head-copy"><h1 class="chem-title">Chemistry</h1>
       <p class="lede">Sort at least ${safe(minimum)} activities: choose how each one fits you. Separately, tell us when your partner’s answer doesn’t matter to you.</p></div>
       <div class="chem-progress">${ring(count, minimum)}<span class="chem-ring-text" data-chem-ring-text aria-hidden="true">${safe(ringText(count, minimum))}</span></div></section>
-    ${pageExplainer('chemistry', safe, {data})}
+    ${ctx.onboarding?pageExplainer('chemistry', safe, {data}):''}
 
     <form id="activities-form" class="chem-form">
       <section class="card chem-card">
@@ -124,7 +124,7 @@ export function render(ctx) {
 
     ${ctx.onboarding?'':`<section class="card"><div class="section-label">What moved out of here</div>
       <div class="hint">Intimacy expectations, openness to discussing sexual health and contraception, and your physical boundary preference used to sit on this page. They are not chemistry, and they should not be asked at sign-up. Boundaries open once a date is set; expectations open after your first date.</div>
-    </section>`}</div>`;
+    </section>${pageExplainer('chemistry', safe, {data})}`}</div>`;
 }
 
 // The dashed "Add your own" card (up to four of the member's own activities).

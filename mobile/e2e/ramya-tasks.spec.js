@@ -56,6 +56,7 @@ for (const width of [320, 375, 414]) {
       await page.goto('/'); await signInMember(page);
       await page.locator('[data-ring="stats"]').click(); await page.locator('[data-open-editor]').click();
       const form = page.locator('#dashboard-stats-form');
+    for(const key of ['basics', 'background', 'lifestyle'])await form.locator(`#dashboard-stats-form-${key} > summary`).click();
       // bug-children: the count only shows after "Yes"; "No" hides and clears it.
       // dec3 phone fixes (owner, 3 Dec; deliberately changed): "Already has children" is a two-chip choice, asked
       // only when the marital history is not "Never married".

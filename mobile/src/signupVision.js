@@ -42,21 +42,24 @@ export function choose(data,key){
 }
 // Matched Home uses the same Twogether rows and pillar grid, populated only
 // from saved choices. Never apply a signup preset to an existing member.
-export function savedVision(data,safe){
+export function savedDraft(data){
  const pillars=Object.fromEntries((data.goals||[]).map(({key,stance})=>[key,Array.isArray(stance)?stance:stance?[stance]:[]]));
  const custom=data.custom_pillars||[];
  const plan=data.template_key || (Object.keys(pillars).length ? inferPlan(pillars,custom) : null);
- return render({data:{...data,_signupVision:{plan,pillars,custom_pillars:custom}},safe,readOnly:true});
+ return {plan,pillars,custom_pillars:custom,focus:'Intimacy',kids_intent:data.kids_intent};
 }
-export function render({data,safe,readOnly=false}){
+export function savedVision(data,safe){
+ return render({data:{...data,_signupVision:savedDraft(data)},safe,readOnly:true});
+}
+export function render({data,safe,readOnly=false,home=false}){
  const draft=data?._signupVision||empty(),focus='Intimacy';
  const available=readOnly||!!data?.signup_presets;
  const choices=data.signup_pillar_options?.[focus]||data.pillar_options?.[focus]||[];
  const options=readOnly?[...new Set([...choices,...(draft.pillars[focus]||[])])]:choices;
  const active=Object.hasOwn(draft.pillars,focus);
- return `<section class="card signup-vision"><h1>Twogether plan</h1><p class="hint">${readOnly?'View only while matched.':'Choose a starting point. Make it yours.'}</p>
- ${planRows.render({selected:draft.plan,safe,attr:readOnly?'data-vision-plan':'data-signup-plan',readOnly,disabled:!available})}
- ${available?`${readOnly?'<div>':'<form id="signup-vision-form">'}<h2 class="pillars-heading">Your pillars</h2><p class="hint">${readOnly?'Your saved choices.':'Your plan includes these pillars. Adjust the optional ones.'}</p><div class="signup-focus-grid">${PILLARS.map(key=>{
+ return `<section class="card signup-vision"><h1>Twogether plan</h1><p class="hint" ${home&&readOnly?'id="vision-change-later"':''}>${readOnly?(home?'Changes open during Reality Check, Sunday 9pm to Monday 11am.':'View only while matched.'):'Choose a starting point. Make it yours.'}</p>
+ ${planRows.render({selected:draft.plan,safe,attr:readOnly||home?'data-vision-plan':'data-signup-plan',readOnly,disabled:!available})}
+ ${available?`${readOnly?'<div>':'<form id="signup-vision-form">'}<h2 class="pillars-heading">Your plan</h2><p class="hint">${readOnly?'Your saved choices.':'Your plan includes these pillars. Adjust the optional ones.'}</p><div class="signup-focus-grid">${PILLARS.map(key=>{
   const included=Object.hasOwn(draft.pillars,key),detailed=key==='Intimacy',optional=emotionalOptional(draft);
   return `<div class="signup-pillar-tile ${focus===key?'is-focused':''}"><div class="signup-pillar-heading">
    ${detailed&&!readOnly?`<button type="button" class="signup-focus-title" data-signup-focus="${safe(key)}" aria-expanded="${focus===key}" aria-controls="signup-pillar-detail">${safe(LABELS[key]||key)}</button>`:`<span>${safe(LABELS[key]||key)}</span>`}
@@ -68,6 +71,7 @@ export function render({data,safe,readOnly=false}){
  ${focus==='Intimacy'&&emotionalOptional(draft)?'<p class="hint">On the Custom plan, Emotional intimacy is optional.</p>':''}
  ${!readOnly&&draft.plan==='custom'&&!OTHER_PILLARS.some(k=>Object.hasOwn(draft.pillars,k))?'<p class="hint" data-vision-needs>Switch on at least one of Kids, Cohabitate or Travel to continue.</p>':''}
  <div class="signup-focus-choices">${options.map(value=>`<label><input type="checkbox" data-signup-choice="${safe(focus)}" value="${safe(value)}" ${(!readOnly&&value==='Emotional'&&!emotionalOptional(draft))||active&&draft.pillars[focus].includes(value)?'checked':''} ${readOnly||(value==='Emotional'&&!emotionalOptional(draft))||!active?'disabled':''}><span>${safe(LABELS[value]||value)}</span></label>`).join('')}</div></section>
+ ${home&&!readOnly&&draft.plan==='custom'?ownPillars(draft,safe):''}
  ${readOnly&&draft.custom_pillars.length?`<section class="signup-own-pillars"><h2>Your own pillars</h2><ul>${draft.custom_pillars.map(name=>`<li>${safe(name)}</li>`).join('')}</ul></section>`:''}
  ${readOnly?'</div>':'</form>'}`:'<p role="alert">The updated signup is not available on this server yet.</p>'}
 
@@ -89,10 +93,13 @@ export function addOwnPillar(draft,name){
  return {...structuredClone(draft),plan:'custom',custom_pillars:[...(draft.custom_pillars||[]),clean]};
 }
 export function bind(root,{data,run,patch}){
- const update=next=>run(async()=>patch({...data,_signupVision:next,_signupDirty:true,_error:''}));
+ const update=next=>run(async()=>patch({...data,_saved:false,_signupVision:next,_signupDirty:true,_error:''}));
  root.querySelector('#add-own-pillar')?.addEventListener('click',()=>{let next;try{next=addOwnPillar(data._signupVision||empty(),root.querySelector('#own-pillar').value);}catch(e){run(async()=>patch({...data,_error:e.message}));return;}update(next);});
  root.querySelectorAll('[data-remove-own-pillar]').forEach(button=>button.addEventListener('click',()=>{const next=structuredClone(data._signupVision||empty());next.custom_pillars=(next.custom_pillars||[]).filter(x=>x!==button.dataset.removeOwnPillar);update(next);}));
- root.querySelectorAll('[data-signup-plan]').forEach(button=>button.addEventListener('click',()=>update(choose(data,button.dataset.signupPlan))));
+ root.querySelectorAll('[data-signup-plan],[data-vision-plan]:not(:disabled)').forEach(button=>button.addEventListener('click',()=>{
+  const plan=button.dataset.signupPlan||button.dataset.visionPlan;
+  if(plan!==data._signupVision?.plan)update(choose(data,plan));
+ }));
  root.querySelectorAll('[data-signup-focus]').forEach(button=>button.addEventListener('click',()=>update({...structuredClone(data._signupVision||empty()),focus:button.dataset.signupFocus})));
  root.querySelectorAll('[data-signup-pillar]').forEach(input=>input.addEventListener('change',()=>{
   const next=structuredClone(data._signupVision||empty()),key=input.dataset.signupPillar;
@@ -106,12 +113,12 @@ export function bind(root,{data,run,patch}){
   update(align(next));
  }));
 }
-export async function save(session,data){
+export async function save(session,data,declare=false){
  const draft=data._signupVision;
  if(!emotionalOptional(draft)&&draft?.pillars?.Intimacy&&!draft.pillars.Intimacy.includes('Emotional'))draft.pillars.Intimacy.unshift('Emotional');
  const missing=missingForPlan(draft);   // bug-vision: say exactly what is missing; never ask for anything hidden
  if(missing)throw Error(missing);
- const result=await session.put('/api/v1/profile/vision/template',{schema_version:2,template:draft.plan,pillars:draft.pillars,kids_intent:draft.kids_intent,...(draft.plan==='custom'?{custom_pillars:draft.custom_pillars||[]}:{})});
+ const result=await session.put('/api/v1/profile/vision/template',{schema_version:2,...(declare?{declare:true}:{}),template:draft.plan,pillars:draft.pillars,kids_intent:draft.kids_intent,...(draft.plan==='custom'?{custom_pillars:draft.custom_pillars||[]}:{})});
  const saved=Object.fromEntries((result.goals||[]).map(g=>[g.key,g.stance||[]]));
  if(result.schema_version!==2||result.template_key!==draft.plan||Object.keys(saved).length!==Object.keys(draft.pillars).length||Object.entries(draft.pillars).some(([key,values])=>!saved[key]||values.length!==saved[key].length||values.some(v=>!saved[key].includes(v))))throw Error('Could not confirm your saved plan. Please try again.');
  return result;

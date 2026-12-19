@@ -45,7 +45,7 @@ def hours(clock):
     return (clock.week-1)*168 + clock.day_index*24 + clock.hour
 
 
-def save_stats(conn, uid, submitted, situation, clock, strict=False):
+def save_stats(conn, uid, submitted, situation, clock, strict=False, health=None):
     with transaction(conn, uid):
         row = db.fetch_one(conn, 'User', id=uid)
         state = situation()
@@ -56,7 +56,7 @@ def save_stats(conn, uid, submitted, situation, clock, strict=False):
         ver_rows = db.fetch_all(conn, 'Verification', user_id=uid)
         verified_fields = stats_edit.verified_field_set(ver_rows)
         changes, refused, errors, reopened = [], [], [], []
-        if strict and (type(submitted) is not dict or not submitted or set(submitted)-set(stats_edit.ALL_FIELDS)):
+        if strict and (type(submitted) is not dict or (not submitted and health is None) or set(submitted)-set(stats_edit.ALL_FIELDS)):
             raise ApiError('validation_error', 'Provide known stats fields only.')
         for field in stats_edit.ALL_FIELDS:
             if field not in submitted:
@@ -115,6 +115,9 @@ def save_stats(conn, uid, submitted, situation, clock, strict=False):
                 changes.append(('children_count', stale, None))
         if strict and (errors or refused):
             raise ApiError('stats_held' if refused else 'validation_error', '; '.join(errors+(['Held fields: '+', '.join(refused)] if refused else [])),409 if refused else 400)
+        if health is not None:
+            # Saved with the other edits, never in the partner-visible StatChange log.
+            stats['health_shared']=health
         if changes or stats != stored:
             row['stats_json']=json.dumps(stats,ensure_ascii=False)
             row['preferences_json']=json.dumps(matching.unlock_levers_for(db.load_json_field(row['preferences_json'],{}),stats),ensure_ascii=False)

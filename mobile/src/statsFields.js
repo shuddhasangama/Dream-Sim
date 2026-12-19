@@ -95,7 +95,7 @@ export function statQuestion({key, name = key, value, options, range, safe, erro
 // verification) — shown right under the input, before the person saves.
 // dec3 phone fixes D: grouped section cards ("3 of 5 answered" each), the overall bar (the same count as
 // Home's Stats ring), chips / steppers, the error under each field and a sticky Save bar.
-export function editableFieldsForm(data, safe, formId) {
+export function editableFieldsForm(data, safe, formId, review=null) {
   const { rows = [], options = {}, ranges = {} } = data;
   const open = rows.filter((r) => r.editable && !['profession','share_verification_summary'].includes(r.key));
   // round4-fixes-spec.md §4: the BGV-verified fields (the server's own
@@ -104,7 +104,7 @@ export function editableFieldsForm(data, safe, formId) {
   // re-verification line instead of a warning under each field.
   const verified = open.filter((r) => r.group === 'verified' && !MULTI_STATS.includes(r.key));
   const declared = open.filter((r) => !verified.includes(r));
-  if (!open.length) return '<div class="hint">Nothing is editable right now. These open again after the date.</div>';
+  if (!open.length && !review) return '<div class="hint">Nothing is editable right now. These open again after the date.</div>';
   const value = (key) => rows.find((x) => x.key === key)?.value;
   const neverMarried = value('marital_history') === NEVER_MARRIED && !data._fieldErrors?.has_children;
   // bug-children: "Number of children" only after "Yes". Hidden AND disabled otherwise, so
@@ -125,6 +125,35 @@ export function editableFieldsForm(data, safe, formId) {
     return sectionCard({id: `${formId}-${id}`, title: safe(title), helper, tag:'details', open:true, body: list.map(question).join(''), answered: n, total, safe, attrs});
   };
   const reverifyNote = verified.map((r) => r.warning).find(Boolean);
+  if (review) {
+    const {groups, labels, health, values} = review;
+    const field = key => {
+      const row = open.find(r => r.key === key);
+      if (row) return `<div data-group="${verified.includes(row)?'verified':'declared'}">${question(row)}</div>`;
+      const v = value(key) ?? values[key];
+      const answer = Array.isArray(v) ? v.join(', ') : v;
+      return `<div class="p-fact-tile"><div class="p-fact-key">${safe(labels[key]||label(key))}</div><div class="p-fact-value">${safe(String(answer??'')||'Not provided')}</div></div>`;
+    };
+    const group = (id, title, keys, extra='') => {
+      const list = open.filter(r=>keys.includes(r.key));
+      const [n,total] = answered(list);
+      const warning = list.some(r=>verified.includes(r)) ? 'Verified details' : '';
+      return sectionCard({id:`${formId}-${id}`, title:safe(title), tag:'details',
+        helper:warning?safe(warning):'', safe, answered:total?n:null,total:total||null,
+        open:keys.some(key=>data._fieldErrors?.[key]) || (id==='lifestyle' && !!data._health),
+        body:keys.map(field).join('')+extra});
+    };
+    return `<form id="${formId}" class="stats-form signup-stats-modern" data-multi-open novalidate>
+      ${reverifyNote?`<p class="hint">${safe(reverifyNote)}</p>`:''}
+      ${group('basics','Basics',['age','gender','city'])}
+      ${group('date','Date preferences',groups.date)}
+      ${group('work','Work & education',groups.work)}
+      ${group('background','Background & family',groups.background.flatMap(k=>k==='has_children'?[k,'children_count']:[k]))}
+      ${group('lifestyle','Lifestyle',groups.lifestyle,health)}
+      <div class="form-savebar" data-savebar>${formStatus(data,safe)}
+        <button class="btn-save primary" type="submit">Save changes</button>
+      </div></form>`;
+  }
   const placed = new Set(STAT_SECTIONS.flatMap((s) => s.keys));
   const done = statsCompletion(data);   // the same count Home's Stats ring shows
   return `<form id="${formId}" class="stats-form" data-multi-open novalidate>
