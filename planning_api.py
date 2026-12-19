@@ -86,7 +86,7 @@ def register(api, get_db, get_clock, slot_datetime, agreement_context):
                 'date_neighbourhoods': {'options':neighbourhood_catalog.choices(stats.get('city')), 'mine':(booking.get('mine') if booking and booking.get('mine') else stats.get('neighbourhoods',[]))},
                 'alignment': {'mine': {k: stats.get(k) for k in date_alignment.FIELDS},
                     'my_missing': date_alignment.missing(stats), 'partner_missing': date_alignment.missing(partner_stats),
-                    'options': {k: date_alignment.options_for(k, stats.get('city')) for k in date_alignment.FIELDS}},
+                    'options': {k: date_alignment.member_options(k, stats.get('city')) for k in date_alignment.FIELDS}},
                 'booking': booking,
                 'current_plan_id': plan['id'] if plan else None, 'editable': plan is None,
                 'cycle': len(db.fetch_all(get_db(), 'DatePlan', lockin_id=lid))+(0 if plan else 1),

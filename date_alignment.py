@@ -66,6 +66,26 @@ def options_for(field: str, city: str | None = None) -> list[str]:
     raise ValueError(f"Unknown date-alignment field {field!r}; expected one of {FIELDS}")
 
 
+def member_options(field: str, city: str | None = None) -> list[str]:
+    """Any is a member preference, never a venue identifier or price band."""
+    options = options_for(field, city)
+    return options + ["Any"] if field in ("budget", "cuisine") else options
+
+
+def choices(value):
+    return set(value) if isinstance(value, (list, tuple, set)) else {value} if value else set()
+
+
+def accepts_budget(value, band):
+    selected = choices(value)
+    return selected == {"Any"} or band in selected
+
+
+def shared_budgets(a, b, city=None):
+    return [band for band in options_for("budget", city)
+            if accepts_budget(a, band) and accepts_budget(b, band)]
+
+
 def missing(stats: dict[str, Any]) -> list[str]:
     """Which of the three this user still has not answered."""
     return [field for field in FIELDS if not stats.get(field)]
@@ -101,7 +121,9 @@ def validate(form: dict[str, Any], city: str | None = None) -> dict[str, Any]:
     # good answer with "Pick a budget band".
     raw = form.get("budget") or []
     picks = raw if isinstance(raw, (list, tuple)) else [raw]
-    bands = options_for("budget", city)
+    bands = member_options("budget", city)
+    if "Any" in picks and len(picks) > 1:
+        return {"ok": False, "error": "Choose Any budget on its own.", "stats": None}
     chosen = [str(b).strip() for b in picks if str(b).strip() in bands]
     if not chosen:
         return {"ok": False, "error": "Pick a budget band — it sets the bill clause.", "stats": None}
@@ -116,7 +138,9 @@ def validate(form: dict[str, Any], city: str | None = None) -> dict[str, Any]:
     raw = form.get("cuisine") or []
     if isinstance(raw, str):
         raw = [raw]
-    chosen = sorted(value for value in CUISINES if value in raw)
+    if "Any" in raw and len(raw) > 1:
+        return {"ok": False, "error": "Choose Any cuisine on its own.", "stats": None}
+    chosen = sorted(value for value in member_options("cuisine", city) if value in raw)
     if not chosen:
         return {"ok": False, "error": "Pick at least one cuisine you enjoy.", "stats": None}
     stats["cuisine"] = chosen
@@ -143,6 +167,9 @@ def lower_budget(a_budget: Any, b_budget: Any, city: str | None = None) -> str |
     """
     bands = options_for("budget", city)
 
+    if choices(a_budget) == choices(b_budget) == {"Any"}:
+        return bands[0] if bands else None
+
     def lowest(value: Any) -> int | None:
         picks = value if isinstance(value, (list, tuple, set)) else [value]
         ranks = [bands.index(b) for b in picks if b in bands]
@@ -158,4 +185,9 @@ def shared_cuisines(a: list[str] | None, b: list[str] | None) -> list[str]:
     """What both of them named. Empty is a real answer — it means the venue
     has to be chosen on diet alone, and the agreement should say so rather
     than inventing an overlap."""
-    return sorted(set(a or []) & set(b or []))
+    left, right = choices(a), choices(b)
+    if left == {"Any"}:
+        return sorted(CUISINES if right == {"Any"} else right)
+    if right == {"Any"}:
+        return sorted(left)
+    return sorted(left & right)

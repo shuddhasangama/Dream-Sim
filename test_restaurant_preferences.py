@@ -3,6 +3,25 @@ from restaurant_preferences import matches, provider_values, per_person_minor, C
 
 
 class PreferenceTests(unittest.TestCase):
+    def test_any_for_manual_venues_and_places(self):
+        import manual_restaurants as manual
+        import places_search as places
+        rules = {key:'required' for key in manual.FIELDS}
+        option = dict(diets=['Vegan'], cuisines=['thai'], neighbourhood='here', estimate_minor=150000)
+        flexible = dict(diet='Vegan', cuisine=['Any'], budget=['Any'], neighbourhoods=['here'])
+        specific = dict(flexible, diet='Everything', cuisine=['Thai'], budget=places.BANDS[1:3])
+        def filters(*prefs):
+            return places.preferences({'city_code':'BLR','preferences':prefs})[1:]
+        for pair in ([flexible,specific], [specific,flexible]):
+            self.assertEqual(filters(*pair), ([1,2],['thai'],['vegan']))
+            self.assertIsNotNone(manual.compare(option,pair,rules))
+            self.assertIsNone(manual.compare(dict(option,cuisines=['italian']),pair,rules))
+            self.assertIsNone(manual.compare(dict(option,estimate_minor=50000),pair,rules))
+            self.assertIsNone(manual.compare(dict(option,diets=[]),pair,rules))
+        self.assertEqual(filters(flexible,flexible), ([0,1,2,3],[],['vegan']))
+        self.assertIsNotNone(manual.compare(option,[flexible,flexible],rules))
+        self.assertIsNone(manual.compare(option,[flexible,dict(specific,budget=[])],rules))
+
     def test_unrestricted_does_not_require_a_restaurant_tag(self):
         self.assertTrue(matches(['Thai'], ['Everything'], ['thai'], []))
         self.assertTrue(matches(['Thai'], ['Everything', 'Vegetarian'], ['thai'], ['vegetarian']))

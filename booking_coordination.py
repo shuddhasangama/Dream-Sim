@@ -67,10 +67,7 @@ def view(conn, uid, lid, *, week=None, show_offers=False):
     choices = [[p for p in row if p in valid] for row in choices]
     shared_places = sorted(set(choices[0]) & set(choices[1]))
     cuisines = date_alignment.shared_cuisines(stats[0].get('cuisine'), stats[1].get('cuisine'))
-    def array(v):
-        return v if isinstance(v, list) else [v] if v else []
-    budgets = [b for b in date_alignment.options_for('budget', market['city'])
-               if b in array(stats[0].get('budget')) and b in array(stats[1].get('budget'))]
+    budgets = date_alignment.shared_budgets(stats[0].get('budget'), stats[1].get('budget'), market['city'])
     available = [planning.slots(conn, lid, u, week) for u in users]
     slots = calendar_dating.compute_overlap(*available)
     estimate = date_alignment.lower_budget(stats[0].get('budget'), stats[1].get('budget'), market['city'])
@@ -157,6 +154,7 @@ def freeze(conn, uid, lid, pid, day, meal, *, week=None, area=None, accept_offer
         'neighbourhoods': [p for p in market['neighbourhoods'] if p['id'] in places],
         'cuisines': current['shared_cuisines'] or ['Multi-cuisine'], 'budget_bands': bands,
         'budget_per_person_minor': market['budget_ranges_minor'][bands[0]],
+        'additional_budget_ranges_minor': [market['budget_ranges_minor'][b] for b in bands[1:]],
         'dietary_requirements': sorted(set(diets)), 'budget_basis': 'per_person',
         'slot': {'day': day, 'meal_slot': meal}, 'provider_routes': market['providers']}
     payload = booking_markets.search_request(payload, pid)

@@ -50,7 +50,7 @@ def save_stats(conn, uid, submitted, situation, clock, strict=False, health=None
         row = db.fetch_one(conn, 'User', id=uid)
         state = situation()
         stored = db.load_json_field(row['stats_json'], {})
-        # dec3 phone fixes: one budget, up to two religions/ethnicities, never married = no
+        # Up to two religions/ethnicities, never married = no
         # children, applied to what is stored as well (repaired on this save, no migration).
         stats = stats_edit.tidy(onboarding.normalise_stats(stored), onboarding.STAT_OPTIONS)
         ver_rows = db.fetch_all(conn, 'Verification', user_id=uid)
@@ -76,7 +76,9 @@ def save_stats(conn, uid, submitted, situation, clock, strict=False, health=None
                 if isinstance(raw,str) and len(raw)>500:
                     raise ApiError('validation_error', field+' is too long.')
                 raw = str(raw) if type(raw) in (int,float) else raw
-            if field in stats_edit.CHOICE_LIMITS and isinstance(raw, list):
+            if field == 'employment_category' and raw == 'Freelancer':
+                raw = 'Self-employed'
+            if field in stats_edit.CHOICE_LABELS and isinstance(raw, list):
                 # Only a CHANGED answer is checked; an unchanged one is never refused.
                 if stats_edit.same_answer(raw, stats.get(field)):
                     continue

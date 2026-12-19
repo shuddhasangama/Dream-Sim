@@ -17,8 +17,15 @@ test('fresh signup uses the three-city Stats form and resumes the saved step',as
  await page.getByRole('button',{name:'Family',exact:true}).click();await page.getByRole('button',{name:'Continue to Stats'}).click();
  await expect(page.locator('select[name=city] option')).toHaveText(['Choose your city','Bangalore','Delhi','Mumbai']);
  await expect(page.locator('[name=country],[name=children_count]')).toHaveCount(0);
+ await page.locator('#signup-basics > summary').click();
  await page.locator('[name=age]').selectOption('35');   // 451efb5: age replaces name + date of birth (name comes from DigiLocker)
  await page.locator('[name=gender]').selectOption('female');await page.locator('[name=city]').selectOption('Delhi');
+ await page.locator('#signup-date-preferences > summary').click();
+ for (const key of ['budget','cuisine']) {
+  const group=page.locator('details.choice-dropdown').filter({has:page.locator('[name=s__'+key+']')});
+  await group.locator('summary').click();
+  await group.locator('input[value="Any"]').check();
+ }
  await page.getByRole('button',{name:'Save and continue',exact:true}).click();
  // 056139e: a confirmed save now continues to the next step (only after the server's read-back).
  await expect(page.getByRole('heading',{name:'Step 3 of 4 · Chemistry'})).toBeVisible();
@@ -29,5 +36,7 @@ test('fresh signup uses the three-city Stats form and resumes the saved step',as
  await page.getByRole('button',{name:'Save chemistry',exact:true}).click();await expect(page.getByText('Saved.',{exact:true})).toBeVisible();
  await page.getByRole('button',{name:'Continue to Verification'}).click();await expect(page.getByRole('heading',{name:'Step 4 of 4 · Verification'})).toBeVisible();
  await page.getByRole('button',{name:'Previous step'}).click();await page.getByRole('button',{name:'Previous step'}).click();await expect(page.locator('[name=city]')).toHaveValue('Delhi');await expect(page.locator('[name=age]')).toHaveValue('35');
+ await expect(page.locator('[name=s__budget]:checked')).toHaveValue('Any');
+ await expect(page.locator('[name=s__cuisine]:checked')).toHaveValue('Any');
  await page.setViewportSize({width:320,height:844});expect(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth)).toBe(false);
 });

@@ -28,7 +28,10 @@ export function apply(form, values) {
   let changed = 0;
   for (const el of form?.elements || []) {
     if (!el.name || !(el.name in values) || el.readOnly || el.disabled) continue;
-    const want = values[el.name];
+    // Drafts from the previous signup used a radio button for budget.
+    let want = values[el.name];
+    if (el.name === 's__budget' && typeof want === 'string') want = [want];
+    if (el.name === 's__employment_category' && want === 'Freelancer') want = 'Self-employed';
     if (el.type === 'checkbox') { const on = Array.isArray(want) && want.includes(el.value); if (el.checked !== on) { el.checked = on; changed++; } }
     else if (el.type === 'radio') { const on = want === el.value; if (el.checked !== on) { el.checked = on; changed++; } }
     else if (want != null && el.value !== want) { el.value = want; changed++; }

@@ -10,14 +10,14 @@
 // labels: presentational text keyed by a small, fixed set of field keys
 // stats_edit.py already defines, never business logic of its own.
 
-import { ftInInputs, readHeight, cmToFtIn, rangeText } from './heightUnits.js';
+import { readHeight } from './heightUnits.js';
 import { optionLabel } from './choiceLabels.js';   // next-fixes item 8: Everything reads Non-vegetarian
-import { chipGroup, stepper, sectionCard, progressBar, errorHtml, bindFormKit, refreshCounts, CHIPS_UP_TO } from './ui/limitChoice.js';   // dec3 phone fixes D
+import { chipGroup, foodDropdown, stepper, sectionCard, progressBar, errorHtml, bindFormKit, refreshCounts, CHIPS_UP_TO } from './ui/limitChoice.js';   // dec3 phone fixes D
 import { statsCompletion } from './screens/home.js';   // dec3 phone fixes D: the overall bar = Home's Stats ring count
 import { formValues } from './ui/form.js';   // 4 Dec: a missing form is empty, never a crash
 
 export const STAT_LABELS = {
-  employment_category:'Profession',
+  employment_category:'Employment category',
   share_verification_summary:'Share Court, FIR and employment statuses and check dates with matches (no documents or case details)',
   age: 'Age', height_cm: 'Height', weight_kg: 'Weight', waist_in: 'Waist',
   education: 'Education', nationality: 'Nationality', profession: 'Profession',
@@ -38,9 +38,8 @@ export function label(key) { return STAT_LABELS[key] || key.replace(/_/g, ' '); 
 // dec3 phone fixes D (owner, 3 Dec): the answer rules every Stats form shares.
 //   one choice from ≤ 5 options -> chips (tap again to clear); a longer list -> a select;
 //   several choices -> chips (a filter box over long lists); numbers -> − / + stepper with the unit.
-// Food budget per person is ONE choice (still sent as a one-item list, the shape the server stores).
 // Religion and ethnicity: one or two. "Never married" answers "Already have children?" with No.
-export const SINGLE_LISTS = ['budget'];
+const DROPDOWNS = ['education', 'employment_category', 'smoking', 'drinking', 'fitness_routine'];
 export const NEVER_MARRIED = 'Never married';
 export const STAT_SECTIONS = [
   {id: 'about', title: 'About you', helper: 'Work, family and beliefs, in your own words.', keys: ['employment_category', 'marital_history', 'has_children', 'children_count', 'religion', 'ethnicity']},
@@ -49,7 +48,6 @@ export const STAT_SECTIONS = [
   {id: 'privacy', title: 'Sharing', helper: 'What a match may see about your checks.', keys: ['share_verification_summary']},
 ];
 const HELP = {
-  budget: 'Choose one: what you usually spend on one meal out.',
   religion: 'Choose one or two.', ethnicity: 'Choose one or two. Never used as a filter.',
   has_children: 'Children you already have (your Vision covers wanting them).',
   languages: 'Choose every language you speak comfortably.',
@@ -60,13 +58,20 @@ const chosenOf = (value) => (Array.isArray(value) ? value : (value === null || v
 // One Stats question as HTML (shared by Home's editor and sign-up). `name` is the input name.
 export function statQuestion({key, name = key, value, options, range, safe, error = '', id = '', hidden = false, disabled = false, wrapAttrs = '', labelText = label(key), extra = ''}) {
   const err = error || '';
-  if (options && (MULTI_STATS.includes(key) || SINGLE_LISTS.includes(key))) {
-    const single = SINGLE_LISTS.includes(key);
-    return chipGroup({name, legend: safe(labelText), items: options.map((o) => ({value: o, label: optionLabel(key, o)})), chosen: chosenOf(value).slice(0, single ? 1 : undefined),
-      type: single ? 'radio' : 'checkbox', max: MULTI_CAPS[key] || 0, safe, id: id || `q-${name}`, helper: HELP[key] || '', error: err, errorFor: key,
+  if (key === 'employment_category') {
+    options = options?.filter(o => o !== 'Freelancer');
+    if (value === 'Freelancer') value = 'Self-employed';
+  }
+  if (options && (key === 'budget' || key === 'cuisine')) {
+    return foodDropdown({name, legend:safe(labelText), options, value, safe, id, error:err, errorFor:key,
       attrs: `${wrapAttrs}${hidden ? ' hidden' : ''}${disabled ? ' disabled' : ''}`});
   }
-  if (options && options.length <= CHIPS_UP_TO) {
+  if (options && MULTI_STATS.includes(key)) {
+    return chipGroup({name, legend: safe(labelText), items: options.map((o) => ({value: o, label: optionLabel(key, o)})), chosen: chosenOf(value),
+      type: 'checkbox', dropdown: options.length > CHIPS_UP_TO, max: MULTI_CAPS[key] || 0, safe, id: id || `q-${name}`, helper: HELP[key] || '', error: err, errorFor: key,
+      attrs: `${wrapAttrs}${hidden ? ' hidden' : ''}${disabled ? ' disabled' : ''}`});
+  }
+  if (options && !DROPDOWNS.includes(key) && options.length <= CHIPS_UP_TO) {
     return chipGroup({name, legend: safe(labelText), items: options.map((o) => ({value: o, label: optionLabel(key, o)})), chosen: chosenOf(value).map(String), type: 'radio', safe,
       id: id || `q-${name}`, helper: HELP[key] || '', error: err, errorFor: key, attrs: `${wrapAttrs}${hidden ? ' hidden' : ''}${disabled ? ' disabled' : ''}`});
   }
@@ -82,7 +87,7 @@ export function statQuestion({key, name = key, value, options, range, safe, erro
     const fid = id || `q-${name}`;
     return `<label class="field-cell" data-question ${wrapAttrs} ${hidden ? 'hidden' : ''}><span class="field-label q-label">${safe(labelText)}</span><input name="${safe(name)}" id="${safe(fid)}" maxlength="200" value="${safe(value ?? '')}" placeholder="Optional" ${disabled ? 'disabled' : ''} aria-describedby="${safe(fid)}-err"><span class="q-error" id="${safe(fid)}-err" aria-live="polite"${err ? ` data-error-for="${safe(key)}" role="alert"` : ''}>${errorHtml(err, safe)}</span></label>`;
   }
-  const hint = range ? (key === 'height_cm' ? safe(rangeText(range[0], range[1])) : `${range[0]}–${range[1]} ${safe(STAT_UNITS[key] || '')}`.trim()) : '';
+  const hint = range ? `${range[0]}–${range[1]} ${safe(STAT_UNITS[key] || '')}`.trim() : '';
   return stepper({name, label: labelText, value, min: range?.[0] ?? '', max: range?.[1] ?? '', unit: STAT_UNITS[key] || '', safe, id: id || `q-${name}`, error: err,
     attrs: `${disabled ? 'disabled' : ''}${err ? ' aria-invalid="true"' : ''}`, helper: hint, extra,
     wrapAttrs: `${wrapAttrs}${hidden ? ' hidden' : ''}`, errorFor: key});
@@ -114,7 +119,7 @@ export function editableFieldsForm(data, safe, formId, review=null) {
     const kids = r.key === 'children_count', has = r.key === 'has_children';
     const html = statQuestion({key: r.key, value: r.value, options: options[r.key], range: ranges[r.key], safe, error: data._fieldErrors?.[r.key],
       id: `${formId}-${r.key}`, hidden: (kids && childrenHidden) || (has && neverMarried), disabled: (kids && childrenHidden) || (has && neverMarried),
-      wrapAttrs: kids ? 'data-children-count' : has ? 'data-has-children' : '', extra: r.key === 'height_cm' ? ftInInputs(r.value, safe) : ''});
+      wrapAttrs: kids ? 'data-children-count' : has ? 'data-has-children' : ''});
     return has ? `${html}<p class="q-note" data-never-married-note ${neverMarried ? '' : 'hidden'}>${safe(neverMarriedNote)}</p>` : html;
   };
   const answered = (list) => list.filter((r) => !((r.key === 'children_count' && childrenHidden) || (r.key === 'has_children' && neverMarried)))
@@ -252,15 +257,8 @@ export function changedFields(form, statsData) {
     if (!(r.key in submitted) && (!multi || !isRendered(form, r.key))) continue;
     let value = multi ? (submitted[r.key] || []) : submitted[r.key];
     if (r.key === 'height_cm') {
-      // Client answer 6: cm or feet/inches, stored in cm, same range in both units. When cm
-      // still shows the saved value but feet/inches were changed, feet/inches win.
       const original = 'orig' in r ? r.orig : r.value;
-      let cm = submitted.height_cm, ft = submitted.height_ft, inch = submitted.height_in;
-      if (original != null && String(cm ?? '').trim() === String(original) && (ft || inch)) {
-        const [of, oi] = cmToFtIn(original);
-        if (Number(ft || 0) !== of || Number(inch || 0) !== oi) cm = '';
-      }
-      const height = readHeight({cm, ft, inch}, ...(ranges.height_cm || []));
+      const height = readHeight({cm: submitted.height_cm}, ...(ranges.height_cm || []));
       if (height.error) { errors[r.key] = height.error; continue; }
       if (fieldsEqual(height.cm, original)) continue;
       fields[r.key] = height.cm;

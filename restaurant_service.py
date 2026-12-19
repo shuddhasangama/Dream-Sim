@@ -84,10 +84,17 @@ def view(conn, uid, pid):
         'my_approval': row['approvals'].get(uid), 'partner_approval': row['approvals'].get(other),
         'date_open': bool(date_open) and not mismatch,
         'can_pay': plan['status'] == 'confirmed' and bool(date_open) and not mismatch,
-        'needs_budget_cap': snapshot.get('budget_per_person_minor',{}).get('max') is None,
+        'needs_budget_cap': any(b['max'] is None for b in budget_ranges(snapshot)),
         'currency': snapshot.get('currency','INR'), 'currency_exponent':snapshot.get('currency_exponent',2),
         'payer_is_me': row.get('payer') == uid,
     }
+
+
+def budget_ranges(snapshot):
+    # Existing single-band snapshots have only the primary range. Search each
+    # agreed band separately so a gap between two selections stays excluded.
+    primary = snapshot.get('budget_per_person_minor')
+    return ([primary] if primary else []) + snapshot.get('additional_budget_ranges_minor', [])
 
 
 def search(snapshot, plan, adapter):
@@ -102,17 +109,18 @@ def search(snapshot, plan, adapter):
     except ValueError:
         pass
     found = {}
+    ranges = [b for b in budget_ranges(snapshot) if b['max'] is not None]
     for radius in (1, 2, 3):
-        for option in adapter.search(request, radius):
-            distance = min(distance_km(p, option) for p in snapshot['neighbourhoods'])
-            bounds = snapshot['budget_per_person_minor']
-            if (not option['available'] or distance > radius or option['currency'] != snapshot['currency']
-                or not matches(snapshot['cuisines'], snapshot['dietary_requirements'], option['cuisines'], option['diets'])
-                or not bounds['min'] <= option['estimate_per_person_minor'] <= bounds['max']):
-                continue
-            found[option['id']] = {**option, 'distance_km': round(distance, 2),
-                'quote_id': uuid.uuid4().hex, 'date_time': request['date_time'],
-                'party_size': 2, 'mode': 'simulation'}
+        for bounds in ranges:
+            for option in adapter.search({**request, 'budget_per_person_minor': bounds}, radius):
+                distance = min(distance_km(p, option) for p in snapshot['neighbourhoods'])
+                if (not option['available'] or distance > radius or option['currency'] != snapshot['currency']
+                    or not matches(snapshot['cuisines'], snapshot['dietary_requirements'], option['cuisines'], option['diets'])
+                    or not bounds['min'] <= option['estimate_per_person_minor'] <= bounds['max']):
+                    continue
+                found.setdefault(option['id'], {**option, 'distance_km': round(distance, 2),
+                    'quote_id': uuid.uuid4().hex, 'date_time': request['date_time'],
+                    'party_size': 2, 'mode': 'simulation'})
         if len(adapter.shortlist(list(found.values()))) >= 3:
             break
     return adapter.shortlist(list(found.values()))
@@ -147,13 +155,15 @@ def act(conn, uid, pid, body):
             if not saved:
                 raise ApiError('preferences_required', 'Arrange a date with shared neighbourhoods first.', 409)
             snapshot = json.loads(saved['payload_json'])
-            if snapshot['budget_per_person_minor']['max'] is None and body.get('max_per_person_minor') is not None:
-                cap = body['max_per_person_minor']
-                if type(cap) is not int or not snapshot['budget_per_person_minor']['min'] < cap <= 1000000000:
-                    raise ApiError('validation_error','Enter a spending ceiling above the minimum of your budget band.')
-                snapshot['budget_per_person_minor']['max'] = cap
+            ranges = budget_ranges(snapshot)
+            cap = body.get('max_per_person_minor')
+            for bounds in ranges:
+                if bounds['max'] is None and cap is not None:
+                    if type(cap) is not int or not bounds['min'] < cap <= 1000000000:
+                        raise ApiError('validation_error','Enter a spending ceiling above the minimum of your budget band.')
+                    bounds['max'] = cap
             row.update(options=[], approvals={}, selected=None, reference=None, payment='unpaid', refund='none', payer=None)
-            if snapshot['budget_per_person_minor']['max'] is None:
+            if not any(b['max'] is not None for b in ranges):
                 row['state'] = 'budget_limit_required'
             else:
                 row['options'] = search(snapshot, plan, adapter)

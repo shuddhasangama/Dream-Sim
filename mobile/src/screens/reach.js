@@ -322,6 +322,8 @@ export function bind(root, ctx) {
   if (data._stats && data._focusStat) {
     const field = root.querySelector(`#inline-stats-form [name="${CSS.escape ? CSS.escape(data._focusStat) : data._focusStat}"]`);
     if (field) {
+      const dropdown = field.closest('details.choice-dropdown');
+      if (dropdown) dropdown.open = true;
       field.closest('label, .stat-field, .field')?.classList.add('is-focus-field');
       field.focus?.({preventScroll: false});
       field.scrollIntoView?.({block: 'center', behavior: matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ? 'auto' : 'smooth'});

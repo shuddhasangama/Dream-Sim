@@ -454,7 +454,7 @@ OPTIONAL_CHOICE_STATS = [
     ("education", "Education", EDUCATION),
     ("nationality", "Nationality", OWN_NATIONALITIES),
     ("profession", "Profession", PROFESSIONS),
-    ('employment_category','Employment category (self-declared)',['Salaried','Self-employed','Freelancer','Business owner','Other']),
+    ('employment_category','Employment category (self-declared)',['Salaried','Self-employed','Business owner','Other']),
     ('share_verification_summary','Share check statuses and dates with matches',['Yes','No']),
     ("diet", "Dietary preference", diet_labels.ordered(DIETS)),   # next-fixes item 8: display order
     ("smoking", "Smoking", SMOKING),
@@ -534,7 +534,8 @@ STAT_OPTIONS: dict[str, list[str]] = {
     **{key: list(opts) for key, _label, opts in CHOICE_STATS + OPTIONAL_CHOICE_STATS},
     **{key: list(opts) for key, _label, opts, _hint in MULTI_STATS + OPTIONAL_MULTI_STATS},
     "income_band": list(INCOME_BANDS),
-    "budget": list(RESTAURANT_BUDGETS),
+    "budget": [*RESTAURANT_BUDGETS, "Any"],
+    "cuisine": [*CUISINES, "Any"],
 }
 
 # Fields typed rather than picked, with their bounds — the editor renders
@@ -591,6 +592,8 @@ def normalise_stats(stats: dict[str, Any]) -> dict[str, Any]:
         return {}
 
     out = dict(stats)
+    if out.get("employment_category") == "Freelancer":
+        out["employment_category"] = "Self-employed"
     for key in STAT_RANGES:
         if key not in out or isinstance(out[key], int):
             continue

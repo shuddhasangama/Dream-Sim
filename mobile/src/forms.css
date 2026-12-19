@@ -179,3 +179,28 @@ fieldset.chip-group > legend.q-label{font-size:.875rem;margin:0 0 6px}
 .signup-stats-modern details > summary {touch-action:manipulation}
 
 #avatar-refresh[hidden] {display:none!important}
+
+/* Keep the selected answers visible when a long list is folded. */
+details.choice-dropdown {min-width:0; margin:0; padding:0; border:0; background:none}
+details.choice-dropdown > summary {display:block; list-style:none; padding:0; cursor:pointer; scroll-margin-top:90px}
+details.choice-dropdown > summary::-webkit-details-marker {display:none}
+.signup-stats-modern details.choice-dropdown > summary::after {content:none}
+details.choice-dropdown .legend-hint {white-space:nowrap}
+details.choice-dropdown > summary .q-label {display:block; margin-bottom:6px}
+details.choice-dropdown .choice-value {
+  display:flex; align-items:center; justify-content:space-between; gap:12px;
+  min-height:48px; box-sizing:border-box; margin:6px 0 0; padding:10px 16px;
+  border:1px solid var(--f-line); border-radius:14px; background:white;
+  color:var(--f-charcoal); font:400 1rem/1.4 "DM Sans",system-ui,sans-serif;
+  white-space:normal; overflow-wrap:anywhere;
+}
+details.choice-dropdown .choice-value::after {
+  content:""; flex:none; width:8px; height:8px; border:solid currentColor;
+  border-width:0 2px 2px 0; transform:rotate(45deg); margin-bottom:4px;
+}
+details.choice-dropdown[open] .choice-value::after {transform:rotate(225deg); margin:4px 0 0}
+details.choice-dropdown[open] .choice-value {border-color:var(--f-terra)}
+details.choice-dropdown[open] > fieldset.chip-group {margin-top:10px}
+details.choice-dropdown .chip-wrap {max-height:30vh; overflow-y:auto; padding:4px!important}
+form.stats-form .form-section-body > * + details.choice-dropdown {margin-top:16px!important}
+.signup-stats-modern .form-section-body > label.field-cell + label.field-cell {margin-top:12px!important}

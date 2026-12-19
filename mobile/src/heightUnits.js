@@ -43,7 +43,7 @@ export function readHeight({cm = '', ft = '', inch = ''} = {}, low = MIN_CM, hig
     if (inches < 0 || inches > 11) return {cm: null, error: 'Inches must be from 0 to 11.'};
     value = ftInToCm(feet, inches);
   } else return {cm: null, error: null};
-  if (value < low || value > high) return {cm: null, error: `Height must be between ${rangeText(low, high)}.`};
+  if (value < low || value > high) return {cm: null, error: `Height must be between ${low}–${high} cm.`};
   return {cm: value, error: null};
 }
 

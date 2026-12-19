@@ -34,12 +34,23 @@ const rows = (over = {}) => [
 const options = {marital_history: ['Never married', 'Divorced', 'Widowed'], has_children: ['No', 'Yes'], religion: ['Hindu', 'Muslim', 'Sikh'],
   budget: ['B1', 'B2', 'B3'], languages: ['English', 'Hindi', 'Tamil', 'Telugu', 'Kannada', 'Bengali', 'Marathi', 'Punjabi', 'Gujarati']};
 
-test('Home Stats editor: section cards, one budget, "1 of 2 chosen", never married hides children, stepper with unit', () => {
+test('a legacy signup draft keeps the budget and maps the previous work category', async () => {
+  const {apply} = await import('../src/ui/signupDraft.js');
+  const elements = [{name:'s__budget', type:'checkbox', value:'B1', checked:false},
+    {name:'s__budget', type:'checkbox', value:'Any', checked:false},
+    {name:'s__employment_category', type:'select-one', value:''}];
+  apply({elements}, {s__budget:'B1', s__employment_category:'Freelancer'});
+  assert.equal(elements[0].checked,true);
+  assert.equal(elements[1].checked,false);
+  assert.equal(elements[2].value,'Self-employed');
+});
+
+test('Home Stats editor: section cards, multiple budgets, "1 of 2 chosen", never married hides children, stepper with unit', () => {
   const html = editableFieldsForm({rows: rows(), options, ranges: {weight_kg: [40, 150], children_count: [1, 10]}}, safe, 'f');
   assert.equal((html.match(/data-form-section/g) || []).length, 3);                       // About you, Lifestyle, Languages and food
   assert.match(html, /About you[\s\S]*Lifestyle[\s\S]*Languages and food/);
-  assert.match(html, /<input type="radio" name="budget" value="B1" checked/);              // one budget, a radio chip
-  assert.doesNotMatch(html, /name="budget" value="B2" checked/);                          // a saved second band is not shown chosen
+  assert.match(html, /<input type="checkbox" name="budget" value="B1" checked/);              // multiple bands
+  assert.match(html, /name="budget" value="B2" checked/);                          // keep all saved bands
   assert.match(html, /data-limit="2" data-limit-name="religion"/);
   assert.match(html, /1 of 2 chosen/);
   assert.match(html, /data-has-children hidden disabled/);                                // never married: not asked
@@ -76,17 +87,17 @@ test('sign-up Stats: section cards with counts, the overall bar, one Save, never
   assert.match(html, /id="signup-background" data-form-section open/);   // the section with an error opens
   assert.doesNotMatch(html, /id="signup-optional"/);
   assert.match(html, /name="s__budget" value="B1" checked/);
-  assert.match(html, /type="radio" name="s__budget"/);
+  assert.match(html, /type="checkbox" name="s__budget"/);
   assert.deepEqual(fieldErrors('Food budget per person: choose one; Religion: choose up to two.').byField,
     {budget: 'Food budget per person: choose one', religion: 'Religion: choose up to two.'});
   assert.equal(fieldErrors('Something else.').general, 'Something else.');
 });
 
-test('date preferences: one budget as radio chips; cuisine chips; meet chips with the count', () => {
+test('date preferences: multiple budgets in a dropdown; cuisine chips; meet chips with the count', () => {
   const html = datePrefs({values: {budget: ['B2', 'B1'], cuisine: ['Thai'], neighbourhoods: ['x']}, missing: [], labels: {},
     options: {neighbourhoods: [{id: 'x', name: 'Whitefield (ITPL and Hope Farm)'}], diet: ['Vegan'], cuisine: ['Thai', 'Italian'], budget: ['B1', 'B2']}, city: 'Bangalore'}, safe);
-  assert.match(html, /<input type="radio" name="budget" value="B2" checked/);
-  assert.doesNotMatch(html, /name="budget" value="B1" checked/);
+  assert.match(html, /<input type="checkbox" name="budget" value="B2" checked/);
+  assert.match(html, /name="budget" value="B1" checked/);
   assert.match(html, /1 of 3 chosen/);
   assert.match(html, /class="chip-option limit-chip is-selected"><input type="checkbox" name="cuisine" value="Thai" checked/);
   assert.match(html, /data-savebar[\s\S]*Save date preferences[\s\S]*Not now/);

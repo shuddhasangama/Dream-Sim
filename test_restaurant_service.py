@@ -136,6 +136,22 @@ class RestaurantTests(unittest.TestCase):
             'cuisines':['Thai'],'diets':['Vegetarian'],'estimate_per_person_minor':1}]):
             self.assertEqual(self.action('search').json['data']['state'],'empty')
 
+    def test_separate_bands_do_not_admit_prices_in_the_gap(self):
+        primary = {'min':0,'max':80000}
+        extra = [{'min':200000,'max':450000}, {'min':450000,'max':None}]
+        snap = dict(budget_per_person_minor=primary, additional_budget_ranges_minor=extra,
+                    timezone='Asia/Kolkata', currency='INR', cuisines=['Thai'],
+                    dietary_requirements=['Vegan'], neighbourhoods=[{'lat':13,'lon':77}])
+        adapter = mock.Mock(name='test')
+        adapter.shortlist.side_effect = lambda rows:rows
+        adapter.search.return_value = [dict(id=str(cost), estimate_per_person_minor=cost,
+            available=True, currency='INR', cuisines=['Thai'], diets=['Vegan'], lat=13, lon=77)
+            for cost in (50000, 150000, 250000, 500000)]
+        rows = service.search(snap, {'datetime':'2026-07-31T19:00:00'}, adapter)
+        self.assertEqual([row['estimate_per_person_minor'] for row in rows], [50000, 250000])
+        self.assertTrue(all(call.args[0]['budget_per_person_minor']['max'] is not None
+                            for call in adapter.search.call_args_list))
+
     def test_open_budget_requires_cap_and_malformed_actions_are_rejected(self):
         saved=db.fetch_one(self.conn,'BookingSnapshot',dateplan_id=self.pid)
         data=json.loads(saved['payload_json'])

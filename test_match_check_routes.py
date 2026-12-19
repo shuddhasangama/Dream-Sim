@@ -48,7 +48,7 @@ class MatchCheckRouteTests(RouteTestCase):
   mid=self.match('owner','partner');self.set_clock(day='Mon',hour=12)
   first=self.request('/matches/'+mid);self.assertEqual(first.status_code,200,first.json)
   candidate=first.json['data']['candidate']
-  self.assertEqual(candidate['employment_category'],'Freelancer');self.assertFalse(candidate['verification_summary']['shared'])
+  self.assertEqual(candidate['employment_category'],'Self-employed');self.assertFalse(candidate['verification_summary']['shared'])
   self.assertIn('pass',first.json['data']['allowed_actions'])
   self.assertEqual(self.request('/matches/'+mid,uid='stranger').status_code,404)
   passed=self.request('/matches/'+mid+'/actions',method='POST',body={'action':'pass'})

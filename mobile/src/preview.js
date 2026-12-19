@@ -6,7 +6,7 @@ import {inferPlan} from './signupVision.js';
 export function previewTransport() {
   let active = false;
   let deletionDue = null;   // feat-delete: mirrors /api/v1/account/deletion
-  const workCategories=['Salaried','Self-employed','Freelancer','Business owner','Other'];
+  const workCategories=['Salaried','Self-employed','Business owner','Other'];
   let workPreferences={categories:[],include_undisclosed:true,verified_only:false,max_age_days:0};
   let workIgnored=false;
   let exitState=null;
@@ -189,7 +189,7 @@ export function previewTransport() {
     lock_in: null, date_plan: null,
     matches: [
       { id: 'match-1', week: 1, slot: 1, revealed_at: 'Mon:12', window_closes_at: 'Tue:12', action: 'none', status: 'open',
-        candidate: { display_name: 'Priya Sharma', city: 'Bangalore', bgv_status: 'verified', employment_category:'Freelancer', verification_summary:{shared:true,sandbox:true,checks:[{key:'court',label:'Criminal court',status:'verified',status_label:'Verified',checked_on:'2026-11-03'},{key:'fir',label:'FIR',status:'verified',status_label:'Verified',checked_on:'2026-11-03'},{key:'employment',label:'Employment',status:'history_found',status_label:'History found',checked_on:'2026-11-02'}]}, visions: [{ key: 'Intimacy', stance: ['Emotional'] }], stats: { age: 29, height_cm: 162, profession: 'Design', income_band: '₹₹', education: "Master's", diet: 'Vegetarian', nationality: 'IN' } },
+        candidate: { display_name: 'Priya Sharma', city: 'Bangalore', bgv_status: 'verified', employment_category:'Self-employed', verification_summary:{shared:true,sandbox:true,checks:[{key:'court',label:'Criminal court',status:'verified',status_label:'Verified',checked_on:'2026-11-03'},{key:'fir',label:'FIR',status:'verified',status_label:'Verified',checked_on:'2026-11-03'},{key:'employment',label:'Employment',status:'history_found',status_label:'History found',checked_on:'2026-11-02'}]}, visions: [{ key: 'Intimacy', stance: ['Emotional'] }], stats: { age: 29, height_cm: 162, profession: 'Design', income_band: '₹₹', education: "Master's", diet: 'Vegetarian', nationality: 'IN' } },
         their_interest: false, allowed_actions: ['interest', 'pass'] },
       { id: 'match-2', week: 1, slot: 2, revealed_at: 'Tue:12', window_closes_at: 'Wed:12', action: 'none', status: 'not_yet_revealed',
         candidate: null, their_interest: false, allowed_actions: [] },
@@ -280,7 +280,7 @@ export function previewTransport() {
   // reopens it (see the PATCH handler below), same as the real API.
   let statsChecks = { age: 'verified', education: 'verified', nationality: 'verified', profession: 'verified', income_band: 'verified' };
   const statChanges = [];
-  const STAT_OPTIONS = { employment_category:workCategories,share_verification_summary:['Yes','No'], education: ["Bachelor's", "Master's", 'PhD'], nationality: ['IN', 'NRI'], profession: ['Engineering', 'Design', 'Medicine', 'Law'], diet: ['Vegetarian', 'Vegan', 'Everything'], smoking: ['Never', 'Occasionally', 'Regularly'], drinking: ['Never', 'Socially', 'Regularly'], fitness_routine: ['Sedentary', 'Occasional', 'Gym 3x/week', 'Athlete'], marital_history: ['Never married', 'Divorced', 'Widowed'], has_children: ['No', 'Yes'], ethnicity: ['South Asian', 'East Asian', 'Mixed', 'Other'], religion: ['Hindu', 'Muslim', 'Christian', 'Other'], languages: ['English', 'Hindi', 'Tamil', 'Bengali'], cuisine: ['North Indian', 'South Indian', 'Italian', 'Cafe'], income_band: ['₹₹ · 10L–25L', '₹₹₹ · 25L–50L', '₹₹₹₹ · 50L+'], budget: ['₹1,500–2,500', '₹2,500–4,000', '₹4,000+'] };
+  const STAT_OPTIONS = { employment_category:workCategories,share_verification_summary:['Yes','No'], education: ["Bachelor's", "Master's", 'PhD'], nationality: ['IN', 'NRI'], profession: ['Engineering', 'Design', 'Medicine', 'Law'], diet: ['Vegetarian', 'Vegan', 'Everything'], smoking: ['Never', 'Occasionally', 'Regularly'], drinking: ['Never', 'Socially', 'Regularly'], fitness_routine: ['Sedentary', 'Occasional', 'Gym 3x/week', 'Athlete'], marital_history: ['Never married', 'Divorced', 'Widowed'], has_children: ['No', 'Yes'], ethnicity: ['South Asian', 'East Asian', 'Mixed', 'Other'], religion: ['Hindu', 'Muslim', 'Christian', 'Other'], languages: ['English', 'Hindi', 'Tamil', 'Bengali'], cuisine: ['North Indian', 'South Indian', 'Italian', 'Cafe', 'Any'], income_band: ['₹₹ · 10L–25L', '₹₹₹ · 25L–50L', '₹₹₹₹ · 50L+'], budget: ['₹1,500–2,500', '₹2,500–4,000', '₹4,000+', 'Any'] };
   const STAT_RANGES = { age: [21, 75], height_cm: [140, 210], weight_kg: [40, 150], waist_in: [20, 55], children_count: [1, 10] };
   const VERIFIED_KEYS = ['age', 'education', 'nationality', 'profession', 'income_band'];
   const VERIFIED_EDIT_WARNING = 'Editing a verified field re-opens its BGV check.';
@@ -304,7 +304,7 @@ export function previewTransport() {
       valid_slots: ['Fri', 'Sat', 'Sun'].flatMap((day) => ['breakfast', 'lunch', 'coffee', 'dinner'].filter((m) => !(day === 'Fri' && ['breakfast', 'lunch'].includes(m))).map((meal_slot) => ({ day, meal_slot }))),
       my_slots: [], partner_submitted: false, overlap: [],
       alignment: { mine: { budget: null, diet: null, cuisine: null }, my_missing: ['budget', 'diet', 'cuisine'], partner_missing: ['budget', 'diet', 'cuisine'],
-        options: { budget: ['₹1,500–2,500', '₹2,500–4,000', '₹4,000+'], diet: ['No preference', 'Vegetarian', 'Vegan'], cuisine: ['North Indian', 'Italian', 'Cafe'] } },
+        options: { budget: ['₹1,500–2,500', '₹2,500–4,000', '₹4,000+', 'Any'], diet: ['No preference', 'Vegetarian', 'Vegan'], cuisine: ['North Indian', 'Italian', 'Cafe', 'Any'] } },
       current_plan_id: null, editable: true,
       payment: { purpose: 'date_plan', scope_id: week.lock_in.id, satisfied: true, enforced: false, amount_inr: 0, provider_mode: 'simulation', api_payment_available: false },
       cycle: 1,
@@ -340,7 +340,7 @@ export function previewTransport() {
       return ok({modern:true,version:3,verification_required:!globalThis.__previewChecksOff,next_step:modernState.next_step,values:modernState.values});
     }
     if(path.startsWith('/api/v1/catalog/')){   // perf-static: public lists, ETag-revalidated like the server
-      const lists={'signup-options':{cities:[{code:'BLR',name:'Bangalore',aliases:['Bengaluru'],enabled:true}],gender:['Woman','Man'],fields:{},ranges:{height_cm:[140,210]},neighbourhoods_by_city:{},health:{}},
+      const lists={'signup-options':{cities:[{code:'BLR',name:'Bangalore',aliases:['Bengaluru'],enabled:true}],gender:['Woman','Man'],fields:STAT_OPTIONS,ranges:{height_cm:[140,210],weight_kg:[40,150],waist_in:[20,70]},neighbourhoods_by_city:{Bangalore:[{id:'indiranagar',name:'Indiranagar'},{id:'koramangala',name:'Koramangala'},{id:'whitefield',name:'Whitefield'}]},health:{}},
         'profile-choices':{chemistry_buckets:[],activity_options:[],min_activities:4},'booking-markets':{enabled:false,markets:[]},
         // e2e-flow 11/8: public app config (globalThis.__previewMinVersion lets tests force an update)
         'app-config':{min_version:globalThis.__previewMinVersion||null,latest_version:null,store_url_android:'https://play.google.com/store/apps/details?id=com.dhashu.app',store_url_ios:null,privacy_url:null,terms_url:null,support_email:'hello@dhashu.com',delete_account_url:'/delete-account'}};
@@ -637,8 +637,7 @@ export function previewTransport() {
       }
       // Mirror save_stats' children rule: a count only alongside "Yes".
       const f = body.fields || {};
-      // dec3 phone fixes: mirror stats_edit (one food budget; religion/ethnicity up to two).
-      if (Array.isArray(f.budget) && f.budget.length > 1) return err('Food budget per person: choose one.', 400);
+      for (const key of ['budget','cuisine']) if (f[key]?.includes('Any') && f[key].length > 1) return err('Choose Any on its own.', 400);
       for (const k of ['religion', 'ethnicity']) if (Array.isArray(f[k]) && f[k].length > 2) return err(`${k === 'religion' ? 'Religion' : 'Ethnicity'}: choose up to two.`, 400);
       const finalHas = 'has_children' in f ? f.has_children : statsData.has_children;
       if (finalHas !== 'Yes' && f.children_count != null) return err('Number of children only applies if you already have children.', 400);

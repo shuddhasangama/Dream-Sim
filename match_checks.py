@@ -8,7 +8,12 @@ import os
 from datetime import datetime,timezone,timedelta
 import auth_sessions
 from api_contract import ApiError
-CATEGORIES=['Salaried','Self-employed','Freelancer','Business owner','Other']
+import onboarding
+CATEGORIES=onboarding.STAT_OPTIONS['employment_category']
+
+def _categories(values):
+    return list(dict.fromkeys('Self-employed' if c == 'Freelancer' else c for c in values))
+
 DEFAULT={'categories':[],'include_undisclosed':True,'verified_only':False,'max_age_days':0}
 LABELS={'court':'Criminal court','fir':'FIR','employment':'Employment'}
 STATUSES={'verified':'Verified','current_confirmed':'Current confirmed','history_found':'History found','self_declared':'Self-declared','pending':'Processing','review_required':'Review required','unavailable':'Not confirmed','not_checked':'Not checked'}
@@ -21,16 +26,16 @@ def moment(value):
 
 def preferences(user):
     saved=user.get('preferences',{}).get('work_verification',{})
-    return {**DEFAULT,**saved}
+    return {**DEFAULT,**saved,'categories':_categories(saved.get('categories',[]))}
 
 def validate(body):
     if not isinstance(body,dict) or set(body)!=set(DEFAULT):raise ApiError('validation_error','Provide employment categories, disclosure preference and verification/freshness choices.')
     cats=body['categories']
-    if type(cats)is not list or any(type(c)is not str or c not in CATEGORIES for c in cats) or len(cats)!=len(set(cats)):raise ApiError('validation_error','Choose listed employment categories only.')
+    if type(cats)is not list or any(type(c)is not str or c not in CATEGORIES and c != 'Freelancer' for c in cats) or len(cats)!=len(set(cats)):raise ApiError('validation_error','Choose listed employment categories only.')
     if type(body['include_undisclosed'])is not bool or type(body['verified_only'])is not bool:raise ApiError('validation_error','Filter choices must be true or false.')
     if type(body['max_age_days'])is not int or body['max_age_days'] not in (0,90,180):raise ApiError('validation_error','Choose Any time, 90 days or 180 days.')
     if not body['verified_only'] and body['max_age_days']!=0:raise ApiError('validation_error','Enable verified checks before selecting freshness.')
-    return {**body,'categories':[c for c in CATEGORIES if c in cats]}
+    return {**body,'categories':[c for c in CATEGORIES if c in _categories(cats)]}
 
 def public(user):
     summary=user.get('_match_checks') or {'shared':False,'checks':[]}
@@ -98,6 +103,7 @@ def attach(conn,users,now=None):
 def fits(owner,candidate,now=None):
     if owner.get('preferences',{}).get('work_verification_ignored'):return True
     pref=preferences(owner);category=candidate.get('stats',{}).get('employment_category')
+    if category == 'Freelancer':category='Self-employed'
     if pref['categories']:
         if category is None:
             if not pref['include_undisclosed']:return False

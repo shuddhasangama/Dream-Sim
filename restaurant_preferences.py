@@ -25,10 +25,17 @@ def identifiers(values, vocabulary):
     return result
 
 
+def preferred_cuisines(values):
+    # Expand only on the member side. Providers must still supply real cuisine IDs.
+    if values == ['Any'] or values == 'Any':
+        return set(CUISINES.values())
+    return identifiers(values, CUISINES)
+
+
 def matches(cuisines, requirements, offered_cuisines, offered_diets):
     wanted = identifiers(requirements, DIETS) - {'unrestricted'}
     offered = identifiers(offered_diets, DIETS) - {'unrestricted'}
-    return bool(identifiers(cuisines, CUISINES) & identifiers(offered_cuisines, CUISINES)) and wanted <= offered
+    return bool(preferred_cuisines(cuisines) & identifiers(offered_cuisines, CUISINES)) and wanted <= offered
 
 
 def provider_values(values, vocabulary, mapping):

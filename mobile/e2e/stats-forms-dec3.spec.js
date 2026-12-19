@@ -2,7 +2,7 @@
 //  * "Where would you like to meet? (up to three)" at 360 px with a 130 % system font and long place names:
 //    chips wrap in rows with small even gaps (they were full-width blocks with 14 px margins, the box pushed
 //    off its text), the box sits centred beside the text, the "X of 3 chosen" count follows every tap.
-//  * Home's Stats editor: one food budget, "1 of 2 chosen" for religion, "Never married" hides children
+//  * Home's Stats editor: multiple food budgets, "1 of 2 chosen" for religion, "Never married" hides children
 //    (with a note), − / + steppers, a filter over long lists, the sticky Save bar; every value saves and reloads.
 import {test, expect} from '@playwright/test';
 import {signInMember} from './fixtures/auth.js';
@@ -20,7 +20,7 @@ async function showPrefs(page) {
     const {syncChoices} = await import('/src/ui/choices.js');
     const app = document.querySelector('#app');
     app.innerHTML = m.render({values: {neighbourhoods: ['p2'], cuisine: [], budget: ['B1', 'B2']}, city: 'Bangalore', missing: [], labels: {},
-      options: {neighbourhoods: PLACES.map((name, i) => ({id: 'p' + i, name})), diet: ['Vegan'], cuisine: ['Thai', 'Italian', 'Continental / European'], budget: ['B1', 'B2', 'B3']}}, safe);
+      options: {neighbourhoods: PLACES.map((name, i) => ({id: 'p' + i, name})), diet: ['Vegan'], cuisine: ['Thai', 'Italian', 'Continental / European'], budget: ['B1', 'B2', 'B3', 'Any']}}, safe);
     m.bindLimits(app.querySelector('#date-prefs-form'));
     syncChoices(app);
   }, PLACES);
@@ -28,7 +28,7 @@ async function showPrefs(page) {
 
 test.describe('date preferences at 360 px, font 130 %, long names', () => {
   test.use({viewport: {width: 360, height: 800}});
-  test('the meet chips wrap cleanly with the count, and one budget only', async ({page}) => {
+  test('the meet chips wrap cleanly with the count, and multiple budgets', async ({page}) => {
     await showPrefs(page);
     const group = page.locator('#date-prefs-meet');
     await expect(group.locator('.limit-count')).toHaveText('1 of 3 chosen');
@@ -66,22 +66,26 @@ test.describe('date preferences at 360 px, font 130 %, long names', () => {
     }
     // Selected = charcoal fill with white text.
     expect(await chip(0).evaluate((c) => [getComputedStyle(c).backgroundColor, getComputedStyle(c).color])).toEqual(['rgb(37, 33, 31)', 'rgb(255, 255, 255)']);
-    // The filter box narrows the list (chosen ones stay); one food budget.
+    // The filter box narrows the list (chosen ones stay); multiple food budgets.
     await group.locator('[data-chip-filter]').fill('frazer');
     await expect(group.locator('label.chip-option:visible')).toHaveCount(4);
     const budget = page.locator('#date-prefs-budget');
-    await expect(budget.locator('input:checked')).toHaveCount(1);                             // a saved [B1, B2] shows one
-    await budget.locator('label.chip-option').nth(2).click();
+    await expect(budget.locator('input:checked')).toHaveCount(2);
+    await page.locator('details.choice-dropdown > summary').filter({hasText:'Food budget'}).click();
+    await budget.locator('input[value="B3"]').check();
+    await expect(budget.locator('input:checked')).toHaveCount(3);
+    await budget.locator('input[value="Any"]').check();
     await expect(budget.locator('input:checked')).toHaveCount(1);
-    await budget.locator('label.chip-option').nth(2).click();                                  // tap again clears it
-    await expect(budget.locator('input:checked')).toHaveCount(0);
+    await expect(budget.locator('input:checked')).toHaveValue('Any');
+    await budget.locator('input[value="B1"]').check();
+    await expect(budget.locator('input:checked')).toHaveValue('B1');
     await page.screenshot({path: '../dev-reports/signup-pay/dec3-meet-prefs-360-font130.png', fullPage: true});
   });
 });
 
 test.describe('Home › Stats editor', () => {
   test.use({viewport: {width: 375, height: 812}});
-  test('never married hides children, one budget, religion count, stepper, every value saves and reloads', async ({page}) => {
+  test('never married hides children, multiple budgets, religion count, stepper, every value saves and reloads', async ({page}) => {
     await page.goto('/'); await signInMember(page);
     await page.locator('[data-ring="stats"]').click(); await page.locator('[data-open-editor]').click();
     const form = page.locator('#dashboard-stats-form');
@@ -104,9 +108,10 @@ test.describe('Home › Stats editor', () => {
     await expect(form.locator('#dashboard-stats-form-religion .limit-count')).toHaveText('2 of 2 chosen');
     await expect(form.locator('input[name="religion"]:checked')).toHaveCount(2);
     await chip('religion', 'Christian').click().catch(() => {});
-    // One food budget.
+    await form.locator('details.choice-dropdown > summary').filter({hasText:'Food budget'}).click();
     const budgets = form.locator('input[name="budget"]');
-    await expect(budgets.first()).toHaveAttribute('type', 'radio');
+    await expect(budgets.first()).toHaveAttribute('type', 'checkbox');
+    await chip('budget', 'Any').click();
     await chip('budget', '₹4,000+').click();
     await expect(form.locator('input[name="budget"]:checked')).toHaveCount(1);
     // Stepper with its unit: + raises the weight by one.

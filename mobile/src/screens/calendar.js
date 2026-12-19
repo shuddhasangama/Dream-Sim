@@ -1,6 +1,7 @@
 import {skeleton} from '../ui/skeleton.js';   // dec3 item 4: skeletons, never a bare "Loading…"
 import { slotPicker, mealTimes } from './slotPicker.js';
 import * as payCard from '../ui/payCard.js';
+import {exclusiveAny} from '../ui/limitChoice.js';
 import {dietLabel} from '../choiceLabels.js';   // next-fixes item 8
 // Date calendar (§2.4). Structured {day, meal_slot} objects throughout, per
 // the spec's explicit instruction — never the old web app's "day|meal" form
@@ -112,6 +113,7 @@ export function bind(root, ctx) {
   const lockInId = encodeURIComponent(ctx.data?.lock_in_id);
   root.querySelector('#choose-availability')?.addEventListener('click',()=>navigateTo('calendar'));
   payCard.bind(root, {open: () => navigateTo('pay', {product: 'date_mechanics', reference: ctx.data.lock_in_id, returnTo: 'calendar'}), openPolicy: () => ctx.payments?.openPolicy?.()});
+  root.querySelector('#alignment-form')?.addEventListener('change', exclusiveAny, true);
   for (const form of root.querySelectorAll('#alignment-form, #neighbourhood-form')) {
     form.addEventListener('change', () => {
       root.querySelectorAll('.confirm-slot, #availability-form button, #availability-form input').forEach(el => {el.disabled = true;});

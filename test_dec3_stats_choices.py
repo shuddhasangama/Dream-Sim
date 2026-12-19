@@ -3,8 +3,7 @@
 * Sign-up "Previous step" > Save refused unchanged answers ("Choose listed budget options; religion and
   ethnicity allow up to two"). An unchanged answer is never refused now; only changed ones are checked,
   each with its own message.
-* Food budget per person is ONE choice: more than one is refused; a saved multi-value keeps its first
-  listed band on read and on the next save (no migration).
+* Budget and cuisine allow multiple answers or Any on its own.
 * Religion / ethnicity: one or two listed choices.
 * Never married: "Already have children?" is No (and a stale count is cleared), on the server too.
 No provider calls.
@@ -29,8 +28,8 @@ RELIGION = onboarding.STAT_OPTIONS['religion']
 
 
 class TidyTests(unittest.TestCase):
-    def test_saved_multi_budget_keeps_first_listed_band(self):
-        self.assertEqual(stats_edit.tidy({'budget': [BUDGET[2], BUDGET[0]]}, onboarding.STAT_OPTIONS)['budget'], [BUDGET[2]])
+    def test_saved_multi_budget_keeps_all_listed_bands(self):
+        self.assertEqual(stats_edit.tidy({'budget': [BUDGET[2], BUDGET[0]]}, onboarding.STAT_OPTIONS)['budget'], [BUDGET[2], BUDGET[0]])
         self.assertEqual(stats_edit.tidy({'budget': ['old band', BUDGET[1]]}, onboarding.STAT_OPTIONS)['budget'], [BUDGET[1]])
 
     def test_a_listed_band_with_a_comma_stays_whole(self):
@@ -53,7 +52,7 @@ class TidyTests(unittest.TestCase):
 
     def test_messages_name_the_field(self):
         opts = onboarding.STAT_OPTIONS
-        self.assertEqual(stats_edit.check_choice('budget', BUDGET[:2], opts['budget']), 'Food budget per person: choose one.')
+        self.assertIsNone(stats_edit.check_choice('budget', BUDGET[:2], opts['budget']))
         self.assertEqual(stats_edit.check_choice('religion', RELIGION[:3], opts['religion']), 'Religion: choose up to two.')
         self.assertEqual(stats_edit.check_choice('ethnicity', ['Martian'], opts['ethnicity']), 'Ethnicity: choose a listed option.')
         self.assertIsNone(stats_edit.check_choice('religion', RELIGION[:1], opts['religion']))
@@ -90,24 +89,34 @@ class SignupSaveTests(RouteTestCase):
         # Saved earlier under an older option list / shape: two budgets, a renamed religion, a comma string.
         self.store(budget=[BUDGET[1], BUDGET[2]], religion=['Renamed faith', RELIGION[0]], ethnicity='Indian')
         state = self.client.get('/api/v1/signup/state/lite', headers=self.h).json['data']['values']
-        self.assertEqual(state['budget'], [BUDGET[1]])            # first listed band
+        self.assertEqual(state['budget'], BUDGET[1:3])
         self.assertEqual(state['religion'], [RELIGION[0]])        # the renamed one is gone
         self.assertEqual(state['ethnicity'], ['Indian'])
         # The app sends the whole form back as it was shown, plus one real change: it saves.
         r = self.put(budget=state['budget'], religion=state['religion'], ethnicity=state['ethnicity'], smoking='Never')
         self.assertEqual(r.status_code, 200, r.json)
         stored = json.loads(db.fetch_one(self.conn, 'User', id=self.uid)['stats_json'])
-        self.assertEqual(stored['budget'], [BUDGET[1]])
+        self.assertEqual(stored['budget'], BUDGET[1:3])
         self.assertEqual(stored['religion'], [RELIGION[0]])
         # And the raw stored shape sent back unchanged is also accepted (kept tidy).
         self.store(budget=[BUDGET[1], BUDGET[2]])
         self.assertEqual(self.put(budget=[BUDGET[1], BUDGET[2]]).status_code, 200)
-        self.assertEqual(json.loads(db.fetch_one(self.conn, 'User', id=self.uid)['stats_json'])['budget'], [BUDGET[1]])
+        self.assertEqual(json.loads(db.fetch_one(self.conn, 'User', id=self.uid)['stats_json'])['budget'], BUDGET[1:3])
 
     def test_changed_answers_are_checked_with_their_own_message(self):
-        r = self.put(budget=BUDGET[:2])
+        self.assertEqual(self.put(budget=BUDGET[:2], cuisine=['Thai','Italian']).status_code, 200)
+        result = self.put(budget=['Any'], cuisine=['Any'], employment_category='Freelancer')
+        self.assertEqual(result.status_code, 200)
+        data = result.json['data']
+        self.assertNotIn('Freelancer', data['options']['fields']['employment_category'])
+        self.assertEqual(data['values']['employment_category'], 'Self-employed')
+        for key in ('budget', 'cuisine'):
+            self.assertEqual(data['values'][key], ['Any'])
+            self.assertIn('Any', data['options']['fields'][key])
+        self.assertEqual(self.put(cuisine=['Thai','Any']).status_code, 400)
+        r = self.put(budget=['Any', BUDGET[0]])
         self.assertEqual(r.status_code, 400)
-        self.assertEqual(r.json['error']['message'], 'Food budget per person: choose one.')
+        self.assertEqual(r.json['error']['message'], 'Food budget per person: choose Any on its own.')
         r = self.put(religion=RELIGION[:3], budget=['nope'])
         self.assertEqual(r.status_code, 400)
         self.assertEqual(r.json['error']['message'], 'Food budget per person: choose a listed option; Religion: choose up to two.')
@@ -134,10 +143,14 @@ class ProfileStatsTests(test_week_api.WeekApiTests):
     def patch_stats(self, fields):
         return self.request('/profile/stats', method='PATCH', body={'fields': fields})
 
-    def test_one_budget_and_never_married_on_the_server(self):
+    def test_multiple_budgets_and_never_married_on_the_server(self):
         r = self.patch_stats({'budget': BUDGET[:2]})
-        self.assertEqual(r.status_code, 400, r.json)
-        self.assertIn('Food budget per person: choose one.', r.json['error']['message'])
+        self.assertEqual(r.status_code, 200, r.json)
+        self.assertEqual(self._stats()['budget'], BUDGET[:2])
+        self.assertEqual(self.patch_stats({'budget':['Any',BUDGET[0]]}).status_code, 400)
+        self.assertEqual(self.patch_stats({'cuisine':['Any','Italian']}).status_code, 400)
+        self.assertEqual(self.patch_stats({'budget':['Any'],'cuisine':['Any']}).status_code, 200)
+        self.assertEqual(self._stats()['cuisine'], ['Any'])
         self.assertEqual(self.patch_stats({'budget': [BUDGET[0]]}).status_code, 200)
         self.assertEqual(self._stats()['budget'], [BUDGET[0]])
         self._set(marital_history='Divorced', has_children='Yes', children_count=2)
@@ -149,22 +162,26 @@ class ProfileStatsTests(test_week_api.WeekApiTests):
         rows = {row['key']: row['value'] for row in self.request('/profile/stats').json['data']['rows']}
         self.assertEqual(rows['has_children'], 'No')
 
-    def test_a_saved_multi_budget_shows_one_and_is_repaired_on_the_next_save(self):
+    def test_a_saved_multi_budget_survives_an_unrelated_save(self):
         self._set(budget=[BUDGET[2], BUDGET[1]], religion=['Renamed faith', RELIGION[1]])
         rows = {row['key']: row['value'] for row in self.request('/profile/stats').json['data']['rows']}
-        self.assertEqual(rows['budget'], [BUDGET[2]])
+        self.assertEqual(rows['budget'], [BUDGET[2], BUDGET[1]])
         self.assertEqual(rows['religion'], [RELIGION[1]])
         self.assertEqual(self.patch_stats({'smoking': 'Never'}).status_code, 200)
-        self.assertEqual(self._stats()['budget'], [BUDGET[2]])
+        self.assertEqual(self._stats()['budget'], [BUDGET[2], BUDGET[1]])
         # Sending the shown (unchanged) values back is never refused.
-        self.assertEqual(self.patch_stats({'budget': [BUDGET[2]], 'religion': [RELIGION[1]]}).status_code, 200)
+        self.assertEqual(self.patch_stats({'budget': [BUDGET[2], BUDGET[1]], 'religion': [RELIGION[1]]}).status_code, 200)
 
-    def test_one_budget_on_the_date_preferences_sheet(self):
+    def test_multiple_budgets_on_the_date_preferences_sheet(self):
         self._set(budget=[BUDGET[0], BUDGET[1]])
-        self.assertEqual(self.request('/profile/date-preferences').json['data']['values']['budget'], [BUDGET[0]])
+        self.assertEqual(self.request('/profile/date-preferences').json['data']['values']['budget'], BUDGET[:2])
         r = self.request('/profile/date-preferences', method='PUT', body={'budget': BUDGET[:2]})
-        self.assertEqual(r.status_code, 400)
-        self.assertEqual(r.json['error']['message'], 'Food budget per person: choose one.')
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json['data']['values']['budget'], BUDGET[:2])
+        for key in ('budget','cuisine'):
+            r = self.request('/profile/date-preferences', method='PUT', body={key:['Any']})
+            self.assertEqual(r.json['data']['values'][key], ['Any'])
+            self.assertNotIn(key, r.json['data']['missing'])
         r = self.request('/profile/date-preferences', method='PUT', body={'budget': [BUDGET[1]]})
         self.assertEqual(r.json['data']['values']['budget'], [BUDGET[1]])
 

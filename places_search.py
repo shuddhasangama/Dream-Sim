@@ -9,7 +9,8 @@ from zoneinfo import ZoneInfo
 
 import locale_defaults
 import neighbourhood_catalog
-from restaurant_preferences import CUISINES, DIETS, identifiers
+from restaurant_preferences import DIETS, identifiers, preferred_cuisines
+from date_alignment import accepts_budget
 
 PRO_MASK = 'places.id,places.displayName,places.formattedAddress,places.businessStatus,places.attributions'
 DETAILS_MASK = 'id,displayName,formattedAddress,businessStatus,attributions'
@@ -42,8 +43,9 @@ def preferences(snap):
     a, b = snap['preferences']
     areas = set(values(a, 'neighbourhoods')) & set(values(b, 'neighbourhoods'))
     local = [p['name'] for p in neighbourhood_catalog.choices(snap['city_code']) if p['id'] in areas]
-    budgets = [i for i, band in enumerate(BANDS) if all(band in values(p, 'budget') for p in (a, b))]
-    cuisines = set.intersection(*(identifiers(values(p, 'cuisine'), CUISINES) for p in (a, b)))
+    budgets = [i for i, band in enumerate(BANDS) if all(accepts_budget(values(p, 'budget'), band) for p in (a, b))]
+    food = [values(p, 'cuisine') for p in (a, b) if values(p, 'cuisine') != ['Any']]
+    cuisines = set.intersection(*(preferred_cuisines(v) for v in food)) if food else set()
     diets = identifiers([p.get('diet') for p in (a, b)], DIETS) - {'unrestricted'}
     return local, budgets, sorted(cuisines), sorted(diets)
 

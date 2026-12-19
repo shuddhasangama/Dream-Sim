@@ -37,6 +37,7 @@ assert.equal(await page.locator('#signup-next').count(),0);
 await page.evaluate(()=>{document.activeElement?.blur();window.scrollTo(0,0);});
 await page.screenshot({path:output+'stats.png',fullPage:true});
 await page.locator('#signup-date-preferences>summary').click();
+await page.locator('#signup-meet-box summary').click();
 await page.locator('[name=s__neighbourhoods]').nth(0).check();await page.locator('[name=s__neighbourhoods]').nth(1).check();
 await page.evaluate(()=>{document.activeElement?.blur();window.scrollTo(0,0);});
 await page.screenshot({path:output+'date-preferences.png',fullPage:true});

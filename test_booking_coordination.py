@@ -82,6 +82,25 @@ class BookingTests(RouteTestCase):
         self.assertEqual(db.fetch_all(self.conn, 'DatePlan'), [])
         self.assertEqual(db.fetch_all(self.conn, 'BookingSnapshot'), [])
 
+    def test_any_respects_the_other_members_choices_through_confirmation(self):
+        self.prepare()
+        choices = self.request(self.base+'/calendar').json['data']['alignment']['options']
+        self.assertIn('Any', choices['budget'])
+        self.assertIn('Any', choices['cuisine'])
+        for member, budget, cuisine in [('owner', ['Any'], ['Any']),
+                                        ('partner', choices['budget'][1:3], ['Thai'])]:
+            payload = {'diet':choices['diet'][0], 'budget':budget, 'cuisine':cuisine}
+            response = self.request(self.base+'/alignment', uid=member, method='PUT', body=payload)
+            self.assertEqual(response.status_code, 200, response.json)
+        for uid in ('owner','partner'):
+            state = self.view(uid)
+            self.assertEqual(state['shared_budgets'], choices['budget'][1:3])
+            self.assertEqual(state['shared_cuisines'], ['Thai'])
+        self.assertEqual(self.confirm().status_code, 200)
+        snapshot = self.view()['snapshot']
+        self.assertEqual(snapshot['budget_bands'], choices['budget'][1:3])
+        self.assertEqual(snapshot['cuisines'], ['Thai'])
+
     def test_different_cuisine_and_budget_use_suggestions(self):
         self.prepare()
         stats = db.load_json_field(db.fetch_one(self.conn, 'User', id='partner')['stats_json'], {})
@@ -89,7 +108,7 @@ class BookingTests(RouteTestCase):
         self.conn.execute('UPDATE User SET stats_json=? WHERE id=?', (json.dumps(stats), 'partner'))
         self.conn.commit()
         self.assertTrue(self.view()['ready'])
-        stats['budget'] = [self.request(self.base+'/calendar').json['data']['alignment']['options']['budget'][-1]]
+        stats['budget'] = [self.request(self.base+'/calendar').json['data']['alignment']['options']['budget'][1]]
         self.conn.execute('UPDATE User SET stats_json=? WHERE id=?', (json.dumps(stats), 'partner'))
         self.conn.commit()
         self.assertTrue(self.view()['ready'])

@@ -4606,7 +4606,7 @@ def align_view():
         fields=date_alignment.FIELDS,
         labels=date_alignment.LABELS,
         blurbs=date_alignment.BLURBS,
-        options={f: date_alignment.options_for(f, user.get("city")) for f in date_alignment.FIELDS},
+        options={f: date_alignment.member_options(f, user.get("city")) for f in date_alignment.FIELDS},
         # 2026-09-09: the same bug /onboarding/vision had. validate()
         # rejects on the FIRST missing field, so picking budget and diet
         # and forgetting cuisine used to wipe all three — this re-renders

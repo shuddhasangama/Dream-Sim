@@ -70,7 +70,7 @@ def require(conn, uid, before):
 
 
 def view(conn, uid, get_clock=None):
-    import stats_edit   # dec3 phone fixes: budget is one choice (a saved multi-budget shows its first band)
+    import stats_edit
     row=db.fetch_one(conn,'User',id=uid)
     locked=bool(get_clock and __import__('reach_access').state(conn,{'user_id':uid,'journey_state':row['journey_state']},get_clock())['locked'])
     stats = stats_edit.tidy(_stats(conn, uid), onboarding.STAT_OPTIONS)
@@ -121,8 +121,8 @@ def save(conn, uid, body, get_clock=None):
                 values = body[field] if body[field] is not None else []
                 if type(values) is not list or any(v not in opts[field] for v in values) or len(set(values)) != len(values):
                     raise ApiError('validation_error', f'Choose listed {field} options.')
-                if field == 'budget' and len(values) > 1:   # dec3 phone fixes: one budget per person
-                    raise ApiError('validation_error', 'Food budget per person: choose one.')
+                if 'Any' in values and len(values) > 1:
+                    raise ApiError('validation_error', f'{LABELS[field]}: choose Any on its own.')
                 if values:
                     stats[field] = values
                 else:

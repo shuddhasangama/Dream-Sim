@@ -26,14 +26,17 @@ const ERROR_ICON = '<i class="icon-slot q-error-icon" data-icon="warning" aria-h
 export const errorHtml = (message, safe) => (message ? `${ERROR_ICON}<span>${safe(message)}</span>` : '');
 
 // One question answered by chips. type 'radio' = one choice, 'checkbox' = several (max caps it).
-export function chipGroup({name, legend, items = [], chosen = [], type = 'checkbox', max = 0, safe, id = '', helper = '', error = '', empty = '', extraClass = '', attrs = '', errorFor = name}) {
+export function chipGroup({name, legend, items = [], chosen = [], type = 'checkbox', max = 0, safe, id = '', helper = '', error = '', empty = '', extraClass = '', attrs = '', errorFor = name, dropdown = false}) {
   const gid = id || `q-${name}`;
-  const picked = items.filter((x) => chosen.includes(x.value)).length;
+  const selected = items.filter(x => chosen.includes(x.value));
+  const picked = selected.length;
   const capped = type === 'checkbox' && max > 0;
   const search = items.length >= SEARCH_FROM;
   const describe = [helper ? `${gid}-help` : '', capped ? `${gid}-count` : '', `${gid}-err`].filter(Boolean).join(' ');
-  return `<fieldset class="chip-group${capped ? ' limit-group' : ''}${type === 'radio' ? ' is-single' : ''}${extraClass ? ' ' + extraClass : ''}" id="${safe(gid)}" data-question data-chip-kind="${type}"${capped ? ` data-limit="${max}" data-limit-name="${safe(name)}"` : ''} ${attrs}>
-    <legend class="q-label">${legend}</legend>
+  const compact = dropdown && items.length > 0;
+  const selection = selected.map(x => x.label).join(', ');
+  const group = `<fieldset class="chip-group${capped ? ' limit-group' : ''}${type === 'radio' ? ' is-single' : ''}${extraClass ? ' ' + extraClass : ''}" id="${safe(gid)}" data-question data-chip-kind="${type}"${capped ? ` data-limit="${max}" data-limit-name="${safe(name)}"` : ''} ${attrs}>
+    <legend class="q-label${compact ? ' visually-hidden' : ''}">${legend}</legend>
     ${helper ? `<p class="q-help" id="${safe(gid)}-help">${helper}</p>` : ''}
     ${items.length ? `${capped ? `<p class="limit-count" id="${safe(gid)}-count" aria-live="polite">${countText(picked, max)}</p>` : ''}
     ${search ? `<div class="chip-search"><input type="search" class="chip-filter" data-chip-filter autocomplete="off" enterkeyhint="search" placeholder="Type to filter" aria-label="Filter: ${safe(plain(legend))}" aria-controls="${safe(gid)}-list"></div>` : ''}
@@ -45,6 +48,33 @@ export function chipGroup({name, legend, items = [], chosen = [], type = 'checkb
     ${capped ? `<p class="limit-note" id="${safe(gid)}-note" role="status" aria-live="polite"></p>` : ''}` : `<p class="hint limit-empty">${empty}</p>`}
     <p class="q-error" id="${safe(gid)}-err" aria-live="polite"${error ? ` data-error-for="${safe(errorFor)}" role="alert"` : ''}>${errorHtml(error, safe)}</p>
   </fieldset>`;
+  if (!compact) return group;
+  return `<details class="choice-dropdown has-chevron" ${error ? 'open' : ''}>
+    <summary><span class="q-label">${legend}</span>
+      <span class="choice-value" data-choice-value aria-live="polite">${safe(selection || 'Choose…')}</span>
+    </summary>
+    ${group}
+  </details>`;
+}
+
+// Reuse the same checkbox names for drafts, validation and form submission.
+export function foodDropdown({name, legend, options, value, ...rest}) {
+  const chosen = Array.isArray(value) ? value : value ? [value] : [];
+  const choices = options.includes('Any') ? ['Any', ...options.filter(v => v !== 'Any')] : options;
+  const items = choices.map(v => ({value:v, label:v}));
+  return chipGroup({name, legend, items, chosen, dropdown:true, ...rest});
+}
+
+// Run before a form records its draft. One explicit choice replaces Any and vice versa.
+export function exclusiveAny(event) {
+  const box = event.target;
+  if (!box?.checked || !/^(s__)?(budget|cuisine)$/.test(box.name)) return;
+  for (const peer of box.form.querySelectorAll(`input[name="${box.name}"]:checked`)) {
+    if (peer !== box && (box.value === 'Any' || peer.value === 'Any')) {
+      peer.checked = false;
+      peer.closest('label')?.classList.remove('is-selected');
+    }
+  }
 }
 
 // "Choose up to N" (kept for its callers): a capped checkbox chip group.
@@ -126,6 +156,12 @@ export function asked(q) { return !q.hidden && !q.closest('[hidden]') && [...q.q
 // Re-count "x of y answered" per section and the overall bar (when it counts live).
 export function refreshCounts(form) {
   if (!form) return;
+  form.querySelectorAll('details.choice-dropdown').forEach(dropdown => {
+    const labels = [...dropdown.querySelectorAll('input:checked')].map(box => box.closest('label').textContent.trim());
+    const summary = dropdown.querySelector('[data-choice-value]');
+    const value = labels.join(', ') || 'Choose…';
+    if (summary.textContent !== value) summary.textContent = value;
+  });
   let all = 0, done = 0;
   form.querySelectorAll('[data-form-section]').forEach((section) => {
     const qs = [...section.querySelectorAll('[data-question]')].filter((q) => q.closest('[data-form-section]') === section && asked(q));
@@ -154,7 +190,8 @@ export function bindFilters(root) {
       const q = box.value.trim().toLocaleLowerCase();
       let shown = 0;
       group.querySelectorAll('.chip-option').forEach((chip) => {
-        const hit = !q || chip.textContent.toLocaleLowerCase().includes(q) || chip.querySelector('input')?.checked;
+        const input = chip.querySelector('input');
+        const hit = !q || chip.textContent.toLocaleLowerCase().includes(q) || input?.checked || input?.value === 'Any';
         chip.hidden = !hit; if (hit) shown++;
       });
       const none = group.querySelector('[data-chip-none]'); if (none) none.hidden = shown > 0;
@@ -168,6 +205,21 @@ export function bindFilters(root) {
 export function bindFormKit(form) {
   if (!form || form.dataset.kitBound) return;
   form.dataset.kitBound = '1';
+  form.addEventListener('change', exclusiveAny, true);
+  // If closing a longer menu above shifts the next control off screen, bring
+  // the newly opened question back below the fixed header.
+  form.addEventListener('toggle', event => {
+    const dropdown = event.target;
+    if (dropdown.matches?.('details.choice-dropdown[open]') && dropdown.getBoundingClientRect().top < 80)
+      dropdown.querySelector('summary').scrollIntoView({block:'start'});
+  }, true);
+  form.addEventListener('keydown', event => {
+    const dropdown = event.target.closest?.('details.choice-dropdown[open]');
+    if (event.key !== 'Escape' || !dropdown) return;
+    event.stopPropagation();
+    dropdown.open = false;
+    dropdown.querySelector('summary').focus();
+  });
   bindLimits(form);
   bindFilters(form);
   // One-choice chips: tapping the chosen one again clears the answer.

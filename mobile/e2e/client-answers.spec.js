@@ -21,17 +21,15 @@ test('answer 4: Chemistry shows how many activities are sorted against the minim
  await expect(page.locator('#activity-count')).toContainText(/Sorted \d+ of at least 4 activities/);
 });
 
-test('answer 6: height in cm and feet/inches, kept in step',async({page})=>{
+test('answer 6: height in centimetres only',async({page})=>{
  await signIn(page);
  await page.locator('[data-ring=stats]').click();await page.locator('[data-open-editor=stats]').click();
  const cm=page.locator('input[name=height_cm]').first();
- await expect(page.locator('input[name=height_ft]').first()).toBeVisible();
- await cm.fill('170');await cm.dispatchEvent('input');
- await expect(page.locator('input[name=height_ft]').first()).toHaveValue('5');
- await expect(page.locator('input[name=height_in]').first()).toHaveValue('7');
- await page.locator('input[name=height_ft]').first().fill('6');await page.locator('input[name=height_in]').first().fill('0');await page.locator('input[name=height_in]').first().dispatchEvent('input');
- await expect(cm).toHaveValue('183');
- await expect(page.getByText('140–210 cm (4′ 7″–6′ 10″)').first()).toBeVisible();
+ await page.locator('#dashboard-stats-form-lifestyle > summary').click();
+ await expect(page.locator('input[name=height_ft], input[name=height_in]')).toHaveCount(0);
+ await cm.fill('170');
+ await expect(cm).toHaveValue('170');
+ await expect(page.getByText('140–210 cm').first()).toBeVisible();
 });
 
 test('answer 8: Settings shows the support email',async({page})=>{

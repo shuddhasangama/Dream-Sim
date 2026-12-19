@@ -21,7 +21,7 @@ import locale_defaults
 import neighbourhood_catalog
 import planning_service as planning
 from api_contract import ApiError
-from restaurant_preferences import CUISINES, DIETS, identifiers
+from restaurant_preferences import CUISINES, DIETS, identifiers, preferred_cuisines
 
 TZ = ZoneInfo('Asia/Kolkata')
 FIELDS = ('neighbourhood', 'budget', 'cuisine')
@@ -195,10 +195,14 @@ def snapshot(conn, uid, lid, pid, day, meal):
         fail('Choose a shared city before arranging your date.', True)
     scope(cities[0])
     city = launch_cities.display(cities[0])
-    # These are preferences, not a claim that both members chose the same values.
+    # Keep each original answer for filtering. Display concrete preferences first.
+    def combined(key):
+        union = set(array(stats[0].get(key)) + array(stats[1].get(key)))
+        return sorted(union - {'Any'}) or sorted(union)
+    shared = date_alignment.shared_budgets(stats[0].get('budget'), stats[1].get('budget'), city)
     payload = {'mode': 'manual', 'city': city, 'city_code': cities[0], 'currency': 'INR', 'timezone': 'Asia/Kolkata',
-        'preferences': stats, 'neighbourhoods': [], 'cuisines': sorted(set(array(stats[0].get('cuisine')) + array(stats[1].get('cuisine')))),
-        'budget_bands': sorted(set(array(stats[0].get('budget')) + array(stats[1].get('budget')))),
+        'preferences': stats, 'neighbourhoods': [], 'cuisines': combined('cuisine'),
+        'budget_bands': shared or combined('budget'),
         'budget_basis': 'per_person', 'reservation_status': 'not_requested', 'slot': {'day': day, 'meal_slot': meal}}
     # Do not retain unrelated profile fields in the booking snapshot.
     payload['preferences'] = [{k: s.get(k) for k in ('city', 'neighbourhoods', 'budget', 'diet', 'cuisine')} for s in stats]
@@ -212,14 +216,14 @@ def compare(option, prefs, rules):
         if any(not (identifiers([s.get('diet')], DIETS) - {'unrestricted'}) <= offered for s in prefs):
             return None
         cuisines = identifiers(option['cuisines'], CUISINES)
-        cuisine_ok = all(bool(identifiers(array(s.get('cuisine')), CUISINES) & cuisines) for s in prefs)
+        cuisine_ok = all(bool(preferred_cuisines(array(s.get('cuisine'))) & cuisines) for s in prefs)
     except ValueError:
         return None
     amount = option['estimate_minor']
     bands = locale_defaults.budget_bands_for('Bangalore')
     band = bands[0 if amount < 80000 else 1 if amount < 200000 else 2 if amount < 450000 else 3]
     matches = {'neighbourhood': all(option['neighbourhood'] in array(s.get('neighbourhoods')) for s in prefs),
-               'budget': all(band in array(s.get('budget')) for s in prefs), 'cuisine': cuisine_ok}
+               'budget': all(date_alignment.accepts_budget(s.get('budget'), band) for s in prefs), 'cuisine': cuisine_ok}
     if any(rules[k] == 'required' and not matches[k] for k in FIELDS):
         return None
     return {k: ('not_checked' if rules[k] == 'off' else 'match' if matches[k] else 'different') for k in FIELDS}

@@ -15,7 +15,9 @@ from bgv_app import Protection
 from api_contract import ApiError,json_object
 
 VERSION=3
-TEXT_FIELDS={'profession','employer','food_needs','venue_accessibility'}
+TEXT_FIELDS={'profession','employer'}
+# Older builds still submit these inputs. Ignore them during rollout.
+RETIRED_FIELDS={'food_needs','venue_accessibility'}
 MULTI={'religion','ethnicity','languages','cuisine','budget'}
 FIELDS=(set(stats_edit.ALL_FIELDS)-{'age','children_count'})|TEXT_FIELDS|{'neighbourhoods'}
 
@@ -32,7 +34,7 @@ def create_account(conn,phone):
 def options():
     return {'cities':launch_cities.active(),'metro_catalogue':launch_cities.CITIES,'gender':onboarding.GENDERS_FOR_SIGNUP,
         'fields':onboarding.STAT_OPTIONS,'ranges':{k:v for k,v in onboarding.STAT_RANGES.items() if k not in ('age','children_count')},
-        'neighbourhoods_by_city':neighbourhood_catalog.catalogue(), 'health':profile_choices.HEALTH,'max_religions':2,'max_ethnicities':2,'max_budget':1}
+        'neighbourhoods_by_city':neighbourhood_catalog.catalogue(), 'health':profile_choices.HEALTH,'max_religions':2,'max_ethnicities':2,'max_budget':len(onboarding.STAT_OPTIONS['budget'])-1}
 
 def parts(conn,uid):
     user=db.fetch_one(conn,'User',id=uid)
@@ -82,18 +84,20 @@ def save_stats(conn,uid,body):
     if not city or not city['enabled']:raise ApiError('launch_city_required','Choose an available launch city.')
     if body['gender'] not in onboarding.GENDERS_FOR_SIGNUP:raise ApiError('validation_error','Choose your gender for matching.')
     fields=body['fields']
-    if type(fields) is not dict or set(fields)-FIELDS:raise ApiError('validation_error','Unknown Stats field.')
+    if type(fields) is not dict or set(fields)-FIELDS-RETIRED_FIELDS:raise ApiError('validation_error','Unknown Stats field.')
     clean={}
     # dec3 phone fixes (owner, 3 Dec): the app sends the whole form, so an answer the member
     # did not change is never refused (it was saved before, perhaps under an older option
-    # list); it is kept in its tidy shape. Only CHANGED budget/religion/ethnicity answers are
-    # checked, each with its own message (one budget; one or two religions/ethnicities).
+    # list); it is kept in its tidy shape. Only changed choices are
+    # checked, each with its own message.
     _,saved_stats=parts(conn,uid)
     saved=stats_edit.tidy(saved_stats,onboarding.STAT_OPTIONS)
     problems=[]
     for key,value in fields.items():
         if value is None or value=='' or value==[]:continue
-        if key in stats_edit.CHOICE_LIMITS:
+        if key in RETIRED_FIELDS:continue
+        if key=='employment_category' and value=='Freelancer':value='Self-employed'
+        if key in stats_edit.CHOICE_LABELS:
             if stats_edit.same_answer(value,saved_stats.get(key)) or stats_edit.same_answer(value,saved.get(key)):
                 if saved.get(key):clean[key]=saved[key]
                 continue
