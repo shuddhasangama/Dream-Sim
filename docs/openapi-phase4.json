@@ -2763,6 +2763,32 @@
                     "minProperties": 1,
                     "description": "Keys from GET profile/stats rows; numbers must be whole, multi-value fields arrays, null clears.",
                     "additionalProperties": true
+                  },
+                  "health": {
+                    "type": "object",
+                    "description": "Optional health choices saved in the same transaction as fields. Sharing requires consent.",
+                    "properties": {
+                      "categories": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        },
+                        "uniqueItems": true
+                      },
+                      "note": {
+                        "type": "string",
+                        "maxLength": 500
+                      },
+                      "share_health": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "categories",
+                      "note",
+                      "share_health"
+                    ],
+                    "additionalProperties": false
                   }
                 },
                 "additionalProperties": false,
@@ -10895,6 +10921,10 @@
                     "items": {},
                     "maxItems": 500,
                     "type": "array"
+                  },
+                  "declare": {
+                    "type": "boolean",
+                    "description": "Set for a Home plan change during Reality Check. Requires schema version 2."
                   },
                   "kids_intent": {
                     "enum": [
