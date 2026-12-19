@@ -10,6 +10,7 @@ workflows:
         - dhashu-upload
       vars:
         DHASHU_SIMULATED_CLOCK: "false"
+        VITE_PUSH_ENABLED: "0"
         # The ONLY place the release server address lives (mobile/src/apiConfig.js).
         # `npm run build` fails loudly if this is missing, non-https or private.
         VITE_API_BASE_URL: "https://dream-sim-production.up.railway.app"
