@@ -39,17 +39,16 @@ test('feat-exit: the partner gets a kind screen, an optional 3-day window, then 
   assert.equal(exitCard({}, safe), '');
 });
 
-test('vis-vision: four rows with icon, label, description and one selection marker; Custom always there', () => {
+test('vis-vision: four rows with icon, label and one selection marker; Custom always there', () => {
   const html = planRows.render({selected: 'custom', safe});
   assert.equal((html.match(/class="plan-row[ "]/g) || []).length, 4);
   assert.equal((html.match(/plan-icon/g) || []).length, 4);
   assert.equal((html.match(/plan-check/g) || []).length, 1);
   assert.match(html, /data-signup-plan="custom" aria-pressed="true"/);
-  assert.match(html, /at least one of Kids, Cohabitate or Travel/);
-  assert.match(html, /Emotional intimacy is optional on Custom/);
+  assert.doesNotMatch(html, /plan-row-desc|plan-follow-up|aria-describedby/);
   const none = planRows.render({selected: null, safe});
   assert.equal((none.match(/plan-check/g) || []).length, 0);
-  assert.match(none, /Customise your plan/);
+  assert.match(none, /Custom together/);
   const home = planRows.render({selected: 'grow', safe, attr: 'data-vision-plan', readOnly: true});
   assert.match(home, /data-vision-plan="grow" aria-pressed="true"/);
   assert.doesNotMatch(home, /plan-follow-up/);

@@ -95,7 +95,7 @@ for (const width of [320, 375, 414]) {
 
     test('bug-vision: Custom never asks for something hidden; Emotional is optional; the error names what is missing', async ({page}) => {
       await page.goto('/'); await signupHarness(page);
-      await page.getByRole('button', {name: 'Customise your plan'}).click();
+      await page.getByRole('button', {name: 'Custom together'}).click();
       // Emotional is a real, optional checkbox on Custom.
       const emotional = page.locator('input[data-signup-choice="Intimacy"][value="Emotional"]');
       await expect(emotional).toBeEnabled();

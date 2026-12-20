@@ -22,21 +22,21 @@ test('signup: on Custom, Emotional and the whole Intimacy pillar are optional', 
   const html = renderSignup({data: {...data, _signupVision: draft}, safe});
   assert.match(html, /value="Emotional"\s+>/);                      // not checked, not disabled
   assert.match(html, /data-signup-pillar="Intimacy"/);              // Intimacy can be switched off
-  assert.match(html, /On the Custom plan, Emotional intimacy is optional/);
+  assert.doesNotMatch(html, /plan-follow-up/);
   assert.ok(emotionalOptional(draft));
   assert.equal(inferPlan({Intimacy: ['Physical'], 'Travel together': []}), 'custom');
   assert.equal(inferPlan({'Travel together': [], Kids: []}), 'custom');
   assert.equal(inferPlan({Intimacy: ['Emotional'], 'Travel together': []}), 'explore');
 });
 
-test('signup save sends Custom without Emotional, and adds it back on the named plans', async () => {
+test('signup save sends Custom without Emotional, and rejects incomplete named plans', async () => {
   const sent = [];
   const session = {put: async (_path, body) => { sent.push(structuredClone(body));
     return {schema_version: 2, template_key: body.template, goals: Object.entries(body.pillars).map(([key, stance]) => ({key, stance}))}; }};
   await save(session, {_signupVision: {plan: 'custom', pillars: {Intimacy: ['Physical'], Kids: []}, custom_pillars: []}});
   assert.deepEqual(sent[0].pillars.Intimacy, ['Physical']);
-  await save(session, {_signupVision: {plan: 'explore', pillars: {Intimacy: [], 'Travel together': []}, custom_pillars: []}});
-  assert.deepEqual(sent[1].pillars.Intimacy, ['Emotional']);
+  await assert.rejects(save(session, {_signupVision: {plan: 'explore', pillars: {Intimacy: [], 'Travel together': []}, custom_pillars: []}}),/Select your plan again/);
+  assert.equal(sent.length,1);
 });
 
 test('vision screen: "Required: Emotional" on named plans, removable on Custom', () => {

@@ -81,6 +81,13 @@ test('roll-up: a check the owner turned Off is hidden and excluded; an optional 
   assert.equal(rollUp([]), 'done');
 });
 
+test('Your steps is closed initially and preserves the open state across refreshes',()=>{
+ const id='id="verification-steps"';
+ assert.equal(isOpen(opening(html(states.fresh),id)),false);
+ assert.equal(isOpen(opening(html({...states.midFlow,_verificationFolds:['verification-steps']}),id)),true);
+ assert.equal(isOpen(opening(html({...states.midFlow,_verificationFolds:[]}),id)),false);
+});
+
 test('roll-up: the fold is closed by default and open when a check needs attention; a member\'s choice is kept', () => {
   assert.equal(isOpen(opening(html(states.checksRunning), 'id="verification-checks"')), false);
   assert.equal(isOpen(opening(html(states.needsAttention), 'id="verification-checks"')), true);

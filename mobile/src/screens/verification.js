@@ -453,14 +453,16 @@ export function sequence(data,safe){
  const list=steps(data);
  const done=list.filter(x=>x.status==='done').length;
  const next=current(list);
- return `<section class="card verification-sequence verify-stepper" aria-labelledby="verify-steps-title"><h2 id="verify-steps-title">Your steps</h2>
+ return `<details class="card verification-sequence verify-stepper verification-fold has-chevron" id="verification-steps" ${data._verificationFolds?.includes('verification-steps')?'open':''}>
+  <summary class="verify-fold-summary">
+   <span class="verify-fold-title" id="verify-steps-title">Your steps</span>
+   <span class="hint">${done} of ${list.length} steps done</span>
+   <span class="verify-chevron" aria-hidden="true">${ICON_SLOT('expand')}</span>
+  </summary>
   <div class="verify-progress" role="progressbar" aria-valuemin="0" aria-valuemax="${list.length}" aria-valuenow="${done}" aria-label="Verification progress"><span style="width:${Math.round(done*100/list.length)}%"></span></div>
-  <p class="hint">${done} of ${list.length} steps done</p>
-  ${''/* dec3 phone fixes C (owner, 3 Dec): the "Next:" line repeated the header's "You are here" step word for word in
-     meaning; the header is the one place that says what to do now, and the step's own row below is marked Your turn. */}
   <ol class="verify-steps">${list.map((x,i)=>{const [tone,label,glyph]=STATUS[x.status];return `<li class="verify-step is-${x.status}" data-step="${x.key}"><button type="button" class="verify-step-btn" data-step-go="${x.key}" ${x===next?'aria-current="step"':''} ${x.status==='locked'?'aria-disabled="true"':''}><span class="verify-step-num" aria-hidden="true">${x.status==='done'?ICON_SLOT('check'):i+1}</span><span class="verify-step-body"><span class="verify-step-name">${safe(x.name)} <span class="bgv-badge ${tone}">${x.status==='working'?'<span class="bgv-progress-dot" aria-hidden="true"></span>':''}${ICON_SLOT(glyph)}${safe(label)}</span></span><span class="verify-step-text">${safe(x.text)}</span></span></button></li>`;}).join('')}</ol>
   <div class="verify-step-final ${data.verified?'is-done':''}" data-step="verified"><span class="verify-step-num" aria-hidden="true">${ICON_SLOT(data.verified?'check':'verified')}</span><span class="verify-final-name">Verified</span><span class="hint">${data.verified?'Done':'After every step'}</span></div>
   ${''/* 4 Dec (item 8): the note survives the background poll re-render (kept in data, like _verificationFolds). */}
   <p class="hint" id="verify-step-note" role="status" aria-live="polite">${safe(data._verifyStepNote||'')}</p>
- </section>`;
+ </details>`;
 }

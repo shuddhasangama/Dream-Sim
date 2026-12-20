@@ -21,8 +21,10 @@ HEALTH.update({'hearing':'Hearing / communication needs','vision':'Vision-relate
 def template_label(stats, goals):
     if stats.get('vision_schema_version')==2:
         import vision_plans
-        if stats.get('vision_template')=='custom':   # bug-vision: a chosen Custom plan stays Custom
-            return vision_plans.LABELS['custom']
+        # A saved key identifies the member's selection even if the preset has since changed.
+        selected = stats.get('vision_template')
+        if selected in vision_plans.LABELS:
+            return vision_plans.LABELS[selected]
         return vision_plans.LABELS[vision_plans.plan_for({g['key']:g.get('stance') or [] for g in goals})]
     key=stats.get('vision_template','custom')
     item=next((t for t in TEMPLATES if t['key']==key),TEMPLATES[-1])

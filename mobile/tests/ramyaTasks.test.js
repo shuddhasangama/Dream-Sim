@@ -27,8 +27,10 @@ test('Vision names exactly what is missing and never asks for something hidden',
   assert.equal(missingForPlan({plan: 'custom', pillars: {Intimacy: ['Physical']}}), 'Add at least one pillar: Kids, Cohabitate or Travel.');
   assert.equal(missingForPlan({plan: 'custom', pillars: {Kids: []}}), null);   // Emotional optional on Custom
   assert.equal(missingForPlan({plan: 'custom', pillars: {Intimacy: ['Physical'], 'Travel together': []}}), null);
-  assert.equal(missingForPlan({plan: 'explore', pillars: {Intimacy: ['Physical'], 'Travel together': []}}), 'Emotional intimacy is required on this plan.');
-  assert.equal(missingForPlan({plan: 'explore', pillars: {Intimacy: ['Emotional'], 'Travel together': []}}), null);
+  for (const choices of [['Emotional','Physical'],['Physical']]) {
+    assert.match(missingForPlan({plan:'explore',pillars:{Intimacy:choices,'Travel together':[]}}),/Select your plan again/);
+  }
+  assert.equal(missingForPlan({plan:'explore',pillars:{Intimacy:['Emotional'],'Travel together':[]}}),null);
 });
 
 test('Custom shows a hint when no pillar is on yet, and its Emotional box is a real checkbox', () => {

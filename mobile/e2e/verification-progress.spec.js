@@ -46,7 +46,7 @@ test('signup status polling makes reads only and never replaces an earlier signu
  const result=await page.evaluate(async()=>{
   const {createSignup}=await import('/src/signup.js');
   const calls=[];
-  const plan={Intimacy:['Emotional','Physical'],'Travel together':[]};
+  const plan={Intimacy:['Emotional'],'Travel together':[]};
   const vision={goals:Object.entries(plan).map(([key,stance])=>({key,stance})),schema_version:2,template_key:'explore',signup_presets:[{key:'explore',choices:plan,kids_intent:'undecided'}],signup_pillar_options:{Intimacy:['Emotional','Physical']}};
   const session={get:async path=>{calls.push(['GET',path]);return path.endsWith('/vision')?vision:path.endsWith('/stats')?{rows:[]}:path.endsWith('/chemistry')?{activities:{},activity_options:[],buckets:[]}:path.endsWith('/avatar')?{state:'submitting',options:[]}:{};},put:async(path)=>{calls.push(['PUT',path]);return vision;}};
   const root=document.querySelector('#app');let wizard;

@@ -1,17 +1,15 @@
-// vis-vision: the Together plan as four selectable rows (icon, label, short description, a
-// clear selection marker), Custom always visible, the follow-up beside the chosen row, the
-// Custom rules kept, and the same rows in signup and the Home Vision editor. 320/375/414 px.
+// Same fixed plans in signup and Home at 320, 375 and 414 px.
 import {test, expect} from '@playwright/test';
 import {signInMember, signUpWithCode} from './fixtures/auth.js';
 
 const SHOTS = '../dev-reports/payments-verify/screens/';
-const ROWS = ['Family', '2together', 'Travel together', 'Customise your plan'];
+const ROWS = ['Family', '2together', 'Travel together', 'Custom together'];
 
 for (const width of [320, 375, 414]) {
   test.describe(`vision plan rows at ${width} px`, () => {
     test.use({viewport: {width, height: 760}});
 
-    test('signup: four rows with icon, label, description and one selection marker', async ({page}) => {
+    test('signup: four rows with icon, label and one selection marker', async ({page}) => {
       await page.goto('/');
       await page.getByRole('button', {name: 'Sign up', exact: true}).click();
       await signUpWithCode(page);
@@ -21,7 +19,7 @@ for (const width of [320, 375, 414]) {
         const row = page.getByRole('button', {name, exact: true});
         await expect(row).toBeVisible();                                         // Custom always visible
         await expect(rows.nth(i).locator('.plan-icon')).toHaveCount(1);
-        await expect(rows.nth(i).locator('.plan-row-desc')).not.toBeEmpty();
+        await expect(rows.nth(i).locator('.plan-row-desc')).toHaveCount(0);
         const box = await row.boundingBox();
         expect(box.height).toBeGreaterThanOrEqual(44);
         expect(box.x).toBeGreaterThanOrEqual(0);
@@ -39,16 +37,15 @@ for (const width of [320, 375, 414]) {
       expect(ticks[0][0]).toContain('✓');
       expect(ticks[1]).toEqual(ticks[0]);
       await expect(page.locator('[data-explainer=how-vision] ~ .signup-vision')).toHaveCount(1);
-      await page.locator('[data-signup-choice][value="Physical"]').uncheck();
-      await expect(page.locator('[data-signup-choice][value="Physical"]')).not.toBeChecked();
+      await expect(page.locator('.signup-vision input:enabled')).toHaveCount(0);
       await expect(page.locator('.plan-row.is-selected .plan-check')).toHaveCount(1);
-      await expect(page.locator('.plan-row-wrap.is-selected .plan-follow-up')).toContainText('emotional intimacy');
-      await page.getByRole('button', {name: 'Customise your plan', exact: true}).click();
-      await expect(page.locator('[data-signup-plan="custom"]')).toHaveAttribute('aria-pressed', 'true');
-      await expect(page.locator('.signup-own-pillars')).toHaveCount(0);
-      await expect(page.locator('.plan-row.is-selected')).toHaveCount(1);
-      await expect(page.locator('.plan-row-wrap.is-selected .plan-follow-up')).toContainText('at least one of Kids, Cohabitate or Travel');
-      await expect(page.locator('.plan-row-wrap.is-selected .plan-follow-up')).toContainText('optional on Custom');
+      await expect(page.locator('.plan-follow-up')).toHaveCount(0);
+      await page.getByRole('button', {name: 'Custom together', exact: true}).click();
+      await expect(page.locator('.plan-follow-up')).toHaveCount(0);
+      await page.locator('[data-signup-pillar="Kids"]').check();
+      await page.locator('[data-signup-choice][value="Physical"]').check();
+      await expect(page.locator('[data-signup-plan=custom]')).toHaveAttribute('aria-pressed','true');
+      await expect(page.locator('[data-signup-choice][value="Physical"]')).toBeChecked();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       await page.screenshot({path: `${SHOTS}vision-rows-signup-${width}.png`, fullPage: true});
     });

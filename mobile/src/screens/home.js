@@ -120,17 +120,17 @@ export const PARTS = [
   { key: 'chemistry', label: 'Chemistry', icon: 'chemistry' },
 ];
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
-// Vision (vision.validate_pillars): Emotional intimacy plus at least one more pillar.
+// Custom together can omit Intimacy. Every plan needs at least one other pillar.
 export function visionCompletion(data) {
   const goals = data?.goals || [];
   const intimacy = stanceOf(goals.find((g) => g.key === 'Intimacy'));
-  const intimacyOk = intimacy.includes('Emotional');
+  const intimacyOk = intimacy.includes('Emotional') || (data?.template_key === 'custom' && goals.length > 0);
   const others = goals.filter((g) => g.key !== 'Intimacy' && (g.key === 'Travel together' || ['Kids', 'Cohabitate'].includes(g.key) || stanceOf(g).length > 0)).length;
   const answered = (intimacyOk ? 1 : 0) + (others > 0 ? 1 : 0);
   const state = answered === 2 ? 'done' : (goals.length ? 'progress' : 'todo');
   const next = !intimacyOk ? (goals.length ? 'Choose Emotional intimacy in Vision' : 'Answer the Vision questions') : 'Add one more pillar to Vision';
   return { state, answered, total: 2, pct: answered * 50,
-    line: state === 'done' ? `${(data?.template_key === 'two' ? '2together' : data?.template_label) || 'Your plan'} · done` : state === 'progress' ? `${answered} of 2 · finish` : 'Start', next };
+    line: state === 'done' ? `${plans.planLabel(data) || 'Your plan'} · done` : state === 'progress' ? `${answered} of 2 · finish` : 'Start', next };
 }
 // Stats: every row the Stats panel shows (DASHBOARD_STAT_ROWS) that the server sends. "Number of
 // children" only counts when "Already has children" is Yes. Same count as the Stats panel's own line.
@@ -281,17 +281,12 @@ export function ringTiles(key, ctx) {
     const f = folds.vision;
     if (f.error) return { blocked: f.error };
     if (!f.data) return { blocked: 'This isn’t available right now.' };
-    const { answered, total } = visionProgress(f.data);
     const elementKeys = f.data.element_keys || VISION_PILLARS_FALLBACK;
     const byKey = new Map((f.data.goals || []).map((g) => [g.key, g]));
     const tiles = elementKeys.slice(0, 4).map((k) => ({
       key: k === 'Kids' ? 'Want Kids' : k, value: k === 'Intimacy' ? (stanceOf(byKey.get(k)).join(', ') || 'None selected') : byKey.has(k) ? 'Yes' : 'No',
     }));
-    // vision.py: Intimacy plus any ONE more already satisfies every rule —
-    // "2 of 4" is a real, complete Vision, not an unfinished one, so the
-    // summary never frames the other two as owed ("of 4 possible", never
-    // "of 4 set" or a bare fraction that reads like a completion score).
-    return { tiles, summary: (f.data.template_key === 'two' ? '2together' : f.data.template_label) || 'Your own Vision' };
+    return { tiles, summary: plans.planLabel(f.data) || 'Your own Vision' };
   }
   if (key === 'chemistry') {
     const f = folds.chemistry;

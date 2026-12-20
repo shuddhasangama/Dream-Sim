@@ -103,7 +103,7 @@ def register(api,get_db,get_clock,stats_situation,milestones,reach_locked=None):
             kids_intent=g.api_user['stats'].get('kids_intent','undecided'),
             custom_pillars=g.api_user['stats'].get('vision_custom_pillars',[]),max_custom_pillars=vision_plans.MAX_CUSTOM_PILLARS,
             pillar_options={k:list(v) for k,v in vision_plans.DETAIL_OPTIONS.items()},
-            detail_explanation='Emotional intimacy is required on Family, Together and Travel together, and optional on Custom. Physical intimacy is optional. Other pillars have no detailed choices in this release.',
+            detail_explanation='Family, 2together and Travel together have fixed pillars. Choose Custom together to edit them.',
             rc_open=vision.rc_open(get_clock()),
             entries=db.fetch_all(get_db(),'VisionEntry',user_id=uid()),changes=db.fetch_all(get_db(),'VisionChange',user_id=uid()))
 
@@ -242,8 +242,6 @@ def register(api,get_db,get_clock,stats_situation,milestones,reach_locked=None):
                 raise ApiError('validation_error','Pillars of your own belong to the Custom plan.')
             if modern:
                 vision_plans.validate(pillars, body['template'])
-                expected='custom' if custom or body['template']=='custom' else vision_plans.plan_for(pillars)
-                if expected!=body['template']:raise ApiError('validation_error','Your Together plan must match your selected pillars.')
             if type(pillars) is not dict or any(type(v) is not list or any(type(x) is not str for x in v) for v in pillars.values()):
                 raise ApiError('validation_error','Provide your selected pillars and their choices.')
             if 'travel' in body and type(body['travel']) is not bool:

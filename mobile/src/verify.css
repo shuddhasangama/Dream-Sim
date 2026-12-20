@@ -85,7 +85,9 @@
    the age difference stays visible outside the document fold. Existing tokens only. */
 .verify-group{margin:0 0 14px}
 .verify-group>.verify-here{margin:0;border-bottom:0;border-bottom-left-radius:0;border-bottom-right-radius:0}
-.verify-group>.verify-stepper{margin-top:0;border-top-left-radius:0;border-top-right-radius:0}
+.verify-group>.verify-stepper>summary{grid-template-columns:auto 1fr 44px}
+.verify-stepper>summary .hint{margin:0;text-align:right}
+.verify-group>.verify-stepper{padding-block:6px;margin-top:0;border-top-left-radius:0;border-top-right-radius:0}
 .verify-done-group{padding:2px 18px}
 .verify-done-group>.verify-done{padding:2px 0}
 .verify-done-group>.verify-done+.verify-done{border-top:1px solid #EADFD7}

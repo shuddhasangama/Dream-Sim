@@ -19,7 +19,7 @@ for(const width of [320,390]) test('matched Home keeps Twogether and full Stats 
       }
       if(path==='/api/v1/profile/vision'){
        d.template_key='two';
-       d.goals=[{key:'Intimacy',stance:['Emotional']},{key:'Cohabitate'},{key:'Travel together'}];
+       d.goals=[{key:'Intimacy',stance:['Emotional','Physical']},{key:'Cohabitate'},{key:'Travel together'}];
       }
       if(path==='/api/v1/profile/stats') d.details={city:'Bengaluru',gender:'Female',employer:'An example organisation with a long name',neighbourhoods:['Indiranagar','Ulsoor']};
      }
@@ -38,10 +38,11 @@ for(const width of [320,390]) test('matched Home keeps Twogether and full Stats 
  await expect(panel.locator('.signup-pillar-tile')).toHaveCount(4);
  await expect(panel.getByText('Closeness that matters')).toBeVisible();
  await expect(panel.locator('[value=Emotional]')).toBeChecked();
- await expect(panel.locator('[value=Physical]')).not.toBeChecked();
+ await expect(panel.locator('[value=Physical]')).toBeChecked();
  await expect(panel.locator('form, input:enabled, button:enabled:not(.explainer-head)')).toHaveCount(0);
  await expect(panel.locator('[data-signup-pillar="Kids"]')).not.toBeChecked();
  await expect(panel.locator('[data-signup-pillar="Cohabitate"]')).toBeChecked();
+ await expect(panel.locator('[data-signup-pillar="Travel together"]')).toBeChecked();
  await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
  await panel.locator('.signup-vision').screenshot({path:testInfo.outputPath('vision.png'),animations:'disabled',style:'.brandbar,.p-tabbar {visibility:hidden!important}'});
  await page.locator('#p-close-editor').click();

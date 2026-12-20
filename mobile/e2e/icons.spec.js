@@ -37,6 +37,7 @@ test('no emoji or old symbol icons on any screen; every icon is our SVG; icon bu
   await scan(page, 'sign-up Chemistry');
   await page.getByRole('button', {name: 'Continue to Verification'}).click();
   await scan(page, 'sign-up Verification');
+  await page.locator('#verification-steps > summary').click();
   await expect(page.locator('.verify-step svg.icon').first()).toBeVisible();          // the stepper uses our icons
   const member = await page.context().newPage();
   await member.goto('/');

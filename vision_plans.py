@@ -12,15 +12,16 @@ def has_detail(pillar):
     return bool(DETAIL_OPTIONS.get(pillar))
 
 
-SETS = {'grow': set(OPTIONS), 'two': {'Intimacy', 'Cohabitate', 'Travel together'},
-    'explore': {'Intimacy', 'Travel together'}}
-# Client answer 1 (2026-11-27): Family = all 4 pillars; Together = all except Kids;
-# Travel together = Emotional intimacy + Travel; Custom = the member defines their own.
-LABELS = {'grow': 'Family', 'two': 'Together', 'explore': 'Travel together', 'custom': 'Custom'}
-PRESETS = [{'key': key, 'label': LABELS[key], 'description': '',
-    'choices': {pillar: (['Emotional'] if pillar=='Intimacy' else []) for pillar in OPTIONS if pillar in selected},
-    'kids_intent': 'want' if key == 'grow' else 'no' if key == 'two' else 'undecided'} for key, selected in SETS.items()]
-PRESETS.append({'key': 'custom', 'label': 'Custom', 'description': '', 'choices': None, 'kids_intent': 'undecided'})
+# Validate every named selection against its complete set of pillars.
+FIXED_PLANS = {
+    'grow': {'Intimacy': ['Emotional', 'Physical'], 'Kids': [], 'Cohabitate': [], 'Travel together': []},
+    'two': {'Intimacy': ['Emotional', 'Physical'], 'Cohabitate': [], 'Travel together': []},
+    'explore': {'Intimacy': ['Emotional'], 'Travel together': []},
+}
+LABELS = {'grow': 'Family', 'two': '2together', 'explore': 'Travel together', 'custom': 'Custom together'}
+PRESETS = [{'key': key, 'label': LABELS[key], 'description': '', 'choices': choices,
+    'kids_intent': 'want' if key == 'grow' else 'no' if key == 'two' else 'undecided'} for key, choices in FIXED_PLANS.items()]
+PRESETS.append({'key': 'custom', 'label': LABELS['custom'], 'description': '', 'choices': None, 'kids_intent': 'undecided'})
 
 
 # Custom: up to four pillars the member names themselves, alongside any of the four above.
@@ -47,24 +48,21 @@ def validate_custom_pillars(names):
 
 
 def plan_for(pillars):
-    # Family, Together and Travel together always carry Emotional intimacy; a set without
-    # it can only be the Custom plan (owner decision 2026-11-28).
-    if 'Emotional' not in (pillars.get('Intimacy') or []):
-        return 'custom'
-    return next((key for key, selected in SETS.items() if set(pillars) == selected), 'custom')
+    for key, expected in FIXED_PLANS.items():
+        if set(pillars) == set(expected) and all(set(pillars[k] or []) == set(v) for k, v in expected.items()):
+            return key
+    return 'custom'
 
 
 def intent_for(pillars, template=None):
     # A Custom plan without Kids is "undecided", never read as Together's "no children".
     if template == 'custom':
         return 'want' if 'Kids' in pillars else 'undecided'
-    return 'want' if 'Kids' in pillars else 'no' if plan_for(pillars) == 'two' else 'undecided'
+    return 'want' if 'Kids' in pillars else 'no' if (template or plan_for(pillars)) == 'two' else 'undecided'
 
 
 def validate(pillars, template=None):
-    """Owner decision 2026-11-28: Emotional intimacy is required on Family, Together and
-    Travel together, and OPTIONAL on Custom (Intimacy may be Physical only, or left out).
-    Every plan still needs at least one of Kids, Cohabitate or Travel."""
+    """Check new template submissions without changing previously saved preferences."""
     if type(pillars) is not dict or set(pillars) - set(OPTIONS):
         raise ApiError('validation_error', 'Choose the listed Vision pillars.')
     for key, values in pillars.items():
@@ -76,8 +74,10 @@ def validate(pillars, template=None):
         if not set(pillars) - {'Intimacy'}:
             raise ApiError('validation_error', 'Choose at least one of Kids, Cohabitate or Travel.')
         return pillars
+    if template in FIXED_PLANS and plan_for(pillars) != template:
+        raise ApiError('validation_error', 'Select the fixed plan again or choose Custom together to edit your pillars.')
     if 'Emotional' not in pillars.get('Intimacy',[]):
-        raise ApiError('validation_error', 'Emotional intimacy is required. Physical intimacy is optional.')
+        raise ApiError('validation_error', 'Emotional intimacy is required.')
     if len(pillars) < 2:
         raise ApiError('validation_error', 'Choose at least one more pillar alongside Intimacy.')
     return pillars

@@ -48,7 +48,8 @@ export function render(ctx) {
   // dec3 (owner, 3 Dec: no dead buttons): an action is shown only when it can be used. "Add detail" only
   // when there is something to add; "Declare a change" only while Reality Check is open. Outside it, one
   // plain line says when changes open (no locked form, no disabled button).
-  const showAdd = addable.length > 0, showChange = changeable.length > 0 && !!rc_open;
+  const fixed=data.schema_version===2 && ['grow','two','explore'].includes(data.template_key);
+  const showAdd = !fixed && addable.length > 0, showChange = !fixed && changeable.length > 0 && !!rc_open;
   const changeLater = changeable.length > 0 && !rc_open;
 
   // dec3 phone fixes D (owner, 3 Dec): the Vision screen uses the same section cards as Stats: a titled card per
@@ -66,7 +67,7 @@ export function render(ctx) {
     const draft=data._signupVision||plans.savedDraft(data);
     const body=plans.render({data:{...data,_signupVision:draft},safe,home:true,readOnly:!rc_open});
     return `${body}${saved}
-      ${rc_open?`<button id="declare-plan" type="button" class="primary" ${data._signupDirty?'':'disabled'}>Declare a change</button>`:addDetail}
+      ${rc_open?`<button id="declare-plan" type="button" class="primary" ${data._signupDirty?'':'disabled'}>Declare a change</button>`:draft.plan==='custom'?addDetail:''}
       ${history}`;
   }
   return `<section class="intro"><span class="eyebrow">VISION</span><h1>Where you're headed</h1></section>
@@ -75,7 +76,7 @@ export function render(ctx) {
     <section class="card form-section vision-section" aria-labelledby="vision-yours-title"><div class="form-section-head"><span class="form-eyebrow">Your plan</span><h2 class="form-section-title" id="vision-yours-title">Your Vision</h2><span class="form-section-count">${safe(`${goals.length} ${goals.length === 1 ? 'pillar' : 'pillars'}`)}</span></div>
     <div class="chips vision-chips">${goals.map((g) => `<span class="vision-chip">${safe(g.key)}${g.key==='Intimacy'&&stanceOf(g).length ? ' · ' + safe(stanceOf(g).join(', ')) : ''}</span>`).join('') || '<p class="hint">Nothing chosen yet.</p>'}</div>
     ${detail_explanation ? `<p class="form-info">${safe(detail_explanation)}</p>` : ''}</section>
-    ${ctx.onboarding ? `    <section class="card form-section vision-section"><h2 class="form-section-title">${safe((data.template_key === 'two' ? '2together' : data.template_label) || 'Choose your starting point')}</h2>
+    ${ctx.onboarding ? `    <section class="card form-section vision-section"><h2 class="form-section-title">${safe(plans.planLabel(data) || 'Choose your starting point')}</h2>
       <p>Templates set your pillars. Review the choices before saving. These preferences never imply consent to an activity.</p>
       <form id="vision-template-form">
       ${planRows.render({selected: data._plan || data.template_key || 'custom', safe, attr: 'data-vision-plan', label: 'Starting point'})}
@@ -85,7 +86,7 @@ export function render(ctx) {
       ${element_keys.map(k=>`<fieldset><legend><label><input type="checkbox" name="pillar" value="${safe(k)}" ${byKey.has(k)?'checked':''}> ${safe(k)}</label></legend>${(pillar_options[k]||[]).map(o=>`<label class="chip-option"><input type="checkbox" data-pillar-choice="${safe(k)}" value="${safe(o)}" ${stanceOf(byKey.get(k)||{}).includes(o)?'checked':''}> ${safe(o)}</label>`).join('')}</fieldset>`).join('')}
       <label class="field-cell">Future children<select name="kids_intent">${[['undecided','Undecided'],['open','Open to children'],['want','Want children'],['no','Do not want additional children']].map(([k,l])=>`<option value="${k}" ${data.kids_intent===k?'selected':''}>${l}</option>`).join('')}</select></label></div>
       <button class="primary" type="submit">Save Vision</button></form>
-    </section>` : `<section class="card form-section vision-section"><div class="form-section-head"><span class="form-eyebrow">Current choices</span><h2 class="form-section-title">${safe((data.template_key === 'two' ? '2together' : data.template_label) || 'Your current Vision')}</h2></div>${data.template_key ? planRows.render({selected: data.template_key, safe, attr: 'data-vision-plan', readOnly: true, label: 'Your plan'}) : ''}<p>Current choices.${showAdd && showChange ? ' Use Add detail or Declare a change below.' : showAdd ? ' Use Add detail below.' : showChange ? ' Use Declare a change below.' : ''}</p><fieldset disabled class="chip-wrap vision-held">${element_keys.map(k=>`<label class="chip-option${byKey.has(k)?' is-selected':''}"><input type="checkbox" ${byKey.has(k)?'checked':''}>${safe(k)}${k==='Intimacy'&&byKey.has(k)?' · '+safe(stanceOf(byKey.get(k)).join(', ')):''}</label>`).join('')}</fieldset></section>`}
+    </section>` : `<section class="card form-section vision-section"><div class="form-section-head"><span class="form-eyebrow">Current choices</span><h2 class="form-section-title">${safe(plans.planLabel(data) || 'Your current Vision')}</h2></div>${data.template_key ? planRows.render({selected: data.template_key, safe, attr: 'data-vision-plan', readOnly: true, label: 'Your plan'}) : ''}<p>Current choices.${showAdd && showChange ? ' Use Add detail or Declare a change below.' : showAdd ? ' Use Add detail below.' : showChange ? ' Use Declare a change below.' : ''}</p><fieldset disabled class="chip-wrap vision-held">${element_keys.map(k=>`<label class="chip-option${byKey.has(k)?' is-selected':''}"><input type="checkbox" ${byKey.has(k)?'checked':''}>${safe(k)}${k==='Intimacy'&&byKey.has(k)?' · '+safe(stanceOf(byKey.get(k)).join(', ')):''}</label>`).join('')}</fieldset></section>`}
 
     ${addDetail}
 

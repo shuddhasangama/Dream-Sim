@@ -346,15 +346,15 @@ body.keyboard-open main.container{padding-bottom:16px!important}
 .plan-rows .plan-row:active{transform:scale(.99)}
 .plan-rows .plan-row.is-selected{background:var(--brand-clay)!important;border-color:var(--brand-terracotta)!important}
 .plan-rows .plan-row[disabled]{opacity:1}
+.signup-vision .signup-switch input:disabled,.signup-vision label:has(input:disabled){cursor:default}
+.signup-vision .signup-switch input:disabled+span{opacity:.65}
 .plan-row-text{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}
 .plan-row-label{font-weight:700;font-size:16px}
-.plan-row-desc{font-size:13px;line-height:1.35;color:var(--muted,#5E5650)}
 .plan-rows .plan-icon{width:28px;height:28px;flex:none;color:var(--brand-terracotta)}
 .plan-rows .plan-selection{margin-left:auto;flex:none;width:26px;height:26px;display:flex;align-items:center;justify-content:center}
 .plan-ring{width:22px;height:22px;border-radius:50%;border:2px solid #C9BDB4;display:block}
 .plan-check{width:26px;height:26px}.plan-check circle{fill:var(--brand-terracotta)}.plan-check path{fill:none;stroke:var(--brand-warm-white);stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
-.plan-follow-up{margin:6px 4px 4px 56px;animation:ui-fade-in var(--ui-med) var(--ui-ease)}
-@media (prefers-reduced-motion:reduce){.plan-row-wrap,.plan-rows .plan-row,.plan-follow-up{transition:none!important;animation:none!important}}
+@media (prefers-reduced-motion:reduce){.plan-row-wrap,.plan-rows .plan-row{transition:none!important;animation:none!important}}
 /* bug-safearea: screens without the brand bar (signup, splash, success, locked) keep clear of
    the notch / status bar; fixed bottom bars and sheets keep clear of the home indicator. */
 #app:not(:has(.brandbar)){padding-top:env(safe-area-inset-top)}

@@ -10,6 +10,7 @@ import onboarding
 import matching
 import chemistry
 import vision
+import vision_plans
 import bgv
 from api_contract import ApiError
 
@@ -201,6 +202,11 @@ def _vision_replay_or_conflict(conn,table,rid,content):
     return old
 
 
+def _check_vision_editable(stats):
+    if stats.get('vision_schema_version') == 2 and stats.get('vision_template') in vision_plans.FIXED_PLANS:
+        raise ApiError('validation_error', 'Choose Custom together to edit your pillars.')
+
+
 def add_vision_detail(conn,uid,body,clock):
     """round3-fixes-spec.md §7.2: "Add Detail" — a pillar or sub-selection
     not previously present. Writes the real vision_json (vision.add_detail()
@@ -227,6 +233,7 @@ def add_vision_detail(conn,uid,body,clock):
         if not result['ok']:
             raise ApiError('validation_error',result['error'])
         stats=db.load_json_field(row['stats_json'],{})
+        _check_vision_editable(stats)
         if 'vision_template' in stats:
             stats['vision_template']='custom'
             stats['kids_intent']='want' if any(v['key']=='Kids' for v in result['vision_json']) else ('no' if stats.get('kids_intent')=='no' else 'undecided')
@@ -253,6 +260,7 @@ def apply_vision_preset(conn,uid,body,clock):
         if not result['ok']:
             raise ApiError('validation_error',result['error'])
         stats=db.load_json_field(row['stats_json'],{})
+        _check_vision_editable(stats)
         if 'vision_template' in stats:
             stats['vision_template']='custom'
             stats['kids_intent']='want' if any(v['key']=='Kids' for v in result['vision_json']) else ('no' if stats.get('kids_intent')=='no' else 'undecided')
@@ -297,6 +305,7 @@ def declare_vision_change(conn,uid,body,clock):
         if old is not None:
             return old
         stats=db.load_json_field(row['stats_json'],{})
+        _check_vision_editable(stats)
         if 'vision_template' in stats:
             stats['vision_template']='custom'
             stats['kids_intent']='want' if any(v['key']=='Kids' for v in result['vision_json']) else ('no' if stats.get('kids_intent')=='no' else 'undecided')

@@ -78,33 +78,32 @@ test('invalid stats stay on the step and preserve the entered value for correcti
   await expect(page.getByRole('heading',{name:'Step 1 of 4 · Vision'})).toBeVisible();
 });
 
-for(const [key,label,kids] of [['grow','Family',true],['two','2together',false],['explore','Travel together',false]])test(`signup offers ${label} with live pillar preview`,async({page})=>{
+for(const [key,label,kids] of [['grow','Family',true],['two','2together',false],['explore','Travel together',false]])test(`signup offers ${label} with live pillar preview`,async({page},info)=>{
  await enter(page);await page.getByRole('button',{name:label,exact:true}).click();
  await expect(page.locator('[data-signup-plan="'+key+'"]')).toHaveAttribute('aria-pressed','true');
  await expect(page.locator('[data-signup-pillar="Kids"]')).toBeChecked({checked:kids});
+ await expect(page.locator('[data-signup-pillar="Cohabitate"]')).toBeChecked({checked:key!=='explore'});
+ await expect(page.locator('[data-signup-choice][value=Emotional]')).toBeChecked();
+ await expect(page.locator('[data-signup-choice][value=Physical]')).toBeChecked({checked:key!=='explore'});
+ await expect(page.locator('.signup-vision input:enabled')).toHaveCount(0);
  await expect(page.locator('[data-signup-pillar="Travel together"]')).toBeChecked();
+ await page.locator('.signup-vision').screenshot({path:info.outputPath(key+'.png'),animations:'disabled',style:'.brandbar{visibility:hidden!important}'});
  await page.getByRole('button',{name:'Continue to Stats'}).click();await expect(page.getByRole('heading',{name:'Step 2 of 4 · Stats'})).toBeVisible();
 });
 test('signup needs an explicit plan and custom choices have no history or duplicate travel toggle',async({page})=>{
  await enter(page);await expect(page.locator('#tester-login')).toHaveCount(0);await expect(page.locator('.verify-pill')).toHaveCount(0);
  await page.getByRole('button',{name:'Continue to Stats'}).click();await expect(page.getByRole('alert')).toContainText('Choose your Twogether plan');
- await page.getByRole('button',{name:'Customise your plan',exact:true}).click();   // 056139e labelawait expect(page.locator('[data-signup-choice]:checked')).toHaveCount(1);await expect(page.getByText('Travel together (optional)',{exact:true})).toHaveCount(0);
+ await page.getByRole('button',{name:'Custom together',exact:true}).click();
+ await expect(page.locator('[data-signup-choice]:checked')).toHaveCount(1);await expect(page.getByText('Travel together (optional)',{exact:true})).toHaveCount(0);
  await page.getByRole('button',{name:'Family',exact:true}).click();await page.getByRole('button',{name:'2together',exact:true}).click();await expect(page.locator('[data-signup-pillar="Kids"]')).not.toBeChecked();
  await page.getByRole('button',{name:'Travel together',exact:true}).click();await expect(page.locator('[data-signup-pillar="Cohabitate"]')).not.toBeChecked();
 });
 for(const width of [320,390])test(`focus panel aligns plans and pillars at ${width}px`,async({page})=>{
  await page.setViewportSize({width,height:844});await enter(page);
  await page.getByRole('button',{name:'Family',exact:true}).click();
- await page.getByRole('switch',{name:'Include Kids',exact:true}).uncheck();
- await expect(page.locator('[data-signup-plan="two"]')).toHaveAttribute('aria-pressed','true');
- await page.getByRole('switch',{name:'Include Kids',exact:true}).check();
- await expect(page.locator('[data-signup-plan="grow"]')).toHaveAttribute('aria-pressed','true');
- await expect(page.locator('[data-signup-choice]')).toHaveCount(2);
- await expect(page.locator('[data-signup-choice][value="Emotional"]')).toBeDisabled();
- await page.locator('[data-signup-choice][value="Physical"]').check();
- await expect(page.locator('[data-signup-plan="grow"]')).toHaveAttribute('aria-pressed','true');
- await page.locator('[data-signup-focus="Intimacy"]').click();
- await expect(page.locator('[data-signup-choice]')).toHaveCount(2);
+ await expect(page.getByRole('switch',{name:'Include Kids',exact:true})).toBeDisabled();
+ await expect(page.locator('[data-signup-choice]:checked:disabled')).toHaveCount(2);
+ await expect(page.locator('.signup-vision input:enabled')).toHaveCount(0);
  const geometry=await page.evaluate(()=>({overflow:document.documentElement.scrollWidth>innerWidth,plans:[...document.querySelectorAll('[data-signup-plan]')].map(e=>Math.round(e.getBoundingClientRect().top)),planLefts:[...document.querySelectorAll('[data-signup-plan]')].map(e=>Math.round(e.getBoundingClientRect().left)),tiles:[...document.querySelectorAll('.signup-pillar-tile')].map(e=>Math.round(e.getBoundingClientRect().top))}));
  expect(geometry.overflow).toBe(false);// 056139e (Brand Meadows): the plans are one aligned column (flex-direction:column),
  expect(new Set(geometry.planLefts).size).toBe(1);expect(geometry.plans).toEqual([...geometry.plans].sort((a,b)=>a-b));expect(new Set(geometry.plans).size).toBe(geometry.plans.length);expect(new Set(geometry.tiles).size).toBe(2);

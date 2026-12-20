@@ -53,7 +53,7 @@ class CustomEmotionalRuleTests(RouteTestCase):
             self.assertEqual({g['key'] for g in goals}, set(pillars))
             self.assertEqual(stats['vision_template'], 'custom')
             self.assertEqual(r.json['data']['template_key'], 'custom')
-            self.assertEqual(r.json['data']['template_label'], 'Custom')
+            self.assertEqual(r.json['data']['template_label'], 'Custom together')
         # The three named plans still refuse it.
         for template, pillars in (('explore', {'Intimacy': ['Physical'], 'Travel together': []}),
                                   ('grow', {'Intimacy': ['Physical'], 'Kids': [], 'Cohabitate': [], 'Travel together': []})):
@@ -72,7 +72,7 @@ class CustomEmotionalRuleTests(RouteTestCase):
             self.assertEqual(r.status_code, 200, r.json)
             self.assertNotIn('Intimacy', {g['key'] for g in self.saved()[0]})       # Custom: Intimacy left out
             # On Family it stays required.
-            family = {'Intimacy': ['Emotional'], 'Kids': [], 'Cohabitate': [], 'Travel together': []}
+            family = {'Intimacy': ['Emotional', 'Physical'], 'Kids': [], 'Cohabitate': [], 'Travel together': []}
             self.assertEqual(self.put('grow', family).status_code, 200)
             r = self.client.post('/api/v1/profile/vision/changes', json={**body, 'request_id': 'c3'})
             self.assertEqual(r.status_code, 400)

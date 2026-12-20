@@ -6,7 +6,7 @@ async function signIn(page){await page.goto('/');await signInMember(page);}
 
 test('Custom keeps the four supported pillars without a free-text pillar',async({page})=>{
  await page.goto('/');await page.getByRole('button',{name:'Sign up',exact:true}).click();await signUpWithCode(page);
- await page.getByRole('button',{name:'Customise your plan',exact:true}).click();
+ await page.getByRole('button',{name:'Custom together',exact:true}).click();
  await expect(page.getByLabel('Name a pillar of your own')).toHaveCount(0);
  await expect(page.getByRole('button',{name:'Add pillar',exact:true})).toHaveCount(0);
  await expect(page.locator('.signup-pillar-tile')).toHaveCount(4);
@@ -39,8 +39,8 @@ test('answer 8: Settings shows the support email',async({page})=>{
 
 test('owner decision 28 Nov: Custom plan can skip Emotional intimacy',async({page})=>{
  await page.goto('/');await page.getByRole('button',{name:'Sign up',exact:true}).click();await signUpWithCode(page);
- await page.getByRole('button',{name:'Customise your plan',exact:true}).click();
- await expect(page.getByText('On the Custom plan, Emotional intimacy is optional.')).toBeVisible();
+ await page.getByRole('button',{name:'Custom together',exact:true}).click();
+ await expect(page.locator('[data-signup-choice="Intimacy"][value="Emotional"]')).toBeEnabled();
  await page.locator('[data-signup-pillar="Kids"]').check();
  await page.locator('[data-signup-choice="Intimacy"][value="Physical"]').check();
  await page.locator('[data-signup-choice="Intimacy"][value="Emotional"]').uncheck();
