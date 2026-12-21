@@ -61,4 +61,12 @@ def register(api, get_db):
                     except ApiError as fallback:
                         error = fallback
                 out[key] = {'error': {'code': error.code, 'message': error.message}}
+        # Fix 1: whether Vision, Stats and Chemistry are saved, so Verification never shows "waiting for our
+        # team" to a member who still has a profile step to finish. Read only; never fails the summary.
+        try:
+            from flask import g
+            import self_signup
+            out['signup'] = self_signup.progress(get_db(), g.api_user['user_id'])
+        except Exception:   # noqa: BLE001 - the screen works without it (the app re-checks before every step)
+            out['signup'] = {'error': {'code': 'unavailable', 'message': 'Not available right now.'}}
         return jsonify(out)

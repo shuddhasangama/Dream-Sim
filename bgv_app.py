@@ -263,7 +263,7 @@ def settle_member(conn, uid):
     idempotent reconcile the app and the admin run; a failure here never loses the saved result."""
     try:
         import self_signup
-        self_signup.reconcile(conn, uid)
+        self_signup.settle(conn, uid)   # Fix 6: submit a finished sign-up, then reconcile
     except Exception as exc:   # noqa: BLE001 - reconcile runs again when the member next opens the app
         import contextlib
         with contextlib.suppress(Exception):   # a broken connection cannot roll back; the error below is what counts

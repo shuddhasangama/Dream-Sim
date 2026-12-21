@@ -41,6 +41,49 @@ def parts(conn,uid):
     if not user:raise ApiError('not_found','Account not found.',404)
     return user,json.loads(user['stats_json'] or '{}')
 
+def chemistry_done(stats,skills):
+    """Chemistry counts as saved once the member saved at least MIN_SORTED activities. chemistry_saved_at is
+    stamped from the activities the member SENT (before activity_catalog.normalize() merges aliases), so a
+    member whose 4 answers were folded into 3 by an alias merge is not sent back to Chemistry. Members who
+    saved before that stamp existed fall back to the stored count (merged-away answers are in the archive)."""
+    if stats.get('chemistry_saved_at'):return True
+    activities=skills.get('activities') or {}
+    if len(activities)>=onboarding.MIN_SORTED:return True
+    archive=skills.get('activity_alias_archive') or {}
+    return bool(activities) and len(activities)+len(archive)>=onboarding.MIN_SORTED
+
+def next_step(stats,skills):
+    """0 Vision, 1 Stats, 2 Chemistry, 3 Verification: the first sign-up step not saved yet."""
+    if stats.get('vision_schema_version')!=2:return 0
+    if not stats.get('signup_stats_saved'):return 1
+    return 3 if chemistry_done(stats,skills) else 2
+
+UNFINISHED={0:('Vision','Finish Vision — choose your plan and save it.'),
+            1:('Stats','Finish Stats — save your details.'),
+            2:('Chemistry',f'Finish Chemistry — pick at least {onboarding.MIN_SORTED} activities.')}
+
+def unfinished(step):
+    """The sign-up step to finish before Verification, payment or DigiLocker, with the line the app shows."""
+    if step not in UNFINISHED:return None
+    name,message=UNFINISHED[step]
+    return {'step':step,'name':name,'message':message}
+
+def require_profile_complete(conn,uid):
+    """Verification, its payment and DigiLocker open only after Vision, Stats and Chemistry are saved.
+    Applies to a sign-up still in progress (modern, not submitted); members past sign-up are never blocked."""
+    user,stats=parts(conn,uid)
+    if stats.get('signup_version')!=VERSION or stats.get('signup_submitted'):return
+    missing=unfinished(next_step(stats,db.load_json_field(user['skills_json'],{})))
+    if missing:raise ApiError('signup_incomplete',missing['message'],409)
+
+def progress(conn,uid):
+    """Fix 1: the sign-up step still to save (read only, no catalogue lists), for the Verification summary."""
+    user,stats=parts(conn,uid)
+    modern=stats.get('signup_version')==VERSION
+    submitted=bool(stats.get('signup_submitted'))
+    step=next_step(stats,db.load_json_field(user['skills_json'],{}))
+    return {'modern':modern,'submitted':submitted,'next_step':step,'unfinished':unfinished(step) if modern and not submitted else None}
+
 def state(conn,uid):
     user,stats=parts(conn,uid)
     modern=stats.get('signup_version')==VERSION
@@ -55,8 +98,8 @@ def state(conn,uid):
         age=identity['age'] if identity else stats.get('declared_age',stats.get('age','')),
         gender=stats.get('gender',''),city=stats.get('city',''),health=stats.get('health_shared',{}))
     skills=db.load_json_field(user['skills_json'],{})
-    step=0 if stats.get('vision_schema_version')!=2 else 1 if not stats.get('signup_stats_saved') else 2 if len(skills.get('activities',{}))<onboarding.MIN_SORTED else 3
-    return {'version':VERSION,'modern':modern,'next_step':step,'submitted':bool(stats.get('signup_submitted')),'admitted':launch_controls.cleared(user['bgv_status']) and user['journey_state']=='dating',
+    step=next_step(stats,skills)
+    return {'version':VERSION,'modern':modern,'next_step':step,'unfinished':unfinished(step) if modern else None,'submitted':bool(stats.get('signup_submitted')),'admitted':launch_controls.cleared(user['bgv_status']) and user['journey_state']=='dating',
         'verification_required':not launch_controls.checks_skipped(),'verification_paused':launch_controls.bgv_paused(),
         'identity_confirmed':bool(identity),'age_discrepancy':bool(stats.get('identity_age_discrepancy')),'values':values,'options':options()}
 
@@ -210,12 +253,73 @@ def reconcile(conn,uid):
             import push_service   # push batch: "Your verification is complete."
             push_service.notify(conn,uid,'verification_done','admitted')
 
+AVATAR_HOLD=('queued','submitting','ready')   # same as the app's AVATAR_HOLD: options still being made or chosen
+DIGILOCKER_RUNNING=('creating','retrieving')  # same as the app's DOCUMENT_WORK hold
+
+def ready_to_submit(conn,uid):
+    """True when a finished sign-up can be submitted for the member, exactly as the app's Verification handoff
+    would: checks on and not paused, modern and not yet submitted, Vision/Stats/Chemistry saved, verification
+    paid, Aadhaar identity confirmed, live face matched, avatar accepted (when avatars are on) and nothing
+    (DigiLocker, face, avatar) still running."""
+    if not launch_controls.bgv_enabled():return False   # checks off/paused: the member submits from the last step
+    user,stats=parts(conn,uid)
+    if stats.get('signup_version')!=VERSION or stats.get('signup_submitted'):return False
+    if next_step(stats,db.load_json_field(user['skills_json'],{}))<3:return False
+    import verification_payment,verified_identity,liveness_secure_service,avatar_service
+    if verified_identity.underage_result(conn,uid):return False
+    if not verification_payment.view(conn,uid)['can_begin']:return False
+    if not verified_identity.owner_identity(conn,uid):return False
+    face=liveness_secure_service.row(conn,uid)
+    if not face or face['state']!='matched':return False
+    avatar=avatar_service.row(conn,uid)
+    if avatar and avatar['state'] in AVATAR_HOLD and not avatar.get('protected_selected'):return False
+    if avatar_service.enabled() and not (avatar and avatar.get('protected_selected')):return False
+    from verification_progress import stalled   # a stuck session is the team's, not running (as in the app)
+    if any(r.get('state') in DIGILOCKER_RUNNING and not stalled(r) for r in db.fetch_all(conn,'DigiLockerSession',user_id=uid)):return False
+    return True
+
+def submit_if_ready(conn,uid):
+    """Fix 6: submit a finished sign-up on the server. Before this only the app submitted, and only while the
+    member sat on the Verification step, so a member who accepted the avatar (or whose last check finished)
+    after leaving that screen or closing the app stayed 'declared' with signup_submitted unset, and reconcile()
+    returned early for them forever. Idempotent (complete() re-checks everything under the member's row lock
+    and a submitted sign-up is never submitted twice). Returns True when it submitted; never raises ApiError:
+    anything complete() refuses is left for the next trigger."""
+    if not ready_to_submit(conn,uid):return False
+    try:
+        complete(conn,uid)
+    except ApiError:
+        return False
+    return True
+
+def settle(conn,uid):
+    """Submit if ready, else reconcile. Called on /signup/state, avatar accept and when a BGV check settles."""
+    if not submit_if_ready(conn,uid):   # complete() reconciles itself
+        reconcile(conn,uid)
+
+def settle_quietly(conn,uid):
+    """settle() for a read path: a failure is logged and rolled back, never shown to the member; the next
+    open (or the worker) tries again."""
+    try:
+        settle(conn,uid)
+    except ApiError as exc:
+        if exc.status==404:raise   # no account: the state read gives the same answer
+        import logging
+        logging.getLogger('dhashu.signup').warning('signup settle skipped code=%s',exc.code)
+    except Exception as exc:   # noqa: BLE001 - the state read below still answers
+        import contextlib
+        with contextlib.suppress(Exception):
+            conn.rollback()
+        import provider_failure
+        provider_failure.step_failed('bgv','reconcile',exc,uid,'unchanged')
+
 def complete(conn,uid):
     import verified_identity
     if verified_identity.underage_result(conn,uid):
         raise ApiError('underage',verified_identity.UNDERAGE_MESSAGE,403)
     snapshot=state(conn,uid)
-    if not snapshot['modern'] or snapshot['next_step']<3:raise ApiError('signup_incomplete','Complete Vision, Stats and Chemistry first.',409)
+    if not snapshot['modern']:raise ApiError('signup_incomplete','Complete Vision, Stats and Chemistry first.',409)
+    if snapshot['unfinished']:raise ApiError('signup_incomplete',snapshot['unfinished']['message'],409)
     import verification_payment
     if launch_controls.bgv_enabled():
         verification_payment.require_paid(conn,uid)
@@ -236,13 +340,13 @@ def register(api,get_db):
         return g.api_user['user_id']
     @api.get('/signup/state')
     def signup_state():
-        reconcile(get_db(),actor())
+        settle_quietly(get_db(),actor())
         return jsonify(state(get_db(),actor()))
     @api.get('/signup/state/lite')
     def signup_state_lite():
         # perf-static: the same state without the shared lists, which the app reads once
         # from GET /api/v1/catalog/signup-options (ETag-cached) instead of on every call.
-        reconcile(get_db(),actor())
+        settle_quietly(get_db(),actor())
         return jsonify({k:v for k,v in state(get_db(),actor()).items() if k!='options'})
     @api.put('/signup/stats')
     def signup_stats():

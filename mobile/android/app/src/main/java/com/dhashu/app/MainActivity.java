@@ -21,6 +21,8 @@ public class MainActivity extends BridgeActivity {
         // Push crash fix: make sure the default FirebaseApp exists before any plugin can touch FirebaseMessaging.
         // FirebaseInitProvider normally does this; this is the explicit fallback. Never throws.
         PushGuard.ensureFirebase(getApplicationContext());
+        // Fix 4: if the last run died while starting push, automatic push registration pauses (crash-loop breaker).
+        PushGuard.checkLastRun(getApplicationContext());
         super.onCreate(state);
         getWindow().setFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE,
             android.view.WindowManager.LayoutParams.FLAG_SECURE);

@@ -17,7 +17,7 @@ export async function load(session, params = {}) {
 const ICON = '<svg class="success-icon" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="21" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="m15 24.5 6 6 12-13" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const STOPPED = '<svg class="pay-state-icon is-stopped" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="21" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="m17 17 14 14M31 17 17 31" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>';
 const WAITING = '<span class="pay-state-icon is-waiting" aria-hidden="true"><i></i><i></i><i></i></span>';
-const PICTURE = {failed: STOPPED, cancelled: STOPPED, checkout: WAITING, pending: WAITING};
+const PICTURE = {failed: STOPPED, cancelled: STOPPED, retry: STOPPED, checkout: WAITING, pending: WAITING};
 const CONTINUE = {late_cancellation: 'Back to payments', verification: 'Continue verification', date_mechanics: 'Back to date planning', relationship_entry: 'Back to your relationship step',
   engagement_marriage: 'Back to your checkpoint', guru: 'Open Guru'};
 
@@ -34,8 +34,8 @@ export function render({data, safe, busy = false}) {
       ${data.purchase_id && v.state !== 'not_required' ? `<button type="button" class="secondary" id="pay-receipt" data-purchase="${safe(data.purchase_id)}">View receipt</button>` : ''}
       <button type="button" class="primary" id="pay-continue">${safe(CONTINUE[data.product] || 'Continue')}</button></section>`;
   }
-  const status = v.title ? `<p class="pay-state is-${['failed', 'unknown'].includes(v.state) ? 'attention' : 'wait'}" role="status">${PICTURE[v.state] || ''}<strong>${safe(v.title)}</strong><br>${safe(v.body)}</p>` : '';
-  const action = v.action === 'pay' ? `<button type="button" class="primary" id="pay-start" ${busy ? 'disabled' : ''}>${v.state === 'failed' || v.state === 'cancelled' ? 'Try again' : 'Pay ' + safe(price)}</button>`
+  const status = v.title ? `<p class="pay-state is-${['failed', 'unknown', 'retry'].includes(v.state) ? 'attention' : 'wait'}" role="status">${PICTURE[v.state] || ''}<strong>${safe(v.title)}</strong><br>${safe(v.body)}</p>` : '';
+  const action = v.action === 'pay' ? `<button type="button" class="primary" id="pay-start" ${busy ? 'disabled' : ''}>${['failed', 'cancelled', 'retry'].includes(v.state) ? 'Try again' : 'Pay ' + safe(price)}</button>`
     : v.action === 'check' ? `<button type="button" class="secondary" id="pay-check" ${busy ? 'disabled' : ''}>${v.state === 'checkout' ? 'I have finished paying' : 'Check again'}</button>`
     : v.action === 'continue' ? `<button type="button" class="primary" id="pay-continue">${safe(CONTINUE[data.product] || 'Continue')}</button>`
     : `<button type="button" class="secondary" id="pay-back">Back</button>`;
@@ -79,6 +79,7 @@ export function bind(root, ctx) {
     update(next, {polls});
   };
   const startPayment = () => run(async () => {
+    if (data.previous_attempt === 'expired') data._key = undefined;   // Fix 3: the released attempt is never reused
     const key = data._key || payments.newKey();
     data._key = key;
     if (browserListener) { await browserListener.remove?.(); browserListener = null; }
@@ -99,16 +100,19 @@ export function bind(root, ctx) {
   root.querySelector('#pay-receipt')?.addEventListener('click', (e) => navigateTo('payments', {receipt: e.currentTarget.dataset.purchase}));
   root.querySelectorAll('[data-policy="refund"]').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); run(async () => { await helpers.openPolicy(); }); }));
   bindLinks(root, helpers.openLink && ((url) => run(async () => { await helpers.openLink(url); })));
-  // Pending: refresh on its own every few seconds, quietly (no loader), then stop with "Check again".
+  // Pending: refresh on its own every few seconds, quietly (no loader); after 2 minutes "Still confirming" with
+  // Check again, and a quiet check every 30 s until the server releases the attempt (Fix 3), then Try again.
   const polls = data._polls || 0;
-  if (data.state === 'pending' && polls < payments.PENDING_POLL_LIMIT) {
+  const limit = payments.PENDING_POLL_LIMIT + payments.SLOW_POLL_LIMIT;
+  if (data.state === 'pending' && polls < limit) {
     pollTimer = setTimeout(async () => {
       if (!root.isConnected) return;
       try {
         const next = data.purchase_id ? await payments.refresh(session, data.purchase_id) : await load(session, params);
-        if (root.isConnected) update({...data, ...next}, {polls: polls + 1});
-      } catch { if (root.isConnected) update(data, {polls: polls + 1}); }
-    }, payments.PENDING_POLL_MS);
+        // a released attempt is a new start: keep a fresh key so the next Pay never reuses the old order
+        if (root.isConnected) update({...data, ...next, ...(next?.previous_attempt === 'expired' ? {_key: undefined} : {})}, {polls: polls + 1});
+      } catch (error) { if (error?.status === 401) return; if (root.isConnected) update(data, {polls: polls + 1}); }
+    }, polls < payments.PENDING_POLL_LIMIT ? payments.PENDING_POLL_MS : payments.SLOW_POLL_MS);
   }
 }
 

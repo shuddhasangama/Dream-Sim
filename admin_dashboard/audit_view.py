@@ -43,6 +43,8 @@ EXACT = {
     'market_readiness': ('Changed city readiness', 'change'), 'activity_alias_review': ('Reviewed an activity suggestion', 'change'),
     'member_lock': ('Locked a member', 'change'), 'member_unlock': ('Unlocked a member', 'change'),
     'member_avatar_release': ("Released a member's 30-day avatar wait", 'change'),
+    'member_payment_clear': ("Cleared a member's stuck payment", 'change'),
+    'member_payment_clear_refused': ("Tried to clear a member's stuck payment (refused)", 'change'),
     'payment_settings_view': ('Opened the payment settings', 'view'), 'payment_detail_view': ("Opened a payment's timeline", 'view'),
     'payment_links_view': ('Opened the payment links', 'view'), 'payment_webhooks_view': ('Opened the webhook log', 'view'),
     'gateway_connection_test': ('Tested a payment gateway connection', 'check'),

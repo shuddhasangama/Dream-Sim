@@ -6,6 +6,18 @@ import { Capacitor, registerPlugin } from '@capacitor/core';
 export const RESTORED = 'The service is available again. You can start a new DigiLocker link.';
 export const CANCELLED = 'You cancelled DigiLocker. Try again when ready.';
 export const UNFINISHED = "DigiLocker wasn't finished. Try again.";
+// Fix 8: back before finishing DigiLocker setup (first-time users create their DigiLocker account first).
+export const SETUP = 'Finish setting up DigiLocker and sharing your Aadhaar there, then tap Continue.';
+export const CONFIRM_MS = 20000;   // the screen never waits longer than this for the retrieval answer
+export const SLOW_RETRIEVE_MS = 90000;
+export const notFinished = (e) => e?.code === 'digilocker_not_finished';
+// Ask the server to fetch the result for this link. Idempotent on the server (one call per link at a time; a quick
+// repeat is answered without calling DigiLocker). Rejects with 'digilocker_timeout' after CONFIRM_MS.
+export function confirm(session, id, ms = CONFIRM_MS) {
+  let timer;
+  const call = session.post(`/api/v1/verification/digilocker/sessions/${encodeURIComponent(id)}/complete`, {consent_completed: true});
+  return Promise.race([call, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('digilocker_timeout')), ms); })]).finally(() => clearTimeout(timer));
+}
 // dec3 (P0): which consent link the member opened, so coming back to the app WITHOUT the return link
 // (app switcher, the app was closed meanwhile) still fetches the result once. Session id only.
 const OPENED = 'dhashu.digilockerOpened';
@@ -35,6 +47,11 @@ export async function load(session) {
 // dec3 (P0): the member already agreed to this consent version for the link they left unfinished:
 // one tap starts a fresh link (the agreement text stays one tap away). A first link keeps the checkbox.
 // dec3 phone fixes A4: the server's member_state 'retry' + can_restart (a member-scoped failure) is also one tap.
+// Fix 8: never an endless "Getting your details…": past SLOW_RETRIEVE_MS the skeleton gives way to a plain line.
+function slowWork(s, at = Date.now()) {
+  const t = Date.parse(s?.updated_at || '');
+  return Number.isFinite(t) && at - t > SLOW_RETRIEVE_MS;
+}
 const retryOnly = (s, data = {}) => !!s && !!s.can_restart && !s.can_request_photo && (!!s.unfinished || s.state === 'not_confirmed' || (data.member_state === 'retry' && !!data.can_restart));
 export function render(data, safe, compact=false) {
   // speed-verify Part B: never a blank step (the sequence still says "connect DigiLocker").
@@ -71,10 +88,14 @@ export function render(data, safe, compact=false) {
   // with a new link moves under it, behind "Link not working?" (the same form, the same agreement).
   // Without a link, the Create / Try again button stays the primary action, exactly as before.
   const link = !!s?.consent_url;
+  const setup = link && !!s?.setup_pending;   // Fix 8: same link, same step; Continue checks again
   const start = retryOnly(s, data) ? `<form id="digilocker-start" data-retry="1"><button class="${link?'secondary':'primary'}" type="submit">${link?'Start again with a new link':'Try again'}</button>
       <details class="dl-consent-again"><summary>Tapping ${link?'Start again':'Try again'} repeats your agreement</summary><p>${safe(data.consent_text)}</p></details></form>`
     : !s || s.state==='expired' || s.can_request_photo || s.can_restart ? `<form id="digilocker-start"><label><input type="checkbox" name="consent" required> ${compact?'I agree to share my Aadhaar details and photo.':safe(data.consent_text)}</label>${compact?`<details><summary>Sharing details</summary><p>${safe(data.consent_text)}</p></details>`:''}<button class="${link?'secondary':'primary'}" type="submit">${s?.can_request_photo?'Create a new document-sharing link':s?.can_restart?'Try again':'Create DigiLocker link'}</button></form>` : s.recovery_required ? `<p role="status">This check was interrupted. Your progress is saved. Contact support before starting another request.</p>` : '';
-  const open = link ? `<button type="button" id="digilocker-open" class="primary">Continue in DigiLocker</button>
+  const open = setup ? `<button type="button" id="digilocker-continue" class="primary">Continue</button>
+      <button type="button" id="digilocker-open" class="secondary">Open DigiLocker again</button>
+      <p class="hint">No DigiLocker account yet? Create it in DigiLocker (it can take a few minutes), share your Aadhaar there, then come back and tap Continue. Your place here is kept.</p><p id="digilocker-note" role="status"></p>`
+    : link ? `<button type="button" id="digilocker-open" class="primary">Continue in DigiLocker</button>
       <p>Finish OTP and sharing in DigiLocker. You come back here by yourself and your details arrive automatically.</p><p id="digilocker-note" role="status"></p>` : '';
   const actions = link && start.startsWith('<form') ? `${open}
     <details class="dl-restart"><summary>Link not working?</summary>${start}</details>` : `${start}
@@ -85,7 +106,7 @@ export function render(data, safe, compact=false) {
     ${calm}
     ${compact?'<p>Aadhaar is required for this link.</p><p class="hint">Enter Aadhaar and OTP only on DigiLocker.</p>':'<p>Share your Aadhaar details and photo. Enter Aadhaar and OTP only on DigiLocker. If you have Aadhaar but no DigiLocker account, set one up in DigiLocker first. If you do not have Aadhaar, contact support; installing DigiLocker does not issue Aadhaar.</p>'}
     ${actions}
-    ${['creating','retrieving'].includes(s?.state)&&!s.recovery_required?`<div class="dl-receiving" role="status" aria-live="polite"><p class="dl-receiving-text">${s.state==='creating'?'Preparing your DigiLocker link…':'Getting your details from DigiLocker…'}</p><span class="sk sk-line" style="width:70%"></span><span class="sk sk-line" style="width:55%"></span><span class="sk sk-line" style="width:80%"></span></div>`:''}
+    ${['creating','retrieving'].includes(s?.state)&&!s.recovery_required?(slowWork(s)?`<p class="dl-receiving-text" role="status">This is taking longer than usual. We keep checking by ourselves; you can leave this screen and come back.</p>`:`<div class="dl-receiving" role="status" aria-live="polite"><p class="dl-receiving-text">${s.state==='creating'?'Preparing your DigiLocker link…':'Getting your details from DigiLocker…'}</p><span class="sk sk-line" style="width:70%"></span><span class="sk sk-line" style="width:55%"></span><span class="sk sk-line" style="width:80%"></span></div>`):''}
     ${s?.identity?`<dl><dt>Name</dt><dd>${safe(s.identity.name)}</dd><dt>Age</dt><dd>${safe(s.identity.age)} · Verified from Aadhaar</dd><dt>Document address</dt><dd>${safe(s.identity.document_address)}</dd></dl>
       <p class="hint">Your date of birth stays private; only your age is shown. The document address does not confirm your current residence.</p>`:''}
     ${s?.state==='complete'?`<p>Document photo: ${s.reference_photo_available?'reference received securely':'not available from this consent session'}. Liveness and face comparison are separate checks.</p>`:''}
@@ -109,6 +130,19 @@ export function bind(root, {session, run, data, patch, onReturn}) {
     expectExternal('digilocker');
     try{await openLink(url.href);}
     catch(error){clearOpened();await markReturned();throw error;}   // it never opened: nothing to fetch on the way back
+  }));
+  // Fix 8: Continue after finishing DigiLocker setup. A "not finished yet" answer just refreshes the step (same
+  // link); a slow answer never freezes the screen (the status poll picks the result up).
+  root.querySelector('#digilocker-continue')?.addEventListener('click',()=>run(async()=>{
+    const note=globalThis.document?.querySelector('#digilocker-note');
+    if(note)note.innerHTML='<span class="bgv-progress-dot" aria-hidden="true"></span> Checking with DigiLocker…';
+    clearOpened();
+    try{await confirm(session,data.session.id);}
+    catch(error){
+      if(error?.status===401)throw error;
+      if(!notFinished(error)&&error?.message!=='digilocker_timeout')throw error;
+    }
+    await patch(await load(session));
   }));
   let id=crypto.randomUUID();
   form?.addEventListener('submit',event=>{

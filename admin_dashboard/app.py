@@ -407,6 +407,11 @@ def create_app():
             value['avatar'] = avatar_service.wait_status(get_db(), user_id)
         except Exception:   # noqa: BLE001 - the member page still opens, without the avatar control
             value['avatar'] = None
+        try:   # Fix 3: a payment stuck at "Confirming your payment" (owner/support can clear it)
+            import admin_payments
+            value['stuck_payments'] = admin_payments.stuck(get_db(), user_id)
+        except Exception:   # noqa: BLE001 - the member page still opens, without the control
+            value['stuck_payments'] = None
         with auth_sessions.transaction(get_db()):
             security.audit(get_db(), g.admin['admin_id'], 'member_detail_view', 'users')
         return jsonify({**value, 'generated_at': int(time.time())})
@@ -1449,6 +1454,29 @@ def create_app():
         with auth_sessions.transaction(get_db()):
             security.audit(get_db(), g.admin['admin_id'], 'member_avatar_release', 'users')
         return jsonify(ok=True, avatar=status)
+
+    # Fix 3: clear a payment stuck at "Confirming your payment" so the member can pay again. Owner and support;
+    # PayU is asked first (a payment that went through is credited, never charged twice); audited.
+    @app.post('/api/members/payment/clear')
+    def member_payment_clear():
+        if not can_users():
+            return jsonify(error='This section is not available for your role.'), 403
+        body = request.get_json(silent=True)
+        if not body_keys(body, {'user_id', 'reason'}) or not member_ref(body['user_id']):
+            return jsonify(error='Choose the member. A reason is optional (up to 1,000 characters).'), 400
+        if not auth_sessions.throttle(get_db(), ['admin-payment-clear:' + auth_sessions.digest(g.admin['admin_id'])], 10, 600):
+            return jsonify(error='Please wait a few minutes before clearing again.'), 429
+        import admin_payments
+        from api_contract import ApiError
+        try:
+            result = admin_payments.clear_stuck(get_db(), body['user_id'], body.get('reason'), g.admin['admin_id'])
+        except ApiError as exc:
+            with auth_sessions.transaction(get_db()):
+                security.audit(get_db(), g.admin['admin_id'], 'member_payment_clear_refused', 'users')
+            return api_error(exc)
+        with auth_sessions.transaction(get_db()):
+            security.audit(get_db(), g.admin['admin_id'], 'member_payment_clear', 'users')
+        return jsonify(ok=True, **result, stuck_payments=admin_payments.stuck(get_db(), body['user_id']))
 
     # D. Problem report triage (owner; the Problem reports page is owner-only).
     @app.post('/api/problems/triage')

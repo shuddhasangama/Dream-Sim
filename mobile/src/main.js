@@ -202,6 +202,8 @@ if(native){
 let prefsFlow=null;       // client answer 3: date preferences prompt (null = closed)
 let resumeCovered=false;   // feat-resume: private screens hidden while backgrounded / until the session is re-checked
 // ── ui-ux batch ─────────────────────────────────────────────────────────
+const BOOT_WAIT_MS=6000, VERSION_WAIT_MS=2500, BOOT_SLOW='Your connection is slow. We keep trying and open where you left off as soon as DhaShu answers.';   // Fix 5
+let bootSlow=false;                        // Fix 5: start-up still running in the background after BOOT_WAIT_MS
 let booting=true, bootError='';            // 1: splash until restore + first load finish; offline start keeps the session
 let welcomeOpen=!welcome.seen(globalThis.localStorage), welcomeIndex=0;   // 2: first launch only
 if(inviteCode)welcomeOpen=false;           // arrived from an invite link: straight to sign-up
@@ -411,10 +413,10 @@ function render() {
   if (journey) screenCaptureAllowed = journey.screen_protection === false;
   privacy?.setPrivate(signedIn, {allowCapture: screenCaptureAllowed});   // Android FLAG_SECURE only while signed in; iOS blur always
   // ui-ux 1: splash while start-up checks run; sign-in only after a real refusal.
-  const view = bootView({booting, bootError, signedIn});
+  const view = bootSlow ? 'offline' : bootView({booting, bootError, signedIn});
   if (view === 'splash') { root.innerHTML = renderSplash(); return; }
   if (view === 'offline') {
-    root.innerHTML = renderBootOffline(bootError, safe);
+    root.innerHTML = bootSlow ? renderBootOffline(BOOT_SLOW, safe, 'Still connecting…') : renderBootOffline(bootError, safe);
     root.querySelector('#boot-retry')?.addEventListener('click', () => boot());
     return;
   }
@@ -821,7 +823,7 @@ function startPush({fromSettings = false} = {}) {
   setTimeout(async () => {
     let result = {enabled: false, reason: 'error'};
     try {
-      result = await push.setup({env:{VITE_PUSH_ENABLED:import.meta.env.VITE_PUSH_ENABLED},load: () => import('@capacitor/push-notifications'), guard: PushGuardPlugin, session, ask: confirmAction, reported: pushReported,
+      result = await push.setup({env:{VITE_PUSH_ENABLED:import.meta.env.VITE_PUSH_ENABLED},load: () => import('@capacitor/push-notifications'), guard: PushGuardPlugin, session, ask: confirmAction, reported: pushReported, retry: fromSettings,
         toast: (text) => { message = text; messageKind = 'info'; render(); }, openLink: (url) => openLink(url), interactive: true});
     } catch { /* setup never throws; kept so push can never break the app */ }
     pushFailed = ['unavailable', 'error'].includes(result.reason);
@@ -1355,7 +1357,7 @@ const resumeGuard=createResumeGuard({
   // place (scroll anchor + open sections) is put back when it lifts.
   setCovered:value=>{if(resumeCovered!==value){const keep=value?keepView.snapshot(root):null;if(keep)coverKeep=keep;resumeCovered=value;render();if(!value&&coverKeep){keepView.restore(root,coverKeep);coverKeep=null;}}},
   onResumed:async()=>{backgroundDepth+=1;try{await reloadCurrent({quiet:true});render();}catch{}finally{backgroundDepth-=1;}},   // next-fixes item 10: one quiet refresh   // reloadCurrent() loads journey + the current screen; bgv-results: a resume keeps the scroll and open sections
-  onSignedOut:async()=>{journey=null;profile=null;screenData=null;message='Your session ended. Please sign in again.';},
+  onSignedOut:async()=>{journey=null;profile=null;screenData=null;message='Your session ended. Please sign in again.';render();},
   appLock:()=>appLock,
   onLocked:async()=>{appLocked=true;lockEpisode+=1;},
 });
@@ -1454,7 +1456,7 @@ function openLink(url) {
     else navigateTo('verify', params);
     return;
   }
-  if (booting) { pendingLink = route; return; }                 // decided once start-up knows who is signed in
+  if (booting || bootSlow) { pendingLink = route; return; }                 // decided once start-up knows who is signed in
   const what = deepLinks.decide(route, !!journey && !signupActive);
   if (what === 'open') openRoute(route);
   else if (what === 'defer') { pendingLink = route; if (journey && signupActive) return; message = 'Sign in to continue.'; messageKind = 'info'; render(); }
@@ -1462,7 +1464,7 @@ function openLink(url) {
   else if (what === 'already-member') { message = 'You already have an account, so this invite is not needed.'; messageKind = 'info'; render(); }
 }
 function openPendingLink() {
-  if (!pendingLink || busy || booting) return;
+  if (!pendingLink || busy || booting || bootSlow) return;
   const route = pendingLink;
   if (route.kind==='agreement-return' && journey && !signupActive) {
     pendingLink=null;
@@ -1500,20 +1502,41 @@ async function loadDevUsers(){
 // ui-ux 1: start-up. The splash stays until the saved session is checked and the first
 // load has finished. Sign-in appears only after a real refusal; a bad network keeps the
 // saved login and shows "Can't reach DhaShu" with Retry instead.
+// Fix 5 ("Checking your session" for 1–5 minutes): on a slow network the splash waited for the version check
+// (a read with retries), then the token refresh (up to 4 tries of 15 s plus back-off) and then the first load,
+// one after another. Now the version check gets VERSION_WAIT_MS (its answer still applies when it comes), and
+// after BOOT_WAIT_MS the splash gives way to "Still connecting" with Retry while start-up carries on in the
+// background and opens where the member left off as soon as DhaShu answers. Only a real refusal (401 / revoked)
+// leads to sign-in; nothing waits on the network with the UI blocked.
+let bootRun=0;
+const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 async function boot(){
-  booting=true;bootError='';busy=true;message='';render();
+  booting=true;bootSlow=false;bootError='';busy=true;message='';
+  const run_=++bootRun;
+  render();
+  const work=bootWork(run_);
+  const slow=await Promise.race([work.then(()=>false,()=>false),pause(BOOT_WAIT_MS).then(()=>true)]);
+  if(slow&&run_===bootRun&&booting){
+    booting=false;busy=false;bootSlow=true;render();   // never a frozen splash; Retry starts again
+    await work.catch(()=>{});
+  }
+  if(run_!==bootRun)return;   // Retry started a newer start-up; it finishes the screen
+  bootSlow=false;booting=false;busy=false;render();openPendingLink();
+}
+async function bootWork(run_){
   let restored=false;
   // e2e-flow 11/15: the installed version (native app info) and the public minimum version.
   const versionChecked=(async()=>{
     appInfo=await versionCheck.installedVersion({native,getInfo:native?async()=>(await import('@capacitor/app')).App.getInfo():null,fallback:appInfo});
     const result=await versionCheck.check({session,current:appInfo.version});
     appConfig=result.config;updateRequired=result.update;
+    if(updateRequired&&!booting&&run_===bootRun)render();   // a late answer still shows "Update DhaShu"
   })().catch(()=>{});
   try{
     if(import.meta.env.MODE==='emulator'){devLogin=await import('./devLogin.js');devLogin.enableHarnessSession(session);}
     // speed-verify: the version check and the session restore run side by side.
     const restoring=session.restore().then(value=>({value}),error=>({error}));
-    await versionChecked;
+    await Promise.race([versionChecked,pause(VERSION_WAIT_MS)]);   // Fix 5: never wait long on the version check
     if(updateRequired)return;
     const outcome=await restoring;
     if(outcome.error){if(import.meta.env.MODE!=='emulator')throw outcome.error;}  // emulator: a stale local token just shows the picker
@@ -1523,11 +1546,10 @@ async function boot(){
     // speed-verify: Home's data and the password status load together, not one after the other.
     if(restored){const [,status]=await Promise.all([load(),needsPasswordStatus?session.get('/api/v1/auth/password/status'):null]);if(needsPasswordStatus){if(!status.password_set){if(status.can_set)passwordSetup=true;else{phone=status.phone;codeLogin=true;journey=null;profile=null;message='Set your login password: request a fresh code once.';}return;}}if(!signupActive&&profile?.stats?.signup_version===3&&!profile.stats.signup_submitted){await signup.begin();signupActive=true;}}
   }catch(e){
+    if(run_!==bootRun)return;   // a newer start-up (Retry) owns the screen
     const c=classify(e);
     if(c.kind!=='auth'&&isOfflineError(e)&&(restored||session.tokens)){journey=null;profile=null;bootError=c.message;}   // still signed in
-    else{if(c.kind==='auth'){journey=null;profile=null;signupActive=false;}message=c.message;messageKind='error';}
-  }finally{
-    booting=false;busy=false;render();openPendingLink();
+    else{if(c.kind==='auth'){journey=null;profile=null;signupActive=false;}bootError='';message=c.message;messageKind='error';}
   }
 }
 boot();

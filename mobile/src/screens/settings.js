@@ -18,7 +18,7 @@ export const NOTIFICATION_KINDS = [
   {key: 'dates', label: 'Date reminders', hint: 'The day before and one hour before a date you have planned.'},
   {key: 'partner', label: 'Messages and replies', hint: 'When your match replies.'},
   {key: 'verification', label: 'Verification updates', hint: 'When a check finishes or needs you.'},
-  {key: 'news', label: 'News and tips', hint: 'Occasional product news. Off unless you turn it on.'},
+  {key: 'news', label: 'News and tips', hint: 'Occasional product news. Turn it off any time.'},
 ];
 
 export const FAQ = [

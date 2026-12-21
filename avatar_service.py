@@ -209,6 +209,10 @@ def accept(conn,uid,index):
         changed=auth_sessions.sql(conn,'UPDATE "AvatarJob" SET state=?, selected_index=?, protected_selected=?, protected_options=NULL, updated_at=? WHERE id=? AND state=?',
             ('accepted',index,protection.seal(selected),stamp(),uid,'ready'))
         if changed.rowcount!=1:raise ApiError('not_ready','Refresh your avatar to see the saved choice.',409)
+    # Accepting the avatar is often the last thing a member does in sign-up: submit and reconcile on the server
+    # so they are verified even if the app never runs its handoff (screen left, app closed).
+    import bgv_app
+    bgv_app.settle_member(conn,uid)   # never raises: the choice above is already saved
 
 
 def manage_backup(conn,uid,action,revision):

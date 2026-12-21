@@ -10,7 +10,7 @@ export function previewTransport() {
   let workPreferences={categories:[],include_undisclosed:true,verified_only:false,max_age_days:0};
   let workIgnored=false;
   let exitState=null;
-  let notificationPrefs={matches:true,dates:true,partner:true,verification:true,guru_billing:true,news:false}, reportsSent=0;
+  let notificationPrefs={matches:true,dates:true,partner:true,verification:true,guru_billing:true,news:true}, reportsSent=0;
 
   let reach = {
     counts: { mutual_open: 1, fits_user_filters: 6, no_realistic_matches: false },

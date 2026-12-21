@@ -57,11 +57,12 @@ function guard({resume, signedIn = true}) {
   return {g, log, covered: () => covered};
 }
 
-test('guard: background covers; return checks, then reloads while still covered, then shows', async () => {
+test('guard: background covers; return checks, shows the last screen at once, then reloads in the background', async () => {
   const {g, log, covered} = guard({resume: async () => true});
   assert.equal(await g.handle(false), 'covered');
   assert.equal(await g.handle(true), 'resumed');
-  assert.deepEqual(log, ['cover', 'cover', 'check', 'reload:covered', 'uncover']);
+  // Fix 5: the cover lifts BEFORE the quiet reload (the reload never runs behind the cover).
+  assert.deepEqual(log, ['cover', 'cover', 'check', 'uncover', 'reload:VISIBLE']);
   assert.equal(covered(), false);
 });
 
@@ -73,10 +74,18 @@ test('guard: an expired session goes to sign-in and the private screen is never 
   assert.ok(!log.some(e => e.startsWith('reload')));
 });
 
-test('guard: a check that throws (offline) is treated as signed out, never as signed in', async () => {
-  const {g, log} = guard({resume: async () => { throw new Error('offline'); }});
-  assert.equal(await g.handle(true), 'expired');
-  assert.ok(log.includes('signin:covered'));
+test('guard: only a 401/403 refusal signs out; any other thrown error keeps the member on their screen', async () => {
+  // Fix 5: an unexpected error (offline, timeout) is not a refusal: the last screen shows, no sign-in.
+  const offline = guard({resume: async () => { throw new Error('offline'); }});
+  assert.equal(await offline.g.handle(true), 'resumed');
+  assert.ok(!offline.log.some(e => e.startsWith('signin')));
+  assert.ok(offline.log.includes('reload:VISIBLE'));
+  for (const status of [401, 403]) {
+    const refused = guard({resume: async () => { throw Object.assign(new Error('Revoked'), {status}); }});
+    assert.equal(await refused.g.handle(true), 'expired');
+    assert.ok(refused.log.includes('signin:covered'));
+    assert.ok(!refused.log.some(e => e.startsWith('reload')));
+  }
 });
 
 test('guard: rapid flips run one check at a time', async () => {

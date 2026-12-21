@@ -47,6 +47,12 @@ TOKEN_SECONDS = 1800
 RETURN_SECONDS = 86400          # a gateway may send the member back long after the checkout page expired
 SWITCH_SECONDS = 1800           # an order opened this recently stays on the gateway it was opened with
 OPEN = ('creating', 'checkout_ready', 'reconciling')
+# Fix 3: an order still unconfirmed this long after it was created or last opened stops blocking a fresh payment.
+# It is asked about at PayU first (a payment that went through is credited, never paid twice) and marked
+# last_outcome='expired'; the worker sweep and the webhook still settle it if PayU confirms it later
+# (billing_service._flag_duplicate tells the owner if that makes two payments for one step).
+PENDING_EXPIRE_SECONDS = 300
+EXPIRED = 'expired'
 STATUS_LABELS = {'paid': 'Paid', 'refunded': 'Refunded', 'failed': 'Failed', 'cancelled': 'Cancelled',
                  'pending': 'Processing', 'checkout_ready': 'Not completed'}
 
@@ -96,6 +102,70 @@ def partner(conn, uid, product, reference):
             raise ApiError('not_found', 'Couple not found.', 404)
         return couple['partner_b_id'] if couple['partner_a_id'] == uid else couple['partner_a_id']
     return None
+
+
+def _started_at(row):
+    """When the member last started this attempt: created, or last opened at PayU."""
+    try:
+        opened = int(json.loads(row.get('price_json') or '{}').get('opened_at') or 0)
+    except (TypeError, ValueError, AttributeError):
+        opened = 0
+    return max(int(row.get('created_at') or 0), opened)
+
+
+def _unconfirmed(row):
+    """An order the app shows as 'Confirming your payment'. 'authorized' is not here: PayU holds that money,
+    so it is never expired automatically (support clears it after checking PayU)."""
+    return (row['payment_status'] == 'unpaid'
+            and (row['status'] in ('creating', 'reconciling') or (row['status'] == 'checkout_ready' and row['last_outcome'] == 'pending')))
+
+
+def _stale(row, at=None):
+    return _unconfirmed(row) and (at or now()) - _started_at(row) >= PENDING_EXPIRE_SECONDS
+
+
+def expire_unconfirmed(conn, uid, product, scoped, force=False, actor=None, reason=None):
+    """Fix 3: let the member start a fresh payment when an earlier one never confirmed.
+
+    Every unconfirmed order (older than PENDING_EXPIRE_SECONDS, or any when force=True for support) is first
+    asked about at PayU, outside any transaction. A captured payment is credited (the member is paid, nothing
+    is expired). Otherwise the order is marked expired, under the member's lock and only if it is still
+    unconfirmed, so a webhook that lands in between always wins. Returns the ids expired."""
+    done = []
+    for row in _rows(conn, uid, product, scoped):
+        if not (_unconfirmed(row) if force else _stale(row)):
+            continue
+        if row['provider_id'] and row['status'] == 'checkout_ready' and row['provider'] in payment_gateway.ONE_TIME:
+            conn.commit()                      # no transaction is held during the provider call
+            try:
+                billing.reconcile(conn, uid, row['id'])
+            except ApiError:
+                pass                           # PayU unreachable: expire anyway; the sweep and webhook settle it later
+            except Exception:                  # noqa: BLE001 - a broken answer never keeps the member stuck
+                import contextlib
+                with contextlib.suppress(Exception):
+                    conn.rollback()
+        with billing.transaction(conn, uid):
+            fresh = billing.get(conn, row['id'])
+            if fresh['payment_status'] == 'captured':
+                return done                    # it went through: the member is paid
+            if not _unconfirmed(fresh):
+                continue                       # settled as failed/cancelled meanwhile: nothing blocks
+            price = json.loads(fresh.get('price_json') or '{}')
+            price.update(expired_at=now(), expired_by='support' if force else 'auto')
+            if actor:
+                price['expired_actor'] = str(actor)[:64]
+            if reason:
+                price['expired_reason'] = str(reason)[:1000]
+            changes = {'price_json': json.dumps(price), 'last_outcome': EXPIRED,
+                       'last_error_code': 'CLEARED_BY_SUPPORT' if force else 'PENDING_EXPIRED'}
+            if fresh['status'] == 'creating' and not fresh['provider_id']:
+                changes['status'] = 'create_failed'   # never reached PayU: no money can have moved
+            elif fresh['status'] in ('creating', 'reconciling'):
+                changes['status'] = 'checkout_ready'  # kept identified so a late confirmation still settles it
+            billing.update(conn, fresh['id'], **changes)
+            done.append(fresh['id'])
+    return done
 
 
 def _rows(conn, uid, product, scoped, providers=None):
@@ -238,10 +308,17 @@ def status(conn, uid, product, reference=None):
         mine = not access['locked']
     if mine:
         state = 'paid' if not other or theirs else 'waiting_for_match'
+    elif row and _stale(row):
+        state = 'not_paid'                 # Fix 3: unconfirmed for 5 minutes: a fresh payment may start
+        result['previous_attempt'] = EXPIRED
     elif row and (row['status'] in ('creating', 'reconciling') or row['payment_status'] == 'authorized' or row['last_outcome'] == 'pending'):
         state = 'pending'
+        if _unconfirmed(row):
+            result['expires_in'] = max(0, PENDING_EXPIRE_SECONDS - (now() - _started_at(row)))
     elif row and row['status'] == 'checkout_ready' and row['last_outcome'] in ('failed', 'cancelled'):
         state = row['last_outcome']
+    elif row and row['last_outcome'] == EXPIRED and row['payment_status'] == 'unpaid':
+        result['previous_attempt'] = EXPIRED
     else:
         state = 'not_paid'
     if state in ('not_paid', 'failed', 'cancelled') and not launch_controls.payments_enabled(product):
@@ -264,6 +341,9 @@ def _require_checkout():
 def create_order(conn, uid, product, reference=None, idempotency_key=None):
     launch_controls.require_checkout(product)
     _require_checkout()
+    if product == 'verification':
+        import self_signup   # Fix 1: no verification payment before Vision, Stats and Chemistry are saved
+        self_signup.require_profile_complete(conn, uid)
     if not isinstance(idempotency_key, str) or not IDEMPOTENCY.fullmatch(idempotency_key):
         raise ApiError('validation_error', 'A payment request id is required.')
     price = catalog.price(uid, product)
@@ -273,6 +353,7 @@ def create_order(conn, uid, product, reference=None, idempotency_key=None):
             raise ApiError('not_found', 'There is no fee to pay for this date.', 404)
         price['amount'] = price['catalog_amount'] = billing.amount_due(conn, uid, product, reference)
     gateway = _settle_other_gateway(conn, uid, product, scoped, payment_gateway.active(product))   # credentials checked BEFORE anything is reserved
+    expire_unconfirmed(conn, uid, product, scoped)     # Fix 3: a stuck earlier attempt never blocks a new one
     stamp = now()
     with billing.transaction(conn, uid):
         current = status(conn, uid, product, reference)
@@ -280,7 +361,7 @@ def create_order(conn, uid, product, reference=None, idempotency_key=None):
             return {**current, 'state': 'already_paid' if current['state'] == 'paid' else current['state']}
         if product == 'guru' and current.get('guru', {}).get('state') == 'grace':
             return {**current, 'state': 'already_paid'}
-        rows = [r for r in _rows(conn, uid, product, scoped) if r['provider'] == gateway.name]
+        rows = [r for r in _rows(conn, uid, product, scoped) if r['provider'] == gateway.name and r['last_outcome'] != EXPIRED]
         same = next((r for r in rows if r.get('idempotency_key') == idempotency_key), None)
         reuse = same or next((r for r in rows if r['status'] == 'checkout_ready' and r['provider_id']
                               and r['amount'] == price['amount'] and r['payment_status'] in ('unpaid', 'authorized')), None)
@@ -487,7 +568,9 @@ def outcome(conn, uid, pid, body):
 def refresh(conn, uid, pid):
     """Pending: ask PayU once (billing_service.reconcile), then return the state."""
     row = billing.get(conn, pid, uid)
-    if row['provider_id'] and row['payment_status'] != 'captured':
+    if _stale(row):
+        expire_unconfirmed(conn, uid, row['product'], row['scope_id'])   # asks PayU first, then frees the member
+    elif row['provider_id'] and row['payment_status'] != 'captured':
         billing.request_reconcile(conn, uid, pid)
     return {**status(conn, uid, row['product'], _reference(row)), 'purchase_id': pid}
 

@@ -42,7 +42,13 @@ test('splash: start-up shows the splash, never sign-in, until the checks finish'
 test('splash: main.js keeps the splash up through restore + first load and only signs out on a refusal', () => {
   const main = read('src/main.js');
   assert.match(main, /async function boot\(\)\{\s*booting=true/);
-  assert.match(main, /finally\{\s*booting=false;busy=false;render\(\)/);
+  // Fix 5: start-up is time-boxed: after BOOT_WAIT_MS the splash gives way to "Still connecting" (bootSlow) while
+  // start-up carries on; when it ends, the splash and the slow view are both cleared and the screen is drawn.
+  assert.match(main, /BOOT_WAIT_MS=\d+/);
+  assert.match(main, /Promise\.race\(\[work\.then\([^;]*pause\(BOOT_WAIT_MS\)/);
+  assert.match(main, /booting=false;busy=false;bootSlow=true;render\(\)/);
+  assert.match(main, /bootSlow=false;booting=false;busy=false;render\(\);openPendingLink\(\)/);
+  assert.match(main, /const view = bootSlow \? 'offline' : bootView\(/);
   assert.match(main, /isOfflineError\(e\)&&\(restored\|\|session\.tokens\)\)\{journey=null;profile=null;bootError=/);
   assert.match(main, /if \(view === 'splash'\) \{ root\.innerHTML = renderSplash\(\); return; \}/);
   // The splash check runs before anything else is drawn (no sign-in markup can render first).

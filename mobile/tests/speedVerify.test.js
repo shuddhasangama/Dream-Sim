@@ -73,9 +73,12 @@ test('Home loads in one parallel round, and boot checks the session alongside th
   const load = main.slice(start, start + main.slice(start).search(/\r?\n\}\r?\n/));
   assert.match(load, /Promise\.all\(/);
   assert.doesNotMatch(load, /password\/status/);                              // the unused call is gone
-  // the restore starts before the version check is awaited, so both run side by side
+  // the restore starts before the version check is waited on, so both run side by side, and (Fix 5) the
+  // version check is time-boxed: start-up never waits on it for long
   const restoreAt = main.indexOf('const restoring=session.restore()');
-  assert.ok(restoreAt > 0 && restoreAt < main.indexOf('await versionChecked'));
+  const versionWait = main.indexOf('await Promise.race([versionChecked,pause(VERSION_WAIT_MS)])');
+  assert.ok(restoreAt > 0 && versionWait > 0 && restoreAt < versionWait);
+  assert.match(main, /VERSION_WAIT_MS=\d+/);
 });
 
 test('reads retry only what can recover: network, timeout, 502/504 and a busy 503', async () => {

@@ -105,6 +105,27 @@ def operator_refusal_cleared(conn, cfg, row):
     # (access_denied / rate_limited on digilocker_eaadhaar) would only fail later, so both must be clear.
     return not any(signzy_guard.blocked(conn, cfg, op) for op in ('digilocker_create_url', 'digilocker_eaadhaar'))
 
+# Fix 8 (first-time DigiLocker users): a member who has no DigiLocker account leaves to create one, often for
+# several minutes, and comes back before sharing. Asking Signzy then answers "not finished" (202 or
+# session_incomplete). That used to end the link ('not_confirmed'): the member lost their place and a daily try.
+# Now, while the link is still valid, the session goes back to 'awaiting_consent' (same link, same step) and
+# remembers the wait; the app shows "Finish setting up DigiLocker, then tap Continue". Provider calls stay
+# bounded: at most SETUP_CHECKS checks per link, at least SETUP_GAP_SECONDS apart (a quicker repeat is answered
+# here, without calling Signzy). Past that, the old rule applies (the link ends; Try again makes a fresh one).
+SETUP_CHECKS = 8
+SETUP_GAP_SECONDS = 20
+SETUP_MESSAGE = 'Finish setting up DigiLocker and sharing your Aadhaar there, then tap Continue.'
+
+def setup_wait(row):
+    """{'checks', 'at'} when this link is waiting for the member to finish DigiLocker setup, else None."""
+    if row.get('state') != 'awaiting_consent' or row.get('attempts') or not row.get('protected_result'):
+        return None
+    try:
+        wait = Protection().open(row['protected_result']).get('setup_wait')
+    except Exception:   # noqa: BLE001 - an unreadable note is treated as no wait
+        return None
+    return wait if isinstance(wait, dict) else None
+
 def abandoned_link(row):
     """dec3 (P0): a consent link that was opened but never finished (no retrieval was attempted)."""
     return row['state'] in ('awaiting_consent', 'pending') and not row.get('attempts')
@@ -186,7 +207,9 @@ def view(conn, uid):
         item['can_restart']=can
         # dec3 (P0): the member came back without finishing DigiLocker (left, cancelled, expired).
         # The app offers "Try again" (a fresh link) instead of a step stuck "in progress".
-        item['unfinished']=state in ('not_confirmed','expired') or (state=='awaiting_consent' and abandoned_link(row))
+        waiting=setup_wait(row) if state=='awaiting_consent' else None
+        item['setup_pending']=bool(waiting)   # Fix 8: back from DigiLocker before finishing: same link, same step
+        item['unfinished']=state in ('not_confirmed','expired') or (state=='awaiting_consent' and abandoned_link(row) and not waiting)
         # digilocker-stuck: an operator-side refusal whose pause is resolved is offered again only
         # when a new link could really start (tries left today and the payment still in place).
         restored=item['can_restart'] and issue_code(row) in OPERATOR_REFUSALS
@@ -196,6 +219,8 @@ def view(conn, uid):
         item['can_request_photo']=state=='complete' and not cooling(row) and (row['consent_version']!=BUNDLE_VERSION or not row.get('protected_photo'))
         if restored:
             item['message']=SERVICE_RESTORED_MESSAGE   # never the old pause message once it is resolved
+        elif waiting:
+            item['message']=SETUP_MESSAGE
         elif state!='complete' and row.get('protected_result'):
             opened=Protection().open(row['protected_result']);issue=opened.get('provider_issue',{})
             if state=='needs_review' and opened.get('adult') is False:
@@ -235,7 +260,7 @@ def member_view(result):
     elif state in TEAM_STATES:
         kind, message = 'team', s.get('message') or 'We are checking this step. You do not need to do anything.'
     elif state == 'awaiting_consent' and s.get('consent_url'):
-        kind, message = 'action', 'Open DigiLocker to share your documents.'
+        kind, message = 'action', SETUP_MESSAGE if s.get('setup_pending') else 'Open DigiLocker to share your documents.'
     elif state is None:
         kind, message, can = 'start', 'Share your Aadhaar through DigiLocker.', True
     else:
@@ -256,6 +281,8 @@ def member_view(result):
 
 def create(conn, uid, body):
     launch_controls.refuse_when_skipped()
+    import self_signup   # Fix 1: DigiLocker opens only after Vision, Stats and Chemistry are saved
+    self_signup.require_profile_complete(conn,uid)
     import verification_payment
     verification_payment.require_paid(conn,uid)
     cfg = configuration(uid)
@@ -422,6 +449,14 @@ def complete(conn, uid, sid, body):
             raise ApiError('session_busy', 'Refresh status. This request cannot be repeated automatically.', 409)
         if now() >= datetime.fromisoformat(row['expires_at']):
             raise ApiError('expired', 'This consent session has expired. Create a new link.', 409)
+        waiting = setup_wait(row)
+        if waiting:
+            try:
+                recent = (now() - datetime.fromisoformat(waiting.get('at'))).total_seconds() < SETUP_GAP_SECONDS
+            except (TypeError, ValueError):
+                recent = False
+            if recent:   # Fix 8: a quick repeat (return link + app resume + Continue) never calls Signzy again
+                raise ApiError('digilocker_not_finished', SETUP_MESSAGE, 409)
         # CAS is important on PostgreSQL: concurrent confirmations must make one call.
         signzy_guard.require_available(conn,cfg,'digilocker_eaadhaar')
         claimed_at=now()
@@ -470,6 +505,16 @@ def complete(conn, uid, sid, body):
     elif summary.get('error_code'):
         protected=protection.seal({'provider_issue':summary,**provider_detail(evidence)})
         state='outcome_unknown' if summary.get('http_status') is None else 'unavailable'
+    # Fix 8: "not finished" on a link that is still valid keeps the link and the step (see SETUP_CHECKS).
+    previous_wait = setup_wait(row) or {}
+    keep_link = (state == 'not_confirmed' and int(previous_wait.get('checks') or 0) < SETUP_CHECKS
+                 and now() < datetime.fromisoformat(row['expires_at']))
+    if keep_link:
+        with auth_sessions.transaction(conn):
+            note = protection.seal({'setup_wait': {'checks': int(previous_wait.get('checks') or 0) + 1, 'at': now().isoformat()}})
+            auth_sessions.sql(conn, 'UPDATE "DigiLockerSession" SET state=?, attempts=0, cooldown_until=NULL, protected_result=?, updated_at=? WHERE id=? AND state=?',
+                              ('awaiting_consent', note, now().isoformat(), sid, 'retrieving'))
+        raise ApiError('digilocker_not_finished', SETUP_MESSAGE, 409)
     photo=None; duplicate=False
     if state=='complete' and row['consent_version'] in PHOTO_VERSIONS:
         from signzy.document_photo import reference

@@ -30,6 +30,7 @@ DEFAULTS = {
     'bgv_switch': 'Verification switch changed by the owner',
     'screen_protection': 'Screenshot blocking changed by the owner',
     'avatar_release': 'Avatar wait released after a support request',
+    'payment_clear': 'Stuck payment cleared after a support request',
 }
 TOO_LONG = 'Keep the reason to 1,000 characters or fewer.'
 NOT_TEXT = 'The reason must be text.'

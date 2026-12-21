@@ -2,6 +2,7 @@
 // Enter relationship, Engaged/Married, Guru). Price and wording come from the server.
 // One action: open the pay screen. The card never unlocks anything by itself.
 import {money} from '../payments.js';
+import * as payments from '../payments.js';
 
 export function policyLinks(links, safe) {
   if (!links) return '';
@@ -26,15 +27,17 @@ export function render(offer, safe, {id = 'pay-card', title, busy = false} = {})
   const price = money(offer.amount, offer.currency) + (offer.recurring ? ' / month' : '');
   const [tone, label, glyph] = STATUS[offer.state] || [];
   const unavailable = offer.state === 'unavailable';
-  const action = ['paid', 'already_paid', 'pending'].includes(offer.state) || unavailable ? '' :
-    `<button type="button" class="primary pay-open" data-pay="${safe(offer.product)}" ${busy ? 'disabled' : ''}>${offer.state === 'waiting_for_match' ? 'See payment' : offer.state === 'failed' || offer.state === 'cancelled' ? 'Try again' : 'Pay ' + safe(price)}</button>`;
+  // Fix 3: "Confirming payment" always has a way on (the pay screen checks again, then offers a new payment).
+  const action = ['paid', 'already_paid'].includes(offer.state) || unavailable ? '' :
+    `<button type="button" class="${offer.state === 'pending' ? 'secondary' : 'primary'} pay-open" data-pay="${safe(offer.product)}" ${busy ? 'disabled' : ''}>${offer.state === 'pending' ? 'Check payment' : offer.state === 'waiting_for_match' ? 'See payment' : offer.state === 'failed' || offer.state === 'cancelled' ? 'Try again' : 'Pay ' + safe(price)}</button>`;
   const partner = offer.both_pay && offer.state === 'not_paid' && offer.partner_paid ? '<p class="hint" role="status">Your match has paid their share. Pay yours to open this step.</p>' : '';
+  const expired = offer.state === 'not_paid' && offer.previous_attempt === 'expired' ? `<p class="hint" role="status">${safe(payments.EXPIRED_NOTE)}</p>` : '';
   return `<section class="card pay-card" id="${safe(id)}" aria-labelledby="${safe(id)}-title">
     <div class="pay-card-head"><h2 id="${safe(id)}-title">${safe(title || offer.label)}</h2>${testLabel(offer, safe)}</div>
     ${label ? `<p class="pay-state is-${tone}" role="status"><i class="icon-slot" data-icon="${glyph}" aria-hidden="true"></i> ${safe(label)}</p>` : ''}
     <p class="pay-price">${safe(price)}${offer.both_pay ? ' <span class="hint">each</span>' : ''}</p>
     <p>${safe(unavailable ? 'Payments are not open yet. We will show this here as soon as it opens.' : offer.unlocks)}</p>
-    ${partner}${action}${policyLinks(offer.links, safe)}</section>`;
+    ${partner}${expired}${action}${policyLinks(offer.links, safe)}</section>`;
 }
 
 // open(product): navigate to the pay screen; openPolicy(): the refund policy page.

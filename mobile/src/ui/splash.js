@@ -26,9 +26,9 @@ export function bootView({booting, bootError, signedIn}) {
   return 'signin';
 }
 
-export function renderBootOffline(message, safe) {
+export function renderBootOffline(message, safe, title = 'Can’t reach DhaShu') {
   return `<main class="app-splash is-offline"><div class="app-splash-inner">${LOGO}
-    <h1 class="app-splash-title">Can’t reach DhaShu</h1>
+    <h1 class="app-splash-title">${safe(title)}</h1>
     <p class="app-splash-text" role="alert">${safe(message || 'Check your connection.')} You are still signed in.</p>
     <button type="button" id="boot-retry" class="primary">Retry</button></div></main>`;
 }

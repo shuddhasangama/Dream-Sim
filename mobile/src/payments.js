@@ -7,7 +7,12 @@ import {Browser} from '@capacitor/browser';
 
 export const PRODUCTS = ['verification', 'date_mechanics', 'relationship_entry', 'engagement_marriage', 'guru', 'late_cancellation'];
 export const PENDING_POLL_MS = 4000;
-export const PENDING_POLL_LIMIT = 30;          // 2 minutes, then "Check again" (never a stuck spinner)
+export const PENDING_POLL_LIMIT = 30;          // 2 minutes, then "Still confirming" with Check again (never a stuck spinner)
+// Fix 3: after that, a quiet check every 30 s until the server releases the attempt (5 minutes after it
+// started: pay_service.PENDING_EXPIRE_SECONDS), so "Pay again" appears without the member doing anything.
+export const SLOW_POLL_MS = 30000;
+export const SLOW_POLL_LIMIT = 16;             // 8 more minutes at most, then only the buttons
+export const EXPIRED_NOTE = 'Your earlier payment was not confirmed, so you can pay again. If that earlier attempt goes through later, we will spot it and refund the extra payment.';
 
 export function money(minor, currency = 'INR') {
   const rupees = Math.round(Number(minor || 0)) / 100;
@@ -49,11 +54,25 @@ export const STATES = {
   unavailable: {title: 'Payments are not open yet', body: 'You cannot pay for this yet. We will show it here as soon as it opens.', action: 'back'},
   not_required: {title: 'Nothing to pay', body: 'Payments are switched off in this test, so this step is open.', action: 'continue'},
   timeout: {title: 'Still confirming', body: 'Your payment is taking longer than usual. If you were charged, it will show here within a few minutes.', action: 'check'},
+  // Fix 3: the server released an attempt that never confirmed: a fresh payment can start (never a second charge).
+  retry: {title: 'Payment not confirmed', body: EXPIRED_NOTE, action: 'pay'},
 };
 
+// Seconds until a stuck attempt can be replaced, as words ("about 3 minutes").
+export function waitWords(seconds) {
+  const s = Math.max(0, Math.round(Number(seconds) || 0));
+  if (s <= 60) return 'about a minute';
+  return `about ${Math.ceil(s / 60)} minutes`;
+}
+
 export function view(data, {polls = 0} = {}) {
-  const state = data?.state === 'pending' && polls >= PENDING_POLL_LIMIT ? 'timeout' : data?.state || 'not_paid';
-  return {state, ...(STATES[state] || STATES.not_paid)};
+  const raw = data?.state || 'not_paid';
+  const state = raw === 'pending' && polls >= PENDING_POLL_LIMIT ? 'timeout'
+    : raw === 'not_paid' && data?.previous_attempt === 'expired' ? 'retry' : raw;
+  const base = STATES[state] || STATES.not_paid;
+  if (state === 'timeout' && Number.isFinite(data?.expires_in) && data.expires_in > 0)
+    return {state, ...base, body: `${base.body} If it is not confirmed, you can start a new payment in ${waitWords(data.expires_in)}.`};
+  return {state, ...base};
 }
 
 export const settled = (state) => ['paid', 'already_paid', 'waiting_for_match', 'not_required'].includes(state);

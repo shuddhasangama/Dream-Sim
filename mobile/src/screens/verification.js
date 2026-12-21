@@ -10,11 +10,16 @@ import {createHaptics} from '../ui/haptics.js';
 // payments-verify B4: back from DigiLocker (dhashu://verify/digilocker, after Allow OR Cancel):
 // ask the server for the result once, so the step updates on its own. The return link is not
 // evidence of anything; the server's retrieval decides (a cancel comes back as not_confirmed).
+// Fix 8: a first-time member often comes back before finishing DigiLocker setup. The server then keeps the same
+// link and step (setup_pending) and answers digilocker_not_finished; the step shows "Finish setting up DigiLocker,
+// then tap Continue". The wait is time-boxed: the screen never waits on it for long (the server finishes the
+// retrieval by itself and the status poll shows it).
 export async function retrieveOnReturn(session, identity) {
   const s = identity?.session;
   digilocker.clearOpened();                                       // dec3: handled once, whatever happens next
   if (!s?.id || s.state !== 'awaiting_consent' || !s.consent_url) return false;
-  await session.post(`/api/v1/verification/digilocker/sessions/${encodeURIComponent(s.id)}/complete`, {consent_completed: true});
+  try { await digilocker.confirm(session, s.id); }
+  catch (e) { if (e?.status === 401) throw e; if (!digilocker.notFinished(e) && e?.message !== 'digilocker_timeout') throw e; }
   return true;
 }
 // signup-pay (owner, 1 Dec): ONE request for the whole screen (GET /api/v1/verification/summary,
@@ -24,8 +29,13 @@ const AVATAR_DOWN={enabled:false,state:'unavailable',message:'Avatar status unav
 const PAYMENT_DOWN={required:true,enabled:false,can_begin:false,state:'unavailable'};
 export function fromSummary(s){
   const part=(key,fallback)=>{const v=s?.[key];if(v===undefined&&fallback!==undefined)return fallback;if(v&&v.error){if(fallback===undefined){const e=new Error(v.error.message||'Not available right now.');e.code=v.error.code;throw e;}return fallback;}return v;};
-  return shape(part('checks'),part('digilocker',{enabled:false}),part('plan',{assigned:false}),part('liveness',{enabled:false}),part('face',null),part('avatar',AVATAR_DOWN),part('payment',PAYMENT_DOWN),part('status',null));
+  const signup=part('signup',null);   // Fix 1: Vision / Stats / Chemistry not saved yet (older servers: none)
+  const out=shape(part('checks'),part('digilocker',{enabled:false}),part('plan',{assigned:false}),part('liveness',{enabled:false}),part('face',null),part('avatar',AVATAR_DOWN),part('payment',PAYMENT_DOWN),part('status',null));
+  return signup?.unfinished?{...out,signup}:out;
 }
+// Fix 1: the profile step still to save, or null. Shown instead of "waiting for our team".
+export const unfinished=data=>data?.signup?.unfinished&&Number.isInteger(data.signup.unfinished.step)?data.signup.unfinished:null;
+const FINISH_KEYS=['vision','stats','chemistry'];
 // quick-fixes bugs 5 + 6: `status` is the server's one source of truth for the steps (bgv_repair.member_status):
 // the member's final decision plus each background check's state, the same states the admin sees.
 function shape(checks,identity,plan,liveness,face,avatar,payment,status=null){
@@ -152,6 +162,14 @@ export function render({data,safe,busy=false,journey}) {
   if(checksOff(journey?.user))return `<section class="intro"><span class="eyebrow">VERIFICATION</span><h1 id="verify-title" tabindex="-1">Nothing to do right now</h1></section>
     <section class="card"><p>DhaShu is not asking members to verify at the moment, so every part of the app is open to you. If that changes, we will ask you here first.</p></section>`;
   if(!data)return skeleton();
+  const missing=unfinished(data);
+  if(missing){
+    const name=missing.name||['Vision','Stats','Chemistry'][missing.step]||'your profile';
+    return `<section class="intro"><span class="eyebrow">VERIFICATION</span><h1 id="verify-title" tabindex="-1">Finish your profile first</h1></section>
+    <section class="card verify-unfinished" data-step-card="profile"><p role="status"><strong>${safe(missing.message||`Finish ${name} first.`)}</strong></p>
+      <p class="hint">Payment, DigiLocker and your checks open once Vision, Stats and Chemistry are saved. Nothing is waiting on our team yet.</p>
+      <button type="button" class="primary" id="verify-finish-step" data-finish-step="${safe(FINISH_KEYS[missing.step]||'vision')}">Go to ${safe(name)}</button></section>`;
+  }
   if(data.verification_paused){
     const title=data.verified?'Your verification':data.signup_submitted?'Profile submitted':'Verification paused';
     const note=data.verified?'You remain verified. New checks are temporarily paused.':'Your saved answers are safe. Matching opens after verification resumes and you are approved.';
@@ -276,7 +294,7 @@ function header(data,list,here,safe){
   // dec3 phone fixes (owner, 3 Dec): "Verified" and "You are verified" said the same thing twice (and the Final
   // approval card and the step list said it again). The header says it ONCE, as the green Verified chip; below it,
   // what it means. The Final approval card keeps only the date and Go to Home; the step list's last row says Done.
-  const text=done_?'Your matches can see that you are a real, checked member.':here?(here.status==='turn'?NEXT_TEXT[here.key]:here.text):"Every step is done. Our team gives final approval next; we will notify you.";
+  const text=done_?'Your matches can see that you are a real, checked member.':here?(here.status==='turn'&&!(here.key==='digilocker'&&data.digilocker?.session?.setup_pending)?NEXT_TEXT[here.key]:here.text):"Every step is done. Our team gives final approval next; we will notify you.";
   return `<header class="verify-here" data-keep="here" aria-labelledby="verify-title">
     <p class="verify-eyebrow">STAGE 1 · BEFORE YOU MEET · ${done_||!here?'All steps done':`Step ${number} of ${list.length}`}</p>
     <h1 id="verify-title">Your verification</h1>
@@ -330,6 +348,11 @@ export function advanceTo(root,key){
 // dec3 phone fixes C: arriving from "Go to identity & background checks": bring the member's own step into view, open.
 export function goToTurn(root,data){if(data?.verification_paused)return false;const here=current(steps(data||{}));return here&&['turn','attention'].includes(here.status)?advanceTo(root,here.key):false;}
 export function bind(root,ctx) {
+  const finish=root.querySelector('#verify-finish-step');
+  if(finish){   // Fix 1: open the unsaved step (sign-up's navigateTo opens its own step)
+    finish.addEventListener('click',()=>{try{Promise.resolve(ctx.navigateTo?.(finish.dataset.finishStep)).catch(e=>ctx.run?.(async()=>{throw e;}));}catch(e){ctx.run?.(async()=>{throw e;});}});
+    return;
+  }
   if(ctx.data?.verification_paused){
     const panel=root.querySelector('#verification-avatar-body');
     if(panel)avatarScreen.bind(panel,{session:ctx.session,run:ctx.run,embedded:true,data:ctx.data.avatar,
@@ -425,7 +448,7 @@ export function steps(data){
   {key:'payment',name:'Payment',status:paid?'done':['pending','checkout'].includes(payState)?'working':['failed','cancelled'].includes(payState)?'attention':'turn',
    text:paid?'Your verification payment is confirmed.':payState==='pending'?'We are confirming your payment.':payState==='failed'?'Your payment did not go through. Try again below.':payState==='cancelled'?'You cancelled the payment. Try again when ready.':'Pay once to start your verification.'},
   {key:'digilocker',name:'DigiLocker (Aadhaar)',status:!paid?'locked':identity?'done':s?.recovery_required?'team':['creating','retrieving','pending'].includes(dlState)?'working':['not_confirmed','expired','unavailable','needs_review'].includes(dlState)?'attention':'turn',
-   text:!paid?'Opens after the payment.':identity?'Aadhaar details received.':s?.recovery_required?PLAIN.outcome_unknown:dlState==='not_confirmed'?(data._returnedFrom==='digilocker'?digilocker.CANCELLED:'DigiLocker was cancelled or not finished. Try again below.'):dlState==='expired'?'Your link expired. Create a new one below.':dlState==='unavailable'?'DigiLocker could not verify Aadhaar right now. Try again below when it says so.':['creating','retrieving'].includes(dlState)?'Getting your details from DigiLocker…':dlState==='awaiting_consent'?'Finish sharing in DigiLocker, then come back to the app.':'Share your Aadhaar details and photo from DigiLocker.'},
+   text:!paid?'Opens after the payment.':identity?'Aadhaar details received.':dlState==='awaiting_consent'&&s?.setup_pending?digilocker.SETUP:s?.recovery_required?PLAIN.outcome_unknown:dlState==='not_confirmed'?(data._returnedFrom==='digilocker'?digilocker.CANCELLED:'DigiLocker was cancelled or not finished. Try again below.'):dlState==='expired'?'Your link expired. Create a new one below.':dlState==='unavailable'?'DigiLocker could not verify Aadhaar right now. Try again below when it says so.':['creating','retrieving'].includes(dlState)?'Getting your details from DigiLocker…':dlState==='awaiting_consent'?'Finish sharing in DigiLocker, then come back to the app.':'Share your Aadhaar details and photo from DigiLocker.'},
   {key:'face',name:'Live face check',status:!identity?'locked':live?'done':face==='not_matched'?'attention':['queued_create','creating','queued_get','retrieving'].includes(face)?'working':['unknown','outcome_unknown'].includes(face)?'team':'turn',
    text:!identity?'Opens after DigiLocker.':live?'Your live face check passed.':face==='not_matched'?(data.face?.can_retry?'It did not match this time. Read the tips and try again below.':'It did not match. Try again tomorrow, or contact support.'):['unknown','outcome_unknown'].includes(face)?PLAIN.outcome_unknown:'A short selfie video, compared with your Aadhaar photo.'},
   {key:'avatar',name:'Avatar',status:!live?'locked':avatarDone?'done':avatarRunning?'working':'turn',

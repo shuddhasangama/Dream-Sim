@@ -265,6 +265,12 @@
    "message": "DigiLocker is not available for your account yet. Please try again later.",
    "action": "support"
   },
+  "digilocker_not_finished": {
+   "title": "Finish DigiLocker first",
+   "message": "Finish setting up DigiLocker and sharing your Aadhaar there, then tap Continue.",
+   "action": "go:verify",
+   "useServerMessage": true
+  },
   "disclosure_locked": {
    "title": "Not available yet",
    "message": "This question opens at a later stage of your journey.",
@@ -1081,7 +1087,8 @@
   "signup_incomplete": {
    "title": "Finish your profile first",
    "message": "Complete Vision, Stats and Chemistry before this step.",
-   "action": "go:dashboard"
+   "action": "go:dashboard",
+   "useServerMessage": true
   },
   "simulated_clock_disabled": {
    "title": "Not available",
@@ -1376,6 +1383,18 @@
    "title": "Use your verified number",
    "message": "Use the phone number verified on your account.",
    "action": "fix"
+  },
+  "nothing_to_clear": {
+   "title": "Nothing to clear",
+   "message": "There is no payment waiting to be confirmed.",
+   "action": "wait",
+   "useServerMessage": true
+  },
+  "payment_authorized": {
+   "title": "Payment held by the gateway",
+   "message": "This payment is held by the payment gateway. Contact support.",
+   "action": "support",
+   "useServerMessage": true
   }
  }
 }

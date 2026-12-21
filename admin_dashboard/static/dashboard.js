@@ -148,7 +148,7 @@ const REASON_MAX=1000;
 const REASON_DEFAULTS={recheck:'Re-check: collect the existing result',satisfied:'Satisfied after review',not_satisfied:'Not satisfied after review',waived:'Waived by the owner',
  reset:'Reset after checking with the provider',refund:'Refund requested',lock:'Locked by the owner',unlock:'Unlocked by the owner',session_revoke:'Session revoked by the owner',
  sessions_revoke:'All sessions revoked by the owner',guru_grant:'Free Guru access given by the owner',guru_revoke:'Free Guru access removed by the owner',guru_mode:'Guru access changed by the owner',
- readiness:'City readiness changed by the owner',approve:'Approved by the owner after review',rules:'Verification rules changed by the owner',provider:'Payment gateway changed by the owner',bgv_switch:'Verification switch changed by the owner',avatar_release:'Avatar wait released after a support request'};
+ readiness:'City readiness changed by the owner',approve:'Approved by the owner after review',rules:'Verification rules changed by the owner',provider:'Payment gateway changed by the owner',bgv_switch:'Verification switch changed by the owner',avatar_release:'Avatar wait released after a support request',payment_clear:'Stuck payment cleared after a support request'};
 let reasonSeq=0;
 function reasonField(action,label){
  const wrap=el('div',undefined,'reason-field');const id='reason-'+(++reasonSeq);
@@ -309,7 +309,7 @@ function openMember(id){if(!canViewUsers)return;memberId=id;$('page-title').text
 // 12: member detail (owner / support), read-only, masked, audited on the server.
 function renderMember(data){const root=$('report');
  const a=data.account;const card=el('section',undefined,'card');card.append(el('h2',`Member ${a.user_id}`),el('p',`${a.phone} · ${a.city} · ${a.signup_flow} · journey ${plain('journey_state',a.journey_state)} · verification ${plain('bgv_status',a.bgv_status)} · login ${a.auth_enabled?'enabled':'disabled'} · last active ${date(a.last_seen_at)}${a.guru?' · Guru: '+a.guru:''}${a.push?' · Push: '+a.push:''}`));root.append(card);
- avatarWait(a.user_id,data.avatar);memberExtras(a.user_id);if(canOpenSection('checks'))bgvPanel(a.user_id);if(window.guruMemberAccess)window.guruMemberAccess(a.user_id);table('Sessions',data.sessions||[]);table('Verification steps',data.verification||[]);table('Payments',(data.payments||[]).map(p=>({...p,amount:rupees(p.amount)})));table('Problem reports (no message text)',data.problems||[]);
+ avatarWait(a.user_id,data.avatar);stuckPayment(a.user_id,data.stuck_payments);memberExtras(a.user_id);if(canOpenSection('checks'))bgvPanel(a.user_id);if(window.guruMemberAccess)window.guruMemberAccess(a.user_id);table('Sessions',data.sessions||[]);table('Verification steps',data.verification||[]);table('Payments',(data.payments||[]).map(p=>({...p,amount:rupees(p.amount)})));table('Problem reports (no message text)',data.problems||[]);
  $('updated').textContent='Updated '+date(data.generated_at);$('pagination').hidden=true;}
 // 5: sessions: filters by member and status; owner revokes one session or all of a member's (reason required).
 function renderSessions(data){const root=$('report');const owner=$('admin-role').textContent==='owner';
@@ -415,6 +415,15 @@ function avatarWait(id,a){if(!a)return;const card=el('section',undefined,'card')
    onClose:()=>{b.disabled=false;},run:async(reason)=>{await api('/api/members/avatar/release',{method:'POST',body:JSON.stringify({user_id:id,reason})});toast('Avatar wait released');await load();}});});
   card.append(el('p','Use this when the member asks support for a new avatar early.','muted'),b,holder);}
  $('report').append(card);}
+// Fix 3: a payment stuck at "Confirming your payment". Owner and support clear it so the member can pay again;
+// the server asks PayU first (a payment that went through is credited instead, never charged twice).
+function stuckPayment(id,list){if(!Array.isArray(list)||!list.length)return;const card=el('section',undefined,'card');card.setAttribute('aria-labelledby','stuck-pay-title');const h=el('h2','Payment waiting to be confirmed');h.id='stuck-pay-title';card.append(h);
+ for(const p of list)card.append(el('p',`${human(p.product)} · ${rupees(p.amount)} · started ${date(p.started_at)}${p.authorized?' · authorised at PayU (check the PayU dashboard; it cannot be cleared here)':''}`));
+ if(list.every(p=>p.authorized)){$('report').append(card);return;}
+ const holder=el('div');const b=el('button','Clear stuck payment','quiet');b.type='button';
+ b.addEventListener('click',()=>{b.disabled=true;reasonConfirm(holder,{action:'payment_clear',question:'Clear this payment so the member can start a new one? We check with PayU first: if it went through, it is credited instead and nothing is charged again.',confirmLabel:'Clear payment',
+  onClose:()=>{b.disabled=false;},run:async(reason)=>{const r=await api('/api/members/payment/clear',{method:'POST',body:JSON.stringify({user_id:id,reason})});toast(r.paid?'PayU confirmed the payment: the member is paid':'Payment cleared: the member can pay again');await load();}});});
+ card.append(el('p','Use this when the member is stuck on "Confirming your payment" and cannot start a new one. Unconfirmed payments also clear by themselves after 5 minutes.','muted'),b,holder);$('report').append(card);}
 // B + C. member timeline (paged) and internal notes on the member page.
 function memberExtras(id){const root=$('report');
  const notesCard=el('section',undefined,'card notes-panel');notesCard.setAttribute('aria-labelledby','notes-title');const nh=el('h2','Internal notes (never shown to the member)');nh.id='notes-title';notesCard.append(nh);const notesBody=el('div');notesCard.append(notesBody);

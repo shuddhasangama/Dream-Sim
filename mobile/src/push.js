@@ -57,17 +57,29 @@ export async function setup(options = {}) {
 // guard: the PushGuard plugin on Android; null where no check is needed (iPhone uses APNs, no Firebase).
 export async function firebaseReady(guard) {
   if (!guard) return true;
-  try { return (await guard.status())?.ready === true; } catch { return false; }
+  try { return (await withTimeout(guard.status(), NATIVE_MS))?.ready === true; } catch { return false; }
 }
 
-async function run({env = {}, load = null, guard = null, session, ask, toast = () => {}, openLink = () => {}, storage, interactive = true, report = () => {}} = {}) {
+// Fix 4: no native push call may hang the app: each one gives up after a few seconds (push is then "unavailable").
+export const NATIVE_MS = 8000;
+export const TOKEN_MS = 20000;
+export function withTimeout(promise, ms) {
+  let timer;
+  return Promise.race([Promise.resolve(promise), new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('push_timeout')), ms); })])
+    .finally(() => clearTimeout(timer));
+}
+
+async function run({env = {}, load = null, guard = null, session, ask, toast = () => {}, openLink = () => {}, storage, interactive = true, report = () => {}, retry = false} = {}) {
   if (!pushConfigured(env)) return {enabled: false, reason: 'not_configured'};
   if (!load) return {enabled: false, reason: 'plugin_missing'};
+  // Fix 4: Settings › Turn on notifications clears the native crash-loop breaker (the member asked again).
+  if (guard && retry) { try { await withTimeout(guard.reset?.(), NATIVE_MS); } catch { /* status below decides */ } }
   if (!(await firebaseReady(guard))) return {enabled: false, reason: 'unavailable'};
   let PushNotifications;
   try { ({PushNotifications} = await load()); } catch { return {enabled: false, reason: 'plugin_missing'}; }
   const box = store(storage);
-  let state = await permission(PushNotifications);
+  let state;
+  try { state = await withTimeout(permission(PushNotifications), NATIVE_MS); } catch { return {enabled: false, reason: 'unavailable'}; }
   current.state = state;
   if (state === 'prompt') {
     if (!interactive) return {enabled: false, reason: 'not_asked'};
@@ -75,7 +87,7 @@ async function run({env = {}, load = null, guard = null, session, ask, toast = (
     box.setItem(ASKED, '1');                                   // asked once: a "Not now" is respected
     if (!(await ask?.(EXPLAIN.push))) return {enabled: false, reason: 'not_now'};
     expectExternal('permission');
-    try { state = (await PushNotifications.requestPermissions()).receive === 'granted' ? 'granted' : 'denied'; } catch { state = 'denied'; }
+    try { state = (await PushNotifications.requestPermissions())?.receive === 'granted' ? 'granted' : 'denied'; } catch { state = 'denied'; }
     if (state === 'denied') box.setItem(ASKED, 'denied');      // blocked: never nag again (Settings only)
     current.state = state;
   }
@@ -91,8 +103,16 @@ async function run({env = {}, load = null, guard = null, session, ask, toast = (
       const link = linkFrom(action?.notification);
       if (link) openLink(link);
     }));
-    await PushNotifications.createChannel?.({id: 'dhashu_updates', name: 'DhaShu updates', importance: 4, visibility: 0}).catch?.(() => {});
-    await PushNotifications.register();
+    if (guard) {
+      // Fix 4 (Android): the token comes from the native PushGuard, which wraps every Firebase call and creates the
+      // channel itself; the Capacitor plugin's own register() is never called (it is not guarded natively).
+      const answer = await withTimeout(guard.register(), TOKEN_MS);
+      if (!answer?.token) return {enabled: false, reason: answer?.error === 'firebase_not_configured' || answer?.error === 'stopped_after_crash' ? 'unavailable' : 'error'};
+      sendToken(session, answer.token, box).catch(() => {});
+      return {enabled: true, reason: 'ok'};
+    }
+    try { await withTimeout(PushNotifications.createChannel?.({id: 'dhashu_updates', name: 'DhaShu updates', importance: 4, visibility: 0}), NATIVE_MS); } catch { /* optional */ }
+    await withTimeout(PushNotifications.register(), TOKEN_MS);
     return failed ? {enabled: false, reason: 'error'} : {enabled: true, reason: 'ok'};
   } catch {
     return {enabled: false, reason: 'error'};

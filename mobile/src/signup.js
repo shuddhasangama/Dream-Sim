@@ -14,6 +14,8 @@ import {isCleared} from './cleared.js';
 export const needsSignup = user => !!user && ['onboarding','dating'].includes(user.journey_state) && !isCleared(user);
 
 export const SIGNUP_STEPS = ['Vision', 'Stats', 'Chemistry', 'Verification'];
+// Fix 1: the line shown when Verification is opened before a step is saved (the server sends the same words).
+export const UNFINISHED = ['Finish Vision — choose your plan and save it.', 'Finish Stats — save your details.', 'Finish Chemistry — pick at least 4 activities.'];
 
 // signup-pay: every helper the screens embedded in sign-up read from their ctx. Sign-up's ctx
 // must provide all of them (tests/signupCtx.test.js), so a missing helper is caught by a test,
@@ -67,16 +69,39 @@ export function createSignup({session, run, safe, finish, getBusy=()=>false, lat
   const member = () => h().memberId?.() || 'member';   // bug-setup: drafts are per member
   const key = () => SIGNUP_STEPS[step].toLowerCase();
   const waitingForAvatar = () => step===3 && !data?.verification_paused && data?.avatar?.state!=='accepted';
+  // Fix 1: Verification, its payment and DigiLocker open only once Vision, Stats and Chemistry are saved. Every
+  // way in (the step numbers, "Go to identity & background checks", Continue, the pay screen, coming back from
+  // PayU or DigiLocker) asks the server first and sends the member to the first unsaved step, with one clear line.
+  // Offline, the server still refuses payment and DigiLocker, and the Verification screen shows the same line.
+  async function unfinishedStep() {
+    if (!checks) return null;
+    let st;
+    try { st = await session.get('/api/v1/signup/state/lite'); }
+    catch (e) { if (e?.status === 401) throw e; return null; }
+    if (!st?.modern || st.submitted) return null;
+    if (st.unfinished && Number.isInteger(st.unfinished.step)) return st.unfinished;
+    return Number.isInteger(st.next_step) && st.next_step < 3 ? {step: st.next_step, message: UNFINISHED[st.next_step]} : null;
+  }
+  async function sendBack(missing) {
+    paying = null; showingReach = false;
+    const previous = step; step = missing.step; reached = missing.step;
+    try { await load(); } catch (e) { step = previous; throw e; }
+    stepNote = missing.message || UNFINISHED[missing.step] || 'Finish this step first.';
+    h().rerender?.();
+  }
+  // Resolves false when the member was sent to an unfinished step instead.
   async function openStep(target, params) {
     paying = null; showingReach = false; stepNote = '';
+    if (target === 3) { const missing = await unfinishedStep(); if (missing) { await sendBack(missing); return false; } }
     const previous = step; step = target;
     try { await load(params); } catch (e) { step = previous; throw e; }
+    return true;
   }
   // navigateTo/goBack as the embedded screens expect them, scoped to sign-up: 'pay' opens the pay
   // screen here; 'verify' and every pay Continue/Back return to step 4, never to Home.
   function navigateTo(key, params) {
     return run(async () => {
-      if (key === 'pay') { paying = {params: {...(params || {}), returnTo: 'verify'}, data: await payScreen.load(session, params || {})}; stepNote = ''; return; }
+      if (key === 'pay') { const missing = await unfinishedStep(); if (missing) { await sendBack(missing); return; } paying = {params: {...(params || {}), returnTo: 'verify'}, data: await payScreen.load(session, params || {})}; stepNote = ''; return; }
       if (key in STEP_KEYS) { await openStep(Math.min(STEP_KEYS[key], steps().length - 1)); return; }
       if (key === 'payments') { h().notice?.('Your receipt is saved. You can see it in Settings › Payments once sign-up is finished.'); return; }
       if (paying) { await openStep(3); return; }
@@ -88,7 +113,14 @@ export function createSignup({session, run, safe, finish, getBusy=()=>false, lat
   // server's result shown there. A failed or cancelled try keeps its status on the pay card.
   const withPay = d => (d?.payment && ['failed', 'cancelled'].includes(lastPayState) && !d.payment.can_begin && [undefined, 'not_paid'].includes(d.payment.state)) ? {...d, payment: {...d.payment, state: lastPayState}} : d;
   async function exitPay(state) {
-    paying = null; lastPayState = state; stepNote = ''; step = 3; reached = Math.max(reached, 3);
+    paying = null; lastPayState = state; stepNote = '';
+    const missing = await unfinishedStep();
+    if (missing) {
+      await sendBack(missing);
+      if (state === 'paid' || state === 'already_paid') h().notice?.('Payment confirmed');
+      return;
+    }
+    step = 3; reached = Math.max(reached, 3);
     try { data = withPay(await verification.load(session)); } catch (e) { if (e?.status === 401) throw e; error = 'Could not refresh your verification. Pull down to try again.'; }
     if (state === 'paid' || state === 'already_paid') h().notice?.('Payment confirmed'); else h().rerender?.();
   }
@@ -339,6 +371,7 @@ export function createSignup({session, run, safe, finish, getBusy=()=>false, lat
           if (!checks && modern) await session.post('/api/v1/signup/complete', {});
           await finish(); return;
         }
+        if (step + delta === 3) { await openStep(3); return; }   // Fix 1: Verification only after the three steps are saved
         const previous = step;
         step += delta;
         try { await load(); } catch (e) { step = previous; throw e; }
@@ -351,8 +384,7 @@ export function createSignup({session, run, safe, finish, getBusy=()=>false, lat
         if(dirty&&step!==0&&!(await confirmAction({title:'Open verification now?',body:'Edits on this step that you have not saved stay on this phone and come back when you return here.',confirm:'Open verification',cancel:'Keep editing'})))return;
         run(async()=>{
           dirty=false;draft=[];error='';
-          const previous=step;step=3;try{await load();}catch(e){step=previous;throw e;}
-          goTurn=true;
+          if(await openStep(3))goTurn=true;   // Fix 1: or the first unsaved step, with its line
         });
       });
       root.querySelector('#signup-next')?.addEventListener('click', ()=>run(()=>move(1)));

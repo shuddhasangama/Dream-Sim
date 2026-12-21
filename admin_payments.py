@@ -162,6 +162,41 @@ def receipt(conn, purchase_id):
     return {**result, 'payment_reference': masked_reference(result.get('payment_reference')), 'member': row['user_id']}
 
 
+def stuck(conn, user_id):
+    """Fix 3: the member's payments still shown to them as 'Confirming your payment' (this billing mode)."""
+    import pay_service
+    import payment_gateway
+    rows = [r for r in db.fetch_all(conn, 'BillingPurchase', user_id=user_id)
+            if r['mode'] == catalog.mode() and r['provider'] in payment_gateway.ONE_TIME
+            and (pay_service._unconfirmed(r) or (r['payment_status'] == 'authorized' and r['refund_status'] == 'none'))]
+    return [{'id': r['id'], 'product': r['product'], 'amount': r['amount'], 'started_at': pay_service._started_at(r),
+             'authorized': r['payment_status'] == 'authorized'} for r in sorted(rows, key=lambda r: r['created_at'], reverse=True)]
+
+
+def clear_stuck(conn, user_id, reason, actor):
+    """Fix 3 (owner/support, audited by the caller): clear a payment stuck at 'Confirming your payment' so the
+    member can start a fresh one. Each order is asked about at PayU first: one that went through is credited
+    instead (never a second charge). An order PayU reports as authorised holds the member's money and is never
+    cleared here. Returns {'cleared': n, 'paid': bool, 'authorized': n}."""
+    import admin_reason
+    import pay_service
+    reason = admin_reason.clean(reason, 'payment_clear')
+    found = stuck(conn, user_id)
+    if not found:
+        raise ApiError('nothing_to_clear', 'This member has no payment waiting to be confirmed.', 409)
+    held = sum(1 for r in found if r['authorized'])
+    groups = {(r['product'], r['scope_id']) for r in db.fetch_all(conn, 'BillingPurchase', user_id=user_id)
+              if r['id'] in {x['id'] for x in found if not x['authorized']}}
+    if not groups:
+        raise ApiError('payment_authorized', 'PayU holds an authorised payment for this member. Check it in the PayU dashboard; it cannot be cleared here.', 409)
+    cleared = []
+    for product, scoped in sorted(groups):
+        cleared += pay_service.expire_unconfirmed(conn, user_id, product, scoped, force=True, actor=actor, reason=reason)
+    paid = any(r['payment_status'] == 'captured' for r in db.fetch_all(conn, 'BillingPurchase', user_id=user_id)
+               if r['id'] in {x['id'] for x in found})
+    return {'cleared': len(cleared), 'paid': paid, 'authorized': held}
+
+
 def refund(conn, purchase_id, reason, actor, amount=None, key=None):
     if not isinstance(purchase_id, str) or not 1 <= len(purchase_id) <= 64:
         raise ApiError('validation_error', 'Choose a payment.')

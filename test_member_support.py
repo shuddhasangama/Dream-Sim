@@ -20,14 +20,14 @@ class NotificationSettingsTests(_Signup):
         r = self.client.get('/api/v1/settings/notifications', headers=h)
         self.assertEqual(r.status_code, 200)
         self.assertEqual(r.json['data']['preferences'],
-                         {'matches': True, 'dates': True, 'partner': True, 'verification': True, 'guru_billing': True, 'news': False})   # forms 14 adds guru_billing
+                         {'matches': True, 'dates': True, 'partner': True, 'verification': True, 'guru_billing': True, 'news': True})   # forms 14 adds guru_billing; Fix 4: all on by default
         self.assertFalse(r.json['data']['push_enabled'])                      # off until Firebase
-        r = self.client.put('/api/v1/settings/notifications', headers=h, json={'preferences': {'news': True, 'dates': False}})
+        r = self.client.put('/api/v1/settings/notifications', headers=h, json={'preferences': {'news': False, 'dates': False}})   # turned off in Settings
         self.assertEqual(r.status_code, 200)
-        self.assertEqual(r.json['data']['preferences']['news'], True)
+        self.assertEqual(r.json['data']['preferences']['news'], False)
         self.assertEqual(r.json['data']['preferences']['dates'], False)
         again = self.client.get('/api/v1/settings/notifications', headers=h).json['data']['preferences']
-        self.assertEqual((again['news'], again['dates'], again['matches']), (True, False, True))
+        self.assertEqual((again['news'], again['dates'], again['matches']), (False, False, True))   # a saved choice wins over the default
         self.assertEqual(self.client.get('/api/v1/settings/notifications', headers=h).headers['Cache-Control'], 'no-store')
 
     def test_validation_and_sign_in_required(self):

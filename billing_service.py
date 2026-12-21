@@ -393,7 +393,7 @@ def sweep(conn, now=None):
         return 0
     now = int(now or time.time())
     waiting = sql(conn, '''SELECT id, user_id FROM "BillingPurchase" WHERE provider='payu' AND mode=? AND status='checkout_ready'
-                           AND payment_status IN ('unpaid','authorized') AND (last_outcome IS NULL OR last_outcome='pending')
+                           AND payment_status IN ('unpaid','authorized') AND (last_outcome IS NULL OR last_outcome IN ('pending','expired'))
                            AND created_at>? AND updated_at<? ORDER BY updated_at LIMIT ?''',
                   (catalog.mode(), now - 2 * 86400, now - 600, SWEEP_LIMIT)).fetchall()
     open_refunds = sql(conn, '''SELECT DISTINCT r.purchase_id AS id, p.user_id AS user_id FROM "BillingRefund" r JOIN "BillingPurchase" p ON p.id=r.purchase_id
