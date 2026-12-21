@@ -2,27 +2,192 @@
   "Bangalore": [
     {
       "id": "indiranagar",
-      "name": "Indiranagar"
+      "name": "Indiranagar",
+      "zone": "East",
+      "landmark": "100 Feet Road",
+      "lat": 12.9784,
+      "lon": 77.6408,
+      "booking": true
     },
     {
       "id": "koramangala",
-      "name": "Koramangala"
+      "name": "Koramangala",
+      "zone": "South",
+      "landmark": "80 Feet Road",
+      "lat": 12.9352,
+      "lon": 77.6245,
+      "booking": true
     },
     {
       "id": "mg-road",
-      "name": "MG Road"
+      "name": "MG Road",
+      "zone": "Central",
+      "landmark": "Church Street",
+      "lat": 12.9756,
+      "lon": 77.6067,
+      "booking": true
     },
     {
       "id": "jayanagar",
-      "name": "Jayanagar"
+      "name": "Jayanagar",
+      "zone": "South",
+      "landmark": "4th Block",
+      "lat": 12.925,
+      "lon": 77.5938,
+      "booking": true
     },
     {
       "id": "hsr-layout",
-      "name": "HSR Layout"
+      "name": "HSR Layout",
+      "zone": "South East",
+      "landmark": "27th Main",
+      "lat": 12.9116,
+      "lon": 77.6389,
+      "booking": true
     },
     {
       "id": "whitefield",
-      "name": "Whitefield"
+      "name": "Whitefield",
+      "zone": "East",
+      "landmark": "ITPL",
+      "lat": 12.9698,
+      "lon": 77.75,
+      "booking": true
+    },
+    {
+      "id": "bellandur",
+      "name": "Bellandur",
+      "zone": "South East",
+      "landmark": "Ecospace, Ecoworld",
+      "lat": 12.9304,
+      "lon": 77.6784,
+      "booking": true
+    },
+    {
+      "id": "marathahalli",
+      "name": "Marathahalli",
+      "zone": "East",
+      "landmark": "Outer Ring Road, Prestige Tech Park",
+      "lat": 12.9569,
+      "lon": 77.7011,
+      "booking": true
+    },
+    {
+      "id": "electronic-city",
+      "name": "Electronic City",
+      "zone": "South",
+      "landmark": "Phase 1 and Phase 2",
+      "lat": 12.8452,
+      "lon": 77.6602,
+      "booking": true
+    },
+    {
+      "id": "nagavara",
+      "name": "Nagavara",
+      "zone": "North",
+      "landmark": "Manyata Tech Park, Hebbal",
+      "lat": 13.0451,
+      "lon": 77.6245,
+      "booking": true
+    },
+    {
+      "id": "sarjapur-road",
+      "name": "Sarjapur Road",
+      "zone": "South East",
+      "landmark": "Doddakannelli, Wipro",
+      "lat": 12.9125,
+      "lon": 77.6854,
+      "booking": false
+    },
+    {
+      "id": "kr-puram",
+      "name": "KR Puram",
+      "zone": "East",
+      "landmark": "Krishnarajapura",
+      "lat": 13.0071,
+      "lon": 77.6952,
+      "booking": false
+    },
+    {
+      "id": "kalyan-nagar",
+      "name": "Kalyan Nagar",
+      "zone": "North",
+      "landmark": "Kammanahalli, HRBR Layout",
+      "lat": 13.0241,
+      "lon": 77.6403,
+      "booking": false
+    },
+    {
+      "id": "jp-nagar",
+      "name": "JP Nagar",
+      "zone": "South",
+      "landmark": "J P Nagar",
+      "lat": 12.9063,
+      "lon": 77.5857,
+      "booking": false
+    },
+    {
+      "id": "malleshwaram-rajajinagar",
+      "name": "Malleshwaram / Rajajinagar",
+      "zone": "West",
+      "landmark": "Orion Mall, World Trade Center",
+      "lat": 13.011,
+      "lon": 77.555,
+      "booking": false
+    },
+    {
+      "id": "rajarajeshwari-nagar",
+      "name": "Rajarajeshwari Nagar",
+      "zone": "West",
+      "landmark": "RR Nagar, Global Village",
+      "lat": 12.9274,
+      "lon": 77.5156,
+      "booking": false
+    },
+    {
+      "id": "yelahanka",
+      "name": "Yelahanka",
+      "zone": "North",
+      "landmark": "New Town, Embassy Business Hub",
+      "lat": 13.1007,
+      "lon": 77.5963,
+      "booking": false
+    },
+    {
+      "id": "sahakar-nagar",
+      "name": "Sahakar Nagar",
+      "zone": "North",
+      "landmark": "Kodigehalli",
+      "lat": 13.0615,
+      "lon": 77.5869,
+      "booking": false
+    },
+    {
+      "id": "mahadevapura",
+      "name": "Mahadevapura",
+      "zone": "East",
+      "landmark": "Bagmane, Phoenix Marketcity",
+      "lat": 12.992,
+      "lon": 77.685,
+      "booking": false
+    },
+    {
+      "id": "btm-layout",
+      "name": "BTM Layout",
+      "zone": "South",
+      "landmark": "BTM 2nd Stage",
+      "lat": 12.9166,
+      "lon": 77.6101,
+      "booking": false
+    },
+    {
+      "id": "vijayanagar",
+      "name": "Vijayanagar",
+      "zone": "West",
+      "landmark": "Nagarbhavi",
+      "lat": 12.9719,
+      "lon": 77.5299,
+      "booking": false
     }
   ],
   "Delhi": [

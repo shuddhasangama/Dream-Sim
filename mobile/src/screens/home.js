@@ -1,5 +1,4 @@
 import * as plans from '../signupVision.js';
-import neighbourhoods from '../../../launch_neighbourhoods.json' with {type: 'json'};
 import {savedStats,GROUPS,LABELS} from '../signupStats.js';
 import {compactStatus} from '../homeStatus.js';
 import {skeleton} from '../ui/skeleton.js';   // dec3 item 4: skeletons, never a bare "Loading…"
@@ -276,8 +275,6 @@ let revealPart = false;   // dec3: bring the opened part into view after the nex
 // all three actually live now, so the ring just gets pre-selected.
 export function selectRing(key) { if (RING_DEFS.some((r) => r.key === key)) selectedRing = key; }
 
-const placeNames = new Map(Object.values(neighbourhoods).flat().map(({id, name}) => [id, name]));
-
 export function ringTiles(key, ctx) {
   const { folds, statsSummary, safe } = ctx;
   if (key === 'vision') {
@@ -310,7 +307,7 @@ export function ringTiles(key, ctx) {
   const tiles = verified.map(([k, label]) => ({ key: label, verified: byKey.get(k)?.check === 'verified', value: String(shown(k) ?? (byKey.get(k)?.check === 'verified' ? '' : '—')) }));
   tiles.push({key: 'City (Date)', value: ctx.profile?.city || ctx.profile?.stats?.city || '—'});
   const places = statsSummary?.details?.neighbourhoods ?? ctx.profile?.neighbourhoods ?? ctx.profile?.stats?.neighbourhoods;
-  const names = Array.isArray(places) ? places.filter(id => typeof id === 'string').map(id => placeNames.get(id) || id.replaceAll('-', ' ')) : [];
+  const names = Array.isArray(places) ? places.filter(id => typeof id === 'string').map(id => statsSummary?.neighbourhood_labels?.[id] || id.replaceAll('-', ' ').replace(/\b\w/g, c => c.toUpperCase())) : [];
   tiles.push({key: 'Neighbourhood', value: names.join(', ') || '—'});
   const { answered, total } = statsProgress(statsSummary);
   return { tiles, summary: 'About you' };

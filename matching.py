@@ -151,7 +151,7 @@ IGNORABLE_DEALBREAKERS = ("veg_only",
                           # ALREADY has (stats.has_children) — not the
                           # Kids pillar used for future-parenting compatibility.
                           "no_existing_children", "has_existing_children")
-IGNORABLE = IGNORABLE_LEVERS + IGNORABLE_DEALBREAKERS
+IGNORABLE = IGNORABLE_LEVERS + IGNORABLE_DEALBREAKERS + ("neighbourhoods",)
 
 # Gender is absent on purpose. It is not a preference in this model, it
 # is who the person is looking for, and there is no orientation field to
@@ -228,6 +228,9 @@ def active_filter_names(user: dict[str, Any]) -> list[str]:
     off = ignored_set(prefs)
     names = [lever for lever in IGNORABLE_LEVERS
              if lever in prefs["adjustable"] and lever not in off]
+    import partner_preferences
+    if partner_preferences.selected_areas(user):
+        names.append('neighbourhoods')
     names += [tag for tag in prefs.get("fixed", {}).get("dealbreakers", []) if tag not in off and tag not in RETIRED_DEALBREAKERS]
     return names
 
@@ -378,7 +381,7 @@ def fits_filters(user_a: dict[str, Any], user_b: dict[str, Any]) -> bool:
 
     import partner_preferences
     explicit = prefs.get("partner_choices", {})
-    if not partner_preferences.fits(prefs, user_b["stats"]):
+    if not partner_preferences.area_fit(user_a, user_b) or not partner_preferences.fits(prefs, user_b["stats"]):
         return False
     overridden = {partner_preferences.key(f) for f in explicit}
     for tag in prefs.get("fixed", {}).get("dealbreakers", []):
@@ -799,6 +802,7 @@ def whatif_deltas(user: dict[str, Any], pool: list[dict[str, Any]]) -> list[dict
 
 
 _FILTER_LABELS = {
+    "neighbourhoods": "Neighbourhoods",
     "age": "Age", "height_cm": "Height", "weight_kg": "Weight",
     "waist_in": "Waist", "distance_km": "Distance", "nationality": "Nationality",
     "religion": "Religion", "veg_only": "Diet", "education": "Education",
@@ -857,6 +861,8 @@ def filter_states(user: dict[str, Any], pool: list[dict[str, Any]]) -> list[dict
     # that only appears once you hold the filter can never be the row you
     # use to start holding it.
     held = set(prefs.get("fixed", {}).get("dealbreakers", []))
+    if prefs.get('partner_choices', {}).get('neighbourhoods'):
+        names.append('neighbourhoods')
     names += list(IGNORABLE_DEALBREAKERS)
 
     out = []

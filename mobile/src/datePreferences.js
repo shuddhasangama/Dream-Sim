@@ -4,6 +4,7 @@
 // sheet with the server's own message; saving it returns the member to what they were
 // doing to try again. GET/PUT /api/v1/profile/date-preferences.
 import {dietLabel} from './choiceLabels.js';   // next-fixes item 8: Everything reads Non-vegetarian
+import {areaChoices} from './ui/areas.js';
 import {limitGroup, bindLimits as bindLimitGroups, foodDropdown, sectionCard, bindFormKit} from './ui/limitChoice.js';
 // dec3 phone fixes D: main.js binds this sheet with bindLimits(form); for the form that also wires the rest of the kit
 // (filter, multi-select budgets, live counts, Save loading state).
@@ -26,8 +27,8 @@ export function render(state, safe) {
       <label>City for dating<select name="city" id="date-prefs-city" ${state.location_locked?'disabled':''}>${[...new Set([state.city,...(state.cities||[])])].filter(Boolean).map(c=>`<option value="${safe(c)}" ${c===state.city?'selected':''}>${safe(c)}</option>`).join('')}</select></label>
       <p class="hint">One city at a time. City and neighbourhoods lock while REACH is locked.</p>
       ${sectionCard({id: 'date-prefs-section', title: 'Where and what you eat', answered, total: keys.length, safe, body: `
-      <fieldset ${state.location_locked&&values.neighbourhoods?.length?'disabled':''}>${limitGroup({name: 'neighbourhoods', legend: `Where would you like to meet? <span class="legend-hint">(up to 3)</span>${needed('neighbourhoods')}`, max: 3, safe, id: 'date-prefs-meet',
-        items: (options.neighbourhoods || []).map((p) => ({value: p.id, label: p.name})), chosen: values.neighbourhoods || [],
+      <fieldset ${state.location_locked&&values.neighbourhoods?.length?'disabled':''}>${areaChoices({dropdown:(options.neighbourhoods||[]).length>=8,name: 'neighbourhoods', legend: `Where would you like to meet? <span class="legend-hint">(up to 3)</span>${needed('neighbourhoods')}`, max: 3, safe, id: 'date-prefs-meet',
+        places: options.neighbourhoods || [], chosen: values.neighbourhoods || [],
         empty: state.city ? 'No neighbourhoods are listed for your city yet, so this is not needed.' : 'Choose a dating city to select neighbourhoods.'})}</fieldset>
       <label class="field-cell" data-question><span class="field-label q-label">Diet${needed('diet')}</span><select name="diet" ${state.diet_locked ? 'disabled' : ''}><option value="">Choose…</option>
         ${(options.diet || []).map((d) => `<option value="${safe(d)}" ${values.diet === d ? 'selected' : ''}>${safe(dietLabel(d))}</option>`).join('')}</select>

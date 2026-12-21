@@ -19,7 +19,7 @@ test('Stats preview uses age and employment category, without duplicate legacy p
 test('Home pairs the date city with all saved meeting areas in selection order',()=>{
  const profile={stats:{city:'Bangalore',neighbourhoods:['whitefield']}};
  const details={neighbourhoods:['hsr-layout','mg-road','indiranagar']};
- const result=ringTiles('stats',{profile,statsSummary:{details}});
+ const result=ringTiles('stats',{profile,statsSummary:{details,neighbourhood_labels:{'hsr-layout':'HSR Layout','mg-road':'MG Road',indiranagar:'Indiranagar'}}});
  assert.deepEqual(result.tiles.slice(2),[{key:'City (Date)',value:'Bangalore'},{key:'Neighbourhood',value:'HSR Layout, MG Road, Indiranagar'}]);
  assert.equal(ringTiles('stats',{profile}).tiles[3].value,'Whitefield');
  assert.equal(ringTiles('stats',{profile,statsSummary:{details:{neighbourhoods:[]}}}).tiles[3].value,'—');

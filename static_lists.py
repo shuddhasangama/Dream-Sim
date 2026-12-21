@@ -71,6 +71,8 @@ def booking_markets():
 
 
 def payload_for(name, get_db):
+    if name in ('signup-options', 'booking-markets'):
+        get_db()  # Load the request-scoped catalogue even for anonymous ETag requests.
     if name == 'signup-options':
         return signup_options()
     if name == 'profile-choices':

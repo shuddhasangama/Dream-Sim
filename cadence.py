@@ -71,6 +71,8 @@ def generate_week_matches(
     count = min(3, len(candidates))
     rng = random.Random(f"{week}:{user['user_id']}")
     rng.shuffle(candidates)
+    import meeting_area
+    candidates.sort(key=lambda other: meeting_area.priority(user, other))
     chosen = candidates[:count]
 
     return [

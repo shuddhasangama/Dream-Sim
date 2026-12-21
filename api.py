@@ -213,7 +213,7 @@ def register_api(app, *, current_user, reach_locked, reach_state, reach_actions,
 
         @api.post('/matches/<match_id>/actions')
         def decide_match(match_id):
-            body = json_object(required={'action'}, optional={'pass_reason'})
+            body = json_object(required={'action'}, optional={'pass_reason', 'meeting_area'})
             return jsonify(match_action(g.api_user, match_id, body))
 
     def action_view(action):

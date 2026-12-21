@@ -7,6 +7,7 @@ import cadence
 import clock as clock_module
 import db
 import lockin
+import meeting_area
 import signup_verification
 import fixed_test_pairs
 from api_contract import ApiError
@@ -144,7 +145,7 @@ def reciprocal_offer(conn, user, pool, locked, recent, clock):
         # Row lock on the partner (skip anyone another transaction is using, never
         # wait: no deadlock), then re-check the slot is still free for them.
         partner = None
-        for candidate in sorted(candidates, key=lambda c:c['user_id']):
+        for candidate in sorted(candidates, key=lambda c:(meeting_area.priority(user, c), c['user_id'])):
             if try_lock_user(conn, candidate['user_id']) and not db.fetch_one(conn,'Match',user_id=candidate['user_id'],week=clock.week,slot=slot):
                 partner = candidate['user_id']
                 break
@@ -160,7 +161,14 @@ def reciprocal_offer(conn, user, pool, locked, recent, clock):
     return offers
 
 
-def decide(conn, uid, match_id, action, pass_reason, clock):
+def area_prompt(conn, user, candidate, row):
+    other = db.fetch_one(conn, 'Match', user_id=row['candidate_id'], candidate_id=row['user_id'], week=row['week'])
+    if other and other['action']=='pass':
+        return None
+    return meeting_area.prompt(user, candidate, row.get('meeting_area'), (other or {}).get('meeting_area'))
+
+
+def decide(conn, uid, match_id, action, pass_reason, clock, area=None):
     if __import__('discovery').enabled():
         raise ApiError('discovery_required','Update the app and use daily discovery to choose a pairing.',409)
     if action not in ('interest', 'pass'):
@@ -178,15 +186,18 @@ def decide(conn, uid, match_id, action, pass_reason, clock):
             raise ApiError('not_found', 'Match not found.', 404)
         import member_safety
         member_safety.require_unblocked(conn, uid, row['candidate_id'])
-        eligible_user(conn, uid)
-        if row['action'] != 'none':
+        user = eligible_user(conn, uid)
+        changing = row['action']=='interest' and bool(row.get('meeting_area')) and not active_for(conn, uid)
+        if row['action'] != 'none' and not changing:
             if row['action'] == action and row['pass_reason'] == reason:
                 return {'match_id': row['id'], 'action': action, 'replayed': True}
             raise ApiError('state_conflict', 'A decision has already been recorded.', 409)
-        if row['week'] != clock.week or status(row, clock) != 'open':
+        if row['week'] != clock.week or status({**row, 'action':'none'}, clock) != 'open':
             raise ApiError('match_window_closed', 'This match is not open for a decision.', 409)
         if active_for(conn, uid):
             raise ApiError('reach_locked', 'You are already locked in.', 409)
+        their = db.fetch_one(conn, 'Match', user_id=row['candidate_id'], candidate_id=uid, week=row['week'])
+        choice = None
         if action == 'interest':
             if not fixed_test_pairs.permits(uid, row['candidate_id']):
                 raise ApiError('match_unavailable', 'This test profile has an assigned partner.', 409)
@@ -199,13 +210,15 @@ def decide(conn, uid, match_id, action, pass_reason, clock):
                 raise ApiError('contact_verification_required', 'Verify your email or phone first.', 403)
             import date_preferences   # client answer 3: mandatory before a match is accepted
             date_preferences.require(conn, uid, 'accept a match')
-            eligible_user(conn, row['candidate_id'])
+            candidate = eligible_user(conn, row['candidate_id'])
+            choice = meeting_area.check(user, candidate, area, row.get('meeting_area'), (their or {}).get('meeting_area'))
+            if choice and their and their['action']=='pass':
+                raise ApiError('match_unavailable', 'This introduction has ended.', 409)
             if active_for(conn, row['candidate_id']):
                 raise ApiError('match_unavailable', 'This match is no longer available.', 409)
-        sql(conn, 'UPDATE "Match" SET action = ?, pass_reason = ? WHERE id = ?',
-            (action, reason, row['id']))
-        their = db.fetch_one(conn, 'Match', user_id=row['candidate_id'], candidate_id=uid, week=row['week'])
-        if action == 'interest' and their and their['action'] == 'interest':
+        sql(conn, 'UPDATE "Match" SET action = ?, pass_reason = ?, meeting_area = ? WHERE id = ?',
+            (action, reason, choice, row['id']))
+        if action == 'interest' and their and their['action'] == 'interest' and choice == their.get('meeting_area'):
             # Both approvals were checked when submitted; also check the other
             # side now in case their contact approval has since been revoked.
             if not signup_verification.matching_satisfied(db.fetch_one(conn, 'Account', user_id=row['candidate_id'])):
@@ -214,9 +227,9 @@ def decide(conn, uid, match_id, action, pass_reason, clock):
             lid = f'lockin:{"|".join(sorted([uid, row["candidate_id"]]))}:{row["week"]}'
             if db.fetch_one(conn, 'LockIn', id=lid):
                 raise ApiError('state_conflict', 'This pairing has already completed its matching cycle.', 409)
-            sql(conn, '''INSERT INTO "LockIn" (id,user_a,user_b,week,created_at,status)
-                        VALUES (?,?,?,?,?,?)''',
-                (lid, pair['user_a'], pair['user_b'], pair['week'], pair['created_at'], pair['status']))
+            sql(conn, '''INSERT INTO "LockIn" (id,user_a,user_b,week,created_at,status,meeting_area)
+                        VALUES (?,?,?,?,?,?,?)''',
+                (lid, pair['user_a'], pair['user_b'], pair['week'], pair['created_at'], pair['status'], choice))
             import push_service   # push batch: the partner learns it on their phone (no names)
             push_service.notify(conn, row['candidate_id'], 'mutual_interest', lid)
             if async_rehearsal.enabled():

@@ -1,7 +1,8 @@
 import {skeleton} from '../ui/skeleton.js';   // dec3 item 4: skeletons, never a bare "Loading…"
 import { slotPicker, mealTimes } from './slotPicker.js';
 import * as payCard from '../ui/payCard.js';
-import {exclusiveAny} from '../ui/limitChoice.js';
+import {areaChoices} from '../ui/areas.js';
+import {exclusiveAny,bindFilters,bindLimits,refreshCounts} from '../ui/limitChoice.js';
 import {dietLabel} from '../choiceLabels.js';   // next-fixes item 8
 // Date calendar (§2.4). Structured {day, meal_slot} objects throughout, per
 // the spec's explicit instruction — never the old web app's "day|meal" form
@@ -76,7 +77,7 @@ export function render(ctx) {
         </div>
         <div class="field"><label>Budget</label><div class="chips">${alignment.options.budget.map((b) => `<label class="checkbox-row"><input type="checkbox" name="budget" value="${safe(b)}" ${asArray(alignment.mine.budget).includes(b) ? 'checked' : ''}> ${safe(b)}</label>`).join('')}</div></div>
         <div class="field"><label>Cuisine</label><div class="chips">${alignment.options.cuisine.map((c) => `<label class="checkbox-row"><input type="checkbox" name="cuisine" value="${safe(c)}" ${asArray(alignment.mine.cuisine).includes(c) ? 'checked' : ''}> ${safe(c)}</label>`).join('')}</div></div>
-        ${neighbourhoods?.options?.length ? `<fieldset><legend>Date neighbourhoods · up to three</legend><p class="hint">Choose where you are comfortable meeting for this date. These can differ from your usual neighbourhood.</p>${neighbourhoods.options.map(p=>`<label class="checkbox-row"><input type="checkbox" name="date_neighbourhood" value="${safe(p.id)}" ${asArray(neighbourhoods.mine).includes(p.id)?'checked':''}> ${safe(p.name)}</label>`).join('')}</fieldset>`:''}
+        ${neighbourhoods?.agreed ? `<p>Agreed meeting area · <strong>${safe(neighbourhoods.options[0]?.name || 'Unavailable — contact support')}</strong></p><input type="hidden" name="date_neighbourhood" value="${safe(neighbourhoods.agreed)}">` : neighbourhoods?.options?.length ? areaChoices({places:neighbourhoods.options,chosen:asArray(neighbourhoods.mine),safe,name:'date_neighbourhood',legend:'Date neighbourhoods · up to three',dropdown:true}) : ''}
         <button class="secondary" type="submit">Save preferences</button></fieldset>
       </form>
     </details>
@@ -109,13 +110,16 @@ export function render(ctx) {
 function asArray(v) { return Array.isArray(v) ? v : v ? [v] : []; }
 
 export function bind(root, ctx) {
+  bindFilters(root);bindLimits(root);
   const { session, run, patch, navigateTo } = ctx;
   const lockInId = encodeURIComponent(ctx.data?.lock_in_id);
   root.querySelector('#choose-availability')?.addEventListener('click',()=>navigateTo('calendar'));
   payCard.bind(root, {open: () => navigateTo('pay', {product: 'date_mechanics', reference: ctx.data.lock_in_id, returnTo: 'calendar'}), openPolicy: () => ctx.payments?.openPolicy?.()});
   root.querySelector('#alignment-form')?.addEventListener('change', exclusiveAny, true);
   for (const form of root.querySelectorAll('#alignment-form, #neighbourhood-form')) {
-    form.addEventListener('change', () => {
+    form.addEventListener('change', event => {
+      if(event.target.matches('[data-chip-filter]'))return;
+      refreshCounts(form);
       root.querySelectorAll('.confirm-slot, #availability-form button, #availability-form input').forEach(el => {el.disabled = true;});
     });
   }

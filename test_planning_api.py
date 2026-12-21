@@ -37,7 +37,7 @@ class PlanningApiTests(RouteTestCase):
         row['stats_json']=json.dumps(stats);db.insert_row(self.conn,'User',row)
         before=self.request(self.base+'/calendar').json['data']
         self.assertFalse(before['preferences_reviewed'])
-        self.assertEqual(len(before['date_neighbourhoods']['options']),6)
+        self.assertEqual(len(before['date_neighbourhoods']['options']),10)
         options=before['alignment']['options']
         body={k:options[k][0] if k=='diet' else [options[k][0]] for k in options}
         body['neighbourhoods']=['indiranagar','koramangala','mg-road']

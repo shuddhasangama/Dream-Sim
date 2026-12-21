@@ -267,6 +267,7 @@ CREATE TABLE IF NOT EXISTS "Match" (
     window_closes_at   TEXT NOT NULL,
     action             TEXT NOT NULL DEFAULT 'none' CHECK (action IN ('interest', 'pass', 'none')),
     pass_reason        TEXT,
+    meeting_area       TEXT,
     UNIQUE (user_id, week, slot),
     CHECK (user_id <> candidate_id)
 );
@@ -291,6 +292,7 @@ CREATE TABLE IF NOT EXISTS "LockIn" (
     created_at        TEXT NOT NULL,
     status            TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'released', 'completed')),
     release_reason    TEXT,
+    meeting_area      TEXT,
     dates_completed   INTEGER NOT NULL DEFAULT 0,
     CHECK (user_a <> user_b)
 );
@@ -1490,6 +1492,7 @@ CREATE TABLE IF NOT EXISTS "DiscoveryDecision" (
  updated_at BIGINT NOT NULL, UNIQUE(user_id,candidate_id)
 );
 CREATE TABLE IF NOT EXISTS "DiscoveryProposal" (
+ meeting_area TEXT,
  id TEXT PRIMARY KEY, user_a TEXT NOT NULL REFERENCES "User"(id),
  user_b TEXT NOT NULL REFERENCES "User"(id), cycle INTEGER NOT NULL,
  state TEXT NOT NULL, confirm_a INTEGER NOT NULL DEFAULT 0, confirm_b INTEGER NOT NULL DEFAULT 0,

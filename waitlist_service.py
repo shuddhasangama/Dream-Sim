@@ -25,8 +25,10 @@ def digest(value):
     if len(secret) < 32: raise ValueError('Waitlist hash key must have at least 32 characters')
     return hmac.new(secret.encode(),value.encode(),hashlib.sha256).hexdigest()
 
-def markets():
-    return json.loads(Path(os.getenv('WAITLIST_MARKETS_FILE') or Path(__file__).with_name('waitlist_markets.json')).read_text(encoding='utf-8'))
+def markets(conn=None):
+    import neighbourhood_catalog
+    data = json.loads(Path(os.getenv('WAITLIST_MARKETS_FILE') or Path(__file__).with_name('waitlist_markets.json')).read_text(encoding='utf-8'))
+    return [neighbourhood_catalog.for_market(m, 'waitlist', conn) for m in data]
 
 def configured():
     if os.getenv('DHASHU_WAITLIST_ENABLED') != '1':
@@ -38,7 +40,7 @@ def configured():
 def public_config(conn):
     configured()
     states={r['id']:r['state'] for r in db.fetch_all(conn,'WaitlistMarket')}
-    return {'markets':[dict(r,launch_status=states.get(r['id'],'collecting')) for r in markets()],
+    return {'markets':[dict(r,launch_status=states.get(r['id'],'collecting')) for r in markets(conn)],
             'max_neighbourhoods':3,'max_cities':1,'consent_version':CONSENT_VERSION,'consent_text':CONSENT_TEXT}
 
 def submit(conn, body):
@@ -50,7 +52,7 @@ def submit(conn, body):
         email=body['email'].strip().casefold()
         if len(email)>254 or not re.fullmatch(r'[^\s@]+@[^\s@]+\.[^\s@]{2,}',email): raise ValueError()
         if body.get('consent') is not True or body.get('consent_version')!=CONSENT_VERSION: raise ValueError()
-        market=next(r for r in markets() if r['id']==body['market_id'])
+        market=next(r for r in markets(conn) if r['id']==body['market_id'])
         selected=body.get('neighbourhoods',[])
         if not isinstance(selected,list) or len(selected)>3 or any(not isinstance(x,str) for x in selected): raise ValueError()
         if len(set(selected))!=len(selected) or set(selected)-{r['id'] for r in market['neighbourhoods']}: raise ValueError()

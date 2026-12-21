@@ -1,3 +1,4 @@
+import {areaChoices} from './ui/areas.js';
 import {optionLabel} from './choiceLabels.js';
 import {readHeight} from './heightUnits.js';
 import {chipGroup, bindLimits, bindFilters, bindFormKit, refreshCounts, sectionCard, progressBar, errorHtml} from './ui/limitChoice.js';   // dec3: count, gentle 4th tap, wraps
@@ -18,8 +19,8 @@ export function fieldErrors(message){
 }
 export function neighbourhoodFields(city, selected, options, safe){
  const places=options.neighbourhoods_by_city?.[city]||[];
- return chipGroup({dropdown:true,name:'s__neighbourhoods',legend:'Where would you like to meet? <span class="legend-hint">(up to 3)</span>',max:3,safe,id:'signup-meet',
-  items:places.map(p=>({value:p.id,label:p.name})),chosen:Array.isArray(selected)?selected:[],
+ return areaChoices({dropdown:true,name:'s__neighbourhoods',legend:'Where would you like to meet? <span class="legend-hint">(up to 3)</span>',max:3,safe,id:'signup-meet',
+  places,chosen:Array.isArray(selected)?selected:[],
   empty:city?'No neighbourhoods are listed for your city yet. You can leave this for now.':'Choose your city in Basics to see neighbourhoods.'});
 }
 const filled=v=>Array.isArray(v)?v.length>0:v!==null&&v!==undefined&&v!=='';
@@ -42,7 +43,7 @@ export function savedStats({dashboardStats,profile,safe},personal){
  const show=v=>Array.isArray(v)?v.map(show).join(', '):typeof v==='boolean'?(v?'Yes':'No'):String(v??'');
  const tile=k=>{
   const v=values[k];
-  const answer=k==='height_cm'?(filled(v)?String(v)+' cm':''):show(optionLabel(k,v));
+  const answer=k==='neighbourhoods' && Array.isArray(v) ? v.map(id=>dashboardStats.neighbourhood_labels?.[id] || id).join(', ') : k==='height_cm'?(filled(v)?String(v)+' cm':''):show(optionLabel(k,v));
   return `<div class="p-fact-tile"><div class="p-fact-key${labels[k].length>16?' long-label':''}">${safe(labels[k])}</div><div class="p-fact-value">${safe(answer||'Not provided')}</div></div>`;
  };
  const card=(title,keys,extra='')=>sectionCard({title,tag:'details',safe,

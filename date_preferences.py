@@ -102,6 +102,9 @@ def save(conn, uid, body, get_clock=None):
             city=launch_cities.find(body['city'])
             if not city or not city['enabled']:
                 raise ApiError('validation_error','Choose an available dating city.')
+            prefs = db.load_json_field(row['preferences_json'], {})
+            if (prefs.get('partner_choices') or {}).pop('neighbourhoods', None) is not None:
+                row['preferences_json'] = json.dumps(prefs)
             stats['city']=city['name']
             stats['neighbourhoods']=[]
         opts = options(stats.get('city'))

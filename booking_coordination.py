@@ -61,6 +61,10 @@ def view(conn, uid, lid, *, week=None, show_offers=False):
     rows = [db.fetch_one(conn, 'BookingPreference', id=_id(scope_id, u)) for u in users]
     # A market change invalidates earlier choices; do not reinterpret old IDs.
     choices = [json.loads(r['places_json']) if r and r['market_id'] == market['id'] else [] for r in rows]
+    agreed = __import__('meeting_area').first_date(active)
+    if agreed:
+        market = {**market, 'neighbourhoods':[p for p in market['neighbourhoods'] if p['id']==agreed]}
+        choices = [[agreed], [agreed]]
     index = users.index(uid)
     mine = rows[index]
     valid = {p['id'] for p in market['neighbourhoods']}
