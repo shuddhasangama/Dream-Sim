@@ -17,6 +17,8 @@
 //     Kids-style paired choice only — the two kinds that ever had a real
 //     picker) opens a bottom sheet with that SAME picker markup, just
 //     moved off the main screen per the spec's own instruction.
+import {areaChoices} from '../ui/areas.js';
+import {bindFilters,bindLimits} from '../ui/limitChoice.js';
 import { skeleton } from '../ui/skeleton.js';
 import { editableFieldsForm, changedFields, fieldErrorsFromServer, fieldsEqual, withSubmittedValues, bindStatsForm } from '../statsFields.js';
 import { QUICK_PICKS, fmt, readout, chipValue, valueText, quickRange, nextStop, impactLine, debounce, previewCache, bindRangeSlider, toPct, scaleFor } from '../ui/rangeSlider.js';
@@ -77,9 +79,16 @@ function chipUnits(data) {
   const { sliders = [], filters = [] } = data;
   const explicit=new Set((data.partner_choices||[]).map(f=>f.name));
   const choiceGroups = groupChoices(filters.filter((f) => f.control === 'choice' && !explicit.has(f.name)));
+  const ranges = sliders.map(sliderUnit);
+  const area = data.partner_choices?.find(f=>f.field==='neighbourhoods');
+  if(area){
+    const label = area.selected.map(id=>area.places.find(p=>p.id===id)?.name).filter(Boolean).join(', ');
+    ranges.splice(ranges.findIndex(s=>s.chipKey==='distance_km')+1,0,
+      {kind:'multi',chipKey:area.name,label:area.label,active:!area.ignored,valueText:area.ignored?'Any':label||'Choose again',hasSheet:true,raw:area});
+  }
   return [
-    ...sliders.map(sliderUnit),
-    ...(data.partner_choices||[]).map(f=>({kind:"multi",chipKey:f.name,label:f.label,active:!f.ignored,valueText:f.ignored?"Any":f.selected.map(v=>v==="Everything"?"Non-vegetarian":v).join(", "),hasSheet:true,raw:f})),
+    ...ranges,
+    ...(data.partner_choices||[]).filter(f=>f!==area).map(f=>({kind:"multi",chipKey:f.name,label:f.label,active:!f.ignored,valueText:f.ignored?"Any":f.selected.map(v=>v==="Everything"?"Non-vegetarian":v).join(", "),hasSheet:true,raw:f})),
     ...choiceGroups.map((g) => (g.kind === 'paired' ? pairedUnit(...g.options) : singleUnit(g.filter))),
   ];
 }
@@ -221,6 +230,17 @@ function renderSheet(key, units, safe, data) {
 
 function multiSheet(unit,safe){
  const f=unit.raw;
+ if(f.field==='neighbourhoods'){
+  return `<div class="p-chip-sheet-backdrop" data-close-sheet></div><section class="p-chip-sheet reach-sheet" role="dialog" aria-modal="true" aria-labelledby="reach-sheet-title">
+    <h2 id="reach-sheet-title">Neighbourhoods</h2>
+    <p class="hint">Choose up to 3. A match must have at least one of these meeting areas. Your own date preferences stay the same.</p>
+    ${f.unavailable&&!f.ignored?'<p role="alert">A saved area is unavailable. Choose another area or select Any to remove the filter.</p>':''}
+    <form id="reach-choice-form" data-field="neighbourhoods">
+      <label class="checkbox-row"><input type="checkbox" data-area-any ${f.ignored?'checked':''}> Any neighbourhood</label>
+      ${areaChoices({name:'values',legend:'Meeting areas',places:f.places,chosen:f.ignored?[]:f.selected,safe,id:'reach-areas',empty:'No areas available.'})}
+      <div class="reach-sheet-actions"><button type="submit" class="primary">Apply</button><button type="button" class="secondary" data-close-sheet>Cancel</button></div>
+    </form></section>`;
+ }
  return `<div class="p-chip-sheet-backdrop" data-close-sheet></div><section class="p-chip-sheet reach-sheet" role="dialog" aria-modal="true" aria-labelledby="reach-sheet-title"><h2 id="reach-sheet-title">${safe(f.label)} preferences</h2><p class="hint">Choose who you’re open to. No selection means Any.</p><form id="reach-choice-form" data-field="${safe(f.field)}"><div class="reach-multi-options">${f.options.map(v=>`<label><input type="checkbox" name="values" value="${safe(v)}" ${!f.ignored&&f.selected.includes(v)?'checked':''}>${safe(v==='Everything'?'Non-vegetarian':v)}</label>`).join('')}</div><div class="reach-sheet-actions"><button type="submit" class="primary">Apply</button><button type="button" class="secondary" data-close-sheet>Cancel</button></div></form></section>`;
 }
 
@@ -266,6 +286,22 @@ function pairedSheetBody([a, b], safe) {
 export function bind(root, ctx) {
   const { session, run, patch, data } = ctx;
   root.querySelector('#reach-date-preferences')?.addEventListener('click',()=>ctx.openDatePrefs?.());
+  const anyArea = root.querySelector('[data-area-any]');
+  if(anyArea){
+    const form=anyArea.form;
+    bindFilters(form);bindLimits(form);
+    const apply = form.querySelector('button[type=submit]');
+    apply.disabled=!anyArea.checked&&!form.querySelector('input[name=values]:checked');
+    form.addEventListener('change',event=>{
+      if(event.target===anyArea && anyArea.checked){
+        for(const box of form.querySelectorAll('input[name=values]:checked')){
+          box.checked=false;box.dispatchEvent(new Event('change',{bubbles:true}));
+        }
+      }
+      apply.disabled=false;
+      anyArea.checked=!form.querySelector('input[name=values]:checked');
+    });
+  }
   root.querySelector('#reach-choice-form')?.addEventListener('submit',e=>{e.preventDefault();const values=new FormData(e.currentTarget).getAll('values'),field=e.currentTarget.dataset.field;
     run(async()=>{const next=await session.post('/api/v1/reach/set-choices',{field,selected_values:values});patch(next);sheetKey=null;});
   });

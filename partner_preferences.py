@@ -1,6 +1,8 @@
 """Explicit partner choices, independent of the member's own profile."""
 import copy
 import onboarding
+import neighbourhood_catalog as areas
+import launch_cities
 
 FIELDS = {'religion':'Religion', 'nationality':'Nationality', 'education':'Education',
           'diet':'Diet', 'smoking':'Smoking', 'drinking':'Drinking'}
@@ -31,10 +33,36 @@ def view(user):
             selected=[]
         result.append({'field':field,'name':key(field),'label':label,'options':options,
                        'selected':selected,'ignored':key(field) in off or not selected})
+    places = areas.choices(user.get('city'), 'reach')
+    if places or saved.get('neighbourhoods'):
+        options = [p['id'] for p in places]
+        selected = [v for v in saved.get('neighbourhoods', []) if v in options]
+        result.append(dict(field='neighbourhoods', name='neighbourhoods', label='Neighbourhoods',
+                           options=options, places=places, selected=selected,
+                           unavailable=len(selected) < len(saved.get('neighbourhoods', [])),
+                           ignored='neighbourhoods' in off or not saved.get('neighbourhoods')))
     return result
 
+
+def selected_areas(user):
+    prefs = user.get('preferences') or {}
+    values = prefs.get('partner_choices', {}).get('neighbourhoods')
+    if not values or 'neighbourhoods' in prefs.get('ignored', []):
+        return set()
+    return set(values)
+
+
+def area_fit(user, candidate):
+    selected = selected_areas(user)
+    return not selected or (launch_cities.code(user.get('city')) == launch_cities.code(candidate.get('city'))
+                            and bool(selected.intersection(areas.enabled_ids(user.get('city'), 'reach'),
+                                                           candidate['stats'].get('neighbourhoods') or [])))
+
+
 def update(user, field, values):
-    if field not in FIELDS or type(values) is not list or any(type(v) is not str or v not in onboarding.STAT_OPTIONS[field] for v in values) or len(values)!=len(set(values)):
+    if field == 'neighbourhoods':
+        areas.validate(user.get('city'), values, 'reach')
+    elif field not in FIELDS or type(values) is not list or any(type(v) is not str or v not in onboarding.STAT_OPTIONS[field] for v in values) or len(values)!=len(set(values)):
         raise ValueError('Choose listed partner preferences.')
     result=copy.deepcopy(user)
     prefs=result['preferences']

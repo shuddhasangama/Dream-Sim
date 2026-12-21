@@ -18,6 +18,7 @@ from paging import page_number
 import match_checks
 import onboarding
 import week_service
+import meeting_area
 from api_contract import ApiError
 from generate_users import from_user_row
 
@@ -288,8 +289,12 @@ def snapshot(conn, uid, cycle, passed_page=1, proposals_page=1):
     for row in proposal_rows[:20]:
         other=row['user_b'] if uid==row['user_a'] else row['user_a']
         if compatible(conn,user,member(conn,other),cycle):
-            proposals.append(dict(id=row['id'],profile=preview(member(conn,other)),expires_at=row['expires_at'],
-                confirmed=bool(row['confirm_a'] if uid==row['user_a'] else row['confirm_b'])))
+            peer = member(conn,other)
+            confirmed = bool(row['confirm_a'] if uid==row['user_a'] else row['confirm_b'])
+            area = row.get('meeting_area')
+            prompt = meeting_area.prompt(user, peer, area if confirmed else None, None if confirmed else area)
+            proposals.append(dict(id=row['id'],profile=preview(peer),expires_at=row['expires_at'],
+                confirmed=confirmed, **({'meeting_area':prompt} if prompt else {})))
     code='signup_incomplete' if not complete(user) else 'city_waitlist' if not status['discovery'] else 'allocated' if unavailable(conn,uid,cycle) else 'city_not_ready' if not status['ready'] else 'verification_pending' if not __import__('launch_controls').cleared(user['bgv_status']) else 'ready'
     messages={'signup_incomplete':'Complete Vision, age, gender, city and Chemistry to explore.',
         'city_waitlist':'Your city is on the waitlist. We will open discovery when it is ready.',
@@ -336,8 +341,8 @@ def prepare(conn, uid, cycle):
             if compatible(conn,user,other,cycle,batch):
                 count=shown[row['id']]
                 unanswered=sum(d['candidate_id']==row['id'] and d['updated_at']>time.time()-INTEREST_SECONDS and (row['id'],d['user_id']) not in answered for d in pending)
-                candidates.append((count+unanswered,str(created.get(row['id']) or ''),row['id']))
-        for _,_,candidate in sorted(candidates)[:max(0,QUOTA-len(today))]:
+                candidates.append((meeting_area.priority(user,other),count+unanswered,str(created.get(row['id']) or ''),row['id']))
+        for _,_,_,candidate in sorted(candidates)[:max(0,QUOTA-len(today))]:
             db.insert_row(conn,'DiscoveryExposure',dict(id=uuid.uuid4().hex,user_id=uid,candidate_id=candidate,day=day(),created_at=int(time.time())))
             event(conn,uid,candidate,'shown')
         return snapshot(conn,uid,cycle)
@@ -383,7 +388,7 @@ def act(conn, uid, candidate, action, cycle):
         return snapshot(conn,uid,cycle)
 
 
-def confirm(conn, uid, proposal_id, clock):
+def confirm(conn, uid, proposal_id, clock, area=None):
     # perf-rowlock: lock the actor and both members of this proposal. Competing
     # proposals that share a member queue on that member's row.
     peek=db.fetch_one(conn,'DiscoveryProposal',id=proposal_id) if isinstance(proposal_id,str) else None
@@ -403,13 +408,17 @@ def confirm(conn, uid, proposal_id, clock):
             pick=decision(conn,x['user_id'],y['user_id'])
             if not pick or pick['action']!='interest' or pick['updated_at']<=time.time()-INTEREST_SECONDS:
                 raise ApiError('pair_unavailable','This pairing is no longer available.',409)
+        choice = meeting_area.check(a,b,area,row.get('meeting_area'))
+        if choice != row.get('meeting_area'):
+            row['confirm_a'] = row['confirm_b'] = 0
+            row['meeting_area'] = choice
         row['confirm_a' if uid==row['user_a'] else 'confirm_b']=1
         if row['confirm_a'] and row['confirm_b']:
             for person in (row['user_a'],row['user_b']):
                 db.insert_row(conn,'DiscoveryAllocation',dict(id=f'{person}:{row["cycle"]}',user_id=person,cycle=row['cycle'],proposal_id=row['id']))
             import lockin
             pair=lockin.on_mutual_interest(row['user_a'],row['user_b'],row['cycle'],clock)
-            db.insert_row(conn,'LockIn',dict(id='discovery:'+row['id'],**pair))
+            db.insert_row(conn,'LockIn',dict(id='discovery:'+row['id'],meeting_area=choice,**pair))
             row['state']='confirmed'
             event(conn,uid,row['user_b'] if uid==row['user_a'] else row['user_a'],'confirmed')
             import push_service   # push batch: the other member learns it on their phone (no names)
@@ -444,6 +453,6 @@ def register(api, get_db, get_clock):
         return jsonify(act(get_db(),ready(),body['candidate_id'],body['action'],cycle_for(get_clock())))
     @api.post('/discovery/confirm')
     def confirm_discovery():
-        body=json_object(required={'proposal_id'})
+        body=json_object(required={'proposal_id'},optional={'meeting_area'})
         if not isinstance(body['proposal_id'],str):raise ApiError('validation_error','Choose a pairing.')
-        return jsonify(confirm(get_db(),ready(),body['proposal_id'],get_clock()))
+        return jsonify(confirm(get_db(),ready(),body['proposal_id'],get_clock(),body.get('meeting_area')))

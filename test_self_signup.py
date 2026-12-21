@@ -92,7 +92,7 @@ class SelfSignupTests(RouteTestCase):
         import neighbourhood_catalog,launch_cities
         self.assertEqual(len(launch_cities.CITIES),11)
         self.assertEqual(set(neighbourhood_catalog.catalogue()),{c['name'] for c in launch_cities.CITIES})
-        self.assertTrue(all(len(p)==6 for p in neighbourhood_catalog.catalogue().values()))
+        self.assertTrue(all(len(p)==(21 if city=='Bangalore' else 6) for city,p in neighbourhood_catalog.catalogue().items()))
         uid,h=self.signup();body=self.stats();body['fields']={}
         self.assertEqual(self.client.put('/api/v1/signup/stats',headers=h,json=body).status_code,200)
         body['fields']['neighbourhoods']=['indiranagar','koramangala','mg-road']

@@ -55,11 +55,21 @@ export function render(ctx) {
   return dating(ctx);
 }
 
+function meetingArea(area,safe) {
+ if(!area)return '';
+ const label=id=>area.options.find(p=>p.id===id)?.name;
+ return `<div class="travel-agreement"><h3>Where could you meet?</h3>
+ <p>Check your travel time before choosing. You’ll pair only when you both agree on the same area.</p>
+ ${label(area.mine)?`<p>You agreed to <strong>${safe(label(area.mine))}</strong>. Waiting for agreement.</p>`:''}
+ ${label(area.proposed)?`<p>Your match suggested <strong>${safe(label(area.proposed))}</strong>.</p>`:''}
+ ${area.options.length?`<label>Meeting area<select data-meeting-area required><option value="">Choose an area</option>${area.options.map(p=>`<option value="${safe(p.id)}" ${p.id===area.proposed?'selected':''}>${safe(p.name)}</option>`).join('')}</select></label>`:'<p>No booking areas are available. Try again later.</p>'}
+ </div>`;
+}
 function discoveryView({data,safe}) {
  const profile=p=>`<p><strong>${safe(p.age)} years · ${safe(p.city)}</strong> <span class="badge">${safe(p.verification)}</span></p><p>${(p.pillars||[]).map(safe).join(' · ')}</p>`;
  const pages=(kind,page,more)=>page>1||more?`<p class="hint">Page ${safe(page)}</p><div class="action-row">${page>1?`<button data-discovery-page="${kind}" data-page="${safe(page-1)}">Previous</button>`:''}${more?`<button data-discovery-page="${kind}" data-page="${safe(page+1)}">Next</button>`:''}</div>`:'';
  return `<section class="card"><h1>Discover together</h1><p>${safe(data.message)}</p><p class="hint">Up to ${data.quota} profiles per day. Resets at midnight IST. Wednesday onward, new pairings plan for the following weekend. A view or interest does not reserve anyone.</p></section>
- ${data.proposals.map(p=>`<section class="card"><h2>A mutual connection</h2>${profile(p.profile)}<p>Both of you expressed interest. Confirm to enter an exclusive date cycle. You will choose date preferences and a shared time next.</p><p>Respond by ${safe(dateTime(p.expires_at))}.</p><button data-proposal="${safe(p.id)}" ${p.confirmed?'disabled':''}>${p.confirmed?'Waiting for confirmation':'Confirm pairing'}</button><button data-discovery-id="${safe(p.profile.id)}" data-discovery-action="pass">Decline</button></section>`).join('')}
+ ${data.proposals.map(p=>`<section class="card"><h2>A mutual connection</h2>${profile(p.profile)}<p>Both of you expressed interest. Confirm to enter an exclusive date cycle. You will choose date preferences and a shared time next.</p><p>Respond by ${safe(dateTime(p.expires_at))}.</p>${meetingArea(p.meeting_area,safe)}<button data-proposal="${safe(p.id)}" ${p.meeting_area?!p.meeting_area.options.length?'disabled':'':p.confirmed?'disabled':''}>${p.meeting_area?'Agree to this area':p.confirmed?'Waiting for confirmation':'Confirm pairing'}</button><button data-discovery-id="${safe(p.profile.id)}" data-discovery-action="pass">Decline</button></section>`).join('')}
  ${pages('proposals',data.proposals_page||1,data.proposals_has_more)}
  ${data.profiles.map(p=>`<section class="card">${profile(p)}${safetyActions('discovery',p.id,safe)}<button data-discovery-id="${safe(p.id)}" data-discovery-action="interest" ${!data.date_ready||!(p.matchable??p.verification==='Verified')||p.action==='interest'?'disabled':''}>${p.action==='interest'?'Interest saved privately':'Interested'}</button><button data-discovery-id="${safe(p.id)}" data-discovery-action="pass">Pass for now</button></section>`).join('')}
  ${!data.profiles.length&&!data.proposals.length?`<section class="card"><p>${safe(data.empty_message)}</p><button data-week-nav="reach">Review REACH filters</button></section>`:''}
@@ -490,11 +500,12 @@ function matchSlot(m, safe, rehearsal = false, myActivities = {}) {
     </details><details><summary>Bio</summary>${c.health?.consent ? `<h3>Shared health &amp; accessibility</h3><p>${safe((c.health.categories||[]).map(k=>c.health_labels?.[k]||k).join(', '))}</p><p>${safe(c.health.note||'')}</p><p class="hint">Self-declared; not medically verified.</p>` : '<p class="hint">Health/accessibility not shared. This does not indicate absence of a condition.</p>'}</details>
     <details><summary>Chemistry</summary>${c.avatar&&c.photo?`${m.viewer_avatar?.photo?`<img class="avatar-mini" src="${safe(m.viewer_avatar.photo)}" alt="Your avatar">`: ''}<img class="avatar-mini" src="${safe(c.photo)}" alt="Match avatar"><p class="hint">AI avatar · Verification pending</p>`:''}<p>Shared interests: ${safe(Object.entries(c.activities||{}).filter(([k,v])=>['good','improve'].includes(v)&&['good','improve'].includes(myActivities[k])).map(([k])=>k).join(', ')||'None recorded yet')}</p>${Object.entries(c.activities||{}).filter(([,v])=>v!=='no').map(([k,v])=>`<p>${safe(k)} · ${safe(({good:'Enjoys / skilled',improve:'Developing',maybe:'Open to trying'})[v]||v)}</p>`).join('')||'<p>Interests not shared yet.</p>'}
     ${c.partner_any?.length?`<p class="hint">Your answer doesn’t matter to this match for: ${safe(c.partner_any.join(', '))}.</p>`:''}<details><summary>Not for me</summary>${Object.entries(c.activities||{}).filter(([,v])=>v==='no').map(([k])=>`<p>${safe(k)}</p>`).join('')||'<p>None shared.</p>'}</details></details></div>` : ''}
-    ${m.their_interest ? '<p class="hint">They are already interested in you — saying Interested will match you.</p>' : ''}
+    ${meetingArea(m.meeting_area,safe)}
+    ${m.their_interest && !m.meeting_area ? '<p class="hint">They are already interested in you — saying Interested will match you.</p>' : ''}
     ${m.allowed_actions?.includes('pass') ? '<textarea class="pass-reason" placeholder="Optional — why you\'re passing" maxlength="1000"></textarea>' : ''}
     <div class="action-row">
       ${m.allowed_actions?.includes('pass') ? `<button class="secondary act wk-pass" data-match="${safe(m.id)}" data-action="pass" type="button">Pass</button>` : ''}
-      ${m.allowed_actions?.includes('interest') ? `<button class="primary act wk-interest" data-match="${safe(m.id)}" data-action="interest" type="button">Interested</button>` : ''}
+      ${m.allowed_actions?.includes('interest') ? `<button class="primary act wk-interest" data-match="${safe(m.id)}" data-action="interest" type="button" ${m.meeting_area&&!m.meeting_area.options.length?'disabled':''}>${m.meeting_area?'Interested · agree to area':'Interested'}</button>` : ''}
     </div>
     ${safetyActions('match',m.id,safe)}
   </div>`;
@@ -524,7 +535,9 @@ export function bind(root, ctx) {
     patch(await session.get('/api/v1/week'));
   })));
   root.querySelectorAll('[data-proposal]').forEach(button=>button.addEventListener('click',()=>run(async()=>{
-    await session.post('/api/v1/discovery/confirm',{proposal_id:button.dataset.proposal});
+    const area=button.closest('section').querySelector('[data-meeting-area]');
+    if(area&&!area.reportValidity())return;
+    await session.post('/api/v1/discovery/confirm',{proposal_id:button.dataset.proposal,...(area?{meeting_area:area.value}:{})});
     await refreshJourney();patch(await session.get('/api/v1/week'));
   })));
 
@@ -602,9 +615,12 @@ export function bind(root, ctx) {
     return run(async () => {
     const matchId = btn.dataset.match;
     const action = btn.dataset.action;
-    const card = btn.closest('[data-match]');
+    const card = btn.closest('.candidate-card');
+    const area = action==='interest' && card?.querySelector('[data-meeting-area]');
+    if(area&&!area.reportValidity())return;
     const reason = action === 'pass' ? card.querySelector('.pass-reason')?.value.trim() || null : undefined;
     const body = action === 'pass' ? { action, pass_reason: reason } : { action };
+    if(area)body.meeting_area=area.value;
     // `replayed:true` on the response means this exact decision was already
     // recorded (§3 idempotency) — either way the reload below shows the
     // real current state, so there's nothing further to special-case here.

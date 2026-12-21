@@ -230,6 +230,24 @@ def create_app():
                        rule='One row per city. Members are app accounts with sign-in on, counted once each, by the city they chose.',
                        generated_at=int(time.time()))
 
+    @app.route('/api/markets/<code>/neighbourhoods', methods=['GET', 'POST'])
+    def market_areas(code):
+        import neighbourhood_catalog as areas
+        import launch_cities
+        from api_contract import ApiError
+        if g.admin['role'] != 'owner':
+            return jsonify(error='Owner access required.'), 403
+        if code not in {city['code'] for city in launch_cities.CITIES}:
+            return jsonify(error='Choose a known city.'), 404
+        if request.method == 'GET':
+            return jsonify(areas.admin_view(code, get_db()))
+        try:
+            return jsonify(areas.save(get_db(), g.admin['admin_id'], code, request.get_json(silent=True)))
+        except ApiError as error:
+            return jsonify(error=error.message), error.status
+        except ValueError as error:
+            return jsonify(error=str(error)), 400
+
     @app.post('/api/markets/readiness')
     def discovery_market_update():
         if g.admin['role']!='owner':return jsonify(error='Owner access required.'),403

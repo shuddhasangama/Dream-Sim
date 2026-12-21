@@ -40,9 +40,9 @@ export function chipGroup({name, legend, items = [], chosen = [], type = 'checkb
     ${helper ? `<p class="q-help" id="${safe(gid)}-help">${helper}</p>` : ''}
     ${items.length ? `${capped ? `<p class="limit-count" id="${safe(gid)}-count" aria-live="polite">${countText(picked, max)}</p>` : ''}
     ${search ? `<div class="chip-search"><input type="search" class="chip-filter" data-chip-filter autocomplete="off" enterkeyhint="search" placeholder="Type to filter" aria-label="Filter: ${safe(plain(legend))}" aria-controls="${safe(gid)}-list"></div>` : ''}
-    <div class="chip-wrap limit-chips" id="${safe(gid)}-list">${items.map((x) => {
+    <div class="chip-wrap limit-chips" id="${safe(gid)}-list">${items.map((x,i) => {
       const on = chosen.includes(x.value);
-      return `<label class="chip-option limit-chip${on ? ' is-selected' : ''}"><input type="${type}" name="${safe(name)}" value="${safe(x.value)}" ${on ? 'checked' : ''} aria-describedby="${safe(describe)}"><span class="chip-text">${safe(x.label)}</span></label>`;
+      return `${x.group && x.group!==items[i-1]?.group ? `<strong class="area-zone">${safe(x.group)}</strong>` : ''}<label class="chip-option limit-chip${on ? ' is-selected' : ''}"><input type="${type}" name="${safe(name)}" value="${safe(x.value)}" ${on ? 'checked' : ''} aria-describedby="${safe(describe)}"><span class="chip-text">${safe(x.label)}</span>${x.hint?`<small>${safe(x.hint)}</small>`:''}</label>`;
     }).join('')}</div>
     ${search ? '<p class="chip-none hint" data-chip-none hidden>Nothing matches. Clear the filter to see every option.</p>' : ''}
     ${capped ? `<p class="limit-note" id="${safe(gid)}-note" role="status" aria-live="polite"></p>` : ''}` : `<p class="hint limit-empty">${empty}</p>`}
@@ -157,7 +157,7 @@ export function asked(q) { return !q.hidden && !q.closest('[hidden]') && [...q.q
 export function refreshCounts(form) {
   if (!form) return;
   form.querySelectorAll('details.choice-dropdown').forEach(dropdown => {
-    const labels = [...dropdown.querySelectorAll('input:checked')].map(box => box.closest('label').textContent.trim());
+    const labels = [...dropdown.querySelectorAll('input:checked')].map(box => (box.closest('label').querySelector('.chip-text') || box.closest('label')).textContent.trim());
     const summary = dropdown.querySelector('[data-choice-value]');
     const value = labels.join(', ') || 'Choose…';
     if (summary.textContent !== value) summary.textContent = value;
@@ -193,6 +193,11 @@ export function bindFilters(root) {
         const input = chip.querySelector('input');
         const hit = !q || chip.textContent.toLocaleLowerCase().includes(q) || input?.checked || input?.value === 'Any';
         chip.hidden = !hit; if (hit) shown++;
+      });
+      group.querySelectorAll('.area-zone').forEach(heading => {
+        let item=heading.nextElementSibling;
+        while (item?.hidden && !item.classList.contains('area-zone')) item=item.nextElementSibling;
+        heading.hidden=!item || item.classList.contains('area-zone');
       });
       const none = group.querySelector('[data-chip-none]'); if (none) none.hidden = shown > 0;
     };

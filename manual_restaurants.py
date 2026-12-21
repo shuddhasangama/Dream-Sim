@@ -59,7 +59,7 @@ def scope(city, area=''):
     item = launch_cities.find(city)
     if not item or item['code'] not in ('BLR', 'DEL', 'BOM'):
         fail('Choose Bangalore, Delhi or Mumbai.')
-    if area and area not in {p['id'] for p in neighbourhood_catalog.choices(item['name'])}:
+    if area and area not in {p['id'] for p in neighbourhood_catalog.choices(item['name'], 'booking')}:
         fail('Choose a neighbourhood in this city.')
     return item['code'] + (':' + area if area else '')
 
@@ -184,7 +184,12 @@ def save_slot(conn, actor, body):
 
 
 def pair_preferences(conn, active):
-    return [db.load_json_field(db.fetch_one(conn, 'User', id=u)['stats_json'], {}) for u in (active['user_a'], active['user_b'])]
+    stats = [db.load_json_field(db.fetch_one(conn, 'User', id=u)['stats_json'], {}) for u in (active['user_a'], active['user_b'])]
+    agreed = __import__('meeting_area').first_date(active)
+    if agreed:
+        for member in stats:
+            member.update(neighbourhoods=[agreed], meeting_area=agreed)
+    return stats
 
 
 def snapshot(conn, uid, lid, pid, day, meal):
@@ -205,7 +210,7 @@ def snapshot(conn, uid, lid, pid, day, meal):
         'budget_bands': shared or combined('budget'),
         'budget_basis': 'per_person', 'reservation_status': 'not_requested', 'slot': {'day': day, 'meal_slot': meal}}
     # Do not retain unrelated profile fields in the booking snapshot.
-    payload['preferences'] = [{k: s.get(k) for k in ('city', 'neighbourhoods', 'budget', 'diet', 'cuisine')} for s in stats]
+    payload['preferences'] = [{k: s.get(k) for k in ('city', 'neighbourhoods', 'budget', 'diet', 'cuisine', 'meeting_area')} for s in stats]
     planning.save(conn, 'BookingSnapshot', {'id': pid, 'dateplan_id': pid, 'lockin_id': lid, 'scope_id': pid, 'payload_json': json.dumps(payload)})
     return payload
 
@@ -236,15 +241,18 @@ def options(conn, prefs, stamp, meal):
     if datetime.fromisoformat(stamp).replace(tzinfo=TZ) <= now():
         return []
     found = []
+    areas = {p['id']:p['name'] for p in neighbourhood_catalog.choices(cities[0], 'booking', conn)}
     for row in db.fetch_all(conn, 'ManualRestaurantSlot'):
         o = json.loads(row['payload_json'])
         if o['status'] != 'published' or o['city'] != cities[0] or o['date_time'] != stamp or o['meal_slot'] != meal or row['allocated'] >= row['capacity']:
+            continue
+        if o['neighbourhood'] not in areas or any(p.get('meeting_area') and p['meeting_area']!=o['neighbourhood'] for p in prefs):
             continue
         rule = policy(conn, o['city'], o['neighbourhood'])
         matched = compare(o, prefs, rule['rules'])
         if matched is None:
             continue
-        area = next(p['name'] for p in neighbourhood_catalog.choices(o['city']) if p['id'] == o['neighbourhood'])
+        area = areas[o['neighbourhood']]
         found.append({**o, 'quote_id': row['id'] + ':' + str(row['revision']), 'slot_id': row['id'],
             'remaining': row['capacity'] - row['allocated'], 'neighbourhood_label': area,
             'matches': matched, 'rule': rule, 'revision': row['revision']})
@@ -340,7 +348,7 @@ def confirm_reservation(conn, actor, body):
 
 
 def report(conn):
-    cities = [{**c, 'neighbourhoods': neighbourhood_catalog.choices(c['name'])} for c in launch_cities.active() if c['code'] in ('BLR', 'DEL', 'BOM')]
+    cities = [{**c, 'neighbourhoods': neighbourhood_catalog.choices(c['name'], 'booking')} for c in launch_cities.active() if c['code'] in ('BLR', 'DEL', 'BOM')]
     allocations = []
     for row in db.fetch_all(conn, 'ManualRestaurantAllocation'):
         plan = db.fetch_one(conn, 'DatePlan', id=row['id'])

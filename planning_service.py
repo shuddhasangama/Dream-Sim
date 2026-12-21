@@ -145,7 +145,7 @@ def preferences_reviewed(conn, uid, lid):
 
 def alignment(conn, uid, lid, body):
     with transition(conn, uid, lid=lid):
-        pair(conn, uid, lid)
+        active = pair(conn, uid, lid)
         if current_plan(conn, lid):
             raise ApiError('state_conflict', 'Alignment is frozen for the current date.', 409)
         row = db.fetch_one(conn, 'User', id=uid)
@@ -156,18 +156,22 @@ def alignment(conn, uid, lid, body):
         stats.update(result['stats'])
         if 'neighbourhoods' in body:
             import neighbourhood_catalog
-            stats['neighbourhoods']=neighbourhood_catalog.validate(stats.get('city'),body['neighbourhoods'])
-            if not stats['neighbourhoods']:
+            import meeting_area
+            places=neighbourhood_catalog.validate(stats.get('city'),body['neighbourhoods'], 'booking')
+            meeting_area.check_plan(active, places)
+            if not meeting_area.first_date(active):
+                stats['neighbourhoods']=places
+            if not places:
                 raise ApiError('validation_error','Choose at least one neighbourhood for this date.')
             import booking_coordination
             current=booking_coordination.view(conn,uid,lid)
             if current and current.get('market') and current.get('editable'):
                 valid={p['id'] for p in current['neighbourhoods']}
-                if not set(stats['neighbourhoods']) <= valid:
+                if not set(places) <= valid:
                     raise ApiError('validation_error','These neighbourhoods are not supported by the booking market.')
                 save(conn,'BookingPreference',{'id':booking_coordination._id(current['scope'],uid),
                     'scope_id':current['scope'],'lockin_id':lid,'user_id':uid,'market_id':current['market']['id'],
-                    'places_json':json.dumps(sorted(stats['neighbourhoods'])),'revision':current['revision']+1})
+                    'places_json':json.dumps(sorted(places)),'revision':current['revision']+1})
         stats['date_preferences_reviewed_scope']=availability_scope(conn,lid)
         sql(conn, 'UPDATE "User" SET stats_json=? WHERE id=?', (json.dumps(stats, ensure_ascii=False), uid))
 
@@ -242,6 +246,12 @@ def confirm(conn, uid, lid, day, meal, slot_datetime, cycle=None, *,
             raise ApiError('state_conflict', 'A different date has already been selected.', 409)
         if clock:
             check_window(clock, supplied_week, confirm=True)
+        agreed = __import__('meeting_area').first_date(active)
+        if agreed:
+            import neighbourhood_catalog
+            city = db.load_json_field(db.fetch_one(conn,'User',id=uid)['stats_json'], {}).get('city')
+            if (area and area != agreed) or agreed not in {p['id'] for p in neighbourhood_catalog.choices(city, 'booking', conn)}:
+                raise ApiError('state_conflict', 'Your agreed meeting area is unavailable. Contact support before planning.', 409)
         if accept_offer and (not clock or not offer_open(clock) or supplied_week is None or not area):
             raise ApiError('state_conflict', 'Refresh the Thursday offers before accepting.', 409)
         a, b = [db.load_json_field(db.fetch_one(conn, 'User', id=who)['stats_json'], {}) for who in (active['user_a'], active['user_b'])]

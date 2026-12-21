@@ -39,6 +39,7 @@ EXACT = {
     'member_timeline_view': ("Opened a member's timeline", 'view'), 'member_notes_view': ("Opened a member's notes", 'view'),
     'bgv_member_view': ("Opened a member's background checks", 'view'), 'bgv_board_view': ('Opened the verification board', 'view'),
     'payment_receipt_view': ('Opened a payment receipt', 'view'), 'deleted_contact_lookup': ("Looked up a deleted account's contact", 'view'),
+    'neighbourhood_update': ('Updated neighbourhood catalogue', 'change'),
     'market_readiness': ('Changed city readiness', 'change'), 'activity_alias_review': ('Reviewed an activity suggestion', 'change'),
     'member_lock': ('Locked a member', 'change'), 'member_unlock': ('Unlocked a member', 'change'),
     'member_avatar_release': ("Released a member's 30-day avatar wait", 'change'),

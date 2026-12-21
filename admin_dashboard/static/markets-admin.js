@@ -116,6 +116,11 @@ function renderMarkets(data) {
 function marketRow(item, data, live, refreshSummary) {
   const tr = el('tr', undefined, 'market-row'); tr.dataset.code = item.id;
   const name = el('th', undefined, 'market-city'); name.scope = 'row'; name.append(el('span', item.name));
+  const areas = el('button','Neighbourhoods','market-area-link');
+  areas.type = 'button';
+  areas.setAttribute('aria-label','Manage neighbourhoods in ' + item.name);
+  areas.addEventListener('click',()=>openAreas(item,areas));
+  name.append(areas);
   const members = el('td', undefined, 'num market-members'); members.dataset.label = 'Members'; countUp(members, item.members || 0);
   tr.append(name, members);
   const inputs = {};
@@ -204,3 +209,97 @@ function undoToast(text, undo) {
   b.addEventListener('click', () => { clearTimeout(timer); t.remove(); undo(); });
 }
 if (typeof module !== 'undefined') module.exports = {marketStatus, marketImpact, marketStatusText, marketQuestion};
+
+
+async function openAreas(city, trigger) {
+  const url='/api/markets/'+encodeURIComponent(city.id)+'/neighbourhoods';
+  const dialog=el('dialog',undefined,'area-dialog');
+  dialog.setAttribute('aria-labelledby','area-heading');
+  const heading=el('h2',city.name+' neighbourhoods'); heading.id='area-heading';
+  const action=(label,handler)=>{
+    const b=el('button',label); b.type='button'; b.addEventListener('click',handler); return b;
+  };
+  const header=el('div',undefined,'area-actions');
+  header.append(heading,action('Close',()=>dialog.close()));
+  const main=el('div','Loading neighbourhoods…');
+  dialog.append(header,main);
+  document.body.append(dialog);
+  dialog.addEventListener('close',()=>{dialog.remove();trigger.focus();},{once:true});
+  dialog.showModal();
+  let data,query='',page=0;
+  const switches={active:'Active',signup:'Signup',reach:'REACH',waitlist:'Waitlist',booking:'Booking'};
+  function list(){
+    const count=data.areas.filter(p=>p.active).length;
+    const bookable=data.areas.filter(p=>p.active&&p.booking).length;
+    const summary=el('p',data.areas.length+' listed · '+count+' active · '+bookable+' enabled for booking','note');
+    const search=el('input');search.type='search';search.placeholder='Find an area or landmark';search.value=query;
+    search.setAttribute('aria-label',search.placeholder);
+    const bar=el('div',undefined,'area-actions');
+    bar.append(search,action('+ Add neighbourhood',()=>edit({id:'',active:true,signup:true,reach:true,waitlist:true,booking:false})));
+    const results=el('div',undefined,'area-results');
+    const footer=el('div',undefined,'area-actions');
+    main.replaceChildren(summary,bar,results,footer);
+    function draw(){
+      const matches=data.areas.filter(p=>[p.name,p.zone,p.landmark].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
+      const table=el('table'), head=el('tr');
+      for(const label of ['Neighbourhood',...Object.values(switches),''])head.append(el('th',label));
+      table.append(head);
+      for(const p of matches.slice(page*6,page*6+6)){
+        const row=el('tr'),name=el('td',p.name);
+        name.append(el('small',[p.zone,p.landmark].filter(Boolean).join(' · ')));
+        row.append(name);
+        for(const key in switches){
+          const yes=p.active&&p[key],cell=el('td',yes?'On':'Off',yes?'area-on':'area-off');
+          row.append(cell);
+        }
+        const editCell=el('td'),button=action('Edit',()=>edit(p));
+        button.setAttribute('aria-label','Edit '+p.name);editCell.append(button);row.append(editCell);table.append(row);
+      }
+      results.replaceChildren(matches.length?table:el('p','No matching neighbourhoods.'));
+      const prev=action('Previous',()=>{page--;draw();}),next=action('Next',()=>{page++;draw();});
+      prev.disabled=!page;next.disabled=(page+1)*6>=matches.length;
+      footer.replaceChildren(prev,el('span',matches.length?(page*6+1)+'–'+Math.min(page*6+6,matches.length)+' of '+matches.length:'0 results'),next);
+    }
+    search.addEventListener('input',()=>{query=search.value;page=0;draw();});
+    draw();search.focus();
+  }
+  function edit(place){
+    const form=el('form'),fields=el('div',undefined,'area-fields');
+    form.append(el('h3',place.id?'Edit '+place.name:'Add neighbourhood'),fields);
+    const inputs={};
+    for(const [key,label] of Object.entries({name:'Name',zone:'Zone',landmark:'Landmarks or alternate names',lat:'Latitude',lon:'Longitude'})){
+      const wrap=el('label',label),input=el(key==='zone'?'select':'input');
+      if(key==='zone'){
+        for(const z of ['',...data.zones])input.add(new Option(z||'No zone',z));
+      }else if(key==='lat'||key==='lon'){
+        input.type='number';input.step='any';input.max=key==='lat'?90:180;input.min=-input.max;
+      }else input.maxLength=key==='name'?80:150;
+      input.required=key==='name'||(input.type==='number'&&(!place.id||place[key]!=null));input.value=place[key]??'';
+      inputs[key]=input;wrap.append(input);fields.append(wrap);
+    }
+    const checks=el('div',undefined,'area-checks');
+    for(const key in switches){
+      const label=el('label'),input=el('input');input.type='checkbox';input.checked=!!place[key];
+      inputs[key]=input;label.append(input,el('span',switches[key]));checks.append(label);
+    }
+    function toggle(){for(const key in switches)if(key!=='active')inputs[key].disabled=!inputs.active.checked;}
+    inputs.active.addEventListener('change',toggle);toggle();
+    const error=el('p');error.setAttribute('role','alert');
+    const actions=el('div',undefined,'area-actions'),save=el('button','Save neighbourhood');
+    save.type='submit';actions.append(action('Cancel',list),save);
+    form.append(checks,el('p','Inactive areas stay on saved profiles and disappear from new choices. Booking controls which areas can be offered for dates.','note'),error,actions);
+    form.addEventListener('submit',async event=>{
+      event.preventDefault();if(save.disabled)return;
+      const area={id:place.id};
+      for(const [key,input] of Object.entries(inputs))area[key]=input.type==='checkbox'?input.checked:input.type==='number'?input.valueAsNumber:input.value.trim();
+      save.disabled=true;
+      try{
+        data=await api(url,{method:'POST',body:JSON.stringify({area,revision:data.revision})});
+        query='';page=Math.floor(data.areas.findIndex(x=>x.id===place.id||x.name===area.name)/6);
+        page=Math.max(0,page);list();toast('Neighbourhood saved');
+      }catch(e){error.textContent=e.message;save.disabled=false;}
+    });
+    main.replaceChildren(form);inputs.name.focus();
+  }
+  try {data=await api(url);if(dialog.open)list();}catch(e){main.textContent=e.message;}
+}

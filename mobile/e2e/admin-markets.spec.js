@@ -72,7 +72,7 @@ for (const width of [1280, 1024, 768]) {
       await expect(page.getByRole('button', {name: 'Save readiness'})).toHaveCount(0);
       await expect(page.locator('form.market-card')).toHaveCount(0);
       // live first, then by members, then name; paused last
-      const names = await page.locator('tr.market-row .market-city').allTextContents();
+      const names = await page.locator('tr.market-row .market-city > span').allTextContents();
       expect(names[0]).toBe('Mumbai'); expect(names.at(-1)).toBe('Delhi');
       await expect(row(page, 'Bangalore').locator('.market-state')).toHaveText('Not ready: needs Restaurants');
       await expect(row(page, 'Hyderabad').locator('.market-state')).toHaveText('Not ready: needs Payments');
@@ -161,4 +161,33 @@ test.describe('saving (1280 px)', () => {
     await expect(sw(page, 'Pune', 'support')).toBeChecked();
     await expect(row(page, 'Pune').locator('.market-state')).toHaveText('Live');
   });
+});
+
+test('manage areas inside City readiness without changing city switches',async({page})=>{
+ const api=server(),original=api.handle;
+ const areas=[{id:'mg-road',name:'MG Road',zone:'Central',landmark:'Church Street',lat:12.9756,lon:77.6067,active:true,signup:true,reach:true,booking:true,waitlist:true}];
+ api.handle=(path,method,body)=>{
+   if(path!=='/api/markets/BLR/neighbourhoods')return original(path,method,body);
+   if(method==='POST'){
+     const a=body.area;
+     if(a.id)areas[0]=a;else areas.push({...a,id:'new-area'});
+   }
+   return {areas,revision:'r1',zones:['Central','East']};
+ };
+ await open(page,api);
+ await page.getByRole('button',{name:'Manage neighbourhoods in Bangalore'}).click();
+ const dialog=page.getByRole('dialog');
+ await dialog.getByRole('searchbox').fill('Church');
+ await dialog.getByRole('button',{name:'Edit MG Road'}).click();
+ await dialog.getByLabel('Active',{exact:true}).uncheck();
+ await dialog.getByRole('button',{name:'Save neighbourhood'}).click();
+ await expect(dialog).toContainText('0 active');
+ await dialog.getByText('+ Add neighbourhood').click();
+ await dialog.getByLabel('Name',{exact:true}).fill('New area');
+ await dialog.getByLabel('Latitude').fill('13.0123');
+ await dialog.getByLabel('Longitude').fill('77.6789');
+ await dialog.getByText('Save neighbourhood').click();
+ await expect(dialog).toContainText('2 listed');
+ await dialog.getByText('Close',{exact:true}).click();
+ expect(api.posts).toHaveLength(0);
 });

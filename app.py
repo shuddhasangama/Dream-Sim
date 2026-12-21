@@ -1442,7 +1442,7 @@ def reach_set_choices():
         payload=request.get_json(silent=True) or {}
         try:
             updated=partner_preferences.update(user,payload.get('field'),payload.get('selected_values'))
-        except (ValueError,TypeError):
+        except (ValueError,TypeError,ApiError):
             return jsonify({'error':'Choose listed partner preferences.'}),400
         save_preferences(user['user_id'],updated['preferences'])
     return jsonify(_reach_state(user['user_id']))
@@ -1759,7 +1759,8 @@ def week():
         slots.append(
             {
                 "row": row,
-                "status": _match_status(row, clock),
+                "status": _match_status({**row, 'action':'none'} if row.get('meeting_area') else row, clock),
+                "meeting_area": week_service.area_prompt(get_db(), user, candidate, row),
                 "candidate": named_for(user["user_id"], candidate),
                 "their_interest_real": row["candidate_id"] in already_interested,
             }
@@ -1775,7 +1776,7 @@ def week_act():
     user = current_user()
     try:
         week_service.decide(get_db(), user['user_id'], request.form.get('match_id'),
-                            request.form.get('action'), request.form.get('pass_reason'), get_clock())
+                            request.form.get('action'), request.form.get('pass_reason'), get_clock(), request.form.get('meeting_area') or None)
     except ApiError as exc:
         if exc.code == 'contact_verification_required':
             _remember_form("Confirm your email or phone before you say yes to someone.", endpoint='week')
@@ -4995,6 +4996,12 @@ def _api_match_view(user, row):
     result['candidate']['employment_category']=candidate['stats'].get('employment_category')
     result['candidate']['verified_fields'] = sorted(stats_edit.verified_field_set(db.fetch_all(get_db(), 'Verification', user_id=candidate['user_id'])))
     result['their_interest'] = candidate['user_id'] in _interested_in_me(user['user_id'], row['week'])
+    if row['action'] != 'pass' and week_service.status({**row,'action':'none'}, get_clock()) == 'open' and not _my_active_lockin(user['user_id']):
+        area = week_service.area_prompt(get_db(), user, candidate, row)
+        if area:
+            result['meeting_area'] = area
+            if row.get('meeting_area'):
+                result['status'] = state = 'open'
     # Filter editing is frozen during review; that must not disable Like/Pass.
     if row['week'] == get_clock().week and state == 'open' and user['journey_state']=='dating' and not _my_active_lockin(user['user_id']):
         result['allowed_actions'] = ['pass']
@@ -5255,7 +5262,7 @@ register_api(
     week_reads={'week': _api_week_state, 'match': _api_match_detail},
     week_prepare=lambda user: week_service.prepare(get_db(), user['user_id'], get_clock()),
     match_action=lambda user, match_id, body: week_service.decide(
-        get_db(), user['user_id'], match_id, body['action'], body.get('pass_reason'), get_clock()),
+        get_db(), user['user_id'], match_id, body['action'], body.get('pass_reason'), get_clock(), body.get('meeting_area')),
     reach_actions={"work-verification": reach_work_verification, "health": reach_health_update, "ignore": reach_ignore, "show-all": reach_show_all,
                    "set-choices": reach_set_choices, "widen": reach_widen, "set-range": reach_set_range, "preview-range": reach_preview_range},
     get_clock=get_clock, set_clock=set_clock,
