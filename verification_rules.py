@@ -15,6 +15,10 @@ auto, no final approval).
 
 The fixed identity steps (phone OTP, verification payment, DigiLocker Aadhaar 18+, live face check) are not
 configurable at all: validate() refuses any attempt to include or change them.
+
+Employment screening has its own server switch (bgv_policy.employment_check_enabled, DHASHU_EMPLOYMENT_CHECK_ENABLED,
+off by default). While it is off, requirement() answers 'off' for employment whatever the saved rule says, so it is
+never queued, shown, reviewed or blocking; the saved employment rule is kept for when the switch is turned on.
 """
 import copy
 import json
@@ -227,7 +231,11 @@ def save(conn, rules, actor, reason, impact=None, env=None):
 
 # ---- the rules applied to one member --------------------------------------------------------------------
 def requirement(rules, key, stats):
-    """'required' | 'optional' | 'off' for this member. Employment 'Salaried only' is optional for others."""
+    """'required' | 'optional' | 'off' for this member. Employment 'Salaried only' is optional for others.
+    Employment is always 'off' while bgv_policy.employment_check_enabled() is false (DHASHU_EMPLOYMENT_CHECK_ENABLED),
+    whatever the saved rule says: never queued, shown, reviewed or blocking."""
+    if key == 'employment' and not employment_enabled():
+        return 'off'
     step = rules[key]
     req = step['requirement']
     if key == 'employment' and req == 'required' and step.get('scope', 'salaried') == 'salaried' and stats.get('employment_category') != 'Salaried':
@@ -271,13 +279,24 @@ def blocking(rules, stats, states, final_approved=False):
 def off_operations(rules):
     """Request operations that must never be queued (no paid call) under these rules."""
     out = set()
+    employment = employment_enabled()
     for key, step in STEPS.items():
-        if rules[key]['requirement'] == 'off':
+        if requirement(rules, key, {}) == 'off':
             if key == 'documents':
-                continue                      # the document listing still supplies PAN for employment; never shown or blocking
+                if employment:
+                    continue                  # the document listing still supplies PAN for employment; never shown or blocking
             out.add(step['search'] or step['operation'])
             out.add(step['operation'])
+    if not employment:
+        import bgv_policy
+        out |= bgv_policy.EMPLOYMENT_OPERATIONS
     return out
+
+
+def employment_enabled():
+    """The employment screening switch (bgv_policy.employment_check_enabled, DHASHU_EMPLOYMENT_CHECK_ENABLED)."""
+    import bgv_policy
+    return bgv_policy.employment_check_enabled()
 
 
 # ---- many members at once (impact preview + the rule-change pass): bulk reads, no query per member --------

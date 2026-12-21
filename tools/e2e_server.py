@@ -2,9 +2,9 @@
 
     python tools/e2e_server.py [--port 5055] [--payments]
 
---payments (payments-verify): billing in TEST mode with NO bypass, a fake Razorpay inside this
-process (no network) and a test-only /__e2e/razorpay/pay endpoint that plays the part of
-Razorpay's checkout (a captured payment and its signature, made with a throwaway local key).
+--payments (payments-verify): billing in TEST mode with NO bypass, a fake PayU inside this
+process (no network) and a test-only /__e2e/payu/pay endpoint that plays the part of PayU's
+hosted page (a captured payment and PayU's signed return fields, made with a throwaway local salt).
 
 Starts the real Flask app on 127.0.0.1 with:
 - a fresh SQLite database in a temporary folder (deleted on exit), never
@@ -15,7 +15,7 @@ Starts the real Flask app on 127.0.0.1 with:
 - the simulated clock (tests move it through POST /api/v1/simulated-clock);
 - providers mocked in this process only: the date-day face check always passes
   (a random 5% simulated failure must not make the journey flaky), no SMS,
-  payments, Signzy, OpenAI or Razorpay calls are possible (their settings are
+  payments, Signzy, OpenAI or PayU calls are possible (their settings are
   removed and the app's own off-switches apply).
 Refuses to start if any production marker is present.
 """
@@ -30,7 +30,7 @@ sys.path.insert(0, str(ROOT))
 
 PRODUCTION_MARKERS = ('RAILWAY_ENVIRONMENT', 'RAILWAY_PROJECT_ID', 'RAILWAY_SERVICE_ID')
 REMOVE = ('DATABASE_URL', 'TEST_DATABASE_URL', 'ADMIN_REPORT_DATABASE_URL', 'TWILIO_ACCOUNT_SID', 'TWILIO_AUTH_TOKEN',
-          'TWILIO_VERIFY_SERVICE_SID', 'MSG91_AUTH_KEY', 'OPENAI_API_KEY', 'RAZORPAY_KEY_ID', 'RAZORPAY_KEY_SECRET',
+          'TWILIO_VERIFY_SERVICE_SID', 'MSG91_AUTH_KEY', 'OPENAI_API_KEY', 'PAYU_MERCHANT_KEY', 'PAYU_MERCHANT_SALT', 'PAYU_TEST_MERCHANT_KEY', 'PAYU_TEST_MERCHANT_SALT',
           'SIGNZY_API_KEY', 'SIGNZY_TEST_API_KEY', 'SIGNZY_PRODUCTION_API_KEY', 'SIGNZY_ENV', 'SIGNZY_PRODUCTION_ENABLED', 'SENTRY_DSN')   # speed-verify: the real key names too
 MEMBERS = {'test_owner': 'female', 'test_partner': 'male', 'test_stranger': 'female',
            # A second compatible pair in another city (Ramya tasks journey): it only ever
@@ -74,66 +74,55 @@ def prepare_environment(tmp):
 
 
 # payments-verify: throwaway, local-only values (never a real key; the fake gateway below
-# answers every Razorpay call in this process, so nothing can reach Razorpay).
-PAYMENT_ENV = {'DHASHU_BILLING_MODE': 'test', 'DHASHU_PAYMENT_BYPASS': '0',
-               'RAZORPAY_KEY_ID': 'rzp_test_e2elocalonly', 'RAZORPAY_KEY_SECRET': 'e2e-local-only-razorpay-key-secret-0001',
-               'RAZORPAY_WEBHOOK_SECRET': 'e2e-local-only-webhook-secret-0001', 'RAZORPAY_GURU_PLAN_ID': 'plan_e2eguru199'}
+# answers every PayU call in this process, so nothing can reach PayU).
+PAYMENT_ENV = {'DHASHU_BILLING_MODE': 'test', 'DHASHU_PAYMENT_BYPASS': '0', 'DHASHU_PAYMENT_PROVIDER': 'payu',
+               'PAYU_TEST_MERCHANT_KEY': 'e2elocalonlykey', 'PAYU_TEST_MERCHANT_SALT': 'e2e-local-only-payu-salt-0001'}
 
 
-def install_fake_razorpay(app):
-    import hashlib, hmac, time, uuid
+def install_fake_payu(app):
+    import uuid
     from flask import jsonify, request
-    from billing_razorpay import Razorpay
-    state = {'orders': {}, 'subs': {}, 'payments': {}, 'invoices': {}}
-    secret = PAYMENT_ENV['RAZORPAY_KEY_SECRET'].encode()
+    import billing_payu
+    state = {'txns': {}, 'refunds': {}}       # txnid -> payment; mihpayid -> {request_id: refund}
 
-    def call(gateway, method, path, body=None):
-        if method == 'POST' and path == 'orders':
-            oid = 'order_' + uuid.uuid4().hex[:14]
-            state['orders'][oid] = {'id': oid, 'amount': body['amount'], 'currency': body['currency']}
-            return state['orders'][oid]
-        if method == 'GET' and path.startswith('plans/'):
-            return {'id': path.split('/')[1], 'period': 'monthly', 'interval': 1, 'item': {'amount': 19900, 'currency': 'INR'}}
-        if method == 'POST' and path == 'subscriptions':
-            sid = 'sub_' + uuid.uuid4().hex[:14]
-            state['subs'][sid] = {'id': sid, 'status': 'created', 'current_end': None}
-            return state['subs'][sid]
-        if method == 'POST' and path.startswith('subscriptions/') and path.endswith('/cancel'):
-            state['subs'][path.split('/')[1]]['status'] = 'cancelled'
-            return state['subs'][path.split('/')[1]]
-        for prefix, table in (('payments/', 'payments'), ('invoices/', 'invoices'), ('subscriptions/', 'subs')):
-            if method == 'GET' and path.startswith(prefix):
-                return state[table][path.split('/')[1]]
-        if method == 'GET' and path.startswith('orders/'):
-            oid = path.split('/')[1]
-            return {'items': [p for p in state['payments'].values() if p.get('order_id') == oid]}
-        raise RuntimeError('fake Razorpay: unexpected call')
-    Razorpay.call = call
+    def call(client, command, *variables):
+        if command == 'verify_payment':
+            txnid = str(variables[0])
+            found = state['txns'].get(txnid)
+            return {'transaction_details': {txnid: dict(found) if found else {'status': 'Not Found'}}}
+        if command == 'cancel_refund_transaction':
+            mihpayid, token, amount = (str(v) for v in variables[:3])
+            request_id = uuid.uuid4().hex[:20]
+            state['refunds'].setdefault(mihpayid, {})[request_id] = {'action': 'refund', 'status': 'success', 'amt': amount,
+                                                                     'token': token, 'request_id': request_id}
+            return {'status': 1, 'request_id': request_id}
+        if command == 'check_action_status':
+            mihpayid = str(variables[0])
+            return {'transaction_details': {mihpayid: dict(state['refunds'][mihpayid]) if mihpayid in state['refunds']
+                                            else 'No action status found'}}
+        raise RuntimeError('fake PayU: unexpected call')
+    billing_payu.PayU.call = call
 
     def pay():
-        # Test server only: what Razorpay Standard Checkout hands back after a successful payment.
+        # Test server only: what PayU's hosted page sends the browser back with after a successful payment.
         import db
         body = request.get_json(force=True)
         conn = db.get_connection()
         try:
             import auth_sessions   # works on SQLite (browser tests) and PostgreSQL (local load runs)
-            row = auth_sessions.sql(conn, 'SELECT provider_id, amount, product FROM "BillingPurchase" WHERE id = ?', (body['purchase_id'],)).fetchone()
+            row = auth_sessions.sql(conn, 'SELECT id, provider_id, amount FROM "BillingPurchase" WHERE id = ?', (body['purchase_id'],)).fetchone()
         finally:
             conn.close()
-        pid = 'pay_' + uuid.uuid4().hex[:14]
-        if row['product'] == 'guru':
-            sid, inv = row['provider_id'], 'inv_' + uuid.uuid4().hex[:14]
-            end = int(time.time()) + 30 * 86400
-            state['payments'][pid] = {'id': pid, 'invoice_id': inv, 'amount': row['amount'], 'currency': 'INR', 'status': 'captured', 'amount_refunded': 0}
-            state['invoices'][inv] = {'id': inv, 'subscription_id': sid, 'payment_id': pid, 'billing_end': end}
-            state['subs'][sid].update(status='active', current_end=end)
-            return jsonify(razorpay_payment_id=pid, razorpay_subscription_id=sid,
-                           razorpay_signature=hmac.new(secret, (pid + '|' + sid).encode(), hashlib.sha256).hexdigest())
-        oid = row['provider_id']
-        state['payments'][pid] = {'id': pid, 'order_id': oid, 'amount': row['amount'], 'currency': 'INR', 'status': 'captured', 'amount_refunded': 0}
-        return jsonify(razorpay_payment_id=pid, razorpay_order_id=oid,
-                       razorpay_signature=hmac.new(secret, (oid + '|' + pid).encode(), hashlib.sha256).hexdigest())
-    app.add_url_rule('/__e2e/razorpay/pay', 'e2e_razorpay_pay', pay, methods=['POST'])
+        txnid, amount = row['provider_id'], billing_payu.rupees(row['amount'])
+        mihpayid = str(uuid.uuid4().int)[:15]
+        state['txns'][txnid] = {'txnid': txnid, 'status': 'success', 'unmappedstatus': 'captured', 'mihpayid': mihpayid,
+                                'transaction_amount': amount, 'error_code': 'E000'}
+        fields = {'key': PAYMENT_ENV['PAYU_TEST_MERCHANT_KEY'], 'txnid': txnid, 'amount': amount, 'productinfo': 'DhaShu',
+                  'firstname': 'Member', 'email': 'support@example.test', 'status': 'success', 'unmappedstatus': 'captured',
+                  'mihpayid': mihpayid, 'udf1': row['id'], 'udf2': '', 'udf3': '', 'udf4': '', 'udf5': ''}
+        fields['hash'] = billing_payu.response_hash(fields, PAYMENT_ENV['PAYU_TEST_MERCHANT_SALT'])
+        return jsonify(fields=fields)
+    app.add_url_rule('/__e2e/payu/pay', 'e2e_payu_pay', pay, methods=['POST'])
 
 
 def seed(db_path):
@@ -235,7 +224,7 @@ def main(argv=None):
             finally:
                 conn.close()
         if args.payments:
-            install_fake_razorpay(member_app.app)
+            install_fake_payu(member_app.app)
         def e2e_exit_expire():
             # Test server only (feat-exit): put one exit's 72-hour partner window in the past.
             from flask import request as _request

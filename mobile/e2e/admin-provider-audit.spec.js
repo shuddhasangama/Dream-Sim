@@ -7,7 +7,7 @@ import {readFileSync} from 'node:fs';
 const base = new URL('../../admin_dashboard/', import.meta.url);
 const now = Math.floor(Date.now() / 1000);
 const SECTIONS = ['overview', 'users', 'sessions', 'checks', 'marketing', 'audit', 'activities', 'markets', 'waitlist', 'problems', 'guru', 'signzy', 'payments', 'providers'];
-const PROVIDERS = ['signzy', 'razorpay', 'msg91', 'sentry'];
+const PROVIDERS = ['signzy', 'payu', 'msg91', 'sentry'];
 const LEVELS = {ok: {label: 'OK', tone: 'green'}, waiting_client: {label: 'Waiting for client', tone: 'blue'}, restricted: {label: 'Restricted, expected', tone: 'amber'}, problem: {label: 'Problem', tone: 'red'}};
 const CHECKS = {
   msg91: {provider: 'msg91', status: 'restricted', level: 'restricted', level_label: 'Restricted, expected', tone: 'amber',
@@ -16,9 +16,8 @@ const CHECKS = {
     items: [{label: 'OTP route (106)', ok: false, kind: 'whitelist', detail: 'MSG91 only answers the main server (IP whitelist). This check from admin cannot read it. (Balance unavailable (MSG91 answered 200).)', fix: ''},
       {label: 'OTP template', ok: false, kind: 'whitelist', detail: 'MSG91 only answers the main server (IP whitelist). This check from admin cannot read it. (Template not readable (MSG91 answered 401).)', fix: ''},
       {label: 'Sending from the app', ok: true, detail: 'Last OTP SMS sent successfully: 2 Dec 2026, 11:35 am IST', fix: ''}]},
-  razorpay: {provider: 'razorpay', status: 'waiting_client', level: 'waiting_client', level_label: 'Waiting for client', tone: 'blue',
-    summary: "Razorpay Subscriptions is off on the client's account; one-time payments work; Guru subscriptions wait.", note: '', latency_ms: 320,
-    items: [{label: 'Keys valid', ok: true, detail: 'Razorpay accepted the keys.', fix: ''}, {label: 'Subscriptions enabled', ok: false, kind: 'client', detail: 'Subscriptions is off in the Razorpay account (the plans API answered 401).', fix: 'Razorpay dashboard: ask Razorpay to enable Subscriptions on this account'}]},
+  payu: {provider: 'payu', status: 'ok', level: 'ok', level_label: 'OK', tone: 'green', summary: '', note: '', latency_ms: 320,
+    items: [{label: 'Billing mode', ok: true, detail: 'Billing mode test; test keys.', fix: ''}, {label: 'Keys valid', ok: true, detail: 'PayU accepted the keys.', fix: ''}]},
   signzy: {provider: 'signzy', status: 'problem', level: 'problem', level_label: 'Problem', tone: 'red', summary: '', note: '', latency_ms: 90,
     items: [{label: 'API key accepted', ok: false, detail: 'Signzy refused the key (401).', fix: 'SIGNZY_TEST_API_KEY'}]},
   sentry: {provider: 'sentry', status: 'ok', level: 'ok', level_label: 'OK', tone: 'green', summary: '', note: '', latency_ms: 2, items: [{label: 'DSN set on this service (admin)', ok: true, detail: 'Set.', fix: ''}]},
@@ -35,18 +34,18 @@ function api(path, search, state) {
   const q = new URLSearchParams(search);
   if (path === '/api/session') return {email: 'owner@example.test', role: 'owner', sections: SECTIONS, csrf: 'synthetic', payment_mode: 'Test payments'};
   if (path === '/api/reports/providers') return {...g, providers: PROVIDERS, owner_member_set: true, check_limit: 20, check_window_minutes: 10, avatar_test_limit: 5};
-  if (path === '/api/providers/levels') { state.levelsCalls += 1; return {...g, levels: LEVELS, last: {razorpay: {status: 'waiting_client', level: 'waiting_client', level_label: 'Waiting for client', tone: 'blue', checked_at: now - 7200}}}; }
+  if (path === '/api/providers/levels') { state.levelsCalls += 1; return {...g, levels: LEVELS, last: {payu: {status: 'waiting_client', level: 'waiting_client', level_label: 'Waiting for client', tone: 'blue', checked_at: now - 7200}}}; }
   if (path === '/api/providers/transactions/signzy' && state.malformed) return {rows: []};
   if (path === '/api/providers/transactions/signzy') return state.resultReady
     ? {transactions: [{transaction_id: 'local-result', label: 'FIR result', status: 'pending', initiated_at: now, enabled: true}]}
     : {transactions: [], message: 'Checks paused in this environment.'};
-  if (path === '/api/providers/transactions/razorpay') return {transactions: [{
-    transaction_id: '12345678901234567890123456789012', label: 'guru', status: state.refresh ? 'captured' : 'unpaid',
+  if (path === '/api/providers/transactions/payu') return {transactions: [{
+    transaction_id: '12345678901234567890123456789012', label: 'verification', status: state.refresh ? 'captured' : 'unpaid',
     initiated_at: now, last_checked_at: state.refresh ? now : null, enabled: !state.refresh
   }]};
   if (path === '/api/providers/check') {
     state.checks += 1;
-    if (state.lastBody.provider === 'razorpay') { state.refresh = state.lastBody; return {status: 'queued'}; }
+    if (state.lastBody.provider === 'payu' && state.lastBody.transaction_id) { state.refresh = state.lastBody; return {status: 'queued'}; }
     return {...CHECKS[state.lastBody.provider], checked_at: now};
   }
   if (path === '/api/reports/audit') return {...g, rows: [], notes: []};
@@ -65,7 +64,7 @@ function api(path, search, state) {
     target: 'su_907…19', reason: 'Reported for harassment by two members; locked pending review.', before: '—', after: '—', recorded: 'Who, when, what and where are recorded for every action.'};
   if (path.endsWith('/overview')) return {...g, metrics: [], groups: [], funnel: [], health: [
     {key: 'otp_sms', label: 'OTP SMS', tone: 'green', text: 'Last sent 2 h ago', level: 'ok', level_label: 'OK'},
-    {key: 'provider_razorpay', label: 'Razorpay', tone: 'blue', text: 'Waiting for client · checked 2 h ago', level: 'waiting_client', level_label: 'Waiting for client'},
+    {key: 'provider_payu', label: 'PayU', tone: 'blue', text: 'Waiting for client · checked 2 h ago', level: 'waiting_client', level_label: 'Waiting for client'},
     {key: 'provider_msg91', label: 'MSG91', tone: 'amber', text: 'Restricted, expected · checked 2 h ago', level: 'restricted', level_label: 'Restricted, expected'}]};
   return {...g, rows: [], has_more: false};
 }
@@ -135,16 +134,17 @@ for (const width of [1280, 1024, 768]) {
       const {state, errors} = await open(page, {path: '/admin-preview?s=providers'});
       await expect(page.locator('.level-legend .level-chip')).toHaveCount(4);
       for (const words of ['OK', 'Waiting for client', 'Restricted, expected', 'Problem']) await expect(page.locator('.level-legend')).toContainText(words);
-      const razor = page.locator('.provider-card[data-provider="razorpay"]');
+      const payu = page.locator('.provider-card[data-provider="payu"]');
       const bgv = page.locator('.provider-card[data-provider="signzy"]');
       await expect(bgv).toContainText('Checks paused');
       await expect(bgv.getByRole('button', {name: 'Check now'})).toBeDisabled();
-      await expect(razor).toContainText('unpaid');
+      await expect(payu).toContainText('unpaid');
       expect(state.checks).toBe(0);
-      await razor.getByRole('button', {name: 'Check now'}).click();
-      await expect(razor).toContainText('captured');
-      await expect(razor.getByRole('button', {name: 'Check now'})).toBeDisabled();
-      expect(state.refresh).toEqual({provider: 'razorpay', transaction_id: '12345678901234567890123456789012'});
+      // The PayU card has its payments' check first, then the key check.
+      await payu.getByRole('button', {name: 'Check now'}).first().click();
+      await expect(payu).toContainText('captured');
+      await expect(payu.getByRole('button', {name: 'Check now'}).first()).toBeDisabled();
+      expect(state.refresh).toEqual({provider: 'payu', transaction_id: '12345678901234567890123456789012'});
       const sms = page.locator('.provider-card[data-provider="msg91"]');
       await sms.getByRole('button', {name: 'Check now'}).click();
       await expect(sms.locator('.provider-head .level-chip')).toHaveText(CHECKS.msg91.level_label);
@@ -161,10 +161,10 @@ for (const width of [1280, 1024, 768]) {
 
     test('Overview health strip shows the same levels', async ({page}) => {
       await open(page);
-      const razor = page.locator('.health-chip[data-chip="provider_razorpay"]');
-      await expect(razor).toContainText('Waiting for client');
-      await expect(razor).toHaveAttribute('title', 'Waiting for client');
-      await expect(razor.locator('svg.icon-clock')).toHaveCount(1);
+      const payu = page.locator('.health-chip[data-chip="provider_payu"]');
+      await expect(payu).toContainText('Waiting for client');
+      await expect(payu).toHaveAttribute('title', 'Waiting for client');
+      await expect(payu.locator('svg.icon-clock')).toHaveCount(1);
       await expect(page.locator('.health-chip[data-chip="provider_msg91"]')).toHaveAttribute('title', 'Restricted, expected');
     });
 

@@ -60,7 +60,7 @@ class ExistingDatabaseStartupTests(unittest.TestCase):
             raw.execute("INSERT INTO \"User\" (id, journey_state, bgv_status) VALUES ('u_old', 'dating', 'verified')")
             raw.execute('''INSERT INTO "BillingPurchase" (id,user_id,product,scope_id,reference_id,mode,provider,amount,currency,price_json,
                            status,payment_status,refund_status,created_at,updated_at,expires_at)
-                           VALUES ('p_old','u_old','verification','u_old','u_old','sandbox','razorpay',100,'INR','{}','paid','captured','none',1,1,1)''')
+                           VALUES ('p_old','u_old','verification','u_old','u_old','sandbox','payu',100,'INR','{}','paid','captured','none',1,1,1)''')
             raw.commit()
             self.assertNotIn('idempotency_key', [r[1] for r in raw.execute('PRAGMA table_info("BillingPurchase")')])
             raw.close()

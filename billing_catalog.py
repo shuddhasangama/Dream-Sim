@@ -1,11 +1,15 @@
 """Server-owned, versioned prices. Amounts are integer currency minor units."""
 import json
+import logging
 import os
 from api_contract import ApiError
 
+log = logging.getLogger('dhashu.billing_catalog')
+
 # payments-verify (owner decision): the ONE place prices live. Each member pays their own
 # share. Change an amount here (or with DHASHU_BILLING_PRICES_JSON) and every pay screen,
-# order and receipt follows; the app never sends or stores an amount of its own.
+# order, receipt and the admin price list follows; the app never sends or stores an amount
+# of its own. Read a price ONLY through amount() (or catalogue()), never PRODUCTS[...]['amount'].
 # The late-cancellation PENALTY (2026-09-04 user rule, placeholder amount): charged after the
 # fact, never a gate. It lives here so this file is the only price list.
 LATE_CANCELLATION = 99900
@@ -27,37 +31,79 @@ PRODUCTS = {
 }
 # The older 'sandbox' / 'live_pilot' modes only (testers): a Rs 1 test charge. Never used in 'test' or 'live'.
 SANDBOX_TEST_AMOUNT = 100
-# prd-pricing (Option A): one Guru entitlement, whatever store sold it. Today only Razorpay
-# sells it; Google Play (Android user choice billing) and Apple in-app purchase plug in later.
-GURU_PROVIDERS = ('razorpay', 'google_play', 'app_store')
+# The smallest price an override may set (Rs 1, PayU's minimum). Both readers below use it.
+MINIMUM_PRICE = 100
+PRICES_SETTING = 'DHASHU_BILLING_PRICES_JSON'
+
+# PayU is the only payment gateway. Purchases saved before it was (provider values below) stay
+# readable for history, receipts and Admin, always labelled as legacy; nothing new uses them.
+PROVIDER = 'payu'
+LEGACY_GATEWAY = 'razorpay'
+LEGACY_PROVIDERS = {LEGACY_GATEWAY: 'Razorpay (legacy)', LEGACY_GATEWAY + '_verification_test_link': 'Razorpay test link (legacy)'}
+# prd-pricing (Option A): one Guru entitlement, whatever store sold it. Guru checkout is closed
+# (launch_controls.GUIDED_GURU); earlier subscriptions (legacy gateway) still count until they end.
+GURU_PROVIDERS = (LEGACY_GATEWAY, 'google_play', 'app_store')
 
 
-def amount(product):
-    """The catalogue amount in paise for a product (DHASHU_BILLING_PRICES_JSON applies)."""
+def provider_name(provider):
+    """What Admin and receipts call a purchase's gateway (legacy ones say so)."""
+    return {PROVIDER: 'PayU', 'google_play': 'Google Play', 'apple': 'App Store', 'app_store': 'App Store',
+            **LEGACY_PROVIDERS}.get(provider, provider)
+
+
+def _overrides(strict):
+    try:
+        found = json.loads(os.getenv('DHASHU_BILLING_PRICES_JSON', '{}') or '{}')
+        if not isinstance(found, dict):
+            raise ValueError
+        return found
+    except (ValueError, TypeError):
+        if strict:
+            raise ApiError('billing_configuration', 'Invalid price catalogue JSON.', 503) from None
+        log.warning('%s is not a JSON object; catalogue prices apply', PRICES_SETTING)
+        return {}
+
+
+def amount(product, strict=False):
+    """THE price of a product in paise: DHASHU_BILLING_PRICES_JSON (e.g. {"verification": 1000} = Rs 10)
+    when it sets a whole number of paise >= MINIMUM_PRICE, else the catalogue amount above. Every
+    reader (pay screens, orders sent to PayU, receipts, the admin price list) comes through here.
+    strict=True (checkout) refuses a broken override instead of quietly using the catalogue amount."""
     if product not in PRODUCTS:
         raise ApiError('unknown_product', 'Unknown product.')
-    try:
-        overrides = json.loads(os.getenv('DHASHU_BILLING_PRICES_JSON', '{}'))
-    except ValueError:
-        overrides = {}
-    value = overrides.get(product) if isinstance(overrides, dict) else None
-    return value if type(value) is int and value >= 100 else PRODUCTS[product]['amount']
+    value = _overrides(strict).get(product)
+    if value is None:
+        return PRODUCTS[product]['amount']
+    if type(value) is int and value >= MINIMUM_PRICE:
+        return value
+    if strict:
+        raise ApiError('billing_configuration', 'Invalid configured price.', 503)
+    log.warning('%s has an invalid price for %s; the catalogue amount applies', PRICES_SETTING, product)
+    return PRODUCTS[product]['amount']
+
+
+def catalogue():
+    """Every product with its current price (amount() applied): what the app and Admin list."""
+    return {name: {**item, 'amount': amount(name)} for name, item in PRODUCTS.items()}
 
 
 GURU_GRACE_SECONDS = 3 * 86400          # owner decision: 3 days after a failed renewal
-GURU_CYCLES = 120                        # Razorpay needs a cycle count; 10 years = "until you cancel"
+GURU_CYCLES = 120                        # a subscription's cycle count; 10 years = "until you cancel"
 
 
 MODES = ('disabled', 'sandbox', 'test', 'live_pilot', 'live')
 
 
 def mode():
-    """DHASHU_BILLING_MODE (default 'disabled' = no gateway). 'sandbox' = Razorpay test keys, testers only, Rs 1. 'live_pilot' = live
-    keys, testers only, Rs 1. 'live' = owner decision 2026-11-25: real charges at the
-    catalogue price for every member (live keys only; see docs/PAYMENTS_GO_LIVE.md).
-    'test' = payments-verify owner decision: Razorpay TEST keys (rzp_test_...) for every
-    member at the REAL catalogue price, labelled "Test payment"; no real money moves.
-    Allowed in production. Switching to live = DHASHU_BILLING_MODE=live + live keys."""
+    """DHASHU_BILLING_MODE (default 'disabled' = no gateway). The mode picks the PayU keys and host
+    (gateway_settings.environment) and what is charged:
+      'test'       PayU TEST keys (PAYU_TEST_MERCHANT_KEY / PAYU_TEST_MERCHANT_SALT, test.payu.in) for every
+                   member at the catalogue price (amount()), labelled "Test payment"; no real money moves.
+      'live'       owner decision 2026-11-25: PayU LIVE keys (PAYU_MERCHANT_KEY / PAYU_MERCHANT_SALT,
+                   secure.payu.in), real charges at the catalogue price (amount()) for every member.
+      'sandbox'    older tester mode: test keys, DHASHU_BILLING_TESTERS only, a Rs 1 charge (SANDBOX_TEST_AMOUNT).
+      'live_pilot' older tester mode: live keys, testers only, Rs 1. PayU refuses it (use 'live').
+    The app's pay flow (pay_service) runs only in CHECKOUT_MODES ('test', 'live')."""
     value = os.getenv('DHASHU_BILLING_MODE', 'disabled')
     if value not in MODES:
         raise ApiError('billing_configuration', 'Invalid billing mode.', 503)
@@ -65,7 +111,7 @@ def mode():
 
 
 LIVE_MONEY_MODES = ('live', 'live_pilot')
-# Modes where a real Razorpay checkout runs for every member at the catalogue price.
+# Modes where a real PayU checkout runs for every member at the catalogue price.
 CHECKOUT_MODES = ('test', 'live')
 NO_BYPASS_MODES = LIVE_MONEY_MODES + ('test',)
 
@@ -74,9 +120,6 @@ def test_mode(value=None):
     return (value or mode()) == 'test'
 
 
-def key_prefix(value=None):
-    """The Razorpay key id prefix a billing mode requires."""
-    return 'rzp_test_' if (value or mode()) in ('sandbox', 'test') else 'rzp_live_'
 BYPASS_ON = ('1', 'true', 'yes', 'on')
 BYPASS_OFF = ('', '0', 'false', 'no', 'off')
 BYPASS_NOTICE = ('PAYMENT BYPASS ON (DHASHU_PAYMENT_BYPASS=1): every paid step is unlocked, '
@@ -111,7 +154,7 @@ def payment_bypass(environ=None):
 
 
 def real_billing(uid):
-    """True when this member's payments go through Razorpay (never the simulation)."""
+    """True when this member's payments go through PayU (never the simulation)."""
     if payment_bypass():
         return False
     return mode() in CHECKOUT_MODES or pilot_user(uid)
@@ -130,19 +173,11 @@ def price(uid, product):
     market = os.getenv('DHASHU_BILLING_MARKET', 'IN')
     if market != 'IN':
         raise ApiError('market_unavailable', 'This market has no active billing adapter.', 409)
-    try:
-        overrides = json.loads(os.getenv('DHASHU_BILLING_PRICES_JSON', '{}'))
-        if not isinstance(overrides,dict):
-            raise ValueError()
-    except (ValueError,TypeError):
-        raise ApiError('billing_configuration','Invalid price catalogue JSON.',503) from None
-    amount = overrides.get(product, PRODUCTS[product]['amount'])
-    if type(amount) is not int or amount < 100:
-        raise ApiError('billing_configuration', 'Invalid configured price.', 503)
+    listed = amount(product, strict=True)        # the one resolver; a broken override refuses checkout
     live = mode() == 'live'
-    full = mode() in CHECKOUT_MODES     # test mode charges the REAL catalogue price (Razorpay test money)
+    full = mode() in CHECKOUT_MODES     # test mode charges the REAL catalogue price (PayU test money)
     return {**PRODUCTS[product], 'product': product, 'country': market, 'currency': 'INR',
-            'catalog_amount': amount, 'amount': amount if full else SANDBOX_TEST_AMOUNT, 'mode': mode(),
+            'catalog_amount': listed, 'amount': listed if full else SANDBOX_TEST_AMOUNT, 'mode': mode(),
             'version': os.getenv('DHASHU_BILLING_PRICE_VERSION', 'india-v1'),
             'test_payment': not live,
             'tax_treatment': 'inclusive-total' if live else 'test-payment' if full else 'test-price-total',
@@ -159,7 +194,7 @@ def route(channel):
         raise ApiError('store_billing_required', 'Native digital purchases require the configured store billing integration.', 409)
     if channel != 'web':
         raise ApiError('invalid_channel', 'Unsupported billing channel.')
-    return 'razorpay'
+    return PROVIDER
 
 
 def production(environ=None):
@@ -180,15 +215,29 @@ def validate_bypass(environ=None):
                                'DHASHU_BILLING_MODE is ' + value + '. Remove ' + name + '.')
 
 
+_provider_warned = False
+
+
+def provider_setting(environ=None):
+    """DHASHU_PAYMENT_PROVIDER. PayU is the only gateway: unset or 'payu' is fine; any other value
+    (an old setting) is logged as a warning and PayU is used anyway. Never refuses to start."""
+    global _provider_warned
+    env = os.environ if environ is None else environ
+    chosen = str(env.get('DHASHU_PAYMENT_PROVIDER', '')).strip().lower()
+    if chosen not in ('', PROVIDER) and not _provider_warned:
+        _provider_warned = True          # once per process, not on every payment
+        log.warning('DHASHU_PAYMENT_PROVIDER is not payu; PayU is the only payment gateway and is used. Set it to payu or remove it.')
+    return PROVIDER
+
+
 def startup_check(environ=None):
     """Refuse to start a web process with unsafe billing settings. Names only in the
     message, never values. Raises RuntimeError; returns None when fine.
 
-    Every environment: a key id that does not match the mode is refused (rzp_live_ in
-    'test' or 'sandbox', rzp_test_ in 'live' or 'live_pilot'), and the payment bypass is
-    refused in 'test' and the live modes (validate_bypass).
-    Production with billing on: 'sandbox' is refused; 'test' and the live modes need the
-    matching key id, the key secret and a webhook secret of 16+ characters."""
+    Every environment: the payment bypass is refused in 'test' and the live modes
+    (validate_bypass), and the PayU test key may never be the live key.
+    Production with billing on: 'sandbox' is refused. DHASHU_PAYMENT_PROVIDER other than payu
+    only logs a warning (provider_setting)."""
     env = os.environ if environ is None else environ
     value = env.get('DHASHU_BILLING_MODE', 'disabled')
     validate_bypass(env)
@@ -196,28 +245,12 @@ def startup_check(environ=None):
         raise RuntimeError('Billing configuration refused: DHASHU_BILLING_MODE must be one of ' + ', '.join(MODES) + '.')
     if value == 'disabled':
         return None
+    provider_setting(env)
     problems = []
-    chosen = str(env.get('DHASHU_PAYMENT_PROVIDER', '')).strip().lower()
-    if chosen not in ('', 'razorpay', 'payu'):
-        problems.append('DHASHU_PAYMENT_PROVIDER must be razorpay or payu')
     if env.get('PAYU_TEST_MERCHANT_KEY') and env.get('PAYU_TEST_MERCHANT_KEY') == env.get('PAYU_MERCHANT_KEY'):
         problems.append('PAYU_TEST_MERCHANT_KEY must not be the live PayU key')
-    key = env.get('RAZORPAY_KEY_ID', '')
-    wanted = key_prefix(value)
-    if key and not key.startswith(wanted):
-        wrong = 'LIVE key (rzp_live_...)' if wanted == 'rzp_test_' else 'TEST key (rzp_test_...)'
-        problems.append('a Razorpay ' + wrong + ' in RAZORPAY_KEY_ID is not allowed when DHASHU_BILLING_MODE is ' + value)
-    if production(env):
-        if value == 'sandbox':
-            problems.append('Razorpay TEST keys / sandbox mode are not allowed in production (use DHASHU_BILLING_MODE=test)')
-        # With PayU as the configured gateway Razorpay only sells Guru, so it may be left unset.
-        if value in ('test', 'live', 'live_pilot') and (chosen != 'payu' or key):
-            if not key:
-                problems.append('RAZORPAY_KEY_ID must be a ' + ('test' if wanted == 'rzp_test_' else 'live') + ' key (' + wanted + '...)')
-            if not env.get('RAZORPAY_KEY_SECRET'):
-                problems.append('RAZORPAY_KEY_SECRET is missing')
-            if len(env.get('RAZORPAY_WEBHOOK_SECRET', '')) < 16:
-                problems.append('RAZORPAY_WEBHOOK_SECRET is missing or shorter than 16 characters')
+    if production(env) and value == 'sandbox':
+        problems.append('sandbox mode is not allowed in production (use DHASHU_BILLING_MODE=test)')
     if problems:
         raise RuntimeError('Billing configuration refused: ' + '; '.join(problems) + '. See docs/PAYMENTS.md.')
     return None

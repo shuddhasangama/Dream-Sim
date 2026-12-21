@@ -36,7 +36,7 @@ Per-member write limits (sec-peruser), always on (register_member_limits below):
 - Signed-out writes are not member-limited (auth/OTP keep their own limits); with
   DHASHU_ABUSE_LIMITS=1 they get the same per-route-group limit keyed on the client
   address from client_ip.client_ip().
-- Provider callbacks (Razorpay webhook, Signzy callback), the public waitlist, sign-in
+- Provider callbacks (PayU webhook and return, Signzy callback), the public waitlist, sign-in
   and the local harness routes are never member-limited.
 Backoff on repeated failures (sec-backoff) is not implemented here yet.
 """
@@ -61,7 +61,7 @@ CATEGORIES = {
     'upload': (UPLOAD_PATHS, 20, 3600),
     'ai': (('/api/v1/guru/', '/api/v1/profile/avatar/generate'), 30, 3600),
 }
-JSON_EXEMPT = ('/api/v1/webhooks/', '/api/v1/payments/payu/webhook')   # the Razorpay webhook lives at /billing/webhooks/razorpay (not /api/v1)
+JSON_EXEMPT = ('/api/v1/webhooks/', '/api/v1/payments/payu/webhook')   # PayU posts form fields to its webhook
 ENUMERATION_LIMIT, ENUMERATION_WINDOW = 50, 600
 
 

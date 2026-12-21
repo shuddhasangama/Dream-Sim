@@ -12,7 +12,9 @@ import db
 from api_contract import ApiError
 
 FILTER = {'status': {'paid', 'refunded', 'pending', 'failed', 'cancelled', 'not_completed'},
-          'product': set(catalog.PRODUCTS), 'mode': set(catalog.MODES), 'provider': {'razorpay', 'payu', 'google_play', 'apple'}}
+          'product': set(catalog.PRODUCTS), 'mode': set(catalog.MODES),
+          # PayU, the app stores, and an earlier gateway's rows (labelled legacy) so past payments still list.
+          'provider': {catalog.PROVIDER, 'google_play', 'apple', *catalog.LEGACY_PROVIDERS}}
 IST = timezone(timedelta(hours=5, minutes=30))
 
 
@@ -83,14 +85,15 @@ def listing(conn, filters=None):
                     'mode': r['mode'], 'test_payment': r['mode'] != 'live', 'status': state, 'created_at': r['created_at'],
                     'updated_at': r['updated_at'], 'paid_until': r['paid_until'] if r['product'] == 'guru' else None,
                     'subscription_status': r.get('subscription_status') if r['product'] == 'guru' else None,
-                    'refund_reason': r.get('refund_reason'), 'provider': r['provider'],
+                    'refund_reason': r.get('refund_reason'), 'provider': r['provider'], 'provider_name': catalog.provider_name(r['provider']),
+                    'legacy': r['provider'] in catalog.LEGACY_PROVIDERS,
                     'refunded_amount': partial.get(r['id'], r['amount'] if state == 'refunded' else 0),
                     'duplicate': r.get('last_error_code') == 'DUPLICATE_PAYMENT',
-                    'can_refund': state == 'paid' and r['product'] != 'guru' and r['mode'] == catalog.mode(),
+                    'can_refund': refund_note(r, state) is None,
                     # admin-fixes: the member's receipt, as the admin sees it (no card or UPI details)
                     'receipt': state in ('paid', 'refunded', 'cancelled'), 'receipt_number': receipt_number(r),
                     'payment_reference': masked_reference(r.get('payment_id')),
-                    # Payments polish: "Started" = order created, "Paid" = Razorpay confirmed (never the refund time).
+                    # Payments polish: "Started" = order created, "Paid" = the gateway confirmed (never the refund time).
                     'started_at': r['created_at'], 'paid_at': billing_service.paid_at(conn, r) if state in ('paid', 'refunded', 'cancelled') else None,
                     'refund_note': refund_note(r, state)})
         if len(out) >= 300:
@@ -106,13 +109,15 @@ def listing(conn, filters=None):
         if item['status'] == 'paid':
             totals[item['product']] = totals.get(item['product'], 0) + item['amount']
     import payment_guard
-    # full-journey (section 5): when the last Razorpay webhook arrived (a BillingEvent row), or never.
+    # full-journey (section 5): when the last payment webhook arrived (a BillingEvent row), or never.
     last = db.fetch_all(conn, 'BillingEvent')
     webhook_at = max((r['received_at'] for r in last if r.get('received_at')), default=None)
     return {'payments': out, 'paid_totals': totals, 'summary': summary,
             'rule': 'One card per payment. Started = order created; Paid = the gateway confirmed. Totals add the payments listed, test and live apart.', 'mode': catalog.mode(), 'test_mode': catalog.mode() != 'live',
             'webhook_last_received_at': webhook_at, 'results': len(out),
-            'webhook_hint': None if webhook_at else 'No payment webhook has arrived yet. In Razorpay › Webhooks, point a webhook at /billing/webhooks/razorpay with RAZORPAY_WEBHOOK_SECRET; in PayU, at /api/v1/payments/payu/webhook.',
+            'webhook_hint': None if webhook_at else 'No payment webhook has arrived yet. In the PayU dashboard (Webhooks), point the payment and refund webhooks at /api/v1/payments/payu/webhook on the app server.',
+            'prices': [{'product': k, 'label': v['label'], 'amount': v['amount']} for k, v in catalog.catalogue().items()],
+            'provider_names': {p: catalog.provider_name(p) for p in sorted(FILTER['provider'])}, 'legacy_providers': sorted(catalog.LEGACY_PROVIDERS),
             'abuse_24h': payment_guard.counters(conn)}
 
 
@@ -122,7 +127,7 @@ def receipt_number(row):
 
 
 def masked_reference(payment_id):
-    """Razorpay payment id for the admin: prefix and last four only (pay_…8F2k)."""
+    """A gateway payment id for the admin: prefix and last four only (pay_…8F2k, or …4521 for PayU)."""
     if not isinstance(payment_id, str) or not payment_id:
         return None
     prefix, _, rest = payment_id.partition('_')
@@ -131,7 +136,7 @@ def masked_reference(payment_id):
 
 def refund_note(row, state):
     """Why a payment cannot be refunded here, in plain words (None when it can)."""
-    if state == 'paid' and row['product'] != 'guru' and row['mode'] == catalog.mode():
+    if state == 'paid' and row['product'] != 'guru' and row['provider'] == catalog.PROVIDER and row['mode'] == catalog.mode():
         return None
     if state in ('refunded', 'refund_pending'):
         return 'Already refunded.' if state == 'refunded' else 'A refund is already in progress.'
@@ -139,12 +144,14 @@ def refund_note(row, state):
         return 'Only a completed payment can be refunded.'
     if row['product'] == 'guru':
         return "Guru subscriptions are cancelled from the member's app, not refunded here."
+    if row['provider'] != catalog.PROVIDER:
+        return f'Paid through {catalog.provider_name(row["provider"])}: it cannot be refunded here.'
     return f'Paid in {row["mode"]} mode; billing is now in {catalog.mode()} mode, so it is refunded from the gateway dashboard.'
 
 
 def receipt(conn, purchase_id):
     """admin-fixes: the same receipt the member sees in Settings › Payments, for the owner. The
-    Razorpay payment id is masked; there are no card or UPI details in a receipt."""
+    gateway payment id is masked; there are no card or UPI details in a receipt."""
     import pay_service
     if not isinstance(purchase_id, str) or not 1 <= len(purchase_id) <= 64:
         raise ApiError('validation_error', 'Choose a payment.')
@@ -166,8 +173,10 @@ def refund(conn, purchase_id, reason, actor, amount=None, key=None):
     if key is not None and not (isinstance(key, str) and re.fullmatch(r'[a-f0-9]{32}', key)):
         raise ApiError('validation_error', 'Start the refund again.')
     row = db.fetch_one(conn, 'BillingPurchase', id=purchase_id)
-    if row and (row['product'] == 'guru' or row['provider'] not in ('razorpay', 'payu')):
+    if row and row['product'] == 'guru':
         raise ApiError('refund_unavailable', "Subscriptions are cancelled from the member's app, not refunded here.", 409)
+    if row and row['provider'] != catalog.PROVIDER:
+        raise ApiError('refund_unavailable', f'Paid through {catalog.provider_name(row["provider"])}: it cannot be refunded here.', 409)
     result = billing_service.refund(conn, purchase_id, reason=reason, actor=actor, amount=amount, key=key)
     import billing_refunds
     entries = billing_refunds.rows(conn, purchase_id)

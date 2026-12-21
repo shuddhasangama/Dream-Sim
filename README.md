@@ -26,7 +26,7 @@ Developed and maintained by **Scriptonet Analytics**.
 - **Backend:** Python 3.12, Flask, Gunicorn, PostgreSQL 16
 - **Mobile:** JavaScript, Vite, Capacitor 8 (Android and iOS)
 - **Providers:** MSG91 (SMS), Signzy (DigiLocker, face check, background checks),
-  Razorpay (payments), Firebase (push), OpenAI (Guru and avatar), Sentry (errors)
+  PayU (payments), Firebase (push), OpenAI (Guru and avatar), Sentry (errors)
 - **Hosting:** Railway; mobile builds with Codemagic
 
 ## Main member journey

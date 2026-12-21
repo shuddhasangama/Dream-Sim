@@ -43,6 +43,13 @@
   }
 
   function stepCard(step) {
+    // Employment screening switched off on the server (DHASHU_EMPLOYMENT_CHECK_ENABLED): a locked card, no controls.
+    // The saved setting is kept unchanged in every save, so switching it back on needs no re-plumbing.
+    if (step.switched_off) {
+      const off = el('section', undefined, 'card rules-card is-locked'); off.dataset.step = step.key;
+      off.append(iel('h3', 'lock', step.label), el('p', step.what, 'note rules-off'));
+      return off;
+    }
     const rule = draft[step.key];
     const card = el('section', undefined, 'card rules-card'); card.dataset.step = step.key;
     const head = el('div', undefined, 'rules-head'); head.append(iel('h3', ICON[step.key] || 'verified', step.label));

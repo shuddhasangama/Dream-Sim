@@ -10,7 +10,6 @@ workflows:
         - dhashu-upload
       vars:
         DHASHU_SIMULATED_CLOCK: "false"
-        VITE_PUSH_ENABLED: "0"
         # The ONLY place the release server address lives (mobile/src/apiConfig.js).
         # `npm run build` fails loudly if this is missing, non-https or private.
         VITE_API_BASE_URL: "https://dream-sim-production.up.railway.app"
@@ -21,14 +20,29 @@ workflows:
         script: cd "$CM_BUILD_DIR/mobile" && npm test
       - name: Firebase config for push (from a secure variable; never in git)
         script: |
+          set -e
           # push batch: GOOGLE_SERVICES_JSON = base64 of google-services.json (docs/PUSH.md).
-          # Without it the build still succeeds, with push unavailable on that build.
-          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
-            echo "$GOOGLE_SERVICES_JSON" | base64 --decode > "$CM_BUILD_DIR/mobile/android/app/google-services.json"
-            echo "google-services.json written"
-          else
-            echo "GOOGLE_SERVICES_JSON not set: building without push"
+          # Push crash fix (Dec 2026): a push-enabled build WITHOUT it used to succeed and then crash on
+          # the first push registration, so it now fails here. Only VITE_PUSH_ENABLED=0 builds may skip it.
+          TARGET="$CM_BUILD_DIR/mobile/android/app/google-services.json"
+          if [ -z "$GOOGLE_SERVICES_JSON" ]; then
+            if [ "${VITE_PUSH_ENABLED:-1}" = "0" ]; then
+              echo "VITE_PUSH_ENABLED=0 and no GOOGLE_SERVICES_JSON: building with push switched off"
+              exit 0
+            fi
+            echo "GOOGLE_SERVICES_JSON is not set: a push-enabled Android build needs Firebase (project dhashu-3b19a)" >&2
+            exit 1
           fi
+          echo "$GOOGLE_SERVICES_JSON" | base64 --decode > "$TARGET"
+          python3 - "$TARGET" <<'PY'
+          import json, sys
+          data = json.load(open(sys.argv[1]))
+          project = data.get('project_info', {}).get('project_id')
+          packages = [c.get('client_info', {}).get('android_client_info', {}).get('package_name') for c in data.get('client', [])]
+          if project != 'dhashu-3b19a' or 'com.dhashu.app' not in packages:
+              sys.exit(f'google-services.json is for {project} / {packages}; expected dhashu-3b19a / com.dhashu.app')
+          print('google-services.json written (dhashu-3b19a, com.dhashu.app)')
+          PY
       - name: Build and sync Android
         script: |
           set -e
@@ -47,7 +61,14 @@ workflows:
           cd "$CM_BUILD_DIR/mobile/android"
           echo "sdk.dir=$ANDROID_SDK_ROOT" > local.properties
           chmod +x gradlew
+          [ "${VITE_PUSH_ENABLED:-1}" = "0" ] || export DHASHU_REQUIRE_FIREBASE=1   # app/build.gradle fails without Firebase
           ./gradlew bundleRelease -PbuildNumber="$PROJECT_BUILD_NUMBER" --stacktrace
+      - name: Verify Firebase is inside the Play bundle
+        script: |
+          set -e
+          [ "${VITE_PUSH_ENABLED:-1}" = "0" ] && { echo "push switched off for this build: skipped"; exit 0; }
+          cd "$CM_BUILD_DIR/mobile"
+          python3 scripts/check_android_firebase.py android/app/build/outputs/bundle/release/*.aab
     artifacts:
       - mobile/android/app/build/outputs/bundle/release/*.aab
     # Download and upload the first bundle manually to Play internal testing.
@@ -70,14 +91,29 @@ workflows:
         script: cd "$CM_BUILD_DIR/mobile" && npm test
       - name: Firebase config for push (from a secure variable; never in git)
         script: |
+          set -e
           # push batch: GOOGLE_SERVICES_JSON = base64 of google-services.json (docs/PUSH.md).
-          # Without it the build still succeeds, with push unavailable on that build.
-          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
-            echo "$GOOGLE_SERVICES_JSON" | base64 --decode > "$CM_BUILD_DIR/mobile/android/app/google-services.json"
-            echo "google-services.json written"
-          else
-            echo "GOOGLE_SERVICES_JSON not set: building without push"
+          # Push crash fix (Dec 2026): a push-enabled build WITHOUT it used to succeed and then crash on
+          # the first push registration, so it now fails here. Only VITE_PUSH_ENABLED=0 builds may skip it.
+          TARGET="$CM_BUILD_DIR/mobile/android/app/google-services.json"
+          if [ -z "$GOOGLE_SERVICES_JSON" ]; then
+            if [ "${VITE_PUSH_ENABLED:-1}" = "0" ]; then
+              echo "VITE_PUSH_ENABLED=0 and no GOOGLE_SERVICES_JSON: building with push switched off"
+              exit 0
+            fi
+            echo "GOOGLE_SERVICES_JSON is not set: a push-enabled Android build needs Firebase (project dhashu-3b19a)" >&2
+            exit 1
           fi
+          echo "$GOOGLE_SERVICES_JSON" | base64 --decode > "$TARGET"
+          python3 - "$TARGET" <<'PY'
+          import json, sys
+          data = json.load(open(sys.argv[1]))
+          project = data.get('project_info', {}).get('project_id')
+          packages = [c.get('client_info', {}).get('android_client_info', {}).get('package_name') for c in data.get('client', [])]
+          if project != 'dhashu-3b19a' or 'com.dhashu.app' not in packages:
+              sys.exit(f'google-services.json is for {project} / {packages}; expected dhashu-3b19a / com.dhashu.app')
+          print('google-services.json written (dhashu-3b19a, com.dhashu.app)')
+          PY
       - name: Build and sync Android
         script: |
           set -e
@@ -91,7 +127,14 @@ workflows:
           cd "$CM_BUILD_DIR/mobile/android"
           echo "sdk.dir=$ANDROID_SDK_ROOT" > local.properties
           chmod +x gradlew
+          [ "${VITE_PUSH_ENABLED:-1}" = "0" ] || export DHASHU_REQUIRE_FIREBASE=1   # app/build.gradle fails without Firebase
           ./gradlew assembleDebug -PbuildNumber="$PROJECT_BUILD_NUMBER" --stacktrace
+      - name: Verify Firebase is inside the APK
+        script: |
+          set -e
+          [ "${VITE_PUSH_ENABLED:-1}" = "0" ] && { echo "push switched off for this build: skipped"; exit 0; }
+          cd "$CM_BUILD_DIR/mobile"
+          python3 scripts/check_android_firebase.py android/app/build/outputs/apk/debug/*.apk
     artifacts:
       - mobile/android/app/build/outputs/apk/debug/*.apk
     # Debug-signed APK for direct installation. Play signing comes separately.

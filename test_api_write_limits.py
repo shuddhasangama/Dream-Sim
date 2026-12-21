@@ -127,7 +127,9 @@ class ApiWriteLimitTests(RouteTestCase):
         with mock.patch('auth_sessions.throttle', side_effect=AssertionError('throttle used')):
             self.assertEqual(self.client.get('/api/v1/me').status_code, 200)
             self.assertEqual(self.client.get('/api/v1/health').status_code, 200)
-            self.assertEqual(self.client.post('/billing/webhooks/razorpay', json={}).status_code, 401)
+            with mock.patch.dict(os.environ, {'DHASHU_BILLING_MODE': 'disabled'}):
+                self.assertEqual(self.client.post('/api/v1/payments/payu/webhook',
+                                                  data={'txnid': 'ds1', 'status': 'success'}).status_code, 503)
             self.assertEqual(self.client.post('/public/signzy/digilocker/callback/' + 'x' * 32,
                                               json={}).status_code, 404)
 

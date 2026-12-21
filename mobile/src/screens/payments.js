@@ -15,7 +15,7 @@ export async function load(session, params = {}) {
 }
 
 const day = (epoch) => epoch ? (istDate(epoch) || '—') : '—';
-// payments polish (owner, 2 Dec): checkout start and Razorpay's confirmation are two different times;
+// payments polish (owner, 2 Dec): checkout start and PayU's confirmation are two different times;
 // never both called "Paid". "Started 2 Dec 2026, 12:58 am · Paid 1:02 am" (date once when it is the same day).
 export const when = (p) => {
   if (p?.started_at && p?.paid_at) return `Started ${dateTime(p.started_at)} · Paid ${istDate(p.started_at) === istDate(p.paid_at) ? istTime(p.paid_at) : dateTime(p.paid_at)}`;

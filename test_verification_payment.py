@@ -1,71 +1,66 @@
-"""Sandbox payment binding, replay protection and identity gating without real IO."""
+"""The verification payment gate without real IO: the retired sandbox test link (legacy rows still
+count, nothing new starts) and the PayU flow in test billing."""
 import json
 import os
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 import db
+import billing_catalog as catalog
 import verification_payment as service
 from api_contract import ApiError
 
-class Gateway:
-    key='rzp_test_synthetic'
-    link=None
-    paid=False
-    creates=0
-    def call(self,method,path,body=None):
-        if method=='POST':
-            type(self).creates+=1
-            type(self).link={'id':'plink_test','short_url':'https://rzp.io/i/test','amount':100,'currency':'INR','reference_id':body['reference_id'],'order_id':'order_test','status':'created','amount_paid':0}
-            return self.link
-        if path.startswith('payment_links/'):
-            return {**self.link,**({'status':'paid','amount_paid':100,'payments':[{'status':'captured','amount':100,'payment_id':'pay_test'}]} if self.paid else {})}
-        return {'id':'pay_test','status':'captured','amount':100,'currency':'INR','order_id':'order_test'}
 
 class VerificationPaymentTests(unittest.TestCase):
     def setUp(self):
         temp=tempfile.TemporaryDirectory();self.addCleanup(temp.cleanup)
-        env=patch.dict(os.environ,{'DATABASE_URL':'','DHASHU_BILLING_MODE':'sandbox','DHASHU_BILLING_TESTERS':''});env.start();self.addCleanup(env.stop)
+        env=patch.dict(os.environ,{'DATABASE_URL':'','DHASHU_BILLING_MODE':'sandbox','DHASHU_BILLING_TESTERS':'','DHASHU_PAYMENT_BYPASS':'0'});env.start();self.addCleanup(env.stop)
         self.conn=db.get_connection(Path(temp.name)/'payments.db');db.init_db(self.conn);self.addCleanup(self.conn.close)
         for uid in ('a','b'):db.insert_row(self.conn,'User',{'id':uid,'journey_state':'onboarding','bgv_status':'declared'})
-        gateway=patch.object(service,'Razorpay',Gateway);gateway.start();self.addCleanup(gateway.stop)
-        Gateway.link=None;Gateway.paid=False;Gateway.creates=0
-    def test_account_bound_capture_required_and_existing_link_reused(self):
+
+    def legacy(self,uid,paid=False,test_access=False):
+        """A row the retired sandbox link saved before it was retired."""
+        now=int(time.time())
+        db.insert_row(self.conn,'BillingPurchase',{'id':'legacy-'+uid,'user_id':uid,'product':'verification','scope_id':uid,'reference_id':uid,
+            'mode':'sandbox','provider':service.PROVIDER,'provider_id':'plink_legacy_'+uid,'amount':100,'currency':'INR',
+            'price_json':json.dumps({'label':'Verification','sandbox_bgv_access':True} if test_access else {'label':'Verification'}),
+            'status':'paid' if paid else 'pending','payment_status':'captured' if paid else 'unpaid','refund_status':'none',
+            'created_at':now,'updated_at':now,'expires_at':now+86400})
+        if paid:
+            db.insert_row(self.conn,'BillingEntitlement',{'id':'legacy-'+uid,'purchase_id':'legacy-'+uid,'user_id':uid,'product':'verification',
+                                                          'scope_id':uid,'mode':'sandbox','active':1,'expires_at':None})
+        self.conn.commit()
+
+    def test_new_sandbox_checkout_is_retired_with_a_clear_message(self):
+        view=service.view(self.conn,'a')
+        self.assertEqual((view['state'],view['can_begin'],view['message']),('unavailable',False,service.RETIRED))
         with self.assertRaises(ApiError):service.require_paid(self.conn,'a')
-        first=service.start(self.conn,'a');again=service.start(self.conn,'a')
-        self.assertEqual(first['purchase_id'],again['purchase_id']);self.assertEqual(Gateway.creates,1)
-        self.assertFalse(service.confirm_provider_payment(self.conn,'a')['can_begin'])
-        Gateway.paid=True
-        self.assertTrue(service.confirm_provider_payment(self.conn,'a')['can_begin'])
-        self.assertTrue(service.start(self.conn,'a')['can_begin']);self.assertEqual(Gateway.creates,1)
-        self.assertFalse(service.view(self.conn,'b')['can_begin'])
+        for action in (service.start,service.complete,service.confirm_provider_payment):
+            with self.assertRaises(ApiError) as caught:action(self.conn,'a')
+            self.assertEqual((caught.exception.code,caught.exception.status),('sandbox_checkout_retired',410))
+        self.assertEqual(db.fetch_all(self.conn,'BillingPurchase'),[])
         self.assertEqual(db.fetch_one(self.conn,'User',id='a')['bgv_status'],'declared')
-    def test_failed_sandbox_checkout_allows_bgv_without_marking_paid(self):
-        service.start(self.conn,'a')
-        with patch.object(Gateway,'call',side_effect=TimeoutError()):
-            self.assertTrue(service.complete(self.conn,'a')['can_begin'])
-            self.assertTrue(service.complete(self.conn,'a')['can_begin'])
-        row=service.latest(self.conn,'a')
-        self.assertEqual(row['payment_status'],'unpaid')
-        self.assertEqual(row['status'],'pending')
-        self.assertFalse(service.billing.entitled(self.conn,'a','verification','a'))
-        self.assertFalse(service.view(self.conn,'b')['can_begin'])
-        self.assertEqual(db.fetch_one(self.conn,'User',id='a')['bgv_status'],'declared')
+
+    def test_legacy_rows_still_count_and_are_labelled(self):
+        self.legacy('a',paid=True);self.legacy('b',test_access=True)
+        self.assertEqual((service.view(self.conn,'a')['state'],service.view(self.conn,'a')['can_begin']),('paid',True))
+        self.assertEqual((service.view(self.conn,'b')['state'],service.view(self.conn,'b')['can_begin']),('test_access',True))
+        service.require_paid(self.conn,'a')
+        self.assertIn('legacy',catalog.provider_name(service.PROVIDER))
+        self.assertEqual(db.fetch_one(self.conn,'User',id='b')['bgv_status'],'declared')     # never approves BGV
+
+    def test_live_pilot_opens_nothing(self):
+        self.legacy('a',paid=True)
         with patch.dict(os.environ,{'DHASHU_BILLING_MODE':'live_pilot'}):
             self.assertFalse(service.view(self.conn,'a')['can_begin'])
             with self.assertRaises(ApiError):service.complete(self.conn,'a')
 
-    def test_foreign_or_wrong_price_provider_evidence_never_unlocks(self):
-        service.start(self.conn,'a');Gateway.paid=True;Gateway.link['reference_id']='other'
-        with self.assertRaises(ApiError):service.confirm_provider_payment(self.conn,'a')
-        self.assertFalse(service.view(self.conn,'a')['can_begin'])
-    def test_uncertain_create_never_replayed_and_live_mode_blocked(self):
-        with patch.object(Gateway,'call',side_effect=TimeoutError()):
-            with self.assertRaises(TimeoutError):service.start(self.conn,'a')
-        self.assertEqual(service.start(self.conn,'a')['state'],'outcome_unknown')
-        self.assertEqual(Gateway.creates,0)
-        with patch.dict(os.environ,{'DHASHU_BILLING_MODE':'live_pilot'}):
-            with self.assertRaises(ApiError):service.start(self.conn,'a')
-            self.assertFalse(service.view(self.conn,'a')['can_begin'])
+    def test_test_billing_uses_the_payu_flow_at_the_resolved_price(self):
+        with patch.dict(os.environ,{'DHASHU_BILLING_MODE':'test','DHASHU_BILLING_PRICES_JSON':'{"verification":1000}'}):
+            view=service.view(self.conn,'a')
+        self.assertEqual((view['flow'],view['amount'],view['can_begin'],view['test_payment']),('checkout',1000,False,True))
 
+
+if __name__=='__main__':unittest.main()

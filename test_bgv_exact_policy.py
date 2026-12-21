@@ -1,4 +1,5 @@
 import json
+import os
 import uuid
 import unittest
 from unittest.mock import patch
@@ -61,6 +62,7 @@ class ExactPolicyTests(unittest.TestCase):
         self.assertEqual(state,'history_available');self.assertIn('1 year, 3 days',public['message'])
         self.assertNotIn('PRIVATE',json.dumps(public));self.assertFalse(public['employment_record']['current_employment_confirmed'])
         self.assertEqual(public['employment_record']['duration_days'],368)
+    @patch.dict(os.environ,{'DHASHU_EMPLOYMENT_CHECK_ENABLED':'1'})   # exercises the Signzy employment worker path
     def test_worker_retains_employment_evidence_and_shows_history(self):
         body={'request_id':str(uuid.uuid4()),'operation':'current_employer','inputs':{'panNumber':'AAAPA0000A','mobile':'9000000000'},'declared':{'employer':'New Company'},'consent':True,'consent_version':bgv_app.VERSION}
         bgv_app.submit(self.conn,'u1',body)

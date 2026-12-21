@@ -16,6 +16,22 @@ CHECKS=[
     {'key':'fir','label':'FIR screening','phase':'1b','operations':['fir_search','fir_result'],'cost':50},
 ]
 
+# Employment screening switch. The ONE place that decides whether the employment check exists at all
+# (consent wording, PAN prompts, queueing, the worker, approval rules, admin review, the app's employment UI and
+# match/REACH summaries). Off by default: nothing employment-related is requested, queued, shown as verified or
+# required. The Signzy employment code stays in place behind it so a provider (e.g. OnGrid) can be switched on
+# later without re-plumbing. CHECKS above is a published, versioned definition and is deliberately unchanged.
+EMPLOYMENT_SWITCH='DHASHU_EMPLOYMENT_CHECK_ENABLED'
+EMPLOYMENT_CHECK_KEY='current_employer'                       # BgvCaseCheck key
+EMPLOYMENT_OPERATIONS=frozenset({'current_employer','employment_history'})   # request / provider operations
+EMPLOYMENT_SKIPPED_STATE='skipped'
+EMPLOYMENT_SKIPPED_MESSAGE='Employment screening is switched off. This check was not run and is not required.'
+
+def employment_check_enabled(environ=None):
+    """True only when DHASHU_EMPLOYMENT_CHECK_ENABLED is 1 / true / yes / on (any case)."""
+    value=os.environ.get('DHASHU_EMPLOYMENT_CHECK_ENABLED','') if environ is None else environ.get(EMPLOYMENT_SWITCH,'')
+    return str(value).strip().lower() in ('1','true','yes','on')
+
 def stamp():
     import timestamps
     return timestamps.utc_now_iso()
@@ -98,7 +114,9 @@ def view(conn,uid):
         return {'assigned':False,'policy_enforced':os.getenv('DHASHU_BGV_POLICY_ENABLED')=='1'}
     definition=json.loads(case['definition_json'])
     checks=[]
+    employment=employment_check_enabled()
     for item in definition['checks']:
+        if item['key']==EMPLOYMENT_CHECK_KEY and not employment:continue   # switched off: not part of the plan shown
         check=db.fetch_one(conn,'BgvCaseCheck',case_id=case['id'],check_definition_id=item['key'])
         requests=[r for r in db.fetch_all(conn,'BgvRequest',user_id=uid,case_check_id=check['id']) if r['operation']!='digilocker_details'] if check else []
         sessions=db.fetch_all(conn,'DigiLockerSession',user_id=uid,case_check_id=check['id']) if check else []
@@ -137,6 +155,8 @@ def review(conn,case_check_id,source_id,decision,reason,reviewer):
     with auth_sessions.transaction(conn):
         check=db.fetch_one(conn,'BgvCaseCheck',id=case_check_id)
         if not check: raise ValueError('Unknown case check')
+        if check['check_definition_id']==EMPLOYMENT_CHECK_KEY and not employment_check_enabled():
+            raise ValueError('Employment screening is switched off; there is nothing to review')
         case=db.fetch_one(conn,'BgvCase',id=check['case_id'])
         if decision=='waived':
             if source_id: raise ValueError('Waivers are exceptions, not evidence verification; omit source-id')

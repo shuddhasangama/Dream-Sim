@@ -75,12 +75,12 @@ export function data(path, search, state) {
   if (path.endsWith('/markets')) return {...g, markets: [{id: 'BLR', name: 'Bangalore', discovery: true, verification: true, payments: true, restaurants: false, support: true, paused: false}]};
   if (path.endsWith('/activities')) return {...g, suggestions: []};
   if (path === '/api/providers/transactions/signzy') return {transactions: [], message: 'Checks paused in this environment.'};
-  if (path === '/api/providers/transactions/razorpay') return {transactions: [{
-    transaction_id: 'purchase123', label: 'guru', status: 'checkout_ready / unpaid',
+  if (path === '/api/providers/transactions/payu') return {transactions: [{
+    transaction_id: 'purchase123', label: 'verification', status: 'checkout_ready / unpaid',
     initiated_at: now - 300, last_checked_at: null, enabled: true, reason: ''
   }], message: ''};
   if (path.endsWith('/signzy')) return {...g, backoff_minutes: [5, 15, 60], rows: []};
-  if (path.endsWith('/providers')) return {...g, providers: ['signzy', 'razorpay'], owner_member_set: false};
+  if (path.endsWith('/providers')) return {...g, providers: ['signzy', 'payu'], owner_member_set: false};
   if (path.endsWith('/guru')) return {...g, rows: [], ai_configured: true, model: 'gpt-5.4-mini'};
   // Guru admin page (built in parallel; the same answer shape as its own spec, admin-guru.spec.js).
   if (path === '/api/guru/admin') {

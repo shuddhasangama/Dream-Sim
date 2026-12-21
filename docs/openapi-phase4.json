@@ -17977,15 +17977,14 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "razorpay_order_id": {},
-                  "razorpay_payment_id": {},
-                  "razorpay_signature": {},
-                  "razorpay_subscription_id": {}
+                  "fields": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  }
                 },
                 "additionalProperties": false,
                 "required": [
-                  "razorpay_payment_id",
-                  "razorpay_signature"
+                  "fields"
                 ]
               }
             }

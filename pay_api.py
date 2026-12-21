@@ -3,7 +3,7 @@
 App (bearer sign-in only, owner-of-data checks in pay_service, per-member rate limits):
     GET  /api/v1/payments/offer/<product>?reference=   price, what it unlocks, state
     POST /api/v1/payments/orders                        create or reuse the order
-    POST /api/v1/payments/orders/<pid>/verify           signature + payment check, grant once
+    POST /api/v1/payments/orders/<pid>/verify           PayU's signed return fields: hash + payment check, grant once
     POST /api/v1/payments/orders/<pid>/outcome          closed / failed attempt (never grants)
     POST /api/v1/payments/orders/<pid>/refresh          pending: ask the provider once
     GET  /api/v1/payments/history                       Settings › Payments
@@ -12,7 +12,7 @@ App (bearer sign-in only, owner-of-data checks in pay_service, per-member rate l
     POST /api/v1/payments/guru/cancel                   cancel at the end of the paid month
 
 Web (no member session; a short-lived signed token names ONE purchase of ONE member):
-    GET  /pay/checkout/<token>    hosted Razorpay Standard Checkout, opened in the in-app browser
+    GET  /pay/checkout/<token>    hosted checkout, opened in the in-app browser: posts a signed form to PayU
     POST /pay/verify/<token>      same checks as the app verify route
     POST /pay/outcome/<token>     closed / failed attempt
     GET  /refund-policy           public Refund & cancellation policy (draft for approval)
@@ -20,7 +20,7 @@ Web (no member session; a short-lived signed token names ONE purchase of ONE mem
     POST /pay/payu/return/<token> PayU sends the browser back here (also GET when it is cancelled)
     POST /api/v1/payments/payu/webhook   PayU notifications (payu_webhook)
 
-PayU's hosted checkout is opened by the same /pay/checkout/<token> page: it posts a signed form to PayU.
+PayU is the only payment gateway.
 """
 import os
 import re
@@ -57,6 +57,15 @@ def _reference(value):
     return value
 
 
+def payu_fields(body):
+    """{'fields': {...}}: the form fields PayU sent back, as plain short strings (checked by PayU's hash)."""
+    fields = body.get('fields') if isinstance(body, dict) else None
+    if not isinstance(fields, dict) or not 1 <= len(fields) <= 100 or any(
+            not isinstance(k, str) or len(k) > 64 or not isinstance(v, str) or len(v) > 2000 for k, v in fields.items()):
+        raise ApiError('validation_error', 'Payment details are incomplete.')
+    return fields
+
+
 def _no_store(payload):
     response = jsonify(payload)
     response.headers['Cache-Control'] = 'no-store'
@@ -89,10 +98,9 @@ def register(api, get_db):
     @api.post('/payments/orders/<pid>/verify')
     def payments_verify(pid):
         uid = actor()
-        body = json_object(required={'razorpay_payment_id', 'razorpay_signature'},
-                           optional={'razorpay_order_id', 'razorpay_subscription_id'})
+        fields = payu_fields(json_object(required={'fields'}))
         _limit(get_db(), 'verify', uid)
-        return _no_store(service.verify(get_db(), uid, _pid(pid), body))
+        return _no_store(service.verify(get_db(), uid, _pid(pid), fields))
 
     @api.post('/payments/orders/<pid>/outcome')
     def payments_outcome(pid):
@@ -221,7 +229,7 @@ def register_web(app, get_db):
         def run():
             row = service.from_token(get_db(), token)
             _limit(get_db(), 'verify', row['user_id'])
-            return service.verify(get_db(), row['user_id'], row['id'], body())
+            return service.verify(get_db(), row['user_id'], row['id'], payu_fields(body()))
         return answer(run)
 
     @app.post('/pay/outcome/<token>')

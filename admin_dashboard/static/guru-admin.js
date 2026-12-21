@@ -33,15 +33,12 @@
     const s = data.status;
     const card = el('section', undefined, 'card guru-strip'); card.setAttribute('aria-label', 'Subscriptions status');
     const chips = el('div', undefined, 'guru-chips');
-    chips.append(chip(s.subscriptions === null ? 'Razorpay Subscriptions: not checked' : `Razorpay Subscriptions: ${s.subscriptions ? 'on' : 'off'}${!s.subscriptions && s.subscriptions_detail && /401/.test(s.subscriptions_detail) ? ' (plans API 401)' : ''}`,
-      s.subscriptions === null ? 'muted' : s.subscriptions ? 'ok' : 'warn'));
-    chips.append(chip(`Guru plan: ${s.plan_set ? 'set' : 'not set (RAZORPAY_GURU_PLAN_ID)'}`, s.plan_set ? 'ok' : 'warn'));
+    chips.append(chip('Subscriptions: not sold (PayU takes one-time payments only)', 'muted'));
     chips.append(chip(`Billing mode: ${s.billing_mode}`, s.billing_mode === 'live' ? 'ok' : 'muted'));
     chips.append(chip(s.guru_mode === 'free_for_all' ? 'Guru: free for everyone' : `Guru: paid (${data.price_label})`, s.guru_mode === 'free_for_all' ? 'warn' : 'ok'));
     const why = el('p', s.reason, 'guru-why'); why.setAttribute('role', 'status');
-    const when = el('p', s.checked_at ? 'Last checked ' + date(s.checked_at) : 'Not checked yet.', 'note');
     const head = el('div', undefined, 'guru-head'); head.append(el('h2', 'Subscriptions'));
-    card.append(head, chips, why, when, el('p', 'To refresh an existing subscription, select its transaction in Provider status under Razorpay.', 'note'));
+    card.append(head, chips, why, el('p', 'Subscriptions bought earlier keep their access until they end.', 'note'));
     root.append(card);
   }
 
@@ -61,7 +58,7 @@
       if (!chosen || chosen === data.mode) { slot.replaceChildren(); return; }
       const free = chosen === 'free_for_all';
       const text = free
-        ? `Make Guru free for every verified member. ${F().num(data.active_subscribers)} active subscriber${data.active_subscribers === 1 ? '' : 's'} will NOT be cancelled or refunded: their subscriptions carry on and renew unless you handle them separately in Razorpay.`
+        ? `Make Guru free for every verified member. ${F().num(data.active_subscribers)} active subscriber${data.active_subscribers === 1 ? '' : 's'} will NOT be cancelled or refunded: their subscriptions carry on until they end; contact support to cancel one.`
         : 'Make Guru paid again. Members without a subscription or free access see the subscribe offer; anyone mid-chat finishes their conversation, and members who used Guru while it was free get one note.';
       confirmBox(slot, text, free ? 'Confirm: free for everyone' : 'Confirm: paid', async (reason) => {
         const r = await api('/api/guru/mode', {method: 'POST', body: JSON.stringify({mode: chosen, reason})});

@@ -1316,10 +1316,60 @@
    "message": "You can request two new options every 30 days. Ask support if you need them sooner.",
    "action": "support"
   },
+  "exchange_unavailable": {
+   "title": "Sharing is unavailable",
+   "message": "Sharing is temporarily unavailable. Try again in a few minutes.",
+   "action": "retry"
+  },
+  "guru_checkout_unavailable": {
+   "title": "Guru is free",
+   "message": "Open the free guide for questions and Date Debrief.",
+   "action": "back"
+  },
+  "legacy_gateway": {
+   "title": "Payment cannot be changed here",
+   "message": "This older payment cannot be checked or refunded in the app. Contact support for help.",
+   "action": "support"
+  },
+  "request_limit": {
+   "title": "Request already sent",
+   "message": "You can send one request for each choice per week. Try again next week.",
+   "action": "back"
+  },
+  "sandbox_checkout_retired": {
+   "title": "Payment updated",
+   "message": "This test payment is no longer used. Go back and pay from the verification screen.",
+   "action": "back"
+  },
   "selfie_expired": {
    "title": "Your photo has expired",
    "message": "Your photo has expired. Take a new live face check to make a new avatar.",
    "action": "go:verify"
+  },
+  "sharing_changed": {
+   "title": "This choice changed",
+   "message": "This choice changed. Refresh and review it again.",
+   "action": "refresh"
+  },
+  "sharing_locked": {
+   "title": "Sharing is not open yet",
+   "message": "Sharing opens after you both complete Date Debrief and choose to keep dating.",
+   "action": "back"
+  },
+  "sharing_required": {
+   "title": "Review the sharing notice",
+   "message": "Update DhaShu and review the sharing notice before submitting your flags.",
+   "action": "update"
+  },
+  "venue_required": {
+   "title": "Choose a venue first",
+   "message": "Choose a venue for this date before you sign.",
+   "action": "back"
+  },
+  "verified_phone_required": {
+   "title": "Use your verified number",
+   "message": "Use the phone number verified on your account.",
+   "action": "fix"
   }
  }
 }

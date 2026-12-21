@@ -1,9 +1,10 @@
-// Admin › Payments, the control side. Four tabs: Payments (the list, dashboard.js), Payment links, Webhook log and
-// Settings (active gateway, the verification switch, gateway keys). Changing the gateway, the switch or the keys
-// needs a fresh authenticator code. A saved key is never shown again: only "Saved", who saved it and when.
+// Admin › Payments, the control side. Four tabs: Payments (the list, dashboard.js), Payment links (the owner's
+// test payment), Webhook log and Settings (PayU, the price list, the verification switch, PayU keys). PayU is the
+// only gateway. Changing the switch or the keys needs a fresh authenticator code. A saved key is never shown
+// again: only "Saved", who saved it and when. Payments from an earlier gateway are listed as legacy.
 (function () {
   const TABS = [['list', 'Payments'], ['links', 'Payment links'], ['webhooks', 'Webhook log'], ['settings', 'Gateways & switches']];
-  const GATEWAYS = {razorpay: 'Razorpay', payu: 'PayU', google_play: 'Google Play', apple: 'App Store'};
+  const GATEWAYS = {payu: 'PayU', google_play: 'Google Play', apple: 'App Store'};   // + legacy labels from the server (names)
   const LINK_STATE = {waiting: ['Not opened yet', 'warn'], opened: ['Opened, not paid', 'warn'], paid: ['Paid', 'ok'], expired: ['Expired', 'muted'], withdrawn: ['Withdrawn', 'muted']};
   const REFUND_STATE = {processed: ['Refunded', 'ok'], pending: ['With the gateway', 'warn'], requested: ['Waiting for the gateway', 'warn'], failed: ['Refund failed', 'bad']};
   let tab = 'list', hookFilter = {provider: '', outcome: ''}, newLink = null;
@@ -77,9 +78,9 @@
     }
     const holder = el('div'); const actions = el('div', undefined, 'reason-actions');
     if (d.can_refresh) actions.append(button('Check with ' + d.provider_name, 'quiet', async (b) => {
-      const done = busyButton(b, 'Checking…');
-      try { await post('/api/providers/check', {provider: d.provider, transaction_id: d.id}); toast('Check requested. This updates in a moment.');
-        setTimeout(async () => { if (box.isConnected) try { paintDetail(await api('/api/payments/detail/' + encodeURIComponent(d.id)), slot); } catch { done(); } }, 6000); } catch (error) { done(); holder.replaceChildren(el('p', error.message, 'reason-error')); }
+      const done = busyButton(b, 'Checking…');          // a read at PayU: payment status and refunds; nothing is charged
+      try { paintDetail(await post('/api/payments/check', {purchase_id: d.id}), slot); toast('Checked with ' + d.provider_name); }
+      catch (error) { done(); holder.replaceChildren(el('p', error.message, 'reason-error')); }
     }));
     if (d.check_note) holder.append(el('p', d.check_note, 'muted'));
     if (d.refundable > 0) actions.append(button('Refund a part', 'danger-outline', (b) => partRefund(d, holder, b, slot)));
@@ -139,7 +140,7 @@
     for (const e of data.endpoints) { const line = el('p', undefined, 'pay-endpoint'); line.append(el('strong', e.name + ' '), el('code', e.url)); where.append(line); }
     where.append(el('p', 'Every payment message is checked with the gateway before it changes anything. The log keeps codes only, for 180 days: no payload and no member details.', 'note'));
     const form = el('div', undefined, 'card filters filter-row');
-    form.append(picker('Gateway', 'hook_provider', [['', 'All'], ['razorpay', 'Razorpay'], ['payu', 'PayU']], hookFilter.provider, (v) => { hookFilter.provider = v; open('webhooks'); }).wrap,
+    form.append(picker('Gateway', 'hook_provider', [['', 'All'], ...(data.providers || []).map((p) => [p.value, p.label])], hookFilter.provider, (v) => { hookFilter.provider = v; open('webhooks'); }).wrap,
       picker('Result', 'hook_outcome', [['', 'All'], ['ok', 'Accepted'], ['refused', 'Refused']], hookFilter.outcome, (v) => { hookFilter.outcome = v; open('webhooks'); }).wrap);
     root.append(where, form);
     if (!data.events.length) { root.append(emptyState('No webhook messages recorded.')); return; }
@@ -147,7 +148,7 @@
     const thead = el('thead'); thead.append(head); const body = el('tbody');
     for (const e of data.events) {
       const r = el('tr'); const result = el('td'); result.append(chip(`${human(e.outcome)} · ${e.http_status}`, e.http_status < 400 ? 'ok' : 'bad'));
-      r.append(el('td', date(e.received_at)), el('td', GATEWAYS[e.provider] || e.provider), el('td', e.kind), result, el('td', e.purchase_id ? 'DS-' + e.purchase_id.slice(0, 10).toUpperCase() : '—')); body.append(r);
+      r.append(el('td', date(e.received_at)), el('td', e.provider_name || GATEWAYS[e.provider] || e.provider), el('td', e.kind), result, el('td', e.purchase_id ? 'DS-' + e.purchase_id.slice(0, 10).toUpperCase() : '—')); body.append(r);
     }
     t.append(thead, body); wrap.append(t); root.append(wrap); if (data.events.length >= data.limit) root.append(el('p', `The latest ${data.limit} messages are shown.`, 'muted'));
   }
@@ -166,16 +167,13 @@
   function settingsTab(root, data) {
     if (!data.payments_enabled) root.append(el('p', 'New payments are paused on the server (DHASHU_PAYMENTS_ENABLED). Started payments and refunds still finish.', 'reason-error'));
     const grid = el('div', undefined, 'rules-grid pay-switches');
-    const gate = el('section', undefined, 'card rules-card'); const holder = el('div');
-    gate.append(iel('h3', 'payment', 'Active gateway'), el('p', 'New one-time payments use this gateway. Payments already started finish where they began. Guru stays on Razorpay and the app stores.', 'note'));
-    const seg = el('div', undefined, 'rules-seg'); seg.setAttribute('role', 'radiogroup'); seg.setAttribute('aria-label', 'Active gateway');
-    for (const g of data.gateways) {
-      const b = el('button', g.name, 'rules-seg-btn'); b.type = 'button'; b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(g.active));
-      b.addEventListener('click', () => { if (!g.active) confirmChange(holder, b, {action: 'provider', confirmLabel: 'Switch to ' + g.name, question: `Send new payments through ${g.name}? It applies within a few seconds.`,
-        run: async (code, reason) => { await post('/api/payments/provider', {provider: g.gateway, code, reason}); toast(g.name + ' is now active'); }}); });
-      seg.append(b);
-    }
-    gate.append(seg, el('p', `Billing mode: ${human(data.mode)} (${data.environment} keys). ${data.provider_source === 'admin' ? 'Chosen here.' : 'Server default, not changed here yet.'}`, 'muted'), holder, historyOf(data.provider_history, {razorpay: 'Razorpay', payu: 'PayU'}));
+    const gate = el('section', undefined, 'card rules-card');
+    gate.append(iel('h3', 'payment', 'Payment gateway: PayU'), el('p', 'Every payment goes through PayU. Payments made earlier with another gateway stay in the list, marked legacy.', 'note'),
+      el('p', `Billing mode: ${human(data.mode)} (${data.environment} keys).`, 'muted'));
+    // The price list exactly as members are charged (DHASHU_BILLING_PRICES_JSON applies; read on the server).
+    const prices = el('dl', undefined, 'pay-key-list');
+    for (const p of data.prices || []) prices.append(el('dt', p.label), el('dd', `${rupees(p.charged)}${p.charged !== p.amount ? ` (price ${rupees(p.amount)}; this mode charges testers ₹1)` : ''}${p.overridden ? ` · set on the server (list price ${rupees(p.catalogue_amount)})` : ''}`));
+    gate.append(el('h4', 'Prices'), prices);
 
     const bgv = el('section', undefined, 'card rules-card'); const bgvHolder = el('div'); const BGV = {
       on: ['On', 'Members verify with Aadhaar and the checks before they match.', 'Switch verification on? Members marked Skipped must verify before they can match again.'],
@@ -189,9 +187,33 @@
       bgvSeg.append(b);
     }
     bgv.append(iel('h3', 'verified', 'Background verification (BGV)'), el('p', BGV[data.bgv_mode][1], 'note'), bgvSeg, el('p', data.bgv_source === 'admin' ? 'Chosen here.' : 'Server default, not changed here yet.', 'muted'), bgvHolder, historyOf(data.bgv_history, {on: 'On', paused: 'Paused', skip: 'Off'}));
-    grid.append(gate, bgv); root.append(grid, el('h2', 'Gateway keys'));
+    grid.append(gate, bgv, screenCard()); root.append(grid, el('h2', 'Gateway keys'));
     if (!data.storage_ready) root.append(el('p', 'To save keys here, set DHASHU_GATEWAY_ENCRYPTION_KEY (the same value) on the admin, app and worker services. Keys in server settings keep working without it.', 'reason-error'));
     const keys = el('div', undefined, 'rules-grid'); for (const g of data.gateways) for (const s of g.slots) keys.append(keyCard(g, s, data)); root.append(keys);
+  }
+  // Owner switch: block screenshots and screen recording in the member app (default on). The app reads it
+  // at launch and on every resume; an app that cannot read it keeps the block on.
+  function screenCard() {
+    const card = el('section', undefined, 'card rules-card'); const holder = el('div');
+    card.dataset.setting = 'screen-protection';
+    card.append(iel('h3', 'lock', 'Block screenshots & screen recording'), el('p', 'Loading…', 'muted'));
+    api('/api/settings/screen-protection').then((data) => {
+      const on = !!data.screen_protection;
+      const seg = el('div', undefined, 'rules-seg'); seg.setAttribute('role', 'radiogroup'); seg.setAttribute('aria-label', 'Block screenshots and screen recording');
+      for (const [value, label] of [[true, 'On'], [false, 'Off']]) {
+        const b = el('button', label, 'rules-seg-btn'); b.type = 'button'; b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(value === on));
+        b.addEventListener('click', () => { if (value !== on) confirmChange(holder, b, {action: 'screen_protection', danger: !value,
+          confirmLabel: value ? 'Block screenshots' : 'Allow screenshots',
+          question: value ? 'Block screenshots and screen recording in the app again? Members see it on their next app launch or return to the app.'
+            : 'Allow screenshots and screen recording on every screen of the app? Members see it on their next app launch or return to the app.',
+          run: async (code, reason) => { await post('/api/settings/screen-protection', {enabled: value, code, reason}); toast(value ? 'Screenshots are blocked in the app' : 'Screenshots are allowed in the app'); }}); });
+        seg.append(b);
+      }
+      card.replaceChildren(iel('h3', 'lock', 'Block screenshots & screen recording'),
+        el('p', on ? 'On: members cannot take screenshots or record the screen while signed in (Android). On iPhone the app is covered in the app switcher.' : 'Off: members can take screenshots and record the screen on every page.', 'note'),
+        seg, el('p', data.source === 'admin' ? 'Chosen here.' : 'Default (on), not changed here yet.', 'muted'), holder, historyOf(data.history || [], {on: 'On', off: 'Off'}));
+    }).catch((error) => { card.replaceChildren(iel('h3', 'lock', 'Block screenshots & screen recording'), el('p', error.message, 'reason-error')); });
+    return card;
   }
   function keyCard(g, slot, data) {
     const live = slot.environment === 'live'; const card = el('section', undefined, 'card rules-card pay-keys'); card.dataset.gateway = g.gateway; card.dataset.environment = slot.environment;
@@ -231,5 +253,6 @@
       body: () => ({gateway: g.gateway, environment: slot.environment})});
   }
 
-  window.PaymentsAdmin = {tabs, showDetail, gateway: (name) => GATEWAYS[name] || name, showList: () => { tab = 'list'; }, openTab: open, current: () => tab};
+  window.PaymentsAdmin = {tabs, showDetail, gateway: (name) => GATEWAYS[name] || name, names: (map) => { Object.assign(GATEWAYS, map || {}); },
+    showList: () => { tab = 'list'; }, openTab: open, current: () => tab};
 })();

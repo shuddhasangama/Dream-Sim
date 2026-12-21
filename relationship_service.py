@@ -107,7 +107,7 @@ def checkpoint_state(conn,uid,cid,source):
             'mine':billing_service.fee_satisfied(conn,uid,'engagement_marriage',cid),
             'partner_paid':billing_service.fee_satisfied(conn,other,'engagement_marriage',cid),
             'satisfied':billing_service.fee_satisfied(conn,uid,'engagement_marriage',cid) and billing_service.fee_satisfied(conn,other,'engagement_marriage',cid),
-            'purpose':'engagement_marriage','scope_id':cid,'amount':billing_catalog.PRODUCTS['engagement_marriage']['amount'],
+            'purpose':'engagement_marriage','scope_id':cid,'amount':billing_catalog.amount('engagement_marriage'),
             'provider_mode':billing_catalog.mode(),'api_payment_available':billing_catalog.mode() in billing_catalog.CHECKOUT_MODES}}
 
 

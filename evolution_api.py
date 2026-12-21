@@ -77,7 +77,7 @@ def register(api,get_db,get_clock,stats_situation,milestones,reach_locked=None):
     def reverification():
         body=json_object(required={'fields'})
         fields=body['fields']
-        if type(fields) is not list or not fields or any(not isinstance(k,str) or k not in stats_edit.VERIFIED for k in fields):
+        if type(fields) is not list or not fields or any(not isinstance(k,str) or k not in stats_edit.checked_fields() for k in fields):
             raise ApiError('validation_error','Select verified fields only.')
         with service.transaction(get_db(), uid()):
             for field in set(fields):

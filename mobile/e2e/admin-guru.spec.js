@@ -18,10 +18,10 @@ function guruAdmin(state) {
   ];
   return {generated_at: now, mode: state.mode, active_subscribers: 1, price_label: '₹199/month', max_days: 365, default_days: 30,
     mode_history: state.history,
-    status: {subscriptions: state.checked ? false : null, subscriptions_detail: state.checked ? 'Subscriptions is off in the Razorpay account (the plans API answered 401).' : null,
-      plan_set: false, billing_mode: 'test', guru_mode: state.mode, can_subscribe: state.checked ? false : null,
-      reason: state.mode === 'free_for_all' ? 'Guru is free for every verified member, so nobody needs to subscribe.' : state.checked ? 'Members cannot subscribe: Subscriptions is off in the Razorpay account.' : 'Not checked yet: press Check now to see whether members can subscribe.',
-      checked_at: state.checked ? now : null},
+    status: {subscriptions: false, subscriptions_detail: null, plan_set: false, billing_mode: 'test', guru_mode: state.mode,
+      can_subscribe: state.mode === 'free_for_all',
+      reason: state.mode === 'free_for_all' ? 'Guru is free for every verified member, so nobody needs to subscribe.' : 'Guru subscriptions are not sold (PayU takes one-time payments only). Use Free for everyone or gift access.',
+      checked_at: null},
     usage: {members_today: 3, members_7d: 9, members_30d: 14, messages_today: 27, messages_7d: 180, ai_replies_7d: 120, guided_replies_7d: 60, together_7d: 4,
       helpful_30d: 31, not_helpful_30d: 2, cost_estimate_30d_inr: 64.5, cost_per_reply_inr: 0.25, ai_replies_30d: 258,
       chart: Array.from({length: 14}, (_, i) => ({day: day(i), messages: [0, 4, 9, 12, 3, 0, 18, 25, 14, 7, 30, 22, 11, 27][i], members: i % 4})), counting_since: day(0)},
@@ -83,11 +83,10 @@ for (const width of [1280, 1024, 768]) {
 
     test('status strip, usage, chart, subscribers and members; no general payment probe', async ({page}, info) => {
       const {state, errors} = await open(page, width);
-      await expect(page.locator('.guru-strip')).toContainText('Razorpay Subscriptions: not checked');
-      await expect(page.locator('.guru-strip')).toContainText('Guru plan: not set (RAZORPAY_GURU_PLAN_ID)');
+      await expect(page.locator('.guru-strip')).toContainText('Subscriptions: not sold (PayU takes one-time payments only)');
       await expect(page.locator('.guru-strip')).toContainText('Billing mode: test');
       await expect(page.getByRole('button', {name: 'Check now'})).toHaveCount(0);
-      await expect(page.locator('.guru-strip')).toContainText('Provider status');
+      await expect(page.locator('.guru-strip')).toContainText('Subscriptions bought earlier keep their access until they end.');
       expect(state.posts.filter(([p]) => p === '/api/guru/status/check')).toHaveLength(0);
       await expect(page.locator('.guru-metric').filter({hasText: 'Messages, 7 days'}).locator('.metric')).toHaveText('180');
       await expect(page.locator('.guru-metric').filter({hasText: 'estimate'})).toContainText('₹64.5');

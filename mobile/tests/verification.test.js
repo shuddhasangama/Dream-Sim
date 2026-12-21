@@ -33,7 +33,8 @@ test('verification reads only own status and binds with root/context signature',
 });
 
 test('compact checklist uses received identity, flags age difference and never invents clearance',()=>{
-  const html=render({safe,data:{enabled:true,environment:'preproduction',bundle:{declared_age:34,consented:true,pan_state:'not_shared'},digilocker:{session:{state:'complete',identity:{name:'<private>',age:42,dob:'1984-01-01',document_address:'<address>'}}},results:[{operation:'fir_result',environment:'preproduction',state:'needs_review',message:'Review needed'}]}});
+  // employment screening switched on (server flag): the PAN prompt for the employment check shows.
+  const html=render({safe,data:{employment_check_enabled:true,enabled:true,environment:'preproduction',bundle:{declared_age:34,consented:true,pan_state:'not_shared'},digilocker:{session:{state:'complete',identity:{name:'<private>',age:42,dob:'1984-01-01',document_address:'<address>'}}},results:[{operation:'fir_result',environment:'preproduction',state:'needs_review',message:'Review needed'}]}});
   // payments-verify B2/B3 (labels replaced): one status set; age shown as "Age · Verified from Aadhaar", never the DOB.
   assert.match(html,/data-icon="warning" aria-hidden="true"><\/i>Needs attention/);assert.match(html,/profile says 34/);assert.match(html,/PAN required:/);
   assert.match(html,/42 · Verified from Aadhaar/);assert.doesNotMatch(html,/1984-01-01/);
@@ -47,7 +48,7 @@ test('compact checklist uses received identity, flags age difference and never i
 });
 
 test('exact zero results show Verified and historical employer shows History found',()=>{
-  const html=render({safe,data:{enabled:true,environment:'preproduction',bundle:{consented:true,employer_declared:true},results:[{operation:'current_employer',environment:'preproduction',state:'history_available',message:'Last recorded employer: Synthetic Ltd (2021 to 2022). Current employment is not established.'},{operation:'individual_result',environment:'preproduction',state:'verified',message:'Verified: completed exact search returned zero cases.'},{operation:'fir_result',environment:'preproduction',state:'verified',message:'Verified: completed exact search returned zero cases.'}]}});
+  const html=render({safe,data:{employment_check_enabled:true,enabled:true,environment:'preproduction',bundle:{consented:true,employer_declared:true},results:[{operation:'current_employer',environment:'preproduction',state:'history_available',message:'Last recorded employer: Synthetic Ltd (2021 to 2022). Current employment is not established.'},{operation:'individual_result',environment:'preproduction',state:'verified',message:'Verified: completed exact search returned zero cases.'},{operation:'fir_result',environment:'preproduction',state:'verified',message:'Verified: completed exact search returned zero cases.'}]}});
   // payments-verify B2 (labels replaced): "History found" becomes a plain sentence; verified checks show Done (with the check icon).
   assert.match(html,/We found an earlier employment record/);assert.match(html,/Last recorded employer/);const checklist=html.slice(html.indexOf('aria-label="Verification checklist"'));assert.equal((checklist.slice(0,checklist.indexOf('</section>')).match(/bgv-badge good"><i class="icon-slot" data-icon="check" aria-hidden="true"><\/i>Done/g)||[]).length,2);
   assert.doesNotMatch(html,/Final BGV review is pending/);
@@ -71,15 +72,25 @@ test('an unrelated avatar outage does not block verification reads',async()=>{
 });
 
 test('available identity-bound PAN allows scheduling without employer declaration',()=>{
- const html=render({safe,data:{enabled:true,bundle:{consented:true,pan_state:'not_shared',employer_declared:true,employment_identifier_available:true,mobile_available:false},results:[]}});
+ const html=render({safe,data:{employment_check_enabled:true,enabled:true,bundle:{consented:true,pan_state:'not_shared',employer_declared:true,employment_identifier_available:true,mobile_available:false},results:[]}});
  assert.match(html,/Starting in the background/);assert.doesNotMatch(html,/PAN wasn|Mobile wasn/);
 });
 
 
 test('employment no longer asks for an employer and preserves owner-only result text',()=>{
- const html=render({safe,data:{enabled:true,bundle:{enabled:true,consented:true},digilocker:{session:{identity:{age:30}}},results:[{operation:'current_employer',state:'history_available',message:'Latest recorded employer: Example Ltd',received_at:'2026-11-15T06:00:00Z'}]}});
+ const html=render({safe,data:{employment_check_enabled:true,enabled:true,bundle:{enabled:true,consented:true},digilocker:{session:{identity:{age:30}}},results:[{operation:'current_employer',state:'history_available',message:'Latest recorded employer: Example Ltd',received_at:'2026-11-15T06:00:00Z'}]}});
  assert.match(html,/Example Ltd/);assert.match(html,/Received/);
  assert.doesNotMatch(html,/name="employer"|Save employer/);
+});
+
+test('employment screening switched off: no employment row, PAN prompt or employment wording',()=>{
+ // DHASHU_EMPLOYMENT_CHECK_ENABLED off (the default): the server sends employment_check_enabled:false and no PAN fields.
+ const data={employment_check_enabled:false,enabled:true,environment:'preproduction',bundle:{enabled:true,consented:false,consent_text:'Consent',pan_retry_available:true,pan_state:'not_shared'},
+  digilocker:{session:{state:'complete',identity:{name:'T',age:30,document_address:'A'}}},results:[{operation:'individual_search',environment:'preproduction',state:'queued'},{operation:'current_employer',environment:'preproduction',state:'history_available',message:'Latest recorded employer: Example Ltd'}]};
+ const html=render({safe,data});
+ assert.doesNotMatch(html,/Employment|employment|PAN|Example Ltd|digilocker-pan-retry/);
+ assert.match(html,/Criminal court/);assert.match(html,/FIR check/);
+ assert.match(html,/Court and FIR checks/);
 });
 
 test('interrupted processing stops the spinner and exposes recovery guidance',()=>{
@@ -110,7 +121,7 @@ test('payments-verify B1: one stepper, five steps in order, one status each, loc
   assert.doesNotMatch(html,/[3-6]\. (Live face|Your avatar|Background|Final)/);
 });
 test('payments-verify B2: PAN pending and an uncertain outcome get plain sentences',()=>{
-  const html=render({safe,data:{enabled:true,bundle:{consented:true,pan_state:'pending'},digilocker:{session:{state:'complete',identity:{name:'T',age:30}}},results:[{operation:'fir_result',state:'outcome_unknown',message:'x'}]}});
+  const html=render({safe,data:{employment_check_enabled:true,enabled:true,bundle:{consented:true,pan_state:'pending'},digilocker:{session:{state:'complete',identity:{name:'T',age:30}}},results:[{operation:'fir_result',state:'outcome_unknown',message:'x'}]}});
   assert.match(html,/fetching your PAN from DigiLocker/);
   assert.match(html,/double-checking this with our partner. You don't need to do anything/);
 });

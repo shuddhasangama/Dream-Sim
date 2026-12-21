@@ -113,9 +113,13 @@ def candidates(conn, now=None):
     # an unknown court/FIR search may already have been charged and a reset could re-run a paid search.
     # The row says why and what to do instead.
     seen = {(i['user_id'], i['step']) for i in out}
+    import bgv_policy
+    employment = bgv_policy.employment_check_enabled()
     for row in auth_sessions.sql(conn, '''SELECT user_id, operation, state, updated_at FROM "BgvRequest"
                                           WHERE state IN ('outcome_unknown','needs_review')''').fetchall():
         row = dict(row)
+        if not employment and row['operation'] in bgv_policy.EMPLOYMENT_OPERATIONS:
+            continue                                  # employment screening switched off: not a review item
         key = (row['user_id'], row['operation'])
         if key in seen:
             continue

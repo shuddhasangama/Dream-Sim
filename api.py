@@ -48,7 +48,7 @@ def register_api(app, *, current_user, reach_locked, reach_state, reach_actions,
         verification_summary.register(api, evolution['get_db'])
         import push_service   # push batch: the member's phones for push notifications
         push_service.register_routes(api, evolution['get_db'])
-        import pay_api   # payments-verify: the app's Razorpay flow for every paid step
+        import pay_api   # payments-verify: the app's PayU flow for every paid step
         pay_api.register(api, evolution['get_db'])
         import guru_navigator
         guru_navigator.register(api, evolution['get_db'], journey_state)
@@ -150,6 +150,8 @@ def register_api(app, *, current_user, reach_locked, reach_state, reach_actions,
             import billing_catalog
             if billing_catalog.payment_bypass():   # the app shows "Test mode: payments off"
                 state = {**state, 'payment_bypass': True}
+            import bgv_policy   # the app hides every employment screen/row unless this is true
+            state = {**state, 'employment_check_enabled': bgv_policy.employment_check_enabled()}
             return jsonify(state)
 
         @api.get('/guidance')

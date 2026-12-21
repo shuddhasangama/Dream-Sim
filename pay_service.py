@@ -1,29 +1,24 @@
-"""payments-verify Part A: the app's payment flow for every paid step, on either gateway.
+"""payments-verify Part A: the app's payment flow for every paid step, through PayU (the only gateway).
 
-Which gateway takes a new one-time payment is the owner's setting (gateway_settings.provider);
-payment_gateway holds what is different between them. The steps below are Razorpay's; PayU's differ
-only in how the browser gets there and back (payu_launch / payu_return).
+payment_gateway holds the gateway calls; this module decides what is sold, to whom and when.
 
-One flow for verification, date mechanics, relationship entry, engagement + marriage and
-the Guru subscription:
+One flow for verification, date mechanics, relationship entry, engagement + marriage and the late
+cancellation fee (Guru subscriptions cannot be sold: payment_gateway.active refuses them):
 
-    create_order  -> the server makes the Razorpay order (or Guru subscription) for the
-                     signed-in member and the exact scope. Amount, currency and product come
-                     only from billing_catalog. A double tap, a retry or the same
-                     idempotency key reuses the same order: one order, never two charges.
-    checkout      -> the member pays on our hosted checkout page (Razorpay Standard
-                     Checkout, opened from the app in the in-app browser). No card, UPI or
-                     bank detail ever reaches this server.
-    verify        -> razorpay_order_id / payment_id / signature are checked with the key
-                     secret (constant time), then the payment itself is fetched and must
-                     match the saved order, amount and currency before the entitlement is
-                     granted, once.
-    webhook       -> billing_service.webhook confirms or reconciles the same purchase if
-                     the app was closed (idempotent per event id).
+    create_order  -> the server saves the purchase for the signed-in member and the exact scope. Amount,
+                     currency and product come only from billing_catalog (amount()). A double tap, a
+                     retry or the same idempotency key reuses the same purchase: one order, never two charges.
+    checkout      -> the member pays on our hosted checkout page (/pay/checkout/<token>, opened from the app
+                     in the in-app browser), which posts a signed form to PayU. No card, UPI or bank detail
+                     ever reaches this server.
+    verify        -> PayU sends the browser back (payu_return) with its reverse hash. The hash is checked,
+                     then the payment itself is read from PayU's verify API and must match the saved
+                     purchase, amount and currency before the entitlement is granted, once.
+    webhook       -> payu_webhook confirms or reconciles the same purchase if the app was closed.
 
 States the app shows: not_paid, pending, paid, waiting_for_match, failed, cancelled,
 already_paid, not_required (development bypass) and unavailable (billing off).
-Nothing here logs or returns a key, secret, signature or provider text.
+Nothing here logs or returns a key, salt, hash or provider text.
 """
 import launch_controls
 import base64
@@ -44,10 +39,9 @@ import db
 import planning_service as planning
 from api_contract import ApiError
 import payment_gateway
-from billing_razorpay import Razorpay, checkout_signature_valid  # noqa: F401 - part of this module's interface
 
 sql = auth_sessions.sql
-PROVIDER = 'razorpay'               # Guru, always. One-time products: gateway_settings.provider()
+PROVIDER = catalog.PROVIDER          # every new one-time payment; Guru rows keep their own store (catalog.GURU_PROVIDERS)
 IDEMPOTENCY = re.compile(r'[A-Za-z0-9_-]{8,64}')
 TOKEN_SECONDS = 1800
 RETURN_SECONDS = 86400          # a gateway may send the member back long after the checkout page expired
@@ -106,7 +100,7 @@ def partner(conn, uid, product, reference):
 
 def _rows(conn, uid, product, scoped, providers=None):
     # One-time purchases of EVERY gateway count: switching gateways never hides an open order or a payment.
-    providers = providers or ((PROVIDER,) if product == 'guru' else payment_gateway.ONE_TIME)
+    providers = providers or (catalog.GURU_PROVIDERS if product == 'guru' else payment_gateway.ONE_TIME)
     rows = db.fetch_all(conn, 'BillingPurchase', user_id=uid, product=product, scope_id=scoped, mode=catalog.mode())
     return sorted((r for r in rows if r['provider'] in providers), key=lambda r: (r['created_at'], r['id']), reverse=True)
 
@@ -157,8 +151,8 @@ def guru_access(conn, uid, at=None):
     # Live billing ignores the list (and prod_guard refuses to start with both set). No purchase row.
     if catalog.mode() == 'test' and uid in guru_testers():
         return {'required': False, 'state': 'tester', 'locked': False, 'tester': True}
-    # prd-pricing (Option A): ONE Guru entitlement whichever store sold it (Razorpay today;
-    # Google Play / App Store purchases are recorded with their own provider later).
+    # prd-pricing (Option A): ONE Guru entitlement whichever store sold it (earlier subscriptions
+    # keep counting; Google Play / App Store purchases are recorded with their own provider later).
     return _subscription_access(conn, uid, at)
 
 
@@ -328,10 +322,8 @@ def create_order(conn, uid, product, reference=None, idempotency_key=None):
 
 
 def _settle_other_gateway(conn, uid, product, scoped, gateway):
-    """The owner can switch gateways while a member has a checkout open. Before a new order is made on
-    the active gateway, every open order of the other one is looked up there: a payment that did go
-    through is credited (so nothing is charged twice), and an order opened in the last half hour is
-    finished where it was started. Returns the gateway to use. Runs outside any transaction."""
+    """Kept for a future second gateway: with PayU the only one (ONE_TIME), no open order is ever on
+    another gateway, so this returns the gateway it was given. Runs outside any transaction."""
     for row in _rows(conn, uid, product, scoped):
         if row['provider'] == gateway.name or row['status'] != 'checkout_ready' or not row['provider_id'] \
                 or row['payment_status'] not in ('unpaid', 'authorized'):
@@ -493,7 +485,7 @@ def outcome(conn, uid, pid, body):
 
 
 def refresh(conn, uid, pid):
-    """Pending: ask Razorpay once (billing_service.reconcile), then return the state."""
+    """Pending: ask PayU once (billing_service.reconcile), then return the state."""
     row = billing.get(conn, pid, uid)
     if row['provider_id'] and row['payment_status'] != 'captured':
         billing.request_reconcile(conn, uid, pid)
@@ -554,7 +546,7 @@ def receipt(conn, uid, pid):
         raise ApiError('receipt_unavailable', 'A receipt is ready once the payment is confirmed.', 409)
     return {'receipt_number': 'DS-' + row['id'][:10].upper(), 'product': row['product'],
             'label': catalog.PRODUCTS.get(row['product'], {}).get('label', row['product']),
-            # Payments polish: paid_at = when Razorpay confirmed it; started_at = when the order was created.
+            # Payments polish: paid_at = when the gateway confirmed it; started_at = when the order was created.
             'amount': row['amount'], 'currency': row['currency'], 'paid_at': billing.paid_at(conn, row), 'started_at': row['created_at'], 'status': state,
             'status_label': STATUS_LABELS.get(state), 'payment_reference': row['payment_id'],
             'paid_until': row['paid_until'] if row['product'] == 'guru' else None,
@@ -566,7 +558,7 @@ def cancel_guru(conn, uid):
     access = guru_access(conn, uid)
     if not access.get('purchase_id') or access['state'] not in ('active', 'grace'):
         raise ApiError('subscription_unavailable', 'There is no active Guru subscription to cancel.', 409)
-    if access.get('provider') not in (None, PROVIDER):
+    if access.get('provider') in ('google_play', 'app_store'):
         # prd-pricing: a store-sold Guru subscription is cancelled in that store.
         raise ApiError('store_subscription', 'Manage this subscription in the app store you bought it from.', 409)
     billing.cancel_subscription(conn, uid, access['purchase_id'])

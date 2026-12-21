@@ -94,8 +94,11 @@ class Phase1Tests(unittest.TestCase):
             self.assertIsNotNone(db.fetch_one(self.conn,'BgvRequest',id=request['request_id'])['case_check_id'])
             with self.assertRaises(ApiError): bgv_policy.check_for(self.conn,'u1','liveness','preproduction')
             with self.assertRaises(ApiError): bgv_policy.check_for(self.conn,'u1','criminal_court','production')
-        view=bgv_policy.view(self.conn,'u1'); self.assertFalse(view['overall_approval'])
-        self.assertEqual(len(view['checks']),5); self.assertEqual(view['approval_gate'],'not_configured')
+        # Employment screening switched off (the default): the published plan keeps current_employer, the view leaves it out.
+        with patch.dict(os.environ,{'DHASHU_EMPLOYMENT_CHECK_ENABLED':'0'}):view=bgv_policy.view(self.conn,'u1')
+        self.assertFalse(view['overall_approval'])
+        self.assertEqual([c['key'] for c in view['checks']],['identity_details','liveness','criminal_court','fir']); self.assertEqual(view['approval_gate'],'not_configured')
+        with patch.dict(os.environ,{'DHASHU_EMPLOYMENT_CHECK_ENABLED':'1'}):self.assertEqual(len(bgv_policy.view(self.conn,'u1')['checks']),5)
         self.assertFalse(bgv_policy.view(self.conn,'u2')['assigned'])
     def test_smart_contract_distinguishes_liveness_and_match(self):
         values={'livenessImage':'https://persist.signzy.tech/api/files/selfie/download/synthetic.jpeg',

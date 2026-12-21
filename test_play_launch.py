@@ -32,7 +32,7 @@ class DeletionPageTests(unittest.TestCase):
         for words in ('Settings', 'Delete account', 'Cancel deletion', f'{account_deletion.grace_days()} days',
                       'sign in again', 'Payment records', 'hashed', f'{account_deletion.deleted_retention_days()} days',
                       '(2 years)', f'{account_deletion.retention_days()} days', '/account/delete', 'By email',
-                      'Razorpay', 'Signzy', '6 months', 'Delete my account'):
+                      'PayU', 'Signzy', '6 months', 'Delete my account'):
             self.assertIn(words, flat, words)
         self.assertEqual(account_deletion.grace_days(), 30)
         self.assertIn(f'mailto:{brand.SUPPORT_EMAIL}', text)

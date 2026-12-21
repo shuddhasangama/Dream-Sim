@@ -14,7 +14,7 @@ const C = {warm: '#FCFBF9', ink: '#25211F', terra: '#9E4F35', clay: '#F3DFD5', c
 const SANS = "'DM Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
 
 
-// The same masking admin uses for a Razorpay id (admin_payments.masked_reference): prefix + last four.
+// The same masking admin uses for a gateway payment id (admin_payments.masked_reference): prefix + last four.
 export function maskReference(id) {
   if (typeof id !== 'string' || !id) return '—';
   const at = id.indexOf('_');

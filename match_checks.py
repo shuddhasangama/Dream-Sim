@@ -49,6 +49,7 @@ def attach(conn,users,now=None):
     if wanted:
         import verification_rules
         rules=verification_rules.current(conn)['rules']   # one read per request (cached by version)
+        employment=verification_rules.employment_enabled()
         marks=','.join('?' for _ in wanted);params=tuple(sorted(wanted))
         people={r['id']:dict(r) for r in auth_sessions.sql(conn,'SELECT id,active_bgv_case_id FROM "User" WHERE id IN ('+marks+')',params).fetchall()}
         active=tuple({r.get('active_bgv_case_id') for r in people.values() if r.get('active_bgv_case_id')})
@@ -74,6 +75,7 @@ def attach(conn,users,now=None):
             owned=by_user[uid]
             for key,op,parent_op in [('court','individual_result','individual_search'),('fir','fir_result','fir_search'),('employment','current_employer',None)]:
                 if rules[key]['requirement']=='off':continue   # quick-fixes item 15: an Off check is never shown to matches
+                if key=='employment' and not employment:continue   # employment screening switched off: no result at all
                 row=next((r for r in owned if r['operation']==op),None)
                 parent=next((r for r in owned if r['operation']==parent_op),None) if parent_op else None
                 if parent and (not row or row.get('parent_request_id')!=parent['id']):row=parent
@@ -113,7 +115,10 @@ def fits(owner,candidate,now=None):
     if not summary.get('shared'):return False
     checks={r['key']:r for r in summary.get('checks',[])}
     now=now or datetime.now(timezone.utc)
-    for key,status in [('court','verified'),('fir','verified'),('employment','current_confirmed')]:
+    # REACH "verified only": court and FIR, plus employment only while employment screening is switched on.
+    import verification_rules
+    wanted=[('court','verified'),('fir','verified')]+([('employment','current_confirmed')] if verification_rules.employment_enabled() else [])
+    for key,status in wanted:
         check=checks.get(key,{})
         if check.get('status')!=status:return False
         if pref['max_age_days']:

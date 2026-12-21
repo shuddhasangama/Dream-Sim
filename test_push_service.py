@@ -13,6 +13,7 @@ from cryptography.fernet import Fernet
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 
+import billing_catalog
 import db
 import provider_jobs
 import push_service
@@ -214,7 +215,7 @@ class PushHookTests(_Week):
         self.notify.stop()
         now = int(_t.time())
         push_service.register(self.conn, 'owner', TOKEN, 'android'); self.conn.commit()
-        base = {'product': 'guru', 'scope_id': 'owner', 'reference_id': 'owner', 'mode': 'test', 'provider': 'razorpay', 'amount': 19900,
+        base = {'product': 'guru', 'scope_id': 'owner', 'reference_id': 'owner', 'mode': 'test', 'provider': billing_catalog.LEGACY_GATEWAY, 'amount': 19900,
                 'currency': 'INR', 'price_json': '{}', 'payment_status': 'captured', 'refund_status': 'none', 'created_at': now, 'updated_at': now, 'expires_at': now}
         db.insert_row(self.conn, 'BillingPurchase', {**base, 'id': 'g1', 'user_id': 'owner', 'status': 'paid', 'paid_until': now + 86400})
         db.insert_row(self.conn, 'BillingPurchase', {**base, 'id': 'g2', 'user_id': 'partner', 'scope_id': 'partner', 'reference_id': 'partner', 'status': 'cancelled', 'paid_until': now + 86400})

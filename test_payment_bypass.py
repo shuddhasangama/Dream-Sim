@@ -82,11 +82,10 @@ class BypassRuleTests(unittest.TestCase):
             self.assertEqual((caught.exception.code, caught.exception.status), ('payment_bypass', 409))
             for action in (verification_payment.start, verification_payment.complete,
                            verification_payment.confirm_provider_payment):
-                with mock.patch.object(verification_payment, 'Razorpay') as gateway:
+                with mock.patch('billing_payu.PayU.call', side_effect=AssertionError('no gateway call')):
                     with self.assertRaises(ApiError) as caught:
                         action(None, 'owner')
                     self.assertEqual(caught.exception.code, 'payment_bypass')
-                    gateway.assert_not_called()
             view = verification_payment.view(None, 'owner')
             self.assertEqual((view['required'], view['can_begin'], view['payment_bypass']), (False, True, True))
             self.assertIn('Test mode', view['message'])

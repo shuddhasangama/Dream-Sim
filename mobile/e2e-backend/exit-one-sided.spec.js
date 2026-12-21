@@ -1,5 +1,5 @@
 // feat-exit: the one-sided exit with two members against the REAL local backend
-// (tools/e2e_server.py --payments, port 5001: billing in TEST mode, fake Razorpay). The Delhi
+// (tools/e2e_server.py --payments, port 5001: billing in TEST mode, fake PayU). The Delhi
 // pair pays for and plans two dates, pays relationship entry, enters Relationship; then ONE
 // member ends it. The partner cannot block it: after their 72-hour window the exit completes,
 // the 14-day cool-off runs, and each returns to matching on their own. Synthetic data only.
@@ -28,7 +28,7 @@ class Member {
   }
   async pay(product, reference) {
     const order = await this.post('/payments/orders', {product, reference, idempotency_key: crypto.randomUUID().replaceAll('-', '')});
-    const fields = await (await this.api.post('/__e2e/razorpay/pay', {data: {purchase_id: order.purchase_id}})).json();
+    const fields = await (await this.api.post('/__e2e/payu/pay', {data: {purchase_id: order.purchase_id}})).json();   // {fields: {...}}
     return this.post(`/payments/orders/${order.purchase_id}/verify`, fields);
   }
 }

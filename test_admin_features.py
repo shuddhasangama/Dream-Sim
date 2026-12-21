@@ -26,8 +26,8 @@ def member(conn, uid, stats=None, bgv='declared', created=None, reviewer=0, phon
 def paid(conn, uid, pid=None, amount=199900):
     pid = pid or uuid.uuid4().hex
     db.insert_row(conn, 'BillingPurchase', {'id': pid, 'user_id': uid, 'product': 'verification', 'scope_id': uid, 'reference_id': uid, 'mode': 'test',
-                                            'provider': 'razorpay', 'amount': amount, 'currency': 'INR', 'price_json': '{}', 'status': 'paid', 'payment_status': 'captured',
-                                            'refund_status': 'none', 'provider_id': 'order_' + pid[:8], 'payment_id': 'pay_' + pid[:10], 'created_at': NOW - 50, 'updated_at': NOW - 40, 'expires_at': NOW + 900})
+                                            'provider': 'payu', 'amount': amount, 'currency': 'INR', 'price_json': '{}', 'status': 'paid', 'payment_status': 'captured',
+                                            'refund_status': 'none', 'provider_id': 'ds' + pid[:8], 'payment_id': '4' + str(int(pid[:10], 16))[:11], 'created_at': NOW - 50, 'updated_at': NOW - 40, 'expires_at': NOW + 900})
     return pid
 
 

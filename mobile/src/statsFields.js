@@ -18,7 +18,7 @@ import { formValues } from './ui/form.js';   // 4 Dec: a missing form is empty, 
 
 export const STAT_LABELS = {
   employment_category:'Employment category',
-  share_verification_summary:'Share Court, FIR and employment statuses and check dates with matches (no documents or case details)',
+  share_verification_summary:'Share Court and FIR statuses and check dates with matches (no documents or case details)',
   age: 'Age', height_cm: 'Height', weight_kg: 'Weight', waist_in: 'Waist',
   education: 'Education', nationality: 'Nationality', profession: 'Profession',
   diet: 'Dietary preference', smoking: 'Smoking', drinking: 'Drinking',

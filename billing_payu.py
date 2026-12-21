@@ -1,4 +1,4 @@
-"""PayU India: hosted checkout, verify, refund and refund status. Small client, like billing_razorpay.
+"""PayU India: hosted checkout, verify, refund and refund status. A small client: the only payment gateway.
 
 Nothing the browser brings back is ever believed on its own. The reverse hash shows the message came
 from PayU; the payment itself is always read again with PayU's verify API before anything is granted.

@@ -10,7 +10,6 @@
 pay_service.guru_access applies the rule order:
   verification (routes, unchanged) -> free for everyone -> active gift -> env tester (test mode) -> subscription.
 """
-import json
 import logging
 import time
 import uuid
@@ -24,7 +23,6 @@ log = logging.getLogger('dhashu.guru_admin')
 
 MODE_KEY = 'guru_access_mode'
 MODES = ('paid', 'free_for_all')
-RAZORPAY_CACHE_KEY = 'provider_status:razorpay'
 CACHE_SECONDS = 10
 FREE_ENDING_SECONDS = 1800          # back to Paid: a member mid-chat keeps Guru for 30 minutes
 DEFAULT_DAYS, MAX_DAYS = 30, 365
@@ -478,52 +476,19 @@ def members(conn, query='', page=1, at=None, per_page=50):
 
 # ── status strip (no provider call) ──────────────────────────────────────────────────
 
-def cache_razorpay(conn, result, actor, at=None):
-    """Keep the last Razorpay Provider status check (labels and ok only) for the Guru page."""
-    at = _now(at)
-    slim = {'status': result.get('status'), 'checked_at': at,
-            'items': [{'label': i.get('label'), 'ok': bool(i.get('ok')), 'detail': i.get('detail')} for i in result.get('items', [])]}
-    try:
-        with auth_sessions.transaction(conn):
-            _write_setting(conn, RAZORPAY_CACHE_KEY, json.dumps(slim), actor, None, at)
-    except Exception as error:   # noqa: BLE001 - the check result is still returned
-        log.warning('razorpay status not cached: %s', type(error).__name__)
-    return slim
-
-
 def status_strip(conn):
-    import os
+    """The Guru page's strip. No provider is called. Guru subscriptions are not sold: PayU, the only
+    payment gateway, takes one-time payments, so a member gets Guru free (free for everyone, a gift,
+    or while billing is off). Subscriptions bought earlier keep their access until they end."""
     import billing_catalog as catalog
-    row = setting(conn, RAZORPAY_CACHE_KEY)
-    cached = json.loads(row['value']) if row else None
-    items = {i['label']: i for i in (cached or {}).get('items', [])}
-    subs = items.get('Subscriptions enabled')
-    plan_set = bool(os.getenv('RAZORPAY_GURU_PLAN_ID') or os.getenv('RAZORPAY_GURU_TEST_PLAN_ID'))
     mode = catalog.mode()
     billing = 'live' if mode == 'live' else 'test' if mode == 'test' else mode
     guru_mode = access_mode(conn)
-    import launch_controls
     if guru_mode == 'free_for_all':
-        why = 'Guru is free for every verified member, so nobody needs to subscribe.'
-        can = True
+        why, can = 'Guru is free for every verified member, so nobody needs to subscribe.', True
     elif mode not in catalog.CHECKOUT_MODES:
-        why = 'Billing is off, so Guru is open without a subscription.'
-        can = True
-    elif not launch_controls.payments_enabled():
-        why = 'New payments are paused.'
-        can = False
-    elif subs is None:
-        why = 'Subscription availability is unknown. Review pending payments in Provider status.'
-        can = None
-    elif not subs['ok']:
-        why = 'Members cannot subscribe: Subscriptions is off in the Razorpay account.'
-        can = False
-    elif not plan_set:
-        why = 'Members cannot subscribe: RAZORPAY_GURU_PLAN_ID is not set.'
-        can = False
+        why, can = 'Billing is off, so Guru is open without a subscription.', True
     else:
-        why = 'Members can subscribe.'
-        can = True
-    return {'subscriptions': None if subs is None else subs['ok'], 'subscriptions_detail': subs['detail'] if subs else None,
-            'plan_set': plan_set, 'billing_mode': billing, 'guru_mode': guru_mode, 'can_subscribe': can, 'reason': why,
-            'checked_at': (cached or {}).get('checked_at')}
+        why, can = 'Guru subscriptions are not sold (PayU takes one-time payments only). Use Free for everyone or gift access.', False
+    return {'subscriptions': False, 'subscriptions_detail': None, 'plan_set': False, 'billing_mode': billing, 'guru_mode': guru_mode,
+            'can_subscribe': can, 'reason': why, 'checked_at': None}

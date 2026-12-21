@@ -17,6 +17,10 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(SessionVault.class);
         registerPlugin(AppSettings.class);   // e2e-flow 10: open this app's Settings page
         registerPlugin(ConsentTab.class);    // DigiLocker: loads the page again by itself if the first load fails
+        registerPlugin(PushGuard.class);     // push: register() only once Firebase is ready (never a crash)
+        // Push crash fix: make sure the default FirebaseApp exists before any plugin can touch FirebaseMessaging.
+        // FirebaseInitProvider normally does this; this is the explicit fallback. Never throws.
+        PushGuard.ensureFirebase(getApplicationContext());
         super.onCreate(state);
         getWindow().setFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE,
             android.view.WindowManager.LayoutParams.FLAG_SECURE);

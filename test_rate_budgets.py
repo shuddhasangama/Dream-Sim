@@ -19,7 +19,7 @@ class RateBudgetTests(_Flow):
         self.assertEqual(g('/api/v1/support/reports', 'POST'), 'report')
         self.assertEqual(g('/api/v1/reach', 'GET'), 'search')
         self.assertEqual(g('/pay/checkout/x', 'GET'), 'pay_page')
-        for exempt in ('/api/v1/auth/request', '/billing/webhooks/razorpay', '/api/v1/health'):
+        for exempt in ('/api/v1/auth/request', '/api/v1/payments/payu/webhook', '/api/v1/health'):
             self.assertIsNone(g(exempt, 'POST'))
 
     def test_a_member_budget_refuses_with_the_real_retry_after_and_the_catalogue_code(self):

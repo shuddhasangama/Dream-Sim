@@ -13,8 +13,8 @@ DHASHU_RATE_BUDGETS=0 switches this layer off (development only; startup never r
 
 Not here on purpose:
   /api/v1/auth/*            its own per-number / per-IP / per-device limits (auth.py, member_password.py)
-  /billing/webhooks/razorpay signature first, then idempotency; a budget would let an outsider
-                            starve real Razorpay deliveries, so only signature failures are counted
+  /api/v1/payments/payu/webhook  hash first, then idempotency; a budget would let an outsider
+                            starve real PayU deliveries, so only signature failures are counted
                             (payment_guard) and alerted
   admin service             its own login limits, TOTP and audit (admin_dashboard/security.py)
 """

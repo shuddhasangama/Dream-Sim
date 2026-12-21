@@ -1,7 +1,7 @@
 """provider-levels (owner, 2 Dec 12:16): Provider status in four honest levels (OK / Waiting for client /
 Restricted, expected / Problem). MSG91's IP-whitelist answer is "Restricted, expected" only while the web
-service's own OTP sends work (non-personal signal: last success / failure time); Razorpay with valid keys
-and only Subscriptions / the Guru plan missing is "Waiting for client"; genuine failures stay Problem.
+service's own OTP sends work (non-personal signal: last success / failure time); PayU keys PayU refuses
+are a Problem; genuine failures stay Problem.
 The Overview health strip uses the same levels and calls no provider. Every provider call is mocked."""
 import io
 import json
@@ -88,35 +88,20 @@ class Msg91LevelTests(Db):
         self.assertIn('Last OTP SMS sent successfully', r['note'])
 
 
-class RazorpayLevelTests(Db):
-    def razorpay(self, table, **env):
-        with patch.object(provider_status, '_http', side_effect=routes(table)), patch.dict(os.environ, env):
-            return provider_status.run('razorpay')
-
-    def test_subscriptions_off_is_waiting_for_client(self):
-        r = self.razorpay({('GET', '/v1/orders'): (200, {}), ('GET', '/v1/plans?count'): (401, {})})
-        self.assertEqual((r['level'], r['level_label'], r['tone']), ('waiting_client', 'Waiting for client', 'blue'))
-        self.assertEqual(r['summary'], "Razorpay Subscriptions is off on the client's account; one-time payments work; Guru subscriptions wait.")
-        self.assertTrue(all(i.get('kind') == 'client' for i in r['items'] if not i['ok']))
-
-    def test_plan_not_set_is_waiting_for_client(self):
-        r = self.razorpay({('GET', '/v1/orders'): (200, {}), ('GET', '/v1/plans?count'): (200, {})}, RAZORPAY_GURU_PLAN_ID='', RAZORPAY_GURU_TEST_PLAN_ID='')
-        self.assertEqual(r['level'], 'waiting_client')
-        self.assertIn('RAZORPAY_GURU_PLAN_ID', r['summary'])
-
-    def test_bad_keys_or_a_missing_webhook_secret_are_problems(self):
-        self.assertEqual(self.razorpay({('GET', '/v1/orders'): (401, {}), ('GET', '/v1/plans?count'): (401, {})})['level'], 'problem')
-        self.assertEqual(self.razorpay({('GET', '/v1/orders'): (200, {}), ('GET', '/v1/plans?count'): (401, {})}, RAZORPAY_WEBHOOK_SECRET='short')['level'], 'problem')
-        wrong = {('GET', '/v1/orders'): (200, {}), ('GET', '/v1/plans?count'): (200, {}),
-                 ('GET', '/v1/plans/plan_SYNTHETIC199'): (200, {'period': 'yearly', 'interval': 1, 'item': {'amount': 1, 'currency': 'INR'}})}
-        self.assertEqual(self.razorpay(wrong)['level'], 'problem')
+class PayULevelTests(Db):
+    def test_refused_keys_are_a_problem_and_good_keys_are_ok(self):
+        import billing_payu
+        with patch.object(billing_payu.PayU, 'call', return_value={'status': 0}):
+            self.assertEqual(provider_status.run('payu')['level'], 'problem')
+        with patch.object(billing_payu.PayU, 'call', side_effect=lambda c, p: {'transaction_details': {p: {'status': 'Not Found'}}}):
+            self.assertEqual(provider_status.run('payu')['level'], 'ok')
 
     def test_every_status_maps_to_one_of_four_levels(self):
         for status, level in (('ok', 'ok'), ('waiting_client', 'waiting_client'), ('restricted', 'restricted'), ('problem', 'problem'), ('not_configured', 'problem'), ('weird', 'problem')):
             self.assertEqual(provider_status.level_of(status), level)
         self.assertEqual(set(provider_status.LEVELS), {'ok', 'waiting_client', 'restricted', 'problem'})
-        with patch.object(provider_status, 'razorpay', side_effect=RuntimeError('boom')), patch.dict(provider_status.CHECKS, {'razorpay': provider_status.razorpay}):
-            self.assertEqual(provider_status.run('razorpay')['level'], 'problem')
+        with patch.object(provider_status, 'payu', side_effect=RuntimeError('boom')), patch.dict(provider_status.CHECKS, {'payu': provider_status.payu}):
+            self.assertEqual(provider_status.run('payu')['level'], 'problem')
 
 
 class SignalTests(Db):
@@ -159,7 +144,7 @@ class StripAndRouteTests(test_admin_dashboard.AdminDashboardTests):
         from admin_dashboard import features
         self.login()
         from admin_dashboard import security
-        security.audit(self.conn, 'owner', 'provider_check_razorpay_waiting_client', 'providers')
+        security.audit(self.conn, 'owner', 'provider_check_payu_waiting_client', 'providers')
         self.conn.commit()
         self.assertTrue(delivery_signal.record(self.conn, 'msg91', True))
         with patch.object(provider_status, '_http', side_effect=AssertionError('no provider call on load')), \
@@ -170,11 +155,11 @@ class StripAndRouteTests(test_admin_dashboard.AdminDashboardTests):
         for c in chips.values():
             self.assertIn(c['level'], provider_status.LEVELS)
             self.assertEqual(c['level_label'], provider_status.LEVELS[c['level']]['label'])
-        self.assertEqual((chips['provider_razorpay']['tone'], chips['provider_razorpay']['level']), ('blue', 'waiting_client'))
-        self.assertIn('Waiting for client · checked', chips['provider_razorpay']['text'])
+        self.assertEqual((chips['provider_payu']['tone'], chips['provider_payu']['level']), ('blue', 'waiting_client'))
+        self.assertIn('Waiting for client · checked', chips['provider_payu']['text'])
         self.assertEqual(chips['otp_sms']['level'], 'ok')
-        self.assertTrue(any(c['key'] == 'provider_razorpay' for c in overview['health']))
-        self.assertEqual(levels['last']['razorpay']['level'], 'waiting_client')
+        self.assertTrue(any(c['key'] == 'provider_payu' for c in overview['health']))
+        self.assertEqual(levels['last']['payu']['level'], 'waiting_client')
 
     def test_otp_chip_red_when_sends_fail_and_amber_when_none(self):
         from admin_dashboard import features

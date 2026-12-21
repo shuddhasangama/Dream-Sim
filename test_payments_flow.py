@@ -1,13 +1,11 @@
-"""payments-verify Part A: the app's Razorpay flow end to end, with a FAKE Razorpay
-(Razorpay.call is replaced; nothing leaves the machine).
+"""payments-verify Part A: the app's PayU flow end to end, with a FAKE PayU (PayU.call is replaced;
+nothing leaves the machine).
 
-Covers: signature good/bad, amount tampering, order binding, owner checks, double tap and
-double verify/webhook = one order and one grant, both-members gates (date, relationship
-entry, engagement + marriage), Guru subscription lifecycle (active, renewal, failure,
-grace, lock, cancel), refunds, the hosted checkout token, history/receipts, test-mode
-startup guards and that no key, secret or signature is ever returned."""
-import hashlib
-import hmac
+Covers: PayU's reverse hash good/bad, amount tampering, order binding, owner checks, double tap and
+double verify/webhook = one order and one grant, both-members gates (date, relationship entry,
+engagement + marriage), Guru (checkout refused; earlier subscriptions keep access: active, grace,
+lock), refunds, the hosted checkout token, history/receipts, startup guards, the price override and
+that no key, salt or hash is ever returned."""
 import json
 import os
 import time
@@ -16,79 +14,57 @@ import uuid
 from unittest import mock
 
 import billing_catalog as catalog
+import billing_payu
+import billing_refunds
 import billing_service
 import db
 import pay_service
-from billing_razorpay import Razorpay
 import test_date_cycle_api
 from test_segment_efg_routes import app_module
 
-KEY_SECRET = 'test-key-secret-NEVER-RETURNED'
-WEBHOOK_SECRET = 'w' * 32
-ENV = {'DHASHU_PAYMENT_BYPASS': '0', 'DHASHU_FEES_WAIVED': '0', 'DHASHU_BILLING_MODE': 'test',
-       'RAZORPAY_KEY_ID': 'rzp_test_synthetic', 'RAZORPAY_KEY_SECRET': KEY_SECRET,
-       'RAZORPAY_WEBHOOK_SECRET': WEBHOOK_SECRET, 'RAZORPAY_GURU_PLAN_ID': 'plan_guru199', 'DHASHU_BILLING_TESTERS': ''}
+KEY = 'synthkey1'
+SALT = 'test-salt-NEVER-RETURNED'
+KEY_SECRET = SALT                     # older name, used by the tests built on this one
+ENV = {'DHASHU_PAYMENT_BYPASS': '0', 'DHASHU_FEES_WAIVED': '0', 'DHASHU_BILLING_MODE': 'test', 'DHASHU_PAYMENT_PROVIDER': 'payu',
+       'PAYU_TEST_MERCHANT_KEY': KEY, 'PAYU_TEST_MERCHANT_SALT': SALT, 'DHASHU_BILLING_TESTERS': ''}
 
 
-def sign(message, secret=KEY_SECRET):
-    return hmac.new(secret.encode(), message.encode(), hashlib.sha256).hexdigest()
+def signed(fields, salt=SALT):
+    """Fields as PayU signs them when it sends the browser (or a webhook) back."""
+    return {**fields, 'hash': billing_payu.response_hash(fields, salt)}
 
 
-class FakeRazorpay:
-    """In-memory Razorpay: orders, payments, subscriptions, invoices, plans, refunds."""
+class FakePayU:
+    """In-memory PayU: transactions (verify_payment) and refunds (cancel_refund_transaction, check_action_status)."""
     def __init__(self):
-        self.orders, self.payments, self.subs, self.invoices, self.refunds = {}, {}, {}, {}, {}
-        self.creates = 0
-        self.plan = {'id': 'plan_guru199', 'period': 'monthly', 'interval': 1, 'item': {'amount': 19900, 'currency': 'INR'}}
+        self.txns, self.refunds = {}, {}
+        self.refund_state = 'success'
 
-    def call(self, gateway, method, path, body=None):
-        if method == 'POST' and path == 'orders':
-            self.creates += 1
-            oid = 'order_' + uuid.uuid4().hex[:14]
-            self.orders[oid] = {'id': oid, 'amount': body['amount'], 'currency': body['currency'], 'receipt': body['receipt']}
-            return self.orders[oid]
-        if method == 'POST' and path == 'subscriptions':
-            self.creates += 1
-            sid = 'sub_' + uuid.uuid4().hex[:14]
-            self.subs[sid] = {'id': sid, 'status': 'created', 'current_end': None, 'plan_id': body['plan_id'], 'total_count': body['total_count']}
-            return self.subs[sid]
-        if method == 'GET' and path.startswith('plans/'):
-            return self.plan
-        if method == 'GET' and path.startswith('payments/'):
-            return self.payments[path.split('/')[1]]
-        if method == 'GET' and path.startswith('invoices/'):
-            return self.invoices[path.split('/')[1]]
-        if method == 'GET' and path.startswith('subscriptions/'):
-            return self.subs[path.split('/')[1]]
-        if method == 'GET' and path.startswith('orders/') and path.endswith('/payments'):
-            oid = path.split('/')[1]
-            return {'items': [p for p in self.payments.values() if p.get('order_id') == oid]}
-        if method == 'POST' and path.startswith('payments/') and path.endswith('/refund'):
-            pay = self.payments[path.split('/')[1]]
-            rid = 'rfnd_' + uuid.uuid4().hex[:14]
-            self.refunds[rid] = {'id': rid, 'payment_id': pay['id'], 'amount': body['amount'], 'status': 'processed'}
-            return self.refunds[rid]
-        if method == 'POST' and path.startswith('subscriptions/') and path.endswith('/cancel'):
-            sub = self.subs[path.split('/')[1]]
-            sub['status'] = 'cancelled'
-            return sub
-        raise AssertionError('unexpected provider call ' + method + ' ' + path)
+    def call(self, command, *variables):
+        if command == 'verify_payment':
+            txnid = variables[0]
+            return {'status': 1, 'transaction_details': {txnid: self.txns.get(txnid, {'status': 'Not Found'})}}
+        if command == 'cancel_refund_transaction':
+            mihpayid, token, amount = variables
+            rid = 'R' + uuid.uuid4().hex[:12]
+            self.refunds.setdefault(str(mihpayid), {})[rid] = {'action': 'refund', 'status': self.refund_state, 'amt': amount,
+                                                              'token': token, 'request_id': rid}
+            return {'status': 1, 'msg': 'Refund Request Queued', 'request_id': rid}
+        if command == 'check_action_status':
+            found = self.refunds.get(str(variables[0]))
+            return {'status': 1, 'transaction_details': {str(variables[0]): found} if found else 'No action status found'}
+        raise AssertionError('unexpected provider call ' + command)
 
-    def pay_order(self, oid, amount=None, status='captured'):
-        pid = 'pay_' + uuid.uuid4().hex[:14]
-        order = self.orders[oid]
-        self.payments[pid] = {'id': pid, 'order_id': oid, 'amount': order['amount'] if amount is None else amount,
-                              'currency': 'INR', 'status': status, 'amount_refunded': 0}
-        return pid, sign(oid + '|' + pid)
-
-    def pay_subscription(self, sid, period_end):
-        pid = 'pay_' + uuid.uuid4().hex[:14]
-        inv = 'inv_' + uuid.uuid4().hex[:14]
-        self.payments[pid] = {'id': pid, 'order_id': 'order_' + uuid.uuid4().hex[:14], 'invoice_id': inv, 'amount': 19900,
-                              'currency': 'INR', 'status': 'captured', 'amount_refunded': 0}
-        self.invoices[inv] = {'id': inv, 'subscription_id': sid, 'payment_id': pid, 'status': 'paid', 'billing_end': period_end}
-        self.subs[sid].update(status='active', current_end=period_end)
-        return pid, sign(pid + '|' + sid)
+    def pay(self, txnid, amount, purchase_id, status='captured'):
+        """PayU takes a payment for txnid: it is recorded here and the signed return fields come back."""
+        mihpayid = str(10 ** 11 + len(self.txns) + 1)
+        unmapped = {'captured': 'captured', 'authorized': 'auth', 'failed': 'failed', 'pending': 'pending'}[status]
+        payu_status = {'captured': 'success', 'authorized': 'success', 'failed': 'failure', 'pending': 'pending'}[status]
+        self.txns[txnid] = {'txnid': txnid, 'status': payu_status, 'unmappedstatus': unmapped, 'mihpayid': mihpayid,
+                            'transaction_amount': billing_payu.rupees(amount), 'error_code': 'E308' if status == 'failed' else ''}
+        return signed({'key': KEY, 'txnid': txnid, 'amount': billing_payu.rupees(amount), 'productinfo': 'Verification',
+                       'firstname': 'Member', 'email': 'member@example.com', 'udf1': purchase_id, 'udf2': '', 'udf3': '',
+                       'udf4': '', 'udf5': '', 'status': payu_status, 'unmappedstatus': unmapped, 'mihpayid': mihpayid})
 
 
 _Cycle = test_date_cycle_api.DateCycleApiTests
@@ -105,8 +81,8 @@ class PaymentsFlowTests(_Base):
         super().setUp()
         env = mock.patch.dict(os.environ, ENV)
         env.start(); self.addCleanup(env.stop)
-        self.fake = FakeRazorpay()
-        call = mock.patch.object(Razorpay, 'call', lambda gateway, method, path, body=None: self.fake.call(gateway, method, path, body))
+        self.fake = FakePayU()
+        call = mock.patch.object(billing_payu.PayU, 'call', lambda client, command, *v: self.fake.call(command, *v))
         call.start(); self.addCleanup(call.stop)
         self.client = app_module.app.test_client()
 
@@ -122,21 +98,40 @@ class PaymentsFlowTests(_Base):
         self.assertEqual(r.status_code, 200, r.json)
         return r.json['data']
 
-    def pay(self, data, uid='owner', amount=None):
-        oid = data['checkout']['order_id']
-        pid, signature = self.fake.pay_order(oid, amount)
-        return self.api('orders/' + data['purchase_id'] + '/verify', uid,
-                        {'razorpay_order_id': oid, 'razorpay_payment_id': pid, 'razorpay_signature': signature})
+    def purchase(self, data):
+        return db.fetch_one(self.conn, 'BillingPurchase', id=data['purchase_id'])
 
-    def webhook(self, event, event_id=None):
-        raw = json.dumps({'created_at': int(time.time()), **event}).encode()
-        headers = {'Content-Type': 'application/json', 'X-Razorpay-Signature': sign(raw.decode(), WEBHOOK_SECRET)}
-        if event_id:
-            headers['X-Razorpay-Event-Id'] = event_id
-        return self.client.post('/billing/webhooks/razorpay', data=raw, headers=headers)
+    def fields(self, data, amount=None, status='captured'):
+        row = self.purchase(data)
+        return self.fake.pay(row['provider_id'], row['amount'] if amount is None else amount, row['id'], status)
+
+    def pay(self, data, uid='owner', amount=None, status='captured'):
+        return self.api('orders/' + data['purchase_id'] + '/verify', uid, {'fields': self.fields(data, amount, status)})
+
+    def webhook(self, fields):
+        return self.client.post('/api/v1/payments/payu/webhook', data=fields)
 
     def grants(self, uid, product):
         return [r for r in db.fetch_all(self.conn, 'BillingEntitlement', user_id=uid, product=product) if r['active']]
+
+    def legacy_guru(self, uid='owner', paid_until=None, cancelled=False):
+        """A Guru subscription bought earlier through the legacy gateway (Guru is no longer sold)."""
+        pid, now = uuid.uuid4().hex, int(time.time())
+        until = paid_until or now + 30 * 86400
+        price = {'label': 'Guru', 'recurring': True, 'catalog_amount': 19900, 'version': 'india-v1', 'captured_at': now}
+        db.insert_row(self.conn, 'BillingPurchase', {
+            'id': pid, 'user_id': uid, 'product': 'guru', 'scope_id': uid, 'reference_id': uid, 'mode': 'test',
+            'provider': catalog.LEGACY_GATEWAY, 'provider_id': 'sub_' + pid[:14], 'payment_id': 'pay_' + pid[:14], 'amount': 19900,
+            'currency': 'INR', 'price_json': json.dumps(price), 'status': 'cancelled' if cancelled else 'paid', 'payment_status': 'captured',
+            'refund_status': 'none', 'paid_until': until, 'created_at': now, 'updated_at': now, 'expires_at': now + 86400})
+        db.insert_row(self.conn, 'BillingEntitlement', {'id': pid, 'purchase_id': pid, 'user_id': uid, 'product': 'guru', 'scope_id': uid,
+                                                       'mode': 'test', 'active': 1, 'expires_at': until})
+        return pid
+
+    def subscribe(self, period_end, uid='owner'):
+        """An earlier (legacy) Guru subscription paid to period_end. Returns ({'purchase_id'}, subscription id)."""
+        pid = self.legacy_guru(uid, period_end)
+        return {'purchase_id': pid}, 'sub_' + pid[:14]
 
     # ── offer, prices, test label ────────────────────────────────────────────────
     def test_offer_shows_the_real_catalogue_price_with_the_test_label(self):
@@ -147,10 +142,23 @@ class PaymentsFlowTests(_Base):
         for product, amount in (('date_mechanics', 99900), ('relationship_entry', 99900), ('engagement_marriage', 199900), ('guru', 19900)):
             self.assertEqual(pay_service.offer(product)['amount'], amount)
         order = self.order()
-        self.assertEqual(order['checkout']['amount'], 199900)              # never Rs 1 in test mode
-        self.assertEqual(self.fake.orders[order['checkout']['order_id']]['amount'], 199900)
-        self.assertNotIn(KEY_SECRET, json.dumps(order))
-        self.assertEqual(order['checkout']['key'], 'rzp_test_synthetic')   # the PUBLIC key id only
+        self.assertEqual((order['amount'], order['provider']), (199900, 'payu'))       # never Rs 1 in test mode
+        self.assertEqual(self.purchase(order)['provider_id'], billing_payu.txnid(order['purchase_id']))
+        self.assertEqual(order['checkout'], {'provider': 'payu', 'description': 'Verification'})   # no key, salt or signed form
+        self.assertNotIn(SALT, json.dumps(order))
+        self.assertNotIn(KEY, json.dumps(order))
+
+    def test_price_override_is_what_every_screen_and_the_order_use(self):
+        with mock.patch.dict(os.environ, {'DHASHU_BILLING_PRICES_JSON': '{"verification": 1000}'}):
+            self.assertEqual(self.api('offer/verification').json['data']['amount'], 1000)
+            order = self.order()
+            self.assertEqual((order['amount'], self.purchase(order)['amount']), (1000, 1000))
+            form = self.client.get(order['checkout_path']).get_data(as_text=True)
+            self.assertIn('name="amount" value="10.00"', form)                       # what PayU is asked to charge
+            self.assertIn('₹10<', form)
+            self.assertEqual(self.pay(order).json['data']['state'], 'paid')
+            self.assertEqual(self.api('receipts/' + order['purchase_id']).json['data']['amount'], 1000)
+        self.assertEqual(self.api('offer/verification').json['data']['amount'], 199900)    # override removed: Rs 1,999 again
 
     def test_client_cannot_send_an_amount_or_currency(self):
         r = self.api('orders', body={'product': 'verification', 'idempotency_key': uuid.uuid4().hex, 'amount': 100})
@@ -158,38 +166,38 @@ class PaymentsFlowTests(_Base):
         r = self.api('orders', body={'product': 'verification', 'idempotency_key': uuid.uuid4().hex, 'currency': 'USD'})
         self.assertEqual(r.status_code, 400)
 
-    # ── signature, binding, tampering ────────────────────────────────────────────
-    def test_good_signature_grants_once_and_bad_signature_is_refused(self):
+    # ── PayU hash, binding, tampering ────────────────────────────────────────────
+    def test_good_hash_grants_once_and_bad_hash_is_refused(self):
         data = self.order()
-        oid = data['checkout']['order_id']
-        pid, good = self.fake.pay_order(oid)
-        bad = self.api('orders/' + data['purchase_id'] + '/verify', body={'razorpay_order_id': oid, 'razorpay_payment_id': pid, 'razorpay_signature': sign(oid + '|' + pid, 'wrong-secret')})
+        good = self.fields(data)
+        forged = signed({k: v for k, v in good.items() if k != 'hash'}, 'wrong-salt')
+        bad = self.api('orders/' + data['purchase_id'] + '/verify', body={'fields': forged})
         self.assertEqual((bad.status_code, bad.json['error']['code']), (400, 'invalid_signature'))
         self.assertEqual(self.grants('owner', 'verification'), [])
         self.assertTrue(db.fetch_all(self.conn, 'SecurityEvent', kind='payment_signature_invalid'))
-        ok = self.api('orders/' + data['purchase_id'] + '/verify', body={'razorpay_order_id': oid, 'razorpay_payment_id': pid, 'razorpay_signature': good})
+        ok = self.api('orders/' + data['purchase_id'] + '/verify', body={'fields': good})
         self.assertEqual((ok.status_code, ok.json['data']['state']), (200, 'paid'))
-        again = self.api('orders/' + data['purchase_id'] + '/verify', body={'razorpay_order_id': oid, 'razorpay_payment_id': pid, 'razorpay_signature': good})
+        again = self.api('orders/' + data['purchase_id'] + '/verify', body={'fields': good})
         self.assertEqual(again.json['data']['state'], 'paid')
         self.assertEqual(len(self.grants('owner', 'verification')), 1)
-        self.assertNotIn(good, json.dumps(ok.json))
+        self.assertNotIn(good['hash'], json.dumps(ok.json))
 
     def test_amount_tampering_is_refused(self):
         data = self.order()
-        r = self.pay(data, amount=100)                     # Rs 1 captured against a Rs 1,999 order
+        r = self.pay(data, amount=100)                     # Rs 1 paid against a Rs 1,999 order
         self.assertEqual((r.status_code, r.json['error']['code']), (409, 'payment_mismatch'))
         self.assertEqual(self.grants('owner', 'verification'), [])
 
     def test_order_binding_and_owner_checks(self):
         mine = self.order()
         other = self.order(uid='partner')
-        pid, signature = self.fake.pay_order(other['checkout']['order_id'])
+        theirs = self.fields(other)
         # The partner's (genuinely signed) payment cannot be applied to my purchase.
-        r = self.api('orders/' + mine['purchase_id'] + '/verify', body={'razorpay_order_id': other['checkout']['order_id'], 'razorpay_payment_id': pid, 'razorpay_signature': signature})
+        r = self.api('orders/' + mine['purchase_id'] + '/verify', body={'fields': theirs})
         self.assertEqual((r.status_code, r.json['error']['code']), (409, 'payment_mismatch'))
         # Nor may I verify, refresh or read the partner's purchase.
         for path in ('orders/' + other['purchase_id'] + '/verify', 'orders/' + other['purchase_id'] + '/refresh'):
-            body = {'razorpay_order_id': other['checkout']['order_id'], 'razorpay_payment_id': pid, 'razorpay_signature': signature} if path.endswith('verify') else {}
+            body = {'fields': theirs} if path.endswith('verify') else {}
             self.assertEqual(self.api(path, body=body).status_code, 404)
         self.assertEqual(self.api('receipts/' + other['purchase_id']).status_code, 404)
 
@@ -198,39 +206,28 @@ class PaymentsFlowTests(_Base):
         first, second = self.order(key=key), self.order(key=key)
         third = self.order()                                # a new tap with a new key still reuses the open order
         self.assertEqual(len({first['purchase_id'], second['purchase_id'], third['purchase_id']}), 1)
-        self.assertEqual(self.fake.creates, 1)
-        oid = first['checkout']['order_id']
-        pid, _ = self.fake.pay_order(oid)
-        event = {'event': 'payment.captured', 'payload': {'payment': {'entity': self.fake.payments[pid]}}}
-        self.assertEqual(self.webhook(event, 'evt_one').status_code, 200)
-        self.assertEqual(self.webhook(event, 'evt_one').status_code, 200)   # Razorpay retry: silent duplicate
+        fields = self.fields(first)
+        self.assertEqual(self.webhook(fields).status_code, 200)
+        self.assertEqual(self.webhook(fields).status_code, 200)            # PayU retry: silent duplicate
         self.assertEqual(len(self.grants('owner', 'verification')), 1)
         self.assertEqual(len(db.fetch_all(self.conn, 'BillingEvent', purchase_id=first['purchase_id'])), 1)
         again = self.order()
         self.assertEqual(again['state'], 'already_paid')                  # no second order, no second charge
-        self.assertEqual(self.fake.creates, 1)
+        self.assertEqual(len(db.fetch_all(self.conn, 'BillingPurchase', user_id='owner', product='verification')), 1)
 
-    def test_webhook_signature_and_replay(self):
-        raw = json.dumps({'created_at': int(time.time()), 'event': 'payment.captured', 'payload': {}}).encode()
-        r = self.client.post('/billing/webhooks/razorpay', data=raw, headers={'Content-Type': 'application/json', 'X-Razorpay-Signature': sign(raw.decode(), 'x' * 32)})
-        self.assertEqual(r.status_code, 401)
-        old = json.dumps({'created_at': int(time.time()) - 10 * 86400, 'event': 'payment.captured', 'payload': {}}).encode()
-        r = self.client.post('/billing/webhooks/razorpay', data=old, headers={'Content-Type': 'application/json', 'X-Razorpay-Signature': sign(old.decode(), WEBHOOK_SECRET)})
-        self.assertEqual(r.status_code, 400)
+    def test_webhook_hash_is_required(self):
+        data = self.order()
+        fields = self.fields(data)
+        self.assertEqual(self.webhook({**fields, 'hash': 'f' * 128}).status_code, 401)
+        self.assertEqual(self.webhook({k: v for k, v in fields.items() if k != 'hash'}).status_code, 401)
+        self.assertEqual(self.grants('owner', 'verification'), [])
 
     def test_webhook_confirms_when_the_app_was_closed_and_failures_never_grant(self):
         data = self.order()
-        oid = data['checkout']['order_id']
-        fid, _ = self.fake.pay_order(oid, status='failed')
-        failed = dict(self.fake.payments[fid], error_code='BAD_REQUEST_ERROR', error_description='Card declined for member X')
-        self.webhook({'event': 'payment.failed', 'payload': {'payment': {'entity': failed}}}, 'evt_fail')
-        state = self.api('offer/verification').json['data']
-        self.assertEqual(state['state'], 'failed')
-        row = db.fetch_one(self.conn, 'BillingPurchase', id=data['purchase_id'])
-        self.assertEqual(row['last_error_code'], 'BAD_REQUEST_ERROR')
-        self.assertNotIn('Card declined', json.dumps(row))                  # provider text never stored
-        pid, _ = self.fake.pay_order(oid)
-        self.webhook({'event': 'order.paid', 'payload': {'payment': {'entity': self.fake.payments[pid]}, 'order': {'entity': self.fake.orders[oid]}}}, 'evt_paid')
+        self.assertEqual(self.webhook(self.fields(data, status='failed')).status_code, 200)
+        self.assertEqual(self.api('offer/verification').json['data']['state'], 'failed')
+        self.assertEqual(self.purchase(data)['last_error_code'], 'E308')       # a code only, never provider text
+        self.assertEqual(self.webhook(self.fields(data)).status_code, 200)
         self.assertEqual(self.api('offer/verification').json['data']['state'], 'paid')
 
     def test_cancelled_attempt_then_try_again_reuses_the_order(self):
@@ -245,19 +242,23 @@ class PaymentsFlowTests(_Base):
 
     def test_authorized_payment_is_pending_until_captured(self):
         data = self.order()
-        oid = data['checkout']['order_id']
-        pid, signature = self.fake.pay_order(oid, status='authorized')
-        r = self.api('orders/' + data['purchase_id'] + '/verify', body={'razorpay_order_id': oid, 'razorpay_payment_id': pid, 'razorpay_signature': signature})
+        r = self.pay(data, status='authorized')
         self.assertEqual(r.json['data']['state'], 'pending')
         self.assertEqual(self.grants('owner', 'verification'), [])
-        self.fake.payments[pid]['status'] = 'captured'
+        self.fake.txns[self.purchase(data)['provider_id']]['unmappedstatus'] = 'captured'
         self.assertEqual(self.api('orders/' + data['purchase_id'] + '/refresh', body={}).json['data']['state'], 'paid')
 
-    def test_provider_create_failure_never_blocks_a_new_attempt(self):
-        with mock.patch.object(Razorpay, 'call', side_effect=TimeoutError()):
+    def test_missing_payu_keys_never_reserve_an_order(self):
+        with mock.patch.dict(os.environ, {'PAYU_TEST_MERCHANT_KEY': ''}):
             r = self.api('orders', body={'product': 'verification', 'idempotency_key': uuid.uuid4().hex})
-        self.assertEqual((r.status_code, r.json['error']['code']), (503, 'provider_unavailable'))
+        self.assertEqual((r.status_code, r.json['error']['code']), (503, 'gateway_configuration'))
+        self.assertEqual(db.fetch_all(self.conn, 'BillingPurchase', user_id='owner'), [])
         self.assertEqual(self.order()['state'], 'checkout')
+
+    def test_an_old_provider_setting_still_uses_payu(self):
+        with mock.patch.dict(os.environ, {'DHASHU_PAYMENT_PROVIDER': catalog.LEGACY_GATEWAY}):
+            self.assertIsNone(catalog.startup_check(dict(os.environ)))
+            self.assertEqual(self.order()['provider'], 'payu')
 
     # ── both members must pay ────────────────────────────────────────────────────
     def test_date_planning_opens_only_when_both_members_have_paid(self):
@@ -284,40 +285,30 @@ class PaymentsFlowTests(_Base):
         self.pay(self.order('engagement_marriage', 'partner', 'couple-1'), 'partner')
         self.assertTrue(pay_service.both_paid(self.conn, 'owner', 'engagement_marriage', 'couple-1'))
 
-    # ── Guru subscription lifecycle ──────────────────────────────────────────────
-    def subscribe(self, period_end):
-        data = self.order('guru')
-        sid = data['checkout']['subscription_id']
-        pid, signature = self.fake.pay_subscription(sid, period_end)
-        r = self.api('orders/' + data['purchase_id'] + '/verify', body={'razorpay_subscription_id': sid, 'razorpay_payment_id': pid, 'razorpay_signature': signature})
-        self.assertEqual(r.status_code, 200, r.json)
-        return data, sid
-
-    def test_guru_lifecycle_active_renewal_failure_grace_lock_and_cancel(self):
+    # ── Guru: not sold; earlier subscriptions keep their access ──────────────────
+    def test_guru_checkout_is_not_available(self):
+        r = self.api('orders', body={'product': 'guru', 'idempotency_key': uuid.uuid4().hex})
+        self.assertEqual((r.status_code, r.json['error']['code']), (503, 'guru_checkout_unavailable'))
+        self.assertEqual(db.fetch_all(self.conn, 'BillingPurchase', user_id='owner', product='guru'), [])
         self.assertEqual(self.api('guru').json['data']['state'], 'not_subscribed')
-        now = int(time.time())
-        data, sid = self.subscribe(now + 30 * 86400)
-        self.assertEqual(self.fake.subs[sid]['total_count'], catalog.GURU_CYCLES)
-        access = self.api('guru').json['data']
-        self.assertEqual((access['state'], access['next_renewal']), ('active', now + 30 * 86400))
-        # Renewal charged by webhook moves the paid month on.
-        pid, _ = self.fake.pay_subscription(sid, now + 60 * 86400)
-        self.webhook({'event': 'subscription.charged', 'payload': {'payment': {'entity': self.fake.payments[pid]}, 'subscription': {'entity': self.fake.subs[sid]}}}, 'evt_renew')
-        self.assertEqual(self.api('guru').json['data']['paid_until'], now + 60 * 86400)
-        # A failed renewal: grace for 3 days after the paid month, then locked.
-        self.webhook({'event': 'subscription.pending', 'payload': {'subscription': {'entity': self.fake.subs[sid]}}}, 'evt_pending')
-        conn = self.conn
-        self.assertEqual(pay_service.guru_access(conn, 'owner', now + 60 * 86400 + 3600)['state'], 'grace')
-        self.assertFalse(pay_service.guru_access(conn, 'owner', now + 60 * 86400 + 3600)['locked'])
-        locked = pay_service.guru_access(conn, 'owner', now + 60 * 86400 + 3 * 86400 + 1)
-        self.assertEqual((locked['state'], locked['locked']), ('locked', True))
-        # Cancel: confirm sheet in the app -> access to the end of the paid month, no grace.
-        cancelled = self.api('guru/cancel', body={}).json['data']
-        self.assertEqual(cancelled['state'], 'cancelled_active')
-        self.assertEqual(self.fake.subs[sid]['status'], 'cancelled')
-        self.assertTrue(pay_service.guru_access(conn, 'owner', now + 60 * 86400 + 1)['locked'])
 
-    def test_guru_chat_locks_when_the_subscription_lapses_and_reopens_when_paid(self):
+    def test_earlier_guru_subscription_active_grace_lock_and_cancel_goes_to_support(self):
+        now = int(time.time())
+        self.subscribe(now + 30 * 86400)
+        access = self.api('guru').json['data']
+        self.assertEqual((access['state'], access['next_renewal'], access['provider']), ('active', now + 30 * 86400, catalog.LEGACY_GATEWAY))
+        # After the paid month: 3 days of grace, then locked.
+        conn = self.conn
+        self.assertEqual(pay_service.guru_access(conn, 'owner', now + 30 * 86400 + 3600)['state'], 'grace')
+        self.assertFalse(pay_service.guru_access(conn, 'owner', now + 30 * 86400 + 3600)['locked'])
+        locked = pay_service.guru_access(conn, 'owner', now + 30 * 86400 + 3 * 86400 + 1)
+        self.assertEqual((locked['state'], locked['locked']), ('locked', True))
+        # The legacy gateway is not connected: cancelling is a clear "contact support" and nothing changes.
+        r = self.api('guru/cancel', body={})
+        self.assertEqual((r.status_code, r.json['error']['code']), (409, 'subscription_unavailable'))
+        self.assertEqual(self.api('guru').json['data']['state'], 'active')
+
+    def test_guru_chat_locks_without_a_subscription_and_opens_with_an_earlier_one(self):
         env = mock.patch.dict(os.environ, {'DHASHU_GURU_ENABLED': '1'})
         env.start(); self.addCleanup(env.stop)
         from cryptography.fernet import Fernet
@@ -337,9 +328,14 @@ class PaymentsFlowTests(_Base):
     def test_refund_removes_the_entitlement_and_records_the_reason(self):
         data = self.order()
         self.pay(data)
+        self.fake.refund_state = 'queued'                 # PayU queues a refund first
         billing_service.refund(self.conn, data['purchase_id'], reason='Charged twice', actor='admin-1')
-        row = db.fetch_one(self.conn, 'BillingPurchase', id=data['purchase_id'])
-        self.assertEqual((row['refund_status'], row['refund_reason'], row['refund_actor']), ('processed', 'Charged twice', 'admin-1'))
+        row = self.purchase(data)
+        self.assertEqual((row['refund_status'], row['refund_reason'], row['refund_actor']), ('pending', 'Charged twice', 'admin-1'))
+        for refund in self.fake.refunds[row['payment_id']].values():
+            refund['status'] = 'success'
+        self.assertTrue(billing_refunds.refresh(self.conn, data['purchase_id']))
+        self.assertEqual(self.purchase(data)['refund_status'], 'processed')
         self.assertEqual(self.grants('owner', 'verification'), [])
         self.assertEqual(self.api('offer/verification').json['data']['state'], 'not_paid')
         history = self.api('history').json['data']['payments']
@@ -358,7 +354,7 @@ class PaymentsFlowTests(_Base):
         self.assertEqual((receipt['amount'], receipt['tax_invoice'], receipt['test_payment']), (199900, False, True))
         self.assertTrue(receipt['receipt_number'].startswith('DS-'))
         text = json.dumps(receipt) + json.dumps(history)
-        for secret in (KEY_SECRET, WEBHOOK_SECRET, 'card', 'vpa', 'signature'):
+        for secret in (SALT, 'card', 'vpa', 'hash', 'signature'):
             self.assertNotIn(secret, text)
 
     def test_hosted_checkout_token_is_bound_and_expires(self):
@@ -370,17 +366,16 @@ class PaymentsFlowTests(_Base):
         self.assertIn('Test payment', html)
         self.assertIn('₹1,999', html)
         self.assertIn('/refund-policy', html)
-        self.assertNotIn(KEY_SECRET, html)
+        self.assertIn('https://test.payu.in/_payment', html)
+        self.assertNotIn(SALT, html)
         self.assertEqual(self.client.get(path[:-2] + 'xx').status_code, 404)  # tampered token
         with mock.patch.object(pay_service, 'now', return_value=int(time.time()) + pay_service.TOKEN_SECONDS + 5):
             self.assertEqual(self.client.get(path).status_code, 404)        # expired
-        oid = data['checkout']['order_id']
-        pid, signature = self.fake.pay_order(oid)
         token = path.rsplit('/', 1)[1]
-        r = self.client.post('/pay/verify/' + token, json={'razorpay_order_id': oid, 'razorpay_payment_id': pid, 'razorpay_signature': signature},
-                             headers={'Origin': app_module.app.config.get('AUTH_PUBLIC_ORIGIN') or 'http://localhost'})
+        r = self.client.post('/pay/payu/return/' + token, data=self.fields(data))   # PayU sends the browser back
         self.assertEqual(r.status_code, 200, r.get_data(as_text=True))
-        self.assertEqual(r.json['data']['state'], 'paid')
+        self.assertIn('Payment confirmed', r.get_data(as_text=True))
+        self.assertEqual(self.api('offer/verification').json['data']['state'], 'paid')
 
     def test_refund_policy_page_is_public(self):
         r = self.client.get('/refund-policy')
@@ -396,46 +391,62 @@ class PaymentsFlowTests(_Base):
         self.assertEqual((r.status_code, r.json['error']['code']), (429, 'rate_limited'))
 
 
-
-
 class TestModeStartupGuards(unittest.TestCase):
-    BASE = {'DHASHU_BILLING_MODE': 'test', 'RAZORPAY_KEY_ID': 'rzp_test_x', 'RAZORPAY_KEY_SECRET': 's' * 20,
-            'RAZORPAY_WEBHOOK_SECRET': 'w' * 32, 'RAILWAY_ENVIRONMENT_NAME': 'production'}
+    BASE = {'DHASHU_BILLING_MODE': 'test', 'PAYU_TEST_MERCHANT_KEY': 'testkey', 'PAYU_TEST_MERCHANT_SALT': 's' * 20,
+            'RAILWAY_ENVIRONMENT_NAME': 'production'}
 
     def test_test_mode_is_allowed_in_production_with_test_keys(self):
         self.assertIsNone(catalog.startup_check(self.BASE))
 
-    def test_live_key_in_test_mode_is_refused(self):
-        for env in (self.BASE, {**self.BASE, 'RAILWAY_ENVIRONMENT_NAME': 'staging'}):
-            with self.assertRaises(RuntimeError) as caught:
-                catalog.startup_check({**env, 'RAZORPAY_KEY_ID': 'rzp_live_x'})
-            self.assertIn('LIVE key', str(caught.exception))
-            self.assertNotIn('rzp_live_x', str(caught.exception))
-
-    def test_test_key_in_live_mode_is_refused(self):
+    def test_the_live_payu_key_cannot_be_the_test_key(self):
         with self.assertRaises(RuntimeError) as caught:
-            catalog.startup_check({**self.BASE, 'DHASHU_BILLING_MODE': 'live'})
-        self.assertIn('TEST key', str(caught.exception))
+            catalog.startup_check({**self.BASE, 'PAYU_MERCHANT_KEY': 'testkey'})
+        self.assertIn('PAYU_TEST_MERCHANT_KEY', str(caught.exception))
+        self.assertNotIn('testkey', str(caught.exception))
+
+    def test_sandbox_is_refused_in_production(self):
+        with self.assertRaises(RuntimeError) as caught:
+            catalog.startup_check({**self.BASE, 'DHASHU_BILLING_MODE': 'sandbox'})
+        self.assertIn('sandbox', str(caught.exception))
 
     def test_bypass_is_refused_in_test_and_live(self):
         for value in ('test', 'live'):
             for name in ('DHASHU_PAYMENT_BYPASS', 'DHASHU_FEES_WAIVED'):
-                env = {**self.BASE, 'DHASHU_BILLING_MODE': value, 'RAZORPAY_KEY_ID': catalog.key_prefix(value) + 'x', name: '1'}
+                env = {**self.BASE, 'DHASHU_BILLING_MODE': value, name: '1'}
                 with self.assertRaises(RuntimeError) as caught:
                     catalog.startup_check(env)
                 self.assertIn(name, str(caught.exception))
                 self.assertFalse(catalog.payment_bypass(env))
 
-    def test_test_mode_needs_secrets_in_production(self):
-        for missing, word in (('RAZORPAY_KEY_SECRET', 'RAZORPAY_KEY_SECRET'), ('RAZORPAY_WEBHOOK_SECRET', 'RAZORPAY_WEBHOOK_SECRET'), ('RAZORPAY_KEY_ID', 'RAZORPAY_KEY_ID')):
-            with self.assertRaises(RuntimeError) as caught:
-                catalog.startup_check({**self.BASE, missing: ''})
-            self.assertIn(word, str(caught.exception))
+    def test_a_provider_setting_other_than_payu_only_warns(self):
+        for value in (catalog.LEGACY_GATEWAY, 'anything'):
+            catalog._provider_warned = False
+            with self.assertLogs('dhashu.billing_catalog', 'WARNING'):
+                self.assertIsNone(catalog.startup_check({**self.BASE, 'DHASHU_PAYMENT_PROVIDER': value}))
+        for value in ('', 'payu', catalog.LEGACY_GATEWAY):
+            self.assertEqual(catalog.provider_setting({'DHASHU_PAYMENT_PROVIDER': value}), 'payu')
 
     def test_test_mode_charges_the_catalogue_price(self):
         with mock.patch.dict(os.environ, {'DHASHU_BILLING_MODE': 'test', 'DHASHU_PAYMENT_BYPASS': '0', 'DHASHU_BILLING_TESTERS': ''}):
             price = catalog.price('anyone', 'verification')
         self.assertEqual((price['amount'], price['test_payment']), (199900, True))
+
+    def test_live_mode_charges_the_override_exactly(self):
+        env = {'DHASHU_BILLING_MODE': 'live', 'DHASHU_PAYMENT_BYPASS': '0', 'DHASHU_BILLING_TESTERS': '',
+               'DHASHU_BILLING_PRICES_JSON': '{"verification":1000}'}
+        with mock.patch.dict(os.environ, env):
+            price = catalog.price('anyone', 'verification')
+        self.assertEqual((price['amount'], price['catalog_amount'], price['test_payment']), (1000, 1000, False))
+
+    def test_both_price_readers_share_the_minimum(self):
+        for raw, shown in (('{"verification":99}', 199900), ('{"verification":"1000"}', 199900), ('[1]', 199900), ('{"verification":100}', 100)):
+            with mock.patch.dict(os.environ, {'DHASHU_BILLING_MODE': 'test', 'DHASHU_PAYMENT_BYPASS': '0', 'DHASHU_BILLING_PRICES_JSON': raw}):
+                self.assertEqual(catalog.amount('verification'), shown)
+                if shown == 100:
+                    self.assertEqual(catalog.price('anyone', 'verification')['amount'], 100)
+                else:
+                    with self.assertRaises(Exception):
+                        catalog.price('anyone', 'verification')       # checkout refuses a broken override
 
 
 if __name__ == '__main__':

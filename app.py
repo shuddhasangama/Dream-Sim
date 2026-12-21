@@ -2608,8 +2608,10 @@ def stats_view():
     ver_rows = db.fetch_all(get_db(), "Verification", user_id=user["user_id"])
     checks = {r["field"]: r["status"] for r in ver_rows}
     rows = stats_edit.rows(user["stats"] or {}, state, stats_edit.verified_field_set(ver_rows))
+    checked = stats_edit.checked_fields()
     for row in rows:
-        row["check"] = checks.get(stats_edit.bgv_field(row["key"]))
+        # A field verification cannot tick now (profession while employment screening is off) shows no check.
+        row["check"] = checks.get(stats_edit.bgv_field(row["key"])) if row["key"] not in stats_edit.VERIFIED or row["key"] in checked else None
         row["rechecking"] = row["check"] == bgv.IN_REVIEW
     return render_template(
         "stats.html",
@@ -2671,7 +2673,7 @@ def stats_reverify():
     when the check clears.
     """
     user = current_user()
-    fields = [f for f in request.form.getlist("field") if f in stats_edit.VERIFIED]
+    fields = [f for f in request.form.getlist("field") if f in stats_edit.checked_fields()]
     if not fields:
         return redirect(url_for("stats_view"))
 
@@ -4022,7 +4024,7 @@ def verify_view():
 @app.route("/verify/pay", methods=["POST"])
 @login_required
 def verify_pay():
-    """Web checkout gate: send the member to the hosted Razorpay checkout when
+    """Web checkout gate: send the member to the hosted PayU checkout when
     verification is unpaid. Same payment the app uses; no-op once already paid."""
     import uuid as _uuid
     import verification_payment
@@ -4033,16 +4035,12 @@ def verify_pay():
     if not pay.get("required") or pay.get("can_begin"):
         return redirect(url_for("verify_view"))          # nothing to pay / already paid
     try:
-        if _catalog.mode() in _catalog.CHECKOUT_MODES:   # test / live: app's Razorpay flow
+        if _catalog.mode() in _catalog.CHECKOUT_MODES:   # test / live: the app's PayU flow
             import pay_service
             result = pay_service.create_order(get_db(), uid, "verification",
                                               idempotency_key=_uuid.uuid4().hex)
             if result.get("state") == "checkout" and result.get("checkout_path"):
                 return redirect(result["checkout_path"])
-        elif _catalog.mode() == "sandbox":               # sandbox: ₹1 test payment link
-            result = verification_payment.start(get_db(), uid)
-            if result.get("checkout_url"):
-                return redirect(result["checkout_url"])
     except Exception:
         pass
     return redirect(url_for("verify_view"))
@@ -4125,7 +4123,7 @@ def demo_partner():
 
 
 # ── Segment D: the four fees ───────────────────────────────────────────
-# Only the explicit waiver or verified Razorpay entitlements clear a gate.
+# Only the explicit waiver or verified PayU entitlements clear a gate.
 
 
 def _payment_scope(user: dict, purpose: str) -> str | None:
@@ -5127,6 +5125,8 @@ def _api_journey_state(user):
     import dating_guidance
     result['next_action']['date_context']=dating_guidance.context(get_db(),user['user_id'],active,plan,get_clock(),WEEK_ONE_MONDAY) if active else None
     result['accelerated_test'] = getattr(g, 'accelerated_test_metadata', None) if accelerated_clock.enabled() and not async_rehearsal.enabled() else None
+    # Owner switch (Admin > Payments & settings): block screenshots / screen recording in the app. Default on.
+    result['screen_protection'] = __import__('screen_protection').enabled()
     result['async_rehearsal'] = async_rehearsal.snapshot(get_db(), user['user_id'])[1] if async_rehearsal.enabled() else None
     rehearsal = result['async_rehearsal'] or {}
     if rehearsal.get('stage') == 'date' and rehearsal.get('my_ready'):

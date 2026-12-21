@@ -29,13 +29,13 @@ function data(path, search) {
     return {...g, cities: [{city: page === 1 ? 'Bangalore' : 'Mysore', registrations: 3}], page, has_more: page === 1, payments: [], notes: ['Synthetic note.']};
   }
   if (path.endsWith('/signzy')) return {...g, backoff_minutes: [5, 15, 60], rows: [{active: 0, error_code: 'authentication_failed', environment: 'preproduction', operation: '*', paused_at: now, resume: 'automatic', recheck_count: 1, last_recheck_at: now, resume_reason: 'credentials accepted'}]};
-  if (path.endsWith('/payments')) return {...g, mode: 'test', test_mode: true, payments: [], paid_totals: {}, abuse_24h: {}, webhook_last_received_at: null, webhook_hint: 'No Razorpay webhook has arrived yet.'};
+  if (path.endsWith('/payments')) return {...g, mode: 'test', test_mode: true, payments: [], paid_totals: {}, abuse_24h: {}, webhook_last_received_at: null, webhook_hint: 'No PayU webhook has arrived yet.'};
   if (path === '/api/verification/board') return {...g, can_act: true, rule: 'Distinct members.', truncated: false, counts: {verified_today: 0, waiting_for_team: 1, members_turn: 0, working: 0, failed: 0}, in_progress: [],
     needs_action: [{user_id: 'synthetic-member-1', phone: '98••••01', city: 'Bangalore', stage: 'Background checks', waiting: '3 h', blockers: ['FIR result not collected'], resets: [],
       checks: [{check: 'fir', label: 'FIR', words: 'Result not collected', tone: 'team', actions: [], request_id: 'r1', next_step: 'Ask Signzy for the result of this case', required: true, no_reset: 'A reset could repeat a paid search; use Re-check result.'}]}]};
   if (path.endsWith('/resets')) return {...g, rows: [{user_id: 'synthetic-member-1', step: 'fir_search', state: 'outcome_unknown', label: 'FIR search', provider: 'Signzy', resettable: false,
     why_not: 'The provider may already have run and charged this search.', next_action: 'Ask Signzy for the result', age_hours: 3}], history: []};
-  if (path.endsWith('/providers')) return {...g, providers: ['signzy', 'razorpay', 'msg91', 'openai_text', 'openai_images', 'firebase', 'sentry'], owner_member_set: false};
+  if (path.endsWith('/providers')) return {...g, providers: ['signzy', 'payu', 'msg91', 'openai_text', 'openai_images', 'firebase', 'sentry'], owner_member_set: false};
   if (path.startsWith('/api/providers/transactions/')) return {transactions: [], message: 'Waiting for a transaction reference.'};
   if (path.startsWith('/api/members/')) return {...g, account: {user_id: 'synthetic-member-1', phone: '•••• 0001', city: 'Bangalore', signup_flow: 'Current signup', journey_state: 'onboarding', bgv_status: 'declared', auth_enabled: true, last_seen_at: now},
     sessions: [{reference: 'abcdef123456', type: 'mobile', signed_in_at: now, status: 'Live'}], verification: [{step: 'digilocker', state: 'complete', detail: 'digilocker-screening-v3', updated_at: now}], payments: [], problems: []};

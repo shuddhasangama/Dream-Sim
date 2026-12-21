@@ -64,7 +64,8 @@ class OnePriceListTests(unittest.TestCase):
                     self.assertEqual(billing_catalog.price('member', product)['amount'], item['amount'], (mode, product))
 
     def test_guru_entitlement_has_one_source_with_a_provider_field(self):
-        self.assertEqual(billing_catalog.GURU_PROVIDERS, ('razorpay', 'google_play', 'app_store'))
+        self.assertEqual(billing_catalog.GURU_PROVIDERS, (billing_catalog.LEGACY_GATEWAY, 'google_play', 'app_store'))
+        self.assertIn('legacy', billing_catalog.provider_name(billing_catalog.LEGACY_GATEWAY))
 
 
 if __name__ == '__main__':

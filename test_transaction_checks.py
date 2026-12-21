@@ -1,20 +1,22 @@
-"""Owner refreshes use existing references only. All providers here are fakes."""
+"""Owner refreshes use existing references only. All providers here are fakes (PayU.call is replaced)."""
 import os
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
+import billing_payu
 import billing_service
 import bgv_app
 import db
 import provider_jobs
 from test_bgv_repair import Base, ENV, Member
+from test_payments_flow import FakePayU, KEY, SALT
 
 
 class TransactionChecks(Base):
     def setUp(self):
         super().setUp()
-        env = patch.dict(os.environ, {**ENV, 'DHASHU_PAYMENTS_ENABLED': '1',
-                                      'DHASHU_BILLING_MODE': 'test'})
+        env = patch.dict(os.environ, {**ENV, 'DHASHU_PAYMENTS_ENABLED': '1', 'DHASHU_BILLING_MODE': 'test',
+                                      'DHASHU_PAYMENT_BYPASS': '0', 'PAYU_TEST_MERCHANT_KEY': KEY, 'PAYU_TEST_MERCHANT_SALT': SALT})
         env.start()
         self.addCleanup(env.stop)
         self.login()
@@ -23,6 +25,15 @@ class TransactionChecks(Base):
         self.probe = probe.start()
         self.addCleanup(probe.stop)
         self.addCleanup(self.probe.assert_not_called)
+        self.fake = FakePayU()
+        self.calls = []
+
+        def call(client, command, *variables):
+            self.calls.append(command)
+            return self.fake.call(command, *variables)
+        p = patch.object(billing_payu.PayU, 'call', call)
+        p.start()
+        self.addCleanup(p.stop)
 
     def report(self, key):
         r = self.client.get('/api/providers/transactions/' + key)
@@ -37,10 +48,9 @@ class TransactionChecks(Base):
                                 headers={'Origin': 'http://localhost', 'X-CSRF-Token': self.csrf()})
 
     def purchase(self):
-        # Simulate a subscription created before new Guru orders were disabled.
-        with patch('launch_controls.GUIDED_GURU', False):
-            pid = billing_service.quote(self.conn, self.m.uid, 'guru', None, 'web')['id']
-        billing_service.update(self.conn, pid, status='checkout_ready', provider_id='sub_synthetic')
+        """A PayU verification payment the member opened and has not finished."""
+        pid = billing_service.quote(self.conn, self.m.uid, 'verification', None, 'web')['id']
+        billing_service.update(self.conn, pid, status='checkout_ready', provider_id=billing_payu.txnid(pid))
         self.conn.commit()
         return pid
 
@@ -53,16 +63,16 @@ class TransactionChecks(Base):
         return rid
 
     def test_empty_disabled_and_unbound(self):
-        for key in ('signzy', 'razorpay'):
+        for key in ('signzy', 'payu'):
             self.assertEqual(self.report(key), [])
-            self.assertEqual(self.post(key).status_code, 400)
             self.assertEqual(self.post(key, 'unknown').status_code, 404)
-        refs = {'signzy': self.pending(), 'razorpay': self.purchase()}
+        self.assertEqual(self.post('signzy').status_code, 400)        # (payu with no transaction is its key check)
+        refs = {'signzy': self.pending(), 'payu': self.purchase()}
         with patch.dict(os.environ, {'DHASHU_BGV_APP_ENABLED': '0', 'DHASHU_PAYMENTS_ENABLED': '0'}):
             for key, ref in refs.items():
                 self.assertEqual(self.report(key), [])
                 self.assertEqual(self.post(key, ref).status_code, 409)
-        self.assertFalse(db.fetch_all(self.conn, 'ProviderJob', ref=refs['razorpay']))
+        self.assertFalse(db.fetch_all(self.conn, 'ProviderJob', ref=refs['payu']))
 
     def test_result_only_and_no_double_click(self):
         ref = self.pending()
@@ -87,9 +97,9 @@ class TransactionChecks(Base):
 
     def test_checkout_only_one_job_and_worker_rechecks_switch(self):
         ref = self.purchase()
-        self.assertTrue(self.report('razorpay')[0]['enabled'])
-        self.assertEqual(self.post('razorpay', ref).status_code, 202)
-        self.assertEqual(self.post('razorpay', ref).status_code, 409)
+        self.assertTrue(self.report('payu')[0]['enabled'])
+        self.assertEqual(self.post('payu', ref).status_code, 202)
+        self.assertEqual(self.post('payu', ref).status_code, 409)
         self.assertEqual(len(db.fetch_all(self.conn, 'ProviderJob', ref=ref)), 1)
         with patch.dict(os.environ, {'DHASHU_PAYMENTS_ENABLED': '0'}), patch('billing_service.reconcile') as call:
             self.assertTrue(provider_jobs.work_one(self.conn, kinds={'billing_reconcile'}))
@@ -97,38 +107,39 @@ class TransactionChecks(Base):
 
     def test_payment_worker_only_reads_status_then_cools_down(self):
         ref = self.purchase()
-        self.assertEqual(self.post('razorpay', ref).status_code, 202)
-        with patch('billing_service.Razorpay') as gateway:
-            gateway.return_value.call.return_value = {'items': []}
-            self.assertTrue(provider_jobs.work_one(self.conn, kinds={'billing_reconcile'}))
-            self.assertEqual([c.args[0] for c in gateway.return_value.call.call_args_list], ['GET', 'GET'])
-        self.assertFalse(self.report('razorpay')[0]['enabled'])
-        self.assertTrue(self.report('razorpay')[0]['last_checked_at'])
+        self.assertEqual(self.post('payu', ref).status_code, 202)
+        self.assertTrue(provider_jobs.work_one(self.conn, kinds={'billing_reconcile'}))
+        self.assertEqual(self.calls, ['verify_payment'])                  # a read, never a charge or a refund
+        self.assertFalse(self.report('payu')[0]['enabled'])
+        self.assertTrue(self.report('payu')[0]['last_checked_at'])
         billing_service.update(self.conn, ref, status='paid', payment_status='captured')
         self.conn.commit()
-        self.assertEqual(self.post('razorpay', ref).status_code, 409)
+        self.assertEqual(self.post('payu', ref).status_code, 409)
 
     def test_pending_refund_is_read_only_and_processed_is_final(self):
         ref = self.purchase()
-        billing_service.update(self.conn, ref, status='paid', payment_status='captured',
-                               payment_id='pay_123', refund_status='pending', refund_id='rfnd_123')
-        self.conn.commit()
-        self.assertEqual(self.post('razorpay', ref).status_code, 202)
-        with patch('billing_service.Razorpay') as gateway:
-            gateway.return_value.call.return_value = {'id': 'rfnd_123', 'payment_id': 'pay_123',
-                'amount': billing_service.get(self.conn, ref)['amount'], 'status': 'processed'}
-            self.assertTrue(provider_jobs.work_one(self.conn, kinds={'billing_reconcile'}))
-            gateway.return_value.call.assert_called_once_with('GET', 'refunds/rfnd_123')
-        self.assertEqual(self.report('razorpay')[0]['status'], 'refund processed')
-        self.assertFalse(self.report('razorpay')[0]['enabled'])
+        row = billing_service.get(self.conn, ref)
+        self.fake.pay(row['provider_id'], row['amount'], ref)
+        billing_service.reconcile(self.conn, self.m.uid, ref)
+        self.fake.refund_state = 'queued'
+        billing_service.refund(self.conn, ref, reason='test', actor='owner')
+        self.assertEqual(billing_service.get(self.conn, ref)['refund_status'], 'pending')
+        for refund in self.fake.refunds[billing_service.get(self.conn, ref)['payment_id']].values():
+            refund['status'] = 'success'
+        self.calls.clear()
+        self.assertEqual(self.post('payu', ref).status_code, 202)
+        self.assertTrue(provider_jobs.work_one(self.conn, kinds={'billing_reconcile'}))
+        self.assertEqual(self.calls, ['check_action_status'])            # reads the refund, never asks for another
+        self.assertEqual(self.report('payu')[0]['status'], 'refund processed')
+        self.assertFalse(self.report('payu')[0]['enabled'])
 
     def test_terminal_or_foreign_payment_is_refused(self):
         ref = self.purchase()
         with patch.dict(os.environ, {'DHASHU_BILLING_MODE': 'live'}):
-            self.assertEqual(self.post('razorpay', ref).status_code, 404)
+            self.assertEqual(self.post('payu', ref).status_code, 404)
         billing_service.update(self.conn, ref, status='paid', payment_status='captured')
         self.conn.commit()
-        self.assertEqual(self.post('razorpay', ref).status_code, 409)
+        self.assertEqual(self.post('payu', ref).status_code, 409)
         self.assertFalse(db.fetch_all(self.conn, 'ProviderJob', ref=ref))
 
     def test_owner_required_even_for_local_reads(self):

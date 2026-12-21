@@ -27,7 +27,7 @@ class SupportEmailTests(unittest.TestCase):
     def test_no_other_support_address_is_shown(self):
         pattern = re.compile(r'(?:support|help|hello|contact|care)@[a-z0-9.-]+', re.I)
         files = list(ROOT.glob('templates/*.html')) + list((ROOT / 'mobile/src').rglob('*.js')) + [ROOT / 'brand.py']
-        found = {m.group(0).lower() for f in files for m in pattern.finditer(f.read_text(encoding='utf-8'))}
+        found = {m.group(0).lower().rstrip('.') for f in files for m in pattern.finditer(f.read_text(encoding='utf-8'))}   # a sentence's full stop is not part of the address
         self.assertEqual(found, {SUPPORT})
 
 

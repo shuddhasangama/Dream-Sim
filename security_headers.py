@@ -6,8 +6,9 @@ Permissions-Policy, and HSTS on HTTPS requests (direct or behind the proxy).
 Content-Security-Policy:
 - API/JSON responses: "default-src 'none'; frame-ancestors 'none'" (enforced).
 - HTML pages: a strict policy with a per-request script nonce (templates use
-  nonce="{{ csp_nonce() }}" on their inline scripts) and only the external
-  hosts the pages use (Razorpay checkout). DHASHU_CSP_MODE: enforce (default
+  nonce="{{ csp_nonce() }}" on their inline scripts) and no external script,
+  connect or frame host (PayU opens by a top-level form post; only that page's
+  form-action allows PayU, pay_api.payu_page). DHASHU_CSP_MODE: enforce (default
   since the security batch: every template's inline script carries the nonce) |
   report-only | off. DHASHU_CSP_REPORT_URI (optional, https) adds report-uri.
 DHASHU_HSTS_SECONDS (default 31536000; 0 disables).
@@ -18,7 +19,7 @@ import secrets
 from flask import g, request
 
 PERMISSIONS = ('accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), '
-               'microphone=(), payment=(self "https://checkout.razorpay.com" "https://api.razorpay.com"), usb=()')
+               'microphone=(), payment=(self), usb=()')
 
 
 def nonce():
@@ -32,12 +33,12 @@ def html_policy(script_nonce, form_action="'self'"):
     extra = ['report-uri ' + report] if report.startswith('https://') and ' ' not in report and ';' not in report else []
     return '; '.join(extra + [
         "default-src 'self'",
-        f"script-src 'self' 'nonce-{script_nonce}' https://checkout.razorpay.com",
+        f"script-src 'self' 'nonce-{script_nonce}'",
         "style-src 'self' 'unsafe-inline'",
         "font-src 'self'",   # vis-fonts: bundled locally, no external font requests
         "img-src 'self' data:",
-        "connect-src 'self' https://*.razorpay.com",
-        "frame-src https://api.razorpay.com https://checkout.razorpay.com",
+        "connect-src 'self'",
+        "frame-src 'none'",
         "frame-ancestors 'none'",
         "base-uri 'self'",
         'form-action ' + form_action,

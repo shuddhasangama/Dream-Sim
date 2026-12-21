@@ -129,7 +129,7 @@
 
   async function render(data) {
     const root = $('report');
-    root.append(el('p', `Signzy and Razorpay show up to 20 records each, pending first. The list refreshes locally every 15 seconds. Check now requests status for the selected transaction. Up to ${data.check_limit || 20} checks per ${data.check_window_minutes || 10} minutes${data.avatar_test_limit ? ` (the avatar test image, which costs money: ${data.avatar_test_limit})` : ''}; every check is recorded in the access audit.`, 'muted'));
+    root.append(el('p', `Signzy and PayU show up to 20 records each, pending first. The list refreshes locally every 15 seconds. Check now requests status for the selected transaction. Up to ${data.check_limit || 20} checks per ${data.check_window_minutes || 10} minutes${data.avatar_test_limit ? ` (the avatar test image, which costs money: ${data.avatar_test_limit})` : ''}; every check is recorded in the access audit.`, 'muted'));
     root.append(legend());
     let last = {};
     try { last = (await api('/api/providers/levels')).last || {}; } catch { /* the cards still work without it */ }
@@ -137,11 +137,12 @@
       const card = el('section', undefined, 'card provider-card');
       card.dataset.provider = key;
       card.append(el('h2', providerNames[key] || key));
-      if (key === 'signzy' || key === 'razorpay') {
+      if (key === 'signzy') {
         root.append(card);
         transactions(card, key);
         continue;
       }
+      if (key === 'payu') { root.append(card); transactions(card, key); }   // PayU: its payments to check, then the key check below
       const box = el('div', undefined, 'provider-result');
       box.setAttribute('aria-live', 'polite');
       const known = last[key];

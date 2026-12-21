@@ -864,6 +864,43 @@ def create_app():
     from . import payment_routes
     payment_routes.register(app, get_db, owner_only, fresh_totp)
 
+    # Owner switch: block screenshots / screen recording in the member app (default on). Audited,
+    # rate-limited, needs a fresh authenticator code to change, like the other live switches.
+    @app.get('/api/settings/screen-protection')
+    def screen_protection_view():
+        if owner_only(): return owner_only()
+        import screen_protection
+        value = screen_protection.view(get_db())
+        with auth_sessions.transaction(get_db()):
+            security.audit(get_db(), g.admin['admin_id'], 'screen_protection_view', 'payments')
+        return jsonify({**value, 'generated_at': int(time.time())})
+
+    @app.post('/api/settings/screen-protection')
+    def screen_protection_change():
+        if owner_only(): return owner_only()
+        import admin_reason
+        import screen_protection
+        from api_contract import ApiError
+        body = request.get_json(silent=True)
+        if type(body) is not dict or not {'enabled', 'code'} <= set(body) or set(body) - {'enabled', 'code', 'reason'}:
+            return jsonify(error='Choose on or off and enter your authenticator code.', code='validation_error'), 400
+        def audit(action):
+            with auth_sessions.transaction(get_db()):
+                security.audit(get_db(), g.admin['admin_id'], action, 'payments')
+        if not auth_sessions.throttle(get_db(), ['admin-screen-protection:' + auth_sessions.digest(g.admin['admin_id'])], 20, 600):
+            return jsonify(error='Too many changes in a short time. Wait a few minutes.', code='rate_limited'), 429
+        if not fresh_totp(body.get('code')):
+            audit('screen_protection_changed_refused')
+            return jsonify(error='Enter a current 6-digit code from your authenticator app. Each code works once.', code='totp_required'), 403
+        try:
+            result = screen_protection.set_enabled(get_db(), body['enabled'],
+                admin_reason.clean(body.get('reason'), 'screen_protection'), g.admin['admin_id'])
+        except ApiError as exc:
+            audit('screen_protection_changed_refused')
+            return jsonify(error=exc.message, code=exc.code), exc.status
+        audit('screen_protection_changed')
+        return jsonify({**result, 'ok': True})
+
     def rules_payload():
         import verification_rules as vr
         conn = get_db()
@@ -874,10 +911,16 @@ def create_app():
             h['created_by'] = emails.get(h['created_by'], 'an administrator')
         steps = [{'key': k, 'label': v['label'], 'what': v['what'], 'cost': v['cost'], 'reviewable': True,
                   'requirements': list(vr.REQUIREMENTS), 'scopes': list(vr.SCOPES) if k == 'employment' else None} for k, v in vr.STEPS.items()]
+        if not vr.employment_enabled():
+            # DHASHU_EMPLOYMENT_CHECK_ENABLED is off: the employment card is locked and its saved setting is ignored.
+            for step in steps:
+                if step['key'] == 'employment':
+                    step.update(switched_off=True, reviewable=False, cost=None,
+                                what='Switched off on the server (DHASHU_EMPLOYMENT_CHECK_ENABLED). Not requested, queued, shown or required.')
         return {'environment': active['environment'], 'live': active['environment'] == 'live', 'version': active['version'],
                 'rules': active['rules'], 'defaults': vr.DEFAULTS, 'steps': steps, 'fixed': vr.FIXED,
                 'changed_at': active['created_at'], 'changed_by': emails.get(active['created_by']) if active['created_by'] else None,
-                'history': history, 'generated_at': int(time.time())}
+                'history': history, 'employment_check_enabled': vr.employment_enabled(), 'generated_at': int(time.time())}
 
     @app.get('/api/reports/rules')
     def rules_report():
@@ -1084,7 +1127,8 @@ def create_app():
         key = body.get('provider') if type(body) is dict else None
         if not isinstance(key, str) or key not in (*provider_status.CHECKS, *transaction_checks.PROVIDERS):
             return jsonify(error='Choose a provider to check.'), 400
-        if key in transaction_checks.PROVIDERS:
+        # PayU is both: a key check (no transaction_id) and its payments' status checks (with one).
+        if key in transaction_checks.PROVIDERS and (key != 'payu' or 'transaction_id' in body):
             ref = body.get('transaction_id')
             if (set(body) != {'provider', 'transaction_id'} or not isinstance(ref, str)
                     or not ref.strip() or len(ref) > 128):

@@ -11,6 +11,8 @@ import re
 import time
 from datetime import datetime, timedelta, timezone
 
+import billing_catalog
+
 IST = timezone(timedelta(hours=5, minutes=30))
 SECTION_NAMES = {
     'overview': 'Overview', 'users': 'Users', 'sessions': 'Sessions', 'checks': 'Verification & errors', 'marketing': 'Marketing',
@@ -18,8 +20,10 @@ SECTION_NAMES = {
     'problems': 'Problem reports', 'guru': 'Guru', 'signzy': 'Signzy pauses', 'payments': 'Payments', 'resets': 'Verification resets',
     'providers': 'Provider status', 'restaurants': 'Date bookings', 'rules': 'Verification rules', 'deletions': 'Deleted accounts', 'funnel': 'Sign-up funnel', 'exports': 'Exports',
 }
-PROVIDER_NAMES = {'signzy': 'Signzy', 'razorpay': 'Razorpay', 'payu': 'PayU', 'msg91': 'MSG91', 'openai_text': 'OpenAI Guru (text)',
-                  'openai_images': 'OpenAI Avatar (images)', 'firebase': 'Firebase', 'sentry': 'Sentry'}
+# Earlier audit rows can name a retired gateway: they keep reading, labelled legacy (billing_catalog.LEGACY_PROVIDERS).
+PROVIDER_NAMES = {'signzy': 'Signzy', 'payu': 'PayU', 'msg91': 'MSG91', 'openai_text': 'OpenAI Guru (text)',
+                  'openai_images': 'OpenAI Avatar (images)', 'firebase': 'Firebase', 'sentry': 'Sentry',
+                  **{k: v for k, v in billing_catalog.LEGACY_PROVIDERS.items() if k == billing_catalog.LEGACY_GATEWAY}}
 STATUS_WORDS = {'ok': 'OK', 'problem': 'Problem', 'not_configured': 'Not configured', 'waiting_client': 'Waiting for client',
                 'restricted': 'Restricted, expected', 'sent': 'sent', 'failed': 'failed', 'not_sent': 'not sent', 'skipped': 'skipped'}
 STEP_WORDS = {'digilocker': 'DigiLocker', 'liveness': 'Live face check'}
@@ -41,8 +45,11 @@ EXACT = {
     'payment_settings_view': ('Opened the payment settings', 'view'), 'payment_detail_view': ("Opened a payment's timeline", 'view'),
     'payment_links_view': ('Opened the payment links', 'view'), 'payment_webhooks_view': ('Opened the webhook log', 'view'),
     'gateway_connection_test': ('Tested a payment gateway connection', 'check'),
+    'payment_check': ('Checked a payment with PayU', 'check'), 'payment_check_refused': ('A payment check with PayU was refused', 'check'),
     'payment_provider_changed': ('Changed the active payment gateway', 'change'), 'payment_provider_changed_refused': ('A payment gateway change was refused', 'change'),
     'bgv_switch_changed': ('Changed the verification (BGV) master switch', 'change'), 'bgv_switch_changed_refused': ('A verification switch change was refused', 'change'),
+    'screen_protection_view': ('Opened the screenshot blocking setting', 'view'), 'screen_protection_changed': ('Changed screenshot and screen-recording blocking in the app', 'change'),
+    'screen_protection_changed_refused': ('A screenshot blocking change was refused', 'change'),
     'gateway_keys_saved': ('Saved payment gateway keys', 'change'), 'gateway_keys_saved_refused': ('Saving payment gateway keys was refused', 'change'),
     'gateway_keys_removed': ('Removed saved payment gateway keys', 'change'), 'gateway_keys_removed_refused': ('Removing payment gateway keys was refused', 'change'),
     'payment_link_created': ('Created a payment link', 'change'), 'payment_link_created_refused': ('A payment link was refused', 'change'),
@@ -73,7 +80,7 @@ def _report_view(section):
 
 
 PATTERNS = [   # (regex, sentence builder(match, section), type)
-    (r'transaction_refresh_(?P<p>signzy|razorpay|payu)',
+    (r'transaction_refresh_(?P<p>' + '|'.join(sorted(PROVIDER_NAMES, key=len, reverse=True)) + r')',
      lambda m, s: f"Requested a status update for an existing {PROVIDER_NAMES[m['p']]} transaction", 'check'),
     (r'report_view', lambda m, s: _report_view(s), 'view'),
     (r'report_search', lambda m, s: 'Searched ' + SECTION_NAMES.get(s, 'a list'), 'view'),

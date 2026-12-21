@@ -2,7 +2,7 @@
 email, safe input, never logged), member page plain values, waitlist invites (missing settings named,
 no localhost link when deployed, duplicates grouped, test entries marked), payment receipts in the
 admin, Marketing website registrations, and the full-name blind index. Providers are never called:
-the Razorpay test double refuses any call, and no SMS is sent."""
+the PayU test double refuses any call, and no SMS is sent."""
 import json
 import logging
 import os
@@ -286,7 +286,7 @@ class ReceiptTests(_Pay):
         self.login()
         pay = {p['product']: p for p in self.client.get('/api/reports/payments').get_json()['payments']}['verification']
         self.assertEqual((pay['receipt'], pay['receipt_number']), (True, 'DS-' + ('p' * 10).upper()))
-        self.assertEqual(pay['payment_reference'], 'pay_…' + 'pppppppppp'[-4:])
+        self.assertEqual(pay['payment_reference'], '…' + '412345678912'[-4:])
         self.assertIsNotNone(pay['paid_at'])
         self.assertIsNone(pay['refund_note'])
         r = self.client.get('/api/payments/receipt/' + 'p' * 32)

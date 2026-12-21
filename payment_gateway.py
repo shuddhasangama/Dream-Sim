@@ -1,4 +1,4 @@
-"""One interface for every payment gateway (Razorpay and PayU).
+"""One interface for the payment gateway. PayU is the only one (billing_catalog.PROVIDER).
 
 pay_service and billing_service decide what is sold, to whom and what it unlocks. A gateway only
 moves the money, always through the same steps:
@@ -13,18 +13,15 @@ Payments come back in one shape: {'id', 'status', 'amount' (paise), 'currency', 
 with status captured / authorized / pending / started / failed. Only 'captured' ever grants anything,
 and billing_service.apply_payment checks the amount again before it does.
 """
-import re
 from abc import ABC, abstractmethod
 
 import billing_catalog as catalog
 import billing_payu
-import billing_razorpay
 from api_contract import ApiError
 
-PROVIDER_IDS = {'order': re.compile(r'order_[A-Za-z0-9]{6,40}'), 'subscription': re.compile(r'sub_[A-Za-z0-9]{6,40}'),
-                'payment': re.compile(r'pay_[A-Za-z0-9]{6,40}')}
-SIGNATURE = re.compile(r'[a-f0-9]{64}')
-ONE_TIME = ('razorpay', 'payu')
+# The gateways new one-time payments can be made with. Purchases from an earlier gateway
+# (catalog.LEGACY_PROVIDERS) stay in history and keep what they unlocked; they are never reopened.
+ONE_TIME = (catalog.PROVIDER,)
 
 
 def mismatch(security=None):
@@ -70,87 +67,6 @@ class PaymentGateway(ABC):
     @abstractmethod
     def refund_status(self, purchase, refund):
         """The gateway's record of one refund, or None when it has none."""
-
-
-class RazorpayGateway(PaymentGateway):
-    name = 'razorpay'
-
-    def __init__(self, client=None):
-        self.client = client or billing_razorpay.Razorpay()
-
-    def create_order(self, purchase):
-        kind = 'subscription' if purchase['product'] == 'guru' else 'order'
-        result = self.client.create_subscription(purchase) if kind == 'subscription' else self.client.create_order(purchase)
-        provider_id = result.get('id') if isinstance(result, dict) else None
-        if not isinstance(provider_id, str) or not PROVIDER_IDS[kind].fullmatch(provider_id):
-            raise unavailable()
-        if kind == 'order' and (result.get('amount'), result.get('currency')) != (purchase['amount'], purchase['currency']):
-            raise unavailable()
-        return provider_id
-
-    def build_checkout(self, purchase, label):
-        options = {'key': self.client.key, 'name': 'DhaShu', 'description': label, 'currency': purchase['currency'],
-                   'theme': {'color': '#9E4F35'}, 'notes': {'purchase_id': purchase['id']}}
-        if purchase['product'] == 'guru':
-            options['subscription_id'] = purchase['provider_id']
-        else:
-            options.update(order_id=purchase['provider_id'], amount=purchase['amount'])
-        return options
-
-    @staticmethod
-    def _field(fields, name, kind):
-        value = fields.get(name) if isinstance(fields, dict) else None
-        if not isinstance(value, str) or not PROVIDER_IDS[kind].fullmatch(value):
-            raise ApiError('validation_error', 'Payment details are incomplete.')
-        return value
-
-    def verify(self, purchase, fields, settled=False):
-        guru = purchase['product'] == 'guru'
-        payment_id = self._field(fields, 'razorpay_payment_id', 'payment')
-        provider_id = self._field(fields, 'razorpay_subscription_id' if guru else 'razorpay_order_id', 'subscription' if guru else 'order')
-        signature = fields.get('razorpay_signature')
-        if provider_id != purchase['provider_id']:
-            raise mismatch()
-        if not isinstance(signature, str) or not SIGNATURE.fullmatch(signature) or \
-                not billing_razorpay.checkout_signature_valid(provider_id, payment_id, signature, subscription=guru):
-            raise unsigned()
-        if settled:
-            return None
-        payment = self.client.call('GET', 'payments/' + payment_id)
-        if not isinstance(payment, dict) or payment.get('id') != payment_id:
-            raise mismatch()
-        if guru:
-            invoice = self.client.call('GET', 'invoices/' + str(payment.get('invoice_id') or 'missing'))
-            if invoice.get('subscription_id') != provider_id or invoice.get('payment_id') != payment_id:
-                raise mismatch()
-            end = self.client.call('GET', 'subscriptions/' + provider_id).get('current_end')
-            payment = {**payment, 'paid_until': end if isinstance(end, int) else invoice.get('billing_end')}
-        elif payment.get('order_id') != provider_id:
-            raise mismatch()
-        if (payment.get('amount'), payment.get('currency')) != (purchase['amount'], purchase['currency']):
-            raise mismatch('payment_amount_mismatch')
-        return payment
-
-    def status(self, purchase):
-        result = self.client.call('GET', 'orders/' + purchase['provider_id'] + '/payments')
-        return [p for p in result.get('items', []) if p.get('order_id') == purchase['provider_id']]
-
-    def refund(self, purchase, refund):
-        # A full refund can only happen once, so its amount names it; a partial one also carries its token.
-        token = {} if refund['amount'] == purchase['amount'] else {'refund_token': refund['token']}
-        result = self.client.call('POST', 'payments/' + purchase['payment_id'] + '/refund',
-                                  {'amount': refund['amount'], 'notes': {'purchase_id': purchase['id'], **token}})
-        if not isinstance(result, dict) or result.get('payment_id') != purchase['payment_id'] or result.get('amount') != refund['amount']:
-            raise ApiError('refund_mismatch', 'Refund does not match this purchase.', 409)
-        return result
-
-    def refund_status(self, purchase, refund):
-        if refund['provider_refund_id']:
-            return self.client.call('GET', 'refunds/' + refund['provider_refund_id'])
-        listed = self.client.call('GET', 'payments/' + purchase['payment_id'] + '/refunds')
-        full = refund['amount'] == purchase['amount']
-        return next((r for r in listed.get('items', []) if (full and r.get('amount') == refund['amount']) or
-                     (isinstance(r.get('notes'), dict) and r['notes'].get('refund_token') == refund['token'])), None)
 
 
 class PayUGateway(PaymentGateway):
@@ -202,18 +118,23 @@ class PayUGateway(PaymentGateway):
         return self.client.refunds(purchase['payment_id'])
 
 
+GURU_CLOSED = 'guru_checkout_unavailable'
+GURU_CLOSED_MESSAGE = 'Guru subscriptions are not available right now. We will let you know when you can subscribe.'
+
+
 def active(product):
-    """The gateway a NEW order for this product uses. Guru is a subscription: always Razorpay."""
+    """The gateway a NEW order for this product uses: PayU. A Guru subscription cannot be sold
+    (PayU here is one-time payments only), so it is refused with a clear message."""
     if catalog.PRODUCTS.get(product, {}).get('recurring'):
-        return RazorpayGateway()
-    import gateway_settings
-    return by_name(gateway_settings.provider())
+        raise ApiError(GURU_CLOSED, GURU_CLOSED_MESSAGE, 503)
+    return PayUGateway()
 
 
 def by_name(name):
-    """The gateway that made an existing purchase, whichever one is active now."""
-    if name == 'payu':
+    """The gateway that made an existing purchase. A legacy gateway's purchase can be read in
+    history and Admin, but nothing can be asked of that gateway any more."""
+    if name == catalog.PROVIDER:
         return PayUGateway()
-    if name.startswith('razorpay'):
-        return RazorpayGateway()
+    if name in catalog.LEGACY_PROVIDERS:
+        raise ApiError('legacy_gateway', 'This payment was made with an earlier payment gateway and cannot be checked or refunded here.', 409)
     raise ApiError('gateway_configuration', 'This payment gateway is not available.', 503)

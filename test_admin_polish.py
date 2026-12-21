@@ -49,7 +49,7 @@ class PaymentsPolishTests(_Base):
         member(self.conn, 'su_pay')
         pid = uuid.uuid4().hex
         db.insert_row(self.conn, 'BillingPurchase', {'id': pid, 'user_id': 'su_pay', 'product': 'verification', 'scope_id': 'su_pay', 'reference_id': 'su_pay', 'mode': 'test',
-                                                     'provider': 'razorpay', 'amount': 199900, 'currency': 'INR', 'price_json': '{}', 'status': 'checkout_ready', 'payment_status': 'unpaid',
+                                                     'provider': 'payu', 'amount': 199900, 'currency': 'INR', 'price_json': '{}', 'status': 'checkout_ready', 'payment_status': 'unpaid',
                                                      'refund_status': 'none', 'provider_id': 'order_x', 'created_at': NOW - 600, 'updated_at': NOW - 600, 'expires_at': NOW + 900})
         self.conn.commit()
         with patch('time.time', return_value=NOW - 300), patch('billing_service.grant'), patch('billing_service._push_partner_paid'):

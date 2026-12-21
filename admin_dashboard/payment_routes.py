@@ -1,7 +1,7 @@
 """Admin > Payments, control routes (payment_admin). Owner only; CSRF is checked in before_request.
 
-The three changes that can stop or redirect money (active gateway, BGV switch, gateway keys) also need a
-fresh authenticator code. Every view and every change, refused ones too, is in the Access audit; the audit
+The changes that can stop or redirect money (BGV switch, gateway keys) also need a fresh authenticator
+code. PayU is the only gateway, so there is no gateway switch. Every view and every change, refused ones too, is in the Access audit; the audit
 names the action and the gateway, never a key, an amount typed wrong or a member.
 """
 import time
@@ -64,15 +64,6 @@ def register(app, get_db, owner_only, fresh_totp):
         audit('payment_settings_view')
         return jsonify({**value, 'generated_at': int(time.time())})
 
-    @app.post('/api/payments/provider')
-    def payment_provider():
-        if owner_only(): return owner_only()
-        body = body_of({'provider', 'code'}, {'reason'})
-        if body is None or not isinstance(body['provider'], str):
-            return refuse('Choose a gateway and enter your authenticator code.')
-        return confirmed(body, 'payment_provider_changed', lambda: payment_admin.set_provider(
-            get_db(), body['provider'], admin_reason.clean(body.get('reason'), 'provider'), g.admin['admin_id']))
-
     @app.post('/api/payments/bgv')
     def payment_bgv():
         if owner_only(): return owner_only()
@@ -123,6 +114,23 @@ def register(app, get_db, owner_only, fresh_totp):
             return refuse(exc.message, exc.status, exc.code)
         audit('payment_detail_view')
         return jsonify(value)
+
+    @app.post('/api/payments/check')
+    def payment_check():
+        """Ask PayU about one payment now (a read: nothing is charged or refunded). Audited, rate-limited."""
+        if owner_only(): return owner_only()
+        body = body_of({'purchase_id'})
+        if body is None or not isinstance(body['purchase_id'], str):
+            return refuse('Choose a payment.')
+        if not allowed('ping', PINGS):
+            return refuse('Ten checks per 10 minutes. Try again shortly.', 429, 'rate_limited')
+        try:
+            value = payment_admin.check_now(get_db(), body['purchase_id'])
+        except ApiError as exc:
+            audit('payment_check_refused')
+            return refuse(exc.message, exc.status, exc.code)
+        audit('payment_check')
+        return jsonify({**value, 'checked_at': int(time.time())})
 
     @app.get('/api/payments/links')
     def payment_links_list():

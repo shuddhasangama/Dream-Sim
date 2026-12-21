@@ -126,7 +126,8 @@ test('back from the face check: the result is fetched once, and only for an open
 // quick-fixes bugs 5 + 6 (owner, 2 Dec): a VERIFIED member (court + FIR verified, journey Dating) saw "Final
 // approval: waiting for our team" and "Background checks: Working…". The server's status part is the one source.
 test('verified member with leftover rows: every step Done, Approved with the IST date, nothing Working or Waiting', () => {
-  const data = {enabled: true, environment: 'preproduction', payment: {required: true, can_begin: true}, bundle: {consented: true},
+  // employment screening switched on (server flag), so the reviewed employment row is part of this screen.
+  const data = {employment_check_enabled: true, enabled: true, environment: 'preproduction', payment: {required: true, can_begin: true}, bundle: {consented: true},
     digilocker: {session: {identity: {name: 'T', age: 30}}}, face: {operation: 'liveness_secure', state: 'matched'}, avatar: {state: 'accepted'},
     results: [{operation: 'individual_search', environment: 'preproduction', state: 'result_available'},      // finished search, still "result_available"
               {operation: 'individual_result', environment: 'preproduction', state: 'verified'},

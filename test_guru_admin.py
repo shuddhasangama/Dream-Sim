@@ -3,8 +3,8 @@
 Rule order (after verification, which the Guru routes check unchanged): free for everyone -> an active
 free-access gift -> env tester (test billing only) -> subscription. Gifts and the switch apply in test
 AND live billing and are never purchases, receipts or revenue. Switching to Free never cancels or
-refunds a subscription. Razorpay is the payments test double; no provider is called (network refused,
-AI off); push is faked where a note is expected.
+refunds a subscription (Guru subscriptions are not sold now; earlier ones are kept as legacy rows). PayU is
+the payments test double; no provider is called (network refused, AI off); push is faked where a note is expected.
 """
 import json
 import os
@@ -92,7 +92,7 @@ class AccessRuleTests(_Flow):
         out = guru_admin.set_mode(self.conn, 'free_for_all', 'Free week for every member now.', 'admin1')
         self.assertEqual(out['active_subscribers'], 1)
         self.assertEqual(tuple(row()), before)
-        self.assertEqual(self.fake.subs[sid]['status'], 'active')            # nothing sent to Razorpay
+        self.assertEqual((self.fake.txns, self.fake.refunds), ({}, {}))      # nothing sent to any gateway
         guru_admin.set_mode(self.conn, 'paid', 'Free week ended, back to paid.', 'admin1')
         self.assertEqual(self.access()['state'], 'active')                   # the subscriber simply carries on
 
@@ -215,8 +215,8 @@ class AdminGuruRouteTests(_Admin):
         with mock.patch('provider_status._http', side_effect=AssertionError('no provider call on load')):
             data = self.client.get('/api/guru/admin').get_json()
         self.assertEqual(data['mode'], 'paid')
-        self.assertIsNone(data['status']['subscriptions'])
-        self.assertIn('Provider status', data['status']['reason'])
+        self.assertFalse(data['status']['subscriptions'])                      # Guru subscriptions are not sold
+        self.assertIn('not sold', data['status']['reason'])
         self.assertEqual({m['user_id']: m['access_label'] for m in data['members']['rows']}, {'u2': 'Tester (env)'})
         self.assertEqual(data['members']['rows'][0]['status'], 'verification pending')
 

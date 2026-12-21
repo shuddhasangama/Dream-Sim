@@ -1,9 +1,7 @@
 """sec-pay (review fixes): billing serialises on the member's own row (no LOCK TABLE),
-every provider event has a unique idempotency key, webhook failures raise the
-payment_webhook_failure alert while duplicates stay a silent success, and payment
-status checks can run on provider_jobs. SQLite + fake gateway; no network."""
-import hashlib
-import hmac
+each PayU notification is applied once, webhook failures raise the payment_webhook_failure alert
+while duplicates stay a silent success, and payment status checks can run on provider_jobs.
+SQLite + fake gateway; no network."""
 import inspect
 import json
 import os
@@ -14,18 +12,18 @@ from unittest.mock import patch
 
 from flask import Flask
 
-import billing_api
+import billing_payu
 import billing_service as service
 import db
+import payment_gateway
+import payu_webhook
 import provider_jobs
 import test_auth_postgres as pg
 from api_contract import ApiError
-from test_billing_service import BillingTests, FakeGateway
+from test_billing_service import BillingTests, FakeGateway, _real_by_name
 
-
-def signed(event):
-    raw = json.dumps(event).encode()
-    return raw, hmac.new(b'test-secret', raw, hashlib.sha256).hexdigest()
+KEY, SALT = 'secpaykey', 'secpay-test-salt'
+_Billing = type('_Billing', (BillingTests,), {k: None for k in dir(BillingTests) if k.startswith('test_')})
 
 
 class MemberLockTests(BillingTests):
@@ -34,8 +32,7 @@ class MemberLockTests(BillingTests):
         locked = []
         with patch('db.lock_user_rows', side_effect=lambda conn, *ids: locked.append(ids)):
             row = self.purchase()
-            raw, signature = signed(self.event(row))
-            service.webhook(self.conn, raw, signature)
+            self.capture(row)
         self.assertTrue(locked)
         self.assertTrue(all(ids == ('a',) for ids in locked), locked)   # never another member, never empty
 
@@ -44,107 +41,72 @@ class MemberLockTests(BillingTests):
         self.assertNotIn('billing.transaction(conn)', inspect.getsource(verification_payment))
 
 
-class EventIdempotencyTests(BillingTests):
-    def entitlements(self):
-        return db.fetch_all(self.conn, 'BillingEntitlement')
-
-    def test_provider_event_id_is_the_unique_key_even_if_the_body_changes(self):
-        row = self.purchase()
-        event = self.event(row)
-        first, first_sig = signed(event)
-        self.assertIsNone(service.webhook(self.conn, first, first_sig, 'evt_RetryMe1'))
-        # Razorpay retry of the same event, re-serialised with different bytes.
-        second = json.dumps(event, indent=2).encode()
-        second_sig = hmac.new(b'test-secret', second, hashlib.sha256).hexdigest()
-        self.assertEqual(service.webhook(self.conn, second, second_sig, 'evt_RetryMe1'), 'duplicate')
-        events = db.fetch_all(self.conn, 'BillingEvent')
-        self.assertEqual([e['id'] for e in events], ['razorpay:evt_RetryMe1'])
-        self.assertEqual(len(self.entitlements()), 1)
-
-    def test_events_stored_before_the_change_are_still_duplicates(self):
-        row = self.purchase()
-        raw, signature = signed(self.event(row))
-        service.webhook(self.conn, raw, signature)                      # no header: digest key (old format)
-        self.assertEqual(service.webhook(self.conn, raw, signature, 'evt_After1'), 'duplicate')
-        self.assertEqual(len(db.fetch_all(self.conn, 'BillingEvent')), 1)
-
-    def test_malformed_event_ids_fall_back_to_the_signed_digest(self):
-        row = self.purchase()
-        raw, signature = signed(self.event(row))
-        for bad in ('', 'evt bad', 'x' * 65, 'evt;drop', None):
-            self.assertEqual(service.event_keys(raw, bad)[0], hashlib.sha256(raw).hexdigest())
-        service.webhook(self.conn, raw, signature, '../../etc')
-        self.assertEqual(db.fetch_all(self.conn, 'BillingEvent')[0]['id'], hashlib.sha256(raw).hexdigest())
-
-    def test_distinct_events_for_one_purchase_both_apply(self):
-        row = self.purchase()
-        raw, signature = signed(self.event(row))
-        service.webhook(self.conn, raw, signature, 'evt_One')
-        refund = {'event': 'refund.processed', 'payload': {'refund': {'entity': {
-            'id': 'rfnd_1', 'payment_id': 'pay_' + row['id'], 'amount': 100, 'status': 'processed'}}}}
-        raw, signature = signed(refund)
-        self.assertIsNone(service.webhook(self.conn, raw, signature, 'evt_Two'))
-        self.assertEqual(service.get(self.conn, row['id'])['status'], 'refunded')
-
-
-class WebhookAlertTests(BillingTests):
+class PayUWebhookTests(_Billing):
+    """The PayU webhook with the real PayU gateway (PayU.call answered here) on a test-keyed sandbox."""
     def setUp(self):
         super().setUp()
+        p = patch.dict(os.environ, {'PAYU_TEST_MERCHANT_KEY': KEY, 'PAYU_TEST_MERCHANT_SALT': SALT})
+        p.start(); self.addCleanup(p.stop)
+        p = patch.object(payment_gateway, 'by_name', _real_by_name)
+        p.start(); self.addCleanup(p.stop)
+        self.txns = {}
+        p = patch.object(billing_payu.PayU, 'call', lambda client, command, *v: self.answer(command, *v))
+        p.start(); self.addCleanup(p.stop)
         app = Flask('sec-pay-webhook-test')
-        billing_api.register_web(app, lambda: self.conn, lambda: None)
+        payu_webhook.register(app, lambda: self.conn)
         self.client = app.test_client()
 
-    def post(self, raw, signature, event_id=None):
-        headers = {'X-Razorpay-Signature': signature}
-        if event_id:
-            headers['X-Razorpay-Event-Id'] = event_id
-        return self.client.post('/billing/webhooks/razorpay', data=raw, headers=headers)
+    def answer(self, command, *variables):
+        if command != 'verify_payment':
+            raise AssertionError(command)
+        return {'status': 1, 'transaction_details': {variables[0]: self.txns.get(variables[0], {'status': 'Not Found'})}}
 
-    def fresh(self, event):
-        return {**event, 'created_at': int(time.time())}
+    def paid(self, row):
+        txnid = row['provider_id']
+        self.txns[txnid] = {'txnid': txnid, 'status': 'success', 'unmappedstatus': 'captured', 'mihpayid': '412345678901',
+                            'transaction_amount': billing_payu.rupees(row['amount'])}
+        fields = {'key': KEY, 'txnid': txnid, 'amount': billing_payu.rupees(row['amount']), 'productinfo': 'Verification',
+                  'firstname': 'Member', 'email': 'm@example.com', 'udf1': row['id'], 'udf2': '', 'udf3': '', 'udf4': '', 'udf5': '',
+                  'status': 'success', 'unmappedstatus': 'captured', 'mihpayid': '412345678901'}
+        return {**fields, 'hash': billing_payu.response_hash(fields, SALT)}
+
+    def post(self, fields):
+        return self.client.post('/api/v1/payments/payu/webhook', data=fields)
 
     def test_failures_alert_with_codes_only(self):
+        row = self.purchase()
+        fields = self.paid(row)
         with patch('alerts.emit') as emit:
-            self.assertEqual(self.post(b'{"created_at":1}', 'f' * 64).status_code, 401)
-            emit.assert_called_once_with('payment_webhook_failure', reason='invalid_signature', status=401)
-            emit.reset_mock()
-            unknown = self.fresh({'event': 'payment.captured', 'payload': {'payment': {'entity': {
-                'id': 'pay_x', 'order_id': 'order_unknown', 'amount': 100, 'currency': 'INR', 'status': 'captured'}}}})
-            raw, signature = signed(unknown)
-            self.assertEqual(self.post(raw, signature).status_code, 503)
-            emit.assert_called_once_with('payment_webhook_failure', reason='purchase_not_ready', status=503)
-            emit.reset_mock()
-            raw, signature = signed({'event': 'payment.captured', 'payload': {}, 'created_at': 1})
-            self.assertEqual(self.post(raw, signature).status_code, 400)
-            emit.assert_called_once_with('payment_webhook_failure', reason='stale_event', status=400)
+            self.assertEqual(self.post({**fields, 'hash': 'f' * 128}).status_code, 401)
+            emit.assert_called_once_with('payment_webhook_failure', reason='invalid_signature', status=401, provider='payu')
         for call in emit.call_args_list:
-            self.assertNotIn('pay_', json.dumps(call.kwargs))
+            self.assertNotIn(row['id'], json.dumps(call.kwargs))
+            self.assertNotIn('412345678901', json.dumps(call.kwargs))
+        self.assertFalse(service.entitled(self.conn, 'a', 'verification', 'a'))
 
     def test_duplicate_delivery_is_a_silent_success(self):
         row = self.purchase()
-        raw, signature = signed(self.fresh(self.event(row)))
+        fields = self.paid(row)
         with patch('alerts.emit') as emit:
-            self.assertEqual(self.post(raw, signature, 'evt_Dup1').status_code, 200)
-            self.assertEqual(self.post(raw, signature, 'evt_Dup1').status_code, 200)
-            self.assertEqual(self.post(raw, signature).status_code, 200)
+            self.assertEqual(self.post(fields).status_code, 200)
+            self.assertEqual(self.post(fields).status_code, 200)
         emit.assert_not_called()
         self.assertEqual(len(db.fetch_all(self.conn, 'BillingEntitlement')), 1)
+        self.assertEqual(len(db.fetch_all(self.conn, 'BillingEvent')), 1)
 
     def test_unexpected_error_alerts_and_is_not_swallowed(self):
         row = self.purchase()
-        raw, signature = signed(self.fresh(self.event(row)))
+        fields = self.paid(row)
+        self.client.application.testing = False
         with patch('alerts.emit') as emit, patch.object(service, 'apply_payment', side_effect=RuntimeError('boom')):
-            self.assertEqual(self.post(raw, signature).status_code, 500)
-        emit.assert_called_once_with('payment_webhook_failure', reason='internal_error', status=500, error='RuntimeError')
+            self.assertEqual(self.post(fields).status_code, 500)
+        emit.assert_called_once_with('payment_webhook_failure', reason='internal_error', status=500, error='RuntimeError', provider='payu')
         self.assertEqual(db.fetch_all(self.conn, 'BillingEvent'), [])     # not recorded: the retry will apply it
 
 
 class ReconcileJobTests(BillingTests):
     def gateway_with_capture(self, row):
-        captured = {'items': [{'id': 'pay_' + row['id'], 'order_id': row['provider_id'], 'status': 'captured',
-                               'amount': 100, 'currency': 'INR'}]}
-        FakeGateway.call = lambda self, *args: captured
-        self.addCleanup(lambda: setattr(FakeGateway, 'call', lambda self, *args: {}))
+        FakeGateway.payments = [{'id': '412345678901', 'status': 'captured', 'amount': 100, 'currency': 'INR'}]
 
     def test_async_check_records_a_job_and_the_worker_asks_the_provider(self):
         row = self.purchase()

@@ -12,7 +12,7 @@ import provider_jobs
 from api_contract import ApiError
 from admin_dashboard import security
 
-PROVIDERS = ('signzy', 'razorpay', 'payu')
+PROVIDERS = ('signzy', 'payu')
 NOTHING_PENDING = 'No eligible pending transaction'
 
 

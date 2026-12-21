@@ -16,7 +16,9 @@ from signzy.digilocker_details import documents,payload
 
 class BundleTests(unittest.TestCase):
     def setUp(self):
-        self.env=patch.dict(os.environ,{'DHASHU_BGV_APP_ENABLED':'1','DHASHU_BGV_POLICY_ENABLED':'0','SIGNZY_ENV':'preproduction','SIGNZY_TEST_API_KEY':'synthetic','SIGNZY_RECEIPT_ENCRYPTION_KEY':Fernet.generate_key().decode()})
+        # The chain below includes the Signzy employer check, so employment screening is switched on here; the
+        # default (off) is covered by test_employment_switched_off_requests_and_runs_nothing_employment.
+        self.env=patch.dict(os.environ,{'DHASHU_BGV_APP_ENABLED':'1','DHASHU_BGV_POLICY_ENABLED':'0','SIGNZY_ENV':'preproduction','SIGNZY_TEST_API_KEY':'synthetic','SIGNZY_RECEIPT_ENCRYPTION_KEY':Fernet.generate_key().decode(),'DHASHU_EMPLOYMENT_CHECK_ENABLED':'1'})
         self.env.start();self.addCleanup(self.env.stop)
         self.conn=sqlite3.connect(':memory:');self.conn.row_factory=sqlite3.Row;db.init_db(self.conn);self.addCleanup(self.conn.close)
         self.conn.execute('INSERT INTO "User" (id,journey_state) VALUES (?,?)',('u1','onboarding'));self.conn.commit()
@@ -62,6 +64,34 @@ class BundleTests(unittest.TestCase):
         self.assertNotIn('ABCDE1234F',public);self.assertNotIn('9876543210',public)
         self.assertEqual(db.fetch_one(self.conn,'User',id='u1')['bgv_status'],'declared')
         self.assertEqual(bgv_bundle.view(self.conn,'u1')['pan_state'],'received')
+    def test_employment_switched_off_requests_and_runs_nothing_employment(self):
+        # DHASHU_EMPLOYMENT_CHECK_ENABLED off (the default): court and FIR run; no PAN prompt, no employer check is
+        # queued or sent, an employer job queued earlier is closed as skipped (not failed) and the consent omits employment.
+        self.session()
+        with patch.dict(os.environ,{'DHASHU_EMPLOYMENT_CHECK_ENABLED':'0'}):
+            self.conn.execute('INSERT INTO "BgvRequest" (id,user_id,operation,environment,state,protected_input,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)',
+                ('earlier-employer','u1','current_employer','preproduction','queued',self.protection.seal({'inputs':{'pan':'ABCDE1234F'},'declared':{},'provider_operation':'employment_history'}),
+                 '2026-01-01T00:00:00+00:00','2026-01-01T00:00:00+00:00'));self.conn.commit()
+            called=[]
+            def execute(op,values,**kwargs):
+                called.append(op);return self.execute(op,values,**kwargs)
+            with patch('bgv_app.Client.execute',side_effect=execute):
+                for _ in range(12):
+                    bgv_bundle.schedule(self.conn);bgv_app.work_one(self.conn)
+            ops=[r['operation'] for r in db.fetch_all(self.conn,'BgvRequest')]
+            self.assertEqual(ops.count('current_employer'),1)                       # only the earlier one
+            earlier=db.fetch_one(self.conn,'BgvRequest',id='earlier-employer')
+            self.assertEqual(earlier['state'],'skipped');self.assertTrue(json.loads(earlier['summary_json'])['not_required'])
+            self.assertFalse({'current_employer','employment_history'}&set(called))
+            self.assertIn('individual_result',ops);self.assertIn('fir_result',ops)
+            view=bgv_bundle.view(self.conn,'u1')
+            self.assertIs(view['employment_check_enabled'],False)
+            for key in ('pan_state','pan_retry_available','employment_blocker','employment_identifier_available','employer_declared'):self.assertNotIn(key,view)
+            self.assertNotIn('employ',view['consent_text'])
+            public=bgv_app.view(self.conn,'u1')
+            self.assertIs(public['employment_check_enabled'],False);self.assertNotIn('current_employer',public['checks'])
+            self.assertFalse([r for r in public['results'] if r['operation']=='current_employer'])
+            with self.assertRaises(ApiError):bgv_bundle.pan_retry(self.conn,'u1')
     def test_no_retroactive_screening_and_owner_bound_consent(self):
         self.session(bundle=False,version=identity.VERSION)
         bgv_bundle.schedule(self.conn);self.assertEqual(db.fetch_all(self.conn,'BgvRequest'),[])

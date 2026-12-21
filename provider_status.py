@@ -11,8 +11,8 @@ Railway setting (or account switch) to change.
 
 provider-levels (owner, 2 Dec 12:16): four honest levels, always words + icon, never colour alone:
   ok              OK                    green  - nothing to do
-  waiting_client  Waiting for client    blue   - the client must switch something on (e.g. Razorpay
-                                                 Subscriptions); what works today keeps working
+  waiting_client  Waiting for client    blue   - the client must switch something on in a provider
+                                                 account; what works today keeps working
   restricted      Restricted, expected  amber  - the provider limits THIS check by design (MSG91 answers
                                                  only the main server's IP) while the real use works
   problem         Problem               red    - something we must fix (not_configured counts here)
@@ -40,7 +40,7 @@ LEVELS = {
     'restricted': {'label': 'Restricted, expected', 'tone': 'amber', 'icon': 'warning'},
     'problem': {'label': 'Problem', 'tone': 'red', 'icon': 'no'},
 }
-NAMES = {'signzy': 'Signzy', 'razorpay': 'Razorpay', 'msg91': 'MSG91', 'openai_text': 'OpenAI · Guru (text)',
+NAMES = {'signzy': 'Signzy', 'payu': 'PayU', 'msg91': 'MSG91', 'openai_text': 'OpenAI · Guru (text)',
          'openai_images': 'OpenAI · Avatar (images)', 'firebase': 'Firebase (push)', 'sentry': 'Sentry'}
 
 
@@ -153,52 +153,32 @@ def signzy(conn):
     return _result('signzy', items, started)
 
 
-# ── Razorpay ────────────────────────────────────────────────────────────────
-def razorpay():
+# ── PayU ────────────────────────────────────────────────────────────────────
+def payu():
+    """The keys the billing mode uses (live or test), and one read at PayU for a transaction that cannot
+    exist: proves the key and salt, creates nothing, moves no money. Never shows a key or the salt."""
     started = time.monotonic()
     import billing_catalog
-    key, secret = os.getenv('RAZORPAY_KEY_ID', ''), os.getenv('RAZORPAY_KEY_SECRET', '')
-    mode = billing_catalog.mode() if hasattr(billing_catalog, 'mode') else os.getenv('DHASHU_BILLING_MODE', 'disabled')
-    if not key or not secret:
-        return _result('razorpay', [_item('Keys', False, 'RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET are not set.', 'RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET')], started, configured=False)
-    auth = {'Authorization': 'Basic ' + base64.b64encode(f'{key}:{secret}'.encode()).decode()}
-    items = []
-    prefix = billing_catalog.key_prefix() if hasattr(billing_catalog, 'key_prefix') else ('rzp_live_' if mode == 'live_pilot' else 'rzp_test_')
-    items.append(_item('Mode matches the key', key.startswith(prefix), f'Billing mode {mode}; key is a {"test" if key.startswith("rzp_test_") else "live" if key.startswith("rzp_live_") else "unknown"} key.',
-                       'Use an rzp_test_ key in test mode and an rzp_live_ key in live mode (RAZORPAY_KEY_ID)'))
-    code, _ = _http('GET', 'https://api.razorpay.com/v1/orders?count=1', auth)
-    items.append(_item('Keys valid', code == 200, 'Razorpay accepted the keys.' if code == 200 else f'Razorpay answered {code or "nothing"}.',
-                       'RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET'))
-    code, _ = _http('GET', 'https://api.razorpay.com/v1/plans?count=1', auth)
-    subs = code == 200
-    items.append(_item('Subscriptions enabled', subs, 'Subscriptions is on.' if subs else
-                       ('Subscriptions is off in the Razorpay account (the plans API answered 401).' if code == 401 else f'The plans API answered {code or "nothing"}.'),
-                       'Razorpay dashboard: ask Razorpay to enable Subscriptions on this account'))
-    plan_id = os.getenv('RAZORPAY_GURU_PLAN_ID') or os.getenv('RAZORPAY_GURU_TEST_PLAN_ID', '')
-    if not plan_id:
-        items.append(_item('Guru plan', False, 'RAZORPAY_GURU_PLAN_ID is not set.', 'RAZORPAY_GURU_PLAN_ID'))
-    elif subs:
-        code, plan = _http('GET', 'https://api.razorpay.com/v1/plans/' + urllib.parse.quote(plan_id, safe='_'), auth)
-        item = plan.get('item', {}) if isinstance(plan, dict) else {}
-        right = code == 200 and plan.get('period') == 'monthly' and plan.get('interval') == 1 and item.get('amount') == billing_catalog.amount('guru') and item.get('currency') == 'INR'
-        items.append(_item('Guru plan is ₹199 monthly INR', right,
-                           'The plan matches.' if right else ('Plan not found.' if code == 404 else f"Plan is {plan.get('period')} / {item.get('amount')} {item.get('currency')}." if code == 200 else f'Razorpay answered {code or "nothing"}.'),
-                           'Create a monthly ₹199 INR plan in Razorpay and put its id in RAZORPAY_GURU_PLAN_ID'))
-    else:
-        items.append(_item('Guru plan', False, 'Cannot be checked until Subscriptions is on.', 'Razorpay: enable Subscriptions first'))
-    secret_ok = len(os.getenv('RAZORPAY_WEBHOOK_SECRET', '')) >= 16
-    items.append(_item('Webhook secret set', secret_ok, 'Set (16+ characters).' if secret_ok else 'Missing or shorter than 16 characters.', 'RAZORPAY_WEBHOOK_SECRET'))
-    # provider-levels: keys valid and only the client's Subscriptions switch / Guru plan missing ->
-    # "Waiting for client": one-time payments work; Guru subscriptions wait. Anything else stays a Problem.
-    failing = [i for i in items if not i['ok']]
-    client_side = {'Subscriptions enabled', 'Guru plan'}
-    if failing and all(i['label'] in client_side for i in failing):
-        for i in failing:
-            i['kind'] = 'client'
-        summary = ("Razorpay Subscriptions is off on the client's account; one-time payments work; Guru subscriptions wait." if not subs
-                   else 'The Guru plan is not set yet (RAZORPAY_GURU_PLAN_ID); one-time payments work; Guru subscriptions wait.')
-        return _result('razorpay', items, started, status='waiting_client', summary=summary)
-    return _result('razorpay', items, started)
+    import gateway_settings
+    from api_contract import ApiError
+    try:
+        mode = billing_catalog.mode()
+    except ApiError:
+        return _result('payu', [_item('Billing mode', False, 'DHASHU_BILLING_MODE is not a known mode.', 'DHASHU_BILLING_MODE')], started, configured=False)
+    where = gateway_settings.environment(mode)
+    names = 'PAYU_MERCHANT_KEY, PAYU_MERCHANT_SALT' if where == 'live' else 'PAYU_TEST_MERCHANT_KEY, PAYU_TEST_MERCHANT_SALT'
+    absent = gateway_settings.missing('payu', where)
+    if absent:
+        return _result('payu', [_item('Keys', False, f'No {where} keys for: ' + ', '.join(absent) + '.', names + ' (or save them in Admin › Payments)')],
+                       started, configured=False)
+    items = [_item('Billing mode', mode != 'disabled', f'Billing mode {mode}; {where} keys.', 'DHASHU_BILLING_MODE (test or live)')]
+    try:
+        import billing_payu
+        accepted = billing_payu.PayU(where).ping()
+        items.append(_item('Keys valid', accepted, 'PayU accepted the keys.' if accepted else 'PayU refused the keys.', names))
+    except ApiError as error:
+        items.append(_item('Keys valid', False, f"PayU answered {getattr(error, 'http_status', None) or 'nothing'}.", names))
+    return _result('payu', items, started)
 
 
 # ── MSG91 (runs from the server, whose IP is whitelisted) ───────────────────
@@ -347,7 +327,7 @@ def sentry() -> dict:
     return _result('sentry', items, started, configured=dsn)
 
 
-CHECKS = {'signzy': signzy, 'razorpay': razorpay, 'msg91': msg91, 'openai_text': openai_text, 'openai_images': openai_images, 'firebase': firebase, 'sentry': sentry}
+CHECKS = {'signzy': signzy, 'payu': payu, 'msg91': msg91, 'openai_text': openai_text, 'openai_images': openai_images, 'firebase': firebase, 'sentry': sentry}
 NEEDS_CONN = {'signzy', 'msg91'}
 
 

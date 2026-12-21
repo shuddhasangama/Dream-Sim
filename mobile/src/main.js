@@ -191,7 +191,7 @@ let folds=newFolds();
 let avatarSheetOpen=false;
 let deleteFlow=null;      // feat-delete: Settings -> Delete account (null = closed)
 // cq-applock: optional biometric lock (off by default) and privacy blur, native only.
-let appLock=null, privacy=null, lockAvailable=false;
+let appLock=null, privacy=null, lockAvailable=false, screenCaptureAllowed=false;   // false = screenshots blocked (safe default)
 let appLocked=(()=>{try{return native&&localStorage.getItem(LOCK_FLAG)==='1';}catch{return false;}})();
 let lockEpisode=1;   // quick-fixes item 13: a new episode each time DhaShu locks (auto-prompt once per episode)   // locked on open
 if(native){
@@ -347,9 +347,9 @@ function buildCtx() {
       lockAvailable: !!(lockAvailable && appLock), lockEnabled: !!appLock?.isEnabled?.(), lockAfter: appLock?.lockAfter?.() || 'immediately',
       setLockAfter: (choice) => { if (appLock?.setLockAfter(choice)) { message = 'Lock DhaShu: ' + (LOCK_CHOICE_LABELS[choice] || '').toLowerCase() + '.'; messageKind = 'info'; render(); } },   // quick-fixes item 14
       pushAvailable: pushOs === 'granted' && !!pushServer.enabled,
-      push: push.settingsState({serverEnabled: !!pushServer.enabled, osState: native ? pushOs : 'unavailable'}),
+      push: push.settingsState({serverEnabled: !!pushServer.enabled, osState: native ? pushOs : 'unavailable', failed: pushFailed}),
       openPushSettings: () => permissions.openAppSettings(AppSettingsPlugin),
-      enablePush: () => { pushStarted = false; try { localStorage.removeItem('dhashu.push.asked'); } catch { /* storage blocked */ } startPush(); },
+      enablePush: () => { pushStarted = false; try { localStorage.removeItem('dhashu.push.asked'); } catch { /* storage blocked */ } startPush({fromSettings: true}); },
       changePassword: () => changePassword(),
       signOut: () => signOut(false),
       signOutAll: () => signOut(true),
@@ -405,7 +405,11 @@ function render() {
   // The privacy cover destroys the DOM. Keep an unsaved photo only for this
   // signed-in visit, outside screenData and the last-good response cache.
   identityDraft.visit(signedIn ? nav.current : null, journey?.user?.user_id);
-  privacy?.setPrivate(signedIn);   // Android FLAG_SECURE only while signed in; iOS blur always
+  // Admin switch "Block screenshots & screen recording" (journey/status screen_protection, default on): read at
+  // launch and on every resume (onResumed reloads journey). Only an explicit false from the server allows capture;
+  // no answer yet, an error or an older server keeps the block. The last answer still applies after sign-out.
+  if (journey) screenCaptureAllowed = journey.screen_protection === false;
+  privacy?.setPrivate(signedIn, {allowCapture: screenCaptureAllowed});   // Android FLAG_SECURE only while signed in; iOS blur always
   // ui-ux 1: splash while start-up checks run; sign-in only after a real refusal.
   const view = bootView({booting, bootError, signedIn});
   if (view === 'splash') { root.innerHTML = renderSplash(); return; }
@@ -805,17 +809,31 @@ function bindChrome(current) {
 // register() and never sent a token ("Your phone is not registered yet"). It now runs for EVERY
 // signed-in member on every app start: right away on Home, a few seconds in when sign-up is open so
 // the screen has settled. Also on the screen ctx as ctx.startPush() (a no-op once started).
-let pushStarted = false, pushOs = 'unavailable', pushServer = {enabled: false};
+let pushStarted = false, pushOs = 'unavailable', pushServer = {enabled: false}, pushFailed = false;
 const pushReported = new Set();   // a refusal is reported to the server once per app start
-function startPush() {
+// Push crash fix (Dec 2026): on Android, push.setup() asks the native PushGuard first and never calls
+// register() without a ready Firebase, so turning notifications on (Settings) can no longer close the app.
+// Any failure leaves the app fully usable: Settings says "unavailable, try again later" with a retry button.
+const PushGuardPlugin = native && Capacitor.getPlatform() === 'android' ? registerPlugin('PushGuard') : null;
+function startPush({fromSettings = false} = {}) {
   if (!native || pushStarted) return;
   pushStarted = true;
   setTimeout(async () => {
-    const result = await push.setup({env:{VITE_PUSH_ENABLED:import.meta.env.VITE_PUSH_ENABLED},load: () => import('@capacitor/push-notifications'), session, ask: confirmAction, reported: pushReported,
-      toast: (text) => { message = text; messageKind = 'info'; render(); }, openLink: (url) => openLink(url), interactive: true});
+    let result = {enabled: false, reason: 'error'};
+    try {
+      result = await push.setup({env:{VITE_PUSH_ENABLED:import.meta.env.VITE_PUSH_ENABLED},load: () => import('@capacitor/push-notifications'), guard: PushGuardPlugin, session, ask: confirmAction, reported: pushReported,
+        toast: (text) => { message = text; messageKind = 'info'; render(); }, openLink: (url) => openLink(url), interactive: true});
+    } catch { /* setup never throws; kept so push can never break the app */ }
+    pushFailed = ['unavailable', 'error'].includes(result.reason);
     pushOs = result.enabled ? 'granted' : result.reason === 'denied' ? 'denied' : pushOs;
+    if (pushFailed) pushStarted = false;   // a later "Turn on notifications" may try again
     try { pushServer = await session.get('/api/v1/push/devices/status'); } catch { /* Settings shows the saved choices either way */ }
-  }, (signupActive || needsSignup(journey?.user)) ? 4000 : 1200);
+    if (fromSettings) {
+      if (pushFailed) { message = 'Notifications are unavailable right now. Please try again later.'; messageKind = 'info'; }
+      else if (result.reason === 'not_configured') { message = 'Notifications are not available in this version of the app.'; messageKind = 'info'; }
+      try { render(); } catch { /* the next render shows the new state */ }
+    }
+  }, fromSettings ? 0 : (signupActive || needsSignup(journey?.user)) ? 4000 : 1200);
 }
 // quick-fixes item 13: from the lock screen, Sign out asks first, then ends the lock too (so the next sign-in is not locked).
 async function signOutFromLock() {

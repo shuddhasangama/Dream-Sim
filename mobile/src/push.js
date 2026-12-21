@@ -42,16 +42,28 @@ export async function setup(options = {}) {
   const report = (reason) => {
     if (seen.has(reason)) return;
     seen.add(reason);
-    options.session?.post?.('/api/v1/push/devices/declined', {reason})?.catch?.(() => {});
+    try { options.session?.post?.('/api/v1/push/devices/declined', {reason})?.catch?.(() => {}); } catch { /* never blocks */ }
   };
-  const result = await run({...options, report});
-  if (['not_now', 'denied', 'error'].includes(result.reason)) report(result.reason);
+  let result;
+  try { result = await run({...options, report}); } catch { result = {enabled: false, reason: 'error'}; }
+  if (['not_now', 'denied', 'error', 'unavailable'].includes(result.reason)) report(result.reason);
   return result;
 }
 
-async function run({env = {}, load = null, session, ask, toast = () => {}, openLink = () => {}, storage, interactive = true, report = () => {}} = {}) {
+// Push crash fix (Dec 2026): on Android, PushNotifications.register() throws natively when the default
+// FirebaseApp is not initialised (a build without google-services.json), and Capacitor turns that into an
+// app crash that no try/catch here can catch. So the native PushGuard plugin (MainActivity registers it) is
+// asked first; register() and the permission prompt only happen when Firebase is ready.
+// guard: the PushGuard plugin on Android; null where no check is needed (iPhone uses APNs, no Firebase).
+export async function firebaseReady(guard) {
+  if (!guard) return true;
+  try { return (await guard.status())?.ready === true; } catch { return false; }
+}
+
+async function run({env = {}, load = null, guard = null, session, ask, toast = () => {}, openLink = () => {}, storage, interactive = true, report = () => {}} = {}) {
   if (!pushConfigured(env)) return {enabled: false, reason: 'not_configured'};
   if (!load) return {enabled: false, reason: 'plugin_missing'};
+  if (!(await firebaseReady(guard))) return {enabled: false, reason: 'unavailable'};
   let PushNotifications;
   try { ({PushNotifications} = await load()); } catch { return {enabled: false, reason: 'plugin_missing'}; }
   const box = store(storage);
@@ -138,7 +150,8 @@ function currentPlatform() {
 }
 
 // Settings: one line about this phone's push state, and whether to offer "Open settings".
-export function settingsState({serverEnabled, osState}) {
+export function settingsState({serverEnabled, osState, failed = false}) {
+  if (failed) return {text: 'Notifications are unavailable right now. Please try again later.', action: 'enable'};
   if (!serverEnabled) return {text: 'Push notifications are not switched on yet. Your choices are saved and will be used as soon as they are.', action: null};
   if (osState === 'denied') return {text: 'Push is off in your phone settings.', action: 'open_settings'};
   if (osState === 'granted') return {text: 'Push notifications are on for this phone.', action: null};

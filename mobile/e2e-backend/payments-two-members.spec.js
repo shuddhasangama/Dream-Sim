@@ -1,7 +1,7 @@
 // payments-verify: payments against the REAL local backend in billing TEST mode with NO bypass
-// (tools/e2e_server.py --payments, port 5001). Razorpay is a fake inside that process and
-// /__e2e/razorpay/pay plays the part of Razorpay's checkout; the browser never loads Razorpay
-// (checkout.razorpay.com is blocked in this spec). Synthetic members only.
+// (tools/e2e_server.py --payments, port 5001). PayU is a fake inside that process and
+// /__e2e/payu/pay plays the part of PayU's hosted page; the browser never reaches PayU
+// (test.payu.in is blocked in this spec). Synthetic members only.
 import {test, expect, request as playwrightRequest} from '@playwright/test';
 
 const BACKEND = 'http://127.0.0.1:5001';
@@ -27,7 +27,7 @@ class Member {
     const order = await this.post('/payments/orders', {product, idempotency_key: crypto.randomUUID().replaceAll('-', ''), ...(reference ? {reference} : {})});
     expect(order.state).toBe('checkout');
     expect(order.test_payment).toBe(true);
-    const fields = await (await this.api.post('/__e2e/razorpay/pay', {data: {purchase_id: order.purchase_id}})).json();
+    const fields = await (await this.api.post('/__e2e/payu/pay', {data: {purchase_id: order.purchase_id}})).json();   // {fields: {...}}
     return this.post(`/payments/orders/${order.purchase_id}/verify`, fields);
   }
 }
@@ -52,8 +52,8 @@ test('two members paying for a date: one pays -> waiting; both pay -> planning o
   expect([offer.state, offer.amount, offer.test_payment, offer.both_pay]).toEqual(['not_paid', 99900, true, true]);
   await owner.put(base + '/availability', {slots: [{day: 'Sat', meal_slot: 'dinner'}]}, 403);
 
-  // The hosted checkout page shows the price and the Test label (Razorpay itself is blocked here).
-  await page.route('https://checkout.razorpay.com/**', (route) => route.abort());
+  // The hosted checkout page shows the price and the Test label (PayU itself is blocked here).
+  await page.route('https://test.payu.in/**', (route) => route.abort());
   const order = await owner.post('/payments/orders', {product: 'date_mechanics', reference: lock.id, idempotency_key: crypto.randomUUID().replaceAll('-', '')});
   await page.goto(BACKEND + order.checkout_path);
   await expect(page.getByText('Test payment · no real money moves')).toBeVisible();

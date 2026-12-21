@@ -1,6 +1,6 @@
 // quick-fixes item 14 (owner, 2 Dec): App lock did not come back after the phone was locked and unlocked,
 // because it only locked after MORE than 60 s away. "Lock DhaShu" is now Immediately (default) / After 1 minute /
-// After 5 minutes, and a hand-off DhaShu opened itself (share sheet, Custom Tab, Razorpay…) returns without locking
+// After 5 minutes, and a hand-off DhaShu opened itself (share sheet, Custom Tab, PayU…) returns without locking
 // once. Plugins and app state are mocked; time is a fake clock.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -40,8 +40,8 @@ test('After 5 minutes: 4 min 59 s and exactly 5 min do not lock, 5 min 1 s does'
   assert.deepEqual(LOCK_CHOICES, {immediately: 0, '1m': 60_000, '5m': 300_000});
 });
 
-test('expectExternal before the share sheet / Custom Tab / Razorpay: that return is not locked; the next leave is', () => {
-  for (const [kind, ms] of [['share', 90 * S], ['digilocker', 9 * M], ['facecheck', 8 * M], ['razorpay', 9 * M]]) {
+test('expectExternal before the share sheet / Custom Tab / PayU: that return is not locked; the next leave is', () => {
+  for (const [kind, ms] of [['share', 90 * S], ['digilocker', 9 * M], ['facecheck', 8 * M], ['payu', 14 * M]]) {
     const {lock, clock} = setup();
     lock.expectExternal(kind);
     assert.equal(away(lock, clock, ms), false, kind);                  // the hand-off DhaShu opened
@@ -49,21 +49,21 @@ test('expectExternal before the share sheet / Custom Tab / Razorpay: that return
   }
 });
 
-test('after the window the normal rule applies (2 min for most hand-offs, 10 min for DigiLocker / Razorpay)', () => {
+test('after the window the normal rule applies (2 min for most hand-offs, 10 min for DigiLocker, 15 min for PayU)', () => {
   let {lock, clock} = setup();
   lock.expectExternal('share');
   assert.equal(away(lock, clock, 2 * M + S), true);                    // came back too late
   ({lock, clock} = setup());
-  lock.expectExternal('razorpay');
-  assert.equal(away(lock, clock, 10 * M + S), true);
+  lock.expectExternal('payu');
+  assert.equal(away(lock, clock, 15 * M + S), true);
   ({lock, clock} = setup());
   lock.expectExternal('share'); clock.t += 3 * M;                      // never left: the expectation expires unused
   assert.equal(away(lock, clock, 2 * S), true);
 });
 
-test('a nested hand-off never shortens the longer window (Razorpay, then the shared in-app browser)', () => {
+test('a nested hand-off never shortens the longer window (PayU, then the shared in-app browser)', () => {
   const {lock, clock} = setup();
-  lock.expectExternal('razorpay'); lock.expectExternal('browser');
+  lock.expectExternal('payu'); lock.expectExternal('browser');
   assert.equal(away(lock, clock, 8 * M), false);
 });
 

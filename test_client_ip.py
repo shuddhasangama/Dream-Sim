@@ -121,6 +121,8 @@ class ModeTests(unittest.TestCase):
         for name in files:
             if name in ('client_ip.py',) or name.startswith('test_') or '/test_' in name:
                 continue
+            if not os.path.exists(name):                                # tracked but deleted in the working tree
+                continue
             text = open(name, encoding='utf-8').read()
             if re.search(r'\bremote_addr\b', text) or re.search(r"headers\.get\(['\"](X-Forwarded-For|CF-Connecting-IP|X-Real-IP)", text):
                 offenders.append(name)

@@ -65,10 +65,12 @@ def view(conn, uid):
         cfg = config(); enabled = True; environment = cfg.environment
     except ApiError:
         enabled = False; environment = None
-    available_checks=dict(CHECKS)
+    employment=bgv_policy.employment_check_enabled()
+    available_checks={k:v for k,v in CHECKS.items() if employment or k!='current_employer'}
     if enabled and os.getenv('DHASHU_BGV_POLICY_ENABLED')=='1':
         available_checks={}
         for operation,key in [('current_employer','current_employer'),('individual_search','criminal_court'),('fir_search','fir')]:
+            if operation=='current_employer' and not employment:continue
             try:
                 bgv_policy.check_for(conn,uid,key,environment)
                 available_checks[operation]=CHECKS[operation]
@@ -79,6 +81,8 @@ def view(conn, uid):
     latest = {}
     for row in rows:
         if row['operation']=='digilocker_details':continue
+        # Employment screening switched off: earlier employment rows stay stored but are not shown.
+        if row['operation']=='current_employer' and not employment:continue
         key = (row['operation'], row['environment'])
         if key not in latest:
             latest[key] = {'id': row['id'], 'operation': row['operation'], 'state': row['state'],
@@ -107,7 +111,7 @@ def view(conn, uid):
         stats = db.load_json_field(user.get('stats_json'), {}) or {}
         pause_info = {'verification_paused': True, 'signup_submitted': bool(stats.get('signup_submitted'))}
     return {**pause_info, 'enabled': enabled, 'environment': environment, 'consent_version': VERSION,
-            'consent_text': CONSENT, 'checks': available_checks, 'result_labels':RESULT_LABELS, 'results': [item for item in latest.values() if item['operation'] not in RESULTS.values() or not item.get('parent_request_id') or item['parent_request_id']==latest.get((next(op for op,result in RESULTS.items() if result==item['operation']),item['environment']),{}).get('id')],
+            'consent_text': CONSENT, 'checks': available_checks, 'employment_check_enabled': employment, 'result_labels':RESULT_LABELS, 'results': [item for item in latest.values() if item['operation'] not in RESULTS.values() or not item.get('parent_request_id') or item['parent_request_id']==latest.get((next(op for op,result in RESULTS.items() if result==item['operation']),item['environment']),{}).get('id')],
             'bundle': __import__('bgv_bundle').view(conn,uid),
             'overall_approval': 'Separate BGV review required; these checks do not unlock matching.'}
 
@@ -119,6 +123,8 @@ def submit(conn, uid, body):
         operation = body['operation']
         if operation not in CHECKS or body.get('consent') is not True or body.get('consent_version') != VERSION:
             raise ValueError()
+        if operation == 'current_employer' and not bgv_policy.employment_check_enabled():
+            raise ValueError('Employment screening is switched off')
         values = OPERATIONS[operation].payload(body['inputs'])
         if operation in ('individual_search','fir_search') and values.get('matchType')!='exact':
             raise ValueError('App screening requires exact matching')
@@ -323,6 +329,8 @@ def reproject_saved(conn,uid):
     cfg=config();protection=Protection();changed=0
     if cfg.environment!='preproduction':raise ValueError('Saved-result pilot repair is sandbox-only')
     for row in db.fetch_all(conn,'BgvRequest',user_id=uid,environment=cfg.environment):
+        # Employment screening switched off: earlier employment results are left exactly as stored.
+        if row['operation']=='current_employer' and not bgv_policy.employment_check_enabled():continue
         if row['operation'] not in {*RESULTS.values(),'current_employer'} or row['state'] not in ('needs_review','pending','verified','partially_verified','not_confirmed','history_available','record_available','employment_mismatch','unavailable') or not row.get('protected_result'):continue
         if row.get('case_check_id') and db.fetch_all(conn,'BgvReview',case_check_id=row['case_check_id']):continue
         if os.getenv('DHASHU_BGV_POLICY_ENABLED')=='1':
@@ -365,13 +373,23 @@ def claim_candidates(conn, environment):
 
 def work_one(conn, request_id=None):
     cfg = config(); protection = Protection()
+    skipped = False
     with auth_sessions.transaction(conn):
         queued = claim_candidates(conn, cfg.environment)
+        if not bgv_policy.employment_check_enabled():
+            # Employment screening switched off: a queued employer check is closed as skipped (not failed, never
+            # sent, never blocking). Its consent snapshot stays; nothing else about the row changes.
+            for r in queued:
+                if r['operation'] in bgv_policy.EMPLOYMENT_OPERATIONS and (request_id is None or r['id'] == request_id):
+                    auth_sessions.sql(conn, 'UPDATE "BgvRequest" SET state=?, summary_json=?, updated_at=? WHERE id=? AND state=?',
+                        (bgv_policy.EMPLOYMENT_SKIPPED_STATE, json.dumps({'message': bgv_policy.EMPLOYMENT_SKIPPED_MESSAGE, 'not_required': True}), stamp(), r['id'], 'queued'))
+                    skipped = True
+            queued = [r for r in queued if r['operation'] not in bgv_policy.EMPLOYMENT_OPERATIONS]
         rows = sorted((r for r in queued
                        if r['operation'] in {*CHECKS,*RESULTS.values(),'digilocker_details'} and (request_id is None or r['id']==request_id)), key=lambda r:r['created_at'])
         rows = [r for r in rows if not signzy_guard.blocked(conn,cfg,provider_operation(r,protection.open(r['protected_input'])))]
         if not rows:
-            return False
+            return skipped
         row = rows[0]
         auth_sessions.sql(conn, 'UPDATE "BgvRequest" SET state=?, updated_at=? WHERE id=?', ('processing', stamp(), row['id']))
     # Claim is committed before the external call. Interrupted attempts are never resent automatically.

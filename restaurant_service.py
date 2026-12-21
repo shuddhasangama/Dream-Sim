@@ -200,7 +200,7 @@ def act(conn, uid, pid, body):
                 row.update(state='payment_failed', payment='failed')
             else:
                 # Simulator ledger only. Never create a BillingEntitlement or
-                # claim a Razorpay capture from a user-supplied success value.
+                # claim a gateway capture from a user-supplied success value.
                 attempt = uuid.uuid4().hex
                 outcome = adapter.reserve(row['selected'], attempt)
                 row.update(attempt_id=attempt, provider=row['selected'].get('provider_id','simulation'), payment='captured_simulation',

@@ -33,7 +33,7 @@ async function start(page, overrides = true) {
       '/api/v1/verification/digilocker': {enabled: true, environment: 'preproduction', consent_version: 'v3', consent_text: 'I agree.', provider_issue: {},
         session: {id: 's1', state: 'complete', identity, reference_photo_available: true}},
       '/api/v1/profile/liveness': {operation: 'liveness_secure', enabled: true, state: 'matched', reference_ready: true, message: 'Passed.'},
-      '/api/v1/verification': () => ({enabled: true, environment: 'preproduction', checks: {}, consent_text: 'c',
+      '/api/v1/verification': () => ({employment_check_enabled: true, enabled: true, environment: 'preproduction', checks: {}, consent_text: 'c',
         bundle: {enabled: true, consented: true, pan_state: 'received', employment_identifier_available: true},
         results: [{id: 'r1', operation: 'individual_result', environment: 'preproduction', state: window.__tick >= 2 ? 'verified' : 'processing', message: 'Court record check'},
                   {id: 'r2', operation: 'fir_result', environment: 'preproduction', state: 'processing', message: 'FIR check'},

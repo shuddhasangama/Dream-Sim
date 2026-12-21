@@ -12,7 +12,7 @@ class EnvInventoryTests(unittest.TestCase):
 
     def test_the_settings_people_set_are_listed_with_a_purpose(self):
         rows = env_inventory.collect()
-        for name in ('DATABASE_URL', 'SECRET_KEY', 'AUTH_PUBLIC_ORIGIN', 'DHASHU_BILLING_MODE', 'RAZORPAY_KEY_SECRET',
+        for name in ('DATABASE_URL', 'SECRET_KEY', 'AUTH_PUBLIC_ORIGIN', 'DHASHU_BILLING_MODE', 'PAYU_MERCHANT_SALT',
                      'MSG91_AUTH_KEY', 'OPENAI_API_KEY', 'FIREBASE_SERVICE_ACCOUNT_JSON', 'SENTRY_DSN', 'ADMIN_PUBLIC_ORIGIN'):
             self.assertIn(name, rows, name)
             self.assertNotEqual(env_inventory.purpose(name), 'Read by the code; see the file named.', name)

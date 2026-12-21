@@ -43,7 +43,7 @@ async function open(page, mode) {
     } else {
       o['/api/v1/verification/digilocker'] = dl({id: 's1', state: 'complete', identity, reference_photo_available: true, field_verifications: {name: {received_at: RECEIVED}}});
       o['/api/v1/profile/liveness'] = () => face(mode === 'face' && !window.__tick ? 'awaiting_capture' : 'matched');
-      o['/api/v1/verification'] = {enabled: true, environment: 'preproduction', checks: {}, consent_text: 'c', results,
+      o['/api/v1/verification'] = {employment_check_enabled: true, enabled: true, environment: 'preproduction', checks: {}, consent_text: 'c', results,
         bundle: {enabled: true, consented: true, pan_state: 'received', employment_identifier_available: true}};
     }
     window.__override = o;

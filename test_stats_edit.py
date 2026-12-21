@@ -18,8 +18,10 @@ back to declared and re-opens verification. See stats_edit.py's own
 
 from __future__ import annotations
 
+import os
 import pathlib
 import unittest
+from unittest import mock
 
 import db
 import matching
@@ -27,6 +29,9 @@ import onboarding
 import stats_edit as se
 
 from test_segment_efg_routes import RouteTestCase, app_module
+
+# Profession is a verified field only while employment screening is switched on (stats_edit.checked_fields).
+EMPLOYMENT_ON = mock.patch.dict(os.environ, {"DHASHU_EMPLOYMENT_CHECK_ENABLED": "1"})
 
 
 QUIET = se.situation()
@@ -202,6 +207,7 @@ class StatsScreenTests(RouteTestCase):
         after = json.loads(dict(db.fetch_one(self.conn, "User", id="u1"))["stats_json"])
         self.assertEqual(after.get("profession"), "Astronaut")
 
+    @EMPLOYMENT_ON
     def test_editing_a_currently_verified_stat_saves_it_and_reopens_verification(self):
         """The reversal itself: the new value lands immediately, and the
         field's own Verification row drops back to in_review rather than
@@ -259,6 +265,7 @@ class StatsScreenTests(RouteTestCase):
         self.assertIn("Yours to change", body)
         self.assertIn("Profession", body)
 
+    @EMPLOYMENT_ON
     def test_a_currently_verified_field_is_shown_with_its_warning(self):
         db.insert_row(self.conn, "Verification", {
             "id": "u1:profession", "user_id": "u1", "field": "profession",
@@ -270,6 +277,7 @@ class StatsScreenTests(RouteTestCase):
         # the value, in its own "Verified" card.
         self.assertIn("Verified", body)
 
+    @EMPLOYMENT_ON
     def test_a_verified_field_can_be_sent_for_re_checking(self):
         """2026-09-09 (evening), the user's correction: "Mandatory
         columns can be selected for reverify. This will be needed, sorry
@@ -299,6 +307,21 @@ class StatsScreenTests(RouteTestCase):
         self.assertIsNone(
             db.fetch_one(self.conn, "Verification", user_id="u1", field="smoking"))
 
+    @mock.patch.dict(os.environ, {"DHASHU_EMPLOYMENT_CHECK_ENABLED": "0"})
+    def test_profession_is_self_declared_while_employment_screening_is_off(self):
+        """A verified profession row (stored earlier) shows no tick, is not in the verified group and cannot be
+        sent for re-checking; the saved value and the row itself are untouched."""
+        db.insert_row(self.conn, "Verification", {
+            "id": "u1:profession", "user_id": "u1", "field": "profession",
+            "status": "verified", "note": None, "updated_at": "W1 Mon 09:00"})
+        self.conn.commit()
+        self.assertNotIn("profession", se.verified_field_set(db.fetch_all(self.conn, "Verification", user_id="u1")))
+        self.assertNotIn("profession", se.checked_fields())
+        self.assertNotIn("re-opens its BGV check", self.client.get("/stats").get_data(as_text=True))
+        self.client.post("/stats/reverify", data={"field": ["profession"]})
+        self.assertEqual(db.fetch_one(self.conn, "Verification", user_id="u1", field="profession")["status"], "verified")
+
+    @EMPLOYMENT_ON
     def test_a_field_already_in_review_says_so(self):
         self.client.post("/stats/reverify", data={"field": ["profession"]})
         self.assertIn("being re-checked", self.client.get("/stats").get_data(as_text=True))

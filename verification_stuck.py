@@ -98,7 +98,11 @@ def summary(conn, now=None):
     digi = _latest(_rows(conn, 'SELECT user_id, state, updated_at, expires_at, cooldown_until FROM "DigiLockerSession"'))
     face = {r['id']: r for r in _rows(conn, 'SELECT id, state, updated_at FROM "LivenessSession"')}
     reqs = {}
+    import bgv_policy
+    employment = bgv_policy.employment_check_enabled()
     for r in _rows(conn, 'SELECT user_id, operation, state, updated_at, created_at FROM "BgvRequest" ORDER BY created_at DESC'):
+        if not employment and r['operation'] in bgv_policy.EMPLOYMENT_OPERATIONS:
+            continue                                    # employment screening switched off: never an open check
         per = reqs.setdefault(r['user_id'], {})
         per.setdefault(r['operation'], r)               # newest per operation
     import signzy_guard

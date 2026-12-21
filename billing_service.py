@@ -2,7 +2,6 @@
 from contextlib import contextmanager
 import launch_controls
 import json
-import hashlib
 import os
 import re
 import time
@@ -13,7 +12,6 @@ import provider_jobs
 import planning_service as planning
 from api_contract import ApiError
 import billing_catalog as catalog
-from billing_razorpay import Razorpay, verify_webhook
 
 sql = auth_sessions.sql
 
@@ -48,11 +46,12 @@ def mark_captured(price_json, now=None):
     return json.dumps(price)
 
 
-CAPTURE_EVENTS = ('payment.captured', 'order.paid', 'subscription.charged')
+# Webhook kinds that confirm a capture (PayU's, and an earlier gateway's for legacy rows).
+CAPTURE_EVENTS = ('payu.payment.success', 'payment.captured', 'order.paid', 'subscription.charged')
 
 
 def paid_at(conn, row):
-    """When the payment was confirmed (Razorpay capture), or None if it never was. Older rows without
+    """When the payment was confirmed (the gateway's capture), or None if it never was. Older rows without
     the recorded time use their first capture webhook, then (never refunded) their last update."""
     if row.get('payment_status') != 'captured' and row.get('status') not in ('paid', 'refunded', 'cancelled'):
         return None
@@ -124,9 +123,9 @@ def settle_charge(conn, row, status):
 
 
 def gateway_for(row):
-    """The gateway that made this purchase, whichever one is active now."""
+    """The gateway that made this purchase (PayU; a legacy gateway's purchase is refused clearly)."""
     import payment_gateway
-    return payment_gateway.by_name(row['provider']) if row['provider'] == 'payu' else payment_gateway.RazorpayGateway(Razorpay())
+    return payment_gateway.by_name(row['provider'])
 
 
 def quote(conn, uid, product, reference, channel):
@@ -159,8 +158,10 @@ def public(row):
 
 
 def checkout(conn, uid, pid, accept_recurring=False):
-    launch_controls.require_checkout(get(conn,pid,uid)["product"])
-    gateway = Razorpay()  # validate credentials BEFORE reserving an attempt
+    import payment_gateway
+    product = get(conn, pid, uid)["product"]
+    launch_controls.require_checkout(product)
+    gateway = payment_gateway.active(product)  # validate credentials BEFORE reserving an attempt
     with transaction(conn, uid):
         row = get(conn, pid, uid)
         if row['mode'] != catalog.mode():
@@ -179,8 +180,7 @@ def checkout(conn, uid, pid, accept_recurring=False):
             raise ApiError('purchase_exists', 'A purchase already exists for this action. Check its status.', 409)
         update(conn, pid, status='creating')
     try:
-        result = gateway.create_subscription(row) if row['product'] == 'guru' else gateway.create_order(row)
-        provider_id = result['id']
+        provider_id = gateway.create_order(row)
         if not isinstance(provider_id, str) or not provider_id.replace('_','').isalnum():
             raise ValueError('Invalid provider ID')
         with transaction(conn, uid):
@@ -193,14 +193,12 @@ def checkout(conn, uid, pid, accept_recurring=False):
 
 
 def checkout_result(row, gateway):
+    """The purchase, plus (once the order exists) the public checkout options. PayU's signed form is
+    built only on our hosted page (/pay/checkout/<token>, which billing_api adds), never here."""
     result = public(row)
     if row['status'] == 'checkout_ready':
-        options = {'key': gateway.key, 'name': 'DhaShu', 'description': json.loads(row['price_json'])['label']}
-        if row['product'] == 'guru':
-            options['subscription_id'] = row['provider_id']
-        else:
-            options.update(order_id=row['provider_id'], amount=row['amount'], currency=row['currency'])
-        result['checkout'] = options
+        result['checkout'] = {**gateway.build_checkout(row, json.loads(row['price_json'])['label']),
+                              'amount': row['amount'], 'currency': row['currency']}
     return result
 
 
@@ -283,7 +281,7 @@ def apply_payment(conn, row, payment, paid_until=None):
     extra = {'subscription_status': 'cancelled' if status == 'cancelled' else 'active'} if row['product'] == 'guru' else {}
     first_capture = row['payment_status'] != 'captured'
     if first_capture:
-        # Payments polish (owner, 2 Dec): remember WHEN Razorpay confirmed the payment. updated_at moves
+        # Payments polish (owner, 2 Dec): remember WHEN the gateway confirmed the payment. updated_at moves
         # again on a refund, so it is not the paid time. Kept in price_json: no schema change.
         extra['price_json'] = mark_captured(row.get('price_json'))
     update(conn, row['id'], status=status, payment_status='captured', payment_id=payment['id'], paid_until=expiry,
@@ -350,57 +348,15 @@ def reconcile(conn, uid, pid):
         raise ApiError('environment_mismatch', 'Use the original billing environment.', 409)
     if not row['provider_id']:
         return public(row)  # ambiguous create: operations must locate the receipt; NEVER retry create
-    if row['provider'] == 'payu':
+    if row['provider'] == catalog.PROVIDER:
         if row['payment_status'] == 'captured':
             import billing_refunds
             billing_refunds.refresh(conn, pid)
         else:
             settle(conn, uid, pid, gateway_for(row).status(row))
         return public(get(conn, pid, uid))
-    gateway = Razorpay()
-    if row['refund_id']:
-        result = gateway.call('GET', 'refunds/'+row['refund_id'])
-        with transaction(conn, uid):
-            apply_refund(conn, get(conn,pid), result)
-    elif row['product'] != 'guru':
-        result = gateway.call('GET', 'orders/'+row['provider_id']+'/payments')
-        captured = [p for p in result.get('items', []) if p.get('status') == 'captured' and p.get('order_id') == row['provider_id']]
-        with transaction(conn, uid):
-            for payment in captured:
-                apply_payment(conn, get(conn, pid), payment)
-    else:
-        subscription = gateway.call('GET','subscriptions/'+row['provider_id'])
-        invoices = gateway.call('GET','invoices?subscription_id='+row['provider_id']+'&count=100')
-        for invoice in sorted(invoices.get('items',[]),key=lambda x:x.get('billing_end') or 0):
-            if invoice.get('subscription_id') != row['provider_id'] or invoice.get('status') != 'paid' or not invoice.get('payment_id'):
-                continue
-            payment=gateway.call('GET','payments/'+invoice['payment_id'])
-            if payment.get('invoice_id') != invoice.get('id'):
-                continue
-            with transaction(conn, uid):
-                apply_payment(conn,get(conn,pid),payment,invoice.get('billing_end'))
-        if subscription.get('status') in ('cancelled','completed','expired'):
-            with transaction(conn, uid):
-                update(conn,pid,status='cancelled')
-    return public(get(conn, pid, uid))
-
-
-def apply_refund(conn, row, refund):
-    import billing_refunds
-    notes = refund.get('notes') if isinstance(refund.get('notes'), dict) else {}
-    known = billing_refunds.find(conn, row['id'], refund.get('id'), notes.get('refund_token'))
-    if known and refund.get('payment_id') == row['payment_id']:
-        billing_refunds.apply(conn, row, known, refund)
-        return
-    if refund.get('payment_id') != row['payment_id'] or refund.get('amount') != row['amount']:
-        raise ApiError('refund_mismatch', 'Refund does not match this purchase.', 409)
-    status = refund.get('status')
-    if status == 'processed':
-        update(conn, row['id'], status='refunded', refund_status='processed', refund_id=refund['id'])
-        sql(conn, 'UPDATE "BillingEntitlement" SET active=0 WHERE purchase_id=?', (row['id'],))
-        settle_charge(conn, row, 'refunded')
-    elif status in ('pending', 'failed') and row['refund_status'] != 'processed':
-        update(conn, row['id'], refund_status=status, refund_id=refund['id'])
+    # A legacy gateway's purchase: nothing can be asked of that gateway any more; it stays as it is.
+    return public(row)
 
 
 def refund(conn, pid, reason=None, actor=None, amount=None, key=None):
@@ -468,15 +424,13 @@ def cancel_subscription(conn, uid, pid):
     row=get(conn,pid,uid)
     if row['product'] != 'guru' or not row['provider_id'] or row['mode'] != catalog.mode():
         raise ApiError('subscription_unavailable','Subscription unavailable.',409)
-    with transaction(conn, uid):
-        if get(conn,pid)['cancel_requested']:
-            return public(get(conn,pid))
-        update(conn,pid,cancel_requested=1)
-    Razorpay().call('POST','subscriptions/'+row['provider_id']+'/cancel',{'cancel_at_cycle_end':1})
-    return public(get(conn,pid))
+    if get(conn,pid)['cancel_requested']:
+        return public(get(conn,pid))
+    # Guru subscriptions were sold only through an earlier gateway that is no longer connected, so
+    # the cancellation cannot be sent from here. Nothing is changed; support handles it.
+    raise ApiError('subscription_unavailable','Guru subscriptions cannot be changed in the app right now. Contact DhaShu support to cancel.',409)
 
 
-EVENT_ID = re.compile(r'[A-Za-z0-9_]{1,64}')
 _CODE = re.compile(r'[A-Z0-9_]{1,64}')
 
 
@@ -485,80 +439,8 @@ def _safe_code(value):
     return value if isinstance(value, str) and _CODE.fullmatch(value) else None
 
 
-def event_keys(raw, event_id=None):
-    """(key, legacy) for one provider event. key is the unique idempotency key stored
-    as BillingEvent.id: Razorpay's X-Razorpay-Event-Id (the same on every retry of an
-    event), else the signed body's digest. legacy is the digest every event was stored
-    under before, so an event applied before this change is still a duplicate."""
-    legacy = hashlib.sha256(raw).hexdigest()
-    if isinstance(event_id, str) and EVENT_ID.fullmatch(event_id):
-        return 'razorpay:' + event_id, legacy
-    return legacy, legacy
-
-
-def _seen(conn, keys):
-    return any(db.fetch_one(conn, 'BillingEvent', id=key) for key in set(keys))
-
-
-def webhook(conn, raw, signature, event_id=None):
-    """Apply one signed Razorpay event at most once. Returns 'duplicate' for an event
-    already applied (a silent success: Razorpay retries deliveries), else None."""
-    verify_webhook(raw, signature)
-    if catalog.mode() == 'disabled':
-        raise ApiError('billing_disabled','Billing is disabled.',503)
-    try:
-        event=json.loads(raw)
-        payload=event['payload']
-        kind=event['event']
-        if not isinstance(payload,dict):
-            raise ValueError()
-    except (ValueError,KeyError,TypeError):
-        raise ApiError('invalid_event','Invalid payment event.') from None
-    payment=payload.get('payment',{}).get('entity',{})
-    subscription=payload.get('subscription',{}).get('entity',{})
-    refund_entity=payload.get('refund',{}).get('entity',{})
-    provider_id=subscription.get('id') or payment.get('order_id')
-    keys=event_keys(raw, event_id)
-    if _seen(conn, keys):
-        return 'duplicate'
-    rows=db.fetch_all(conn,'BillingPurchase',mode=catalog.mode())
-    row=next((r for r in rows if (provider_id and (r['provider_id']==provider_id or (r['provider']=='razorpay_verification_test_link' and json.loads(r['price_json']).get('order_id')==provider_id))) or
-              (refund_entity.get('payment_id') and r['payment_id']==refund_entity['payment_id'])),None)
-    if row is None:
-        # A notification can race create_order's response; retry delivery later.
-        if kind in ('payment.captured','order.paid','subscription.charged','refund.processed','refund.failed'):
-            raise ApiError('purchase_not_ready','Purchase mapping not ready.',503)
-        return None
-    with transaction(conn, row['user_id']):
-        if _seen(conn, keys):              # a concurrent delivery of this event won the member lock
-            return 'duplicate'
-        row=get(conn,row['id'])            # fresh under the lock
-        if kind in ('payment.captured','order.paid') and row['product'] != 'guru':
-            apply_payment(conn,row,payment)
-        elif kind == 'subscription.charged' and row['product']=='guru':
-            apply_payment(conn,row,payment,subscription.get('current_end'))
-        elif kind in ('refund.processed','refund.failed'):
-            apply_refund(conn,row,refund_entity)
-        elif kind in ('subscription.cancelled','subscription.completed'):
-            # Access continues to the end of the paid month (paid_until), then Guru locks.
-            update(conn,row['id'],status='cancelled',subscription_status='cancelled')
-        elif kind == 'subscription.activated' and row['product'] == 'guru' and row['status'] != 'cancelled':
-            update(conn,row['id'],subscription_status='active')
-        elif kind in ('subscription.pending','subscription.halted') and row['product'] == 'guru' and row['status'] != 'cancelled':
-            # A renewal failed: 3 days of grace from the end of the paid month, with a reminder.
-            update(conn,row['id'],subscription_status='past_due')
-            import push_service   # push batch: "Your Guru renewal did not go through." (once per period)
-            push_service.notify(conn,row['user_id'],'guru_renewal_failed',f"{row['id']}:{row.get('paid_until') or 0}")
-        elif kind == 'payment.failed' and row['payment_status'] != 'captured':
-            update(conn,row['id'],last_outcome='failed',last_error_code=_safe_code(payment.get('error_code')))
-        planning.save(conn,'BillingEvent',{'id':keys[0],'purchase_id':row['id'],
-            'kind':kind,'received_at':int(time.time())})
-        # Failures/authorized mandates never grant access or overwrite a captured payment.
-    return None
-
-
 # Payment status on provider_jobs (sec-pay / perf-worker). "Check payment" asks
-# Razorpay for a purchase's status. With DHASHU_ASYNC_BILLING=1 the request only
+# PayU for a purchase's status. With DHASHU_ASYNC_BILLING=1 the request only
 # records a billing_reconcile job (at most one per purchase per RECONCILE_WINDOW
 # seconds) and returns at once; bgv_worker.py makes the provider calls. Unset, the
 # request reconciles inline as before (no worker dependency). Webhooks remain the
@@ -588,17 +470,15 @@ ADMIN_REFRESH = 'admin-check:'
 
 def refreshable(row):
     """Only status reads for identified purchases and refunds in this environment."""
-    if (not launch_controls.payments_enabled(row['product']) or row['provider'] not in ('razorpay', 'payu')
+    if (not launch_controls.payments_enabled(row['product']) or row['provider'] != catalog.PROVIDER
             or row['mode'] == 'disabled' or row['mode'] != catalog.mode()):
         return False
-    prefix = 'ds' if row['provider'] == 'payu' else 'sub_' if row['product'] == 'guru' else 'order_'
-    if not re.fullmatch(prefix + '[A-Za-z0-9_]+', row.get('provider_id') or ''):
+    if not re.fullmatch('ds[A-Za-z0-9_]+', row.get('provider_id') or ''):
         return False
-    if row.get('open_refunds'):                 # full or partial, recorded in BillingRefund (either gateway)
+    if row.get('open_refunds'):                 # full or partial, recorded in BillingRefund
         return bool(row['payment_status'] == 'captured' and row.get('payment_id'))
     if row['refund_status'] != 'none':
-        return bool(row['refund_status'] == 'pending' and row.get('payment_id')
-                    and re.fullmatch('rfnd_[A-Za-z0-9_]+', row.get('refund_id') or ''))
+        return False
     return (row['status'] == 'checkout_ready' and row['payment_status'] in ('unpaid', 'authorized')
             and not row.get('refund_id'))
 

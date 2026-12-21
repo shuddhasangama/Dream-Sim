@@ -1,5 +1,5 @@
 """Owner settings that change the running services without a deploy: the BGV master switch, the
-active payment gateway and the gateway credentials.
+active payment gateway, the app screenshot / screen-recording block and the gateway credentials.
 
 Values live in AppSetting (who / when / why in AppSettingHistory) and GatewayCredential (encrypted).
 Most readers are deep inside pure functions that hold no database connection, so each process
@@ -18,7 +18,8 @@ log = logging.getLogger('dhashu.platform_settings')
 
 BGV_KEY = 'bgv_mode'           # on / paused / skip, read by launch_controls only
 PROVIDER_KEY = 'payment_provider'
-KEYS = (BGV_KEY, PROVIDER_KEY)
+SCREEN_KEY = 'screen_protection'   # on / off, read by screen_protection only (app screenshot block)
+KEYS = (BGV_KEY, PROVIDER_KEY, SCREEN_KEY)
 REFRESH_SECONDS = 5
 _EMPTY = {'settings': {}, 'credentials': {}}
 _state = {'at': None, 'value': _EMPTY}

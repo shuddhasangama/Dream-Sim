@@ -13,7 +13,7 @@ import bgv_app
 import bgv_policy
 from api_contract import ApiError
 from signzy.digilocker_details import documents
-from digilocker_signup import BUNDLE_VERSION, BUNDLE_CONSENT
+from digilocker_signup import BUNDLE_VERSION, bundle_consent
 
 AUTO_RESULT_RECHECKS = 10   # next-fixes item 1: re-asks of a pending court/FIR RESULT within its 30-minute window
 
@@ -35,7 +35,10 @@ def consent(conn,uid,body):
     cfg=bgv_app.config()
     if body.get('consent') is not True or body.get('consent_version')!=BUNDLE_VERSION:
         raise ApiError('validation_error','Confirm screening consent first.')
-    employer=body.get('employer','')
+    # Employment screening switched off: an employer sent by an older app is ignored (the self-declared
+    # employer stays in Stats); nothing about employment is added to the consent bundle.
+    employment=bgv_policy.employment_check_enabled()
+    employer=body.get('employer','') if employment else ''
     if not isinstance(employer,str) or len(employer)>200 or any(ord(c)<32 for c in employer):
         raise ApiError('validation_error','Check your declared employer.')
     bgv_policy.check_for(conn,uid,'identity_details',cfg.environment)
@@ -46,8 +49,9 @@ def consent(conn,uid,body):
             raise ApiError('identity_required','Complete the current DigiLocker session first.',409)
         value=bgv_app.Protection().open(row['protected_result'])
         old=value.get('_bundle',{})
+        if not employment:employer=old.get('employer') or ''   # an earlier declaration is kept as it was, never used
         # An employer declaration is immutable once any employer request exists.
-        if old.get('employer')!=employer.strip() and db.fetch_all(conn,'BgvRequest',user_id=uid,operation='current_employer',environment=cfg.environment):
+        elif old.get('employer')!=employer.strip() and db.fetch_all(conn,'BgvRequest',user_id=uid,operation='current_employer',environment=cfg.environment):
             raise ApiError('already_submitted','Your employer check is already submitted. Contact support to change its declaration.',409)
         value['_bundle']={'version':BUNDLE_VERSION,'accepted_at':old.get('accepted_at',bgv_app.stamp()),
                           'pan_scope':row['consent_version']==BUNDLE_VERSION,'employer':employer.strip()}
@@ -94,23 +98,27 @@ def schedule(conn, user_id=None, employment_only=False):
                 if operation=='individual_search':inputs['caseCategory']='criminal'
                 queue(conn,row,bundle,operation,inputs,{})
             details_id=request_id(row['id'],'digilocker_details')
-            if bundle.get('pan_scope'):
+            # The document listing serves the 'documents' check (and PAN for employment only while that is switched on).
+            if bundle.get('pan_scope') and 'digilocker_details' not in off:
                 with auth_sessions.transaction(conn):
                     db.lock_user_rows(conn, uid)  # perf-rowlock
                     if not db.fetch_one(conn,'BgvRequest',id=details_id):
                         linked=protection.open(row['protected_session'])
                         snapshot={'inputs':{'requestId':linked['requestId']},'declared':{},'bundle_session_id':row['id'],
-                                  'consent':{'version':BUNDLE_VERSION,'text':BUNDLE_CONSENT,'user_id':uid,'accepted_at':bundle['accepted_at']}}
+                                  'consent':{'version':BUNDLE_VERSION,'text':bundle_consent(),'user_id':uid,'accepted_at':bundle['accepted_at']}}
                         now=bgv_app.stamp()
                         auth_sessions.sql(conn,'INSERT INTO "BgvRequest" (id,user_id,operation,environment,state,protected_input,created_at,updated_at,case_check_id) VALUES (?,?,?,?,?,?,?,?,?)',
                             (details_id,uid,'digilocker_details',cfg.environment,'queued',protection.seal(snapshot),now,now,identity_check))
+            # Employment screening switched off (bgv_policy.employment_check_enabled): 'current_employer' is in `off`,
+            # so PAN is never looked up and no employer check is queued.
+            if 'current_employer' in off:continue
             detail_request=db.fetch_one(conn,'BgvRequest',id=details_id)
             details=detail_data(detail_request,protection)
             # The listing's account name must agree with the Aadhaar legal name.
             import employment_lookup
             waiting_details=detail_request and detail_request['state'] in ('queued','processing','pending')
             employment_inputs=None if waiting_details else employment_lookup.inputs(conn,uid,identity,details)
-            if employment_inputs and 'current_employer' not in off:
+            if employment_inputs:
                 queue(conn,row,bundle,'current_employer',employment_inputs,{'name':identity['name'],**({'employer':bundle['employer']} if bundle.get('employer') else {})})
         except ApiError as error:
             import logging
@@ -140,6 +148,9 @@ def pan_retry(conn, uid):
     consent session again. No new DigiLocker link is created, so none of the 5 daily tries is used,
     and the verified Aadhaar identity stays as it is. Only when PAN really was missing; rate-limited."""
     cfg = bgv_app.config()
+    if not bgv_policy.employment_check_enabled():
+        # PAN is only used for employment screening, which is switched off: nothing to fetch.
+        raise ApiError('not_pending', 'Your PAN does not need to be fetched again.', 409)
     row = latest(conn, uid, cfg.environment)
     if not row or row['state'] != 'complete':
         raise ApiError('not_found', 'Finish DigiLocker first.', 404)
@@ -158,6 +169,7 @@ def pan_retry(conn, uid):
 
 def queue(conn,session,bundle,operation,inputs,declared):
     key={'individual_search':'criminal_court','fir_search':'fir','current_employer':'current_employer'}[operation]
+    if operation=='current_employer' and not bgv_policy.employment_check_enabled():return   # switched off: never queued
     try:case_check=bgv_policy.check_for(conn,session['user_id'],key,session['environment'])
     except ApiError:return
     # No automatic reassessment, including after definitive failure or a new consent link.
@@ -169,7 +181,7 @@ def queue(conn,session,bundle,operation,inputs,declared):
         values=bgv_app.OPERATIONS[provider_operation].payload(inputs)
         now=bgv_app.stamp()
         snapshot={'inputs':values,'declared':declared,'provider_operation':provider_operation,'bundle_session_id':session['id'],
-                  'consent':{'version':BUNDLE_VERSION,'text':BUNDLE_CONSENT,'user_id':session['user_id'],'accepted_at':bundle['accepted_at']}}
+                  'consent':{'version':BUNDLE_VERSION,'text':bundle_consent(),'user_id':session['user_id'],'accepted_at':bundle['accepted_at']}}
         auth_sessions.sql(conn,'INSERT INTO "BgvRequest" (id,user_id,operation,environment,state,protected_input,created_at,updated_at,case_check_id) VALUES (?,?,?,?,?,?,?,?,?)',
             (request_id(session['id'],operation+(':exact-v1' if operation in bgv_app.RESULTS else '')),session['user_id'],operation,session['environment'],'queued',bgv_app.Protection().seal(snapshot),now,now,case_check))
 
@@ -177,7 +189,10 @@ def view(conn,uid):
     try:cfg=bgv_app.config()
     except ApiError:return {'enabled':False}
     row=latest(conn,uid,cfg.environment)
-    result={'enabled':True,'consent_version':BUNDLE_VERSION,'consent_text':BUNDLE_CONSENT,'consented':False,'pan_state':'not_requested','employer_declared':False}
+    # Employment screening switched off: no PAN, employer or employment fields at all (the app hides that UI).
+    employment=bgv_policy.employment_check_enabled()
+    result={'enabled':True,'consent_version':BUNDLE_VERSION,'consent_text':bundle_consent(),'consented':False,'employment_check_enabled':employment,
+            **({'pan_state':'not_requested','employer_declared':False} if employment else {})}
     user=db.fetch_one(conn,'User',id=uid)
     stats=json.loads(user.get('stats_json','{}')) if user else {}
     if type(stats.get('age')) is int:result['declared_age']=stats['age']
@@ -187,9 +202,15 @@ def view(conn,uid):
                              'aadhaar_download_state':photo.get('download_state','not_started'),'pan_photo_available':False,
                              'pan_photo_state':'not_provided_by_get_details','avatar_state':'not_generated'}
     value=bgv_app.Protection().open(row['protected_result']); bundle=value.get('_bundle',{})
-    result.update(session_id=row['id'],consented=bundle.get('version')==BUNDLE_VERSION,employer_declared=bool(bundle.get('employer')) or bool(db.fetch_all(conn,'BgvRequest',user_id=uid,operation='current_employer',environment=cfg.environment)))
+    result.update(session_id=row['id'],consented=bundle.get('version')==BUNDLE_VERSION)
     detail=db.fetch_one(conn,'BgvRequest',id=request_id(row['id'],'digilocker_details'),user_id=uid)
     data=detail_data(detail,bgv_app.Protection())
+    if not employment:
+        if data:
+            result['mobile_available']=bool(data['mobile'])
+            result['identity_name_match']=' '.join((data['name'] or '').casefold().split())==' '.join(value['name'].casefold().split())
+        return result
+    result['employer_declared']=bool(bundle.get('employer')) or bool(db.fetch_all(conn,'BgvRequest',user_id=uid,operation='current_employer',environment=cfg.environment))
     if data:
         result['pan_state']=data['pan_state']; result['mobile_available']=bool(data['mobile'])
         # signup-pay: DigiLocker had no PAN document; the member can add it there and try again.

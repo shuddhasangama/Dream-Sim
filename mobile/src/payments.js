@@ -64,7 +64,7 @@ export async function start({session, product, reference, key, apiOrigin, browse
   if (reference) body.reference = reference;
   const result = await session.post('/api/v1/payments/orders', body);
   if (result?.state === 'checkout' && result.checkout_path) {
-    expectExternal(result.provider === 'payu' ? 'payu' : 'razorpay');   // the backend chooses the gateway; the app follows
+    expectExternal('payu');   // PayU is the only gateway
     await browser.open({url: checkoutUrl(apiOrigin, result.checkout_path), presentationStyle: 'popover', toolbarColor: '#FCFBF9'});
   }
   return result;

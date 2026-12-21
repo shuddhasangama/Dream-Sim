@@ -377,10 +377,7 @@ def register_auth(app, get_db):
 
     @app.before_request
     def secure_boundary():
-        # Exact provider webhook only: authenticated by raw-body HMAC in billing_api.
         # Browser origin/session checks do not apply to server-to-server delivery.
-        if request.path == '/billing/webhooks/razorpay' and request.method == 'POST':
-            return None
         # PayU: its webhook (authenticated by PayU's hash, then confirmed with PayU's API) and the
         # browser it sends back by a cross-site form post. The return is named by a signed token and
         # reads no session; the payment is always confirmed server-side (pay_service.payu_return).

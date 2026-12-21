@@ -43,11 +43,22 @@ class MatchCheckTests(unittest.TestCase):
   self.assertFalse(checks.fits(self.owner(verified_only=True),hidden,self.now))
   self.assertTrue(stats_edit.editable('share_verification_summary',{'keenness':True})['editable'])
   self.assertFalse(stats_edit.editable('employment_category',{'keenness':True})['editable'])
+ @patch.dict(os.environ,{'DHASHU_EMPLOYMENT_CHECK_ENABLED':'1'})   # employment screening switched on
  def test_history_is_not_current_employment_and_dates_do_not_upgrade_it(self):
   self.evidence(employment='history_available');user=checks.attach(self.conn,[self.user()],self.now)[0]
   self.assertEqual(user['_match_checks']['checks'][2]['status'],'history_found')
   self.assertFalse(checks.fits(self.owner(verified_only=True),user,self.now))
   self.assertTrue(checks.fits(self.owner(),user,self.now))
+ @patch.dict(os.environ,{'DHASHU_EMPLOYMENT_CHECK_ENABLED':'0'})
+ def test_employment_switched_off_shows_no_employment_result_and_never_filters_on_it(self):
+  # Court/FIR results stay exactly as they are; an earlier employment row is neither shown nor needed for "verified only".
+  self.evidence(employment='history_available');user=checks.attach(self.conn,[self.user()],self.now)[0]
+  self.assertEqual([c['key'] for c in user['_match_checks']['checks']],['court','fir'])
+  self.assertEqual([c['status'] for c in user['_match_checks']['checks']],['verified','verified'])
+  self.assertTrue(checks.fits(self.owner(verified_only=True),user,self.now))
+  # The self-declared employment-category filter is kept.
+  self.assertTrue(checks.fits(self.owner(categories=['Salaried']),user,self.now))
+  self.assertFalse(checks.fits(self.owner(categories=['Business owner']),user,self.now))
  def test_freshness_90_180_and_any_use_real_check_timestamps(self):
   self.evidence(days=100);user=checks.attach(self.conn,[self.user()],self.now)[0]
   self.assertFalse(checks.fits(self.owner(verified_only=True,max_age_days=90),user,self.now))

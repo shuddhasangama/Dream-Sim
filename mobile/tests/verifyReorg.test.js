@@ -231,9 +231,11 @@ test('hints: every distinct sentence is kept once, in one closed fold', () => {
     const sentences = identity
       ? ['Your name and age have been updated from DigiLocker.', 'Age is calculated from your Aadhaar date of birth, which we keep private.']
       : ['Your name and age will update automatically from confirmed DigiLocker details.'];
-    for (const s of [...sentences, 'Your name is revealed later in the matching journey.', 'An earlier employment record does not confirm where you work now.',
+    for (const s of [...sentences, 'Your name is revealed later in the matching journey.',
       'Each check has its own result.', 'A completed search with no records means that search returned nothing; it is not a full criminal clearance.'])
       assert.equal(h.split(s).length - 1, 1, s);
+    // The employment sentence shows only while the server has employment screening on (midFlow models that; fresh does not).
+    assert.equal(h.split('An earlier employment record does not confirm where you work now.').length - 1, identity ? 1 : 0);
   }
   assert.doesNotMatch(html(states.midFlow), /contract/i);
 });

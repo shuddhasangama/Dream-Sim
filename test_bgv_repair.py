@@ -23,8 +23,11 @@ from api_contract import ApiError
 from test_bgv_results_fix import SHAPES
 
 KEY = Fernet.generate_key().decode()
+# These fixtures model the production member with employment screening switched ON (an employment row exists);
+# tests of the default (switched off) patch DHASHU_EMPLOYMENT_CHECK_ENABLED to '0' themselves.
 ENV = {'DHASHU_BGV_APP_ENABLED': '1', 'DHASHU_BGV_POLICY_ENABLED': '1', 'SIGNZY_ENV': 'preproduction',
-       'SIGNZY_TEST_API_KEY': 'synthetic', 'SIGNZY_RECEIPT_ENCRYPTION_KEY': KEY, 'DHASHU_BILLING_MODE': 'disabled'}
+       'SIGNZY_TEST_API_KEY': 'synthetic', 'SIGNZY_RECEIPT_ENCRYPTION_KEY': KEY, 'DHASHU_BILLING_MODE': 'disabled',
+       'DHASHU_EMPLOYMENT_CHECK_ENABLED': '1'}
 REASON = 'Checked the worker log: lookup never sent.'
 
 

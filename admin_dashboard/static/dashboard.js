@@ -133,7 +133,7 @@ function renderSignzy(data){const root=$('report');const rows=data.rows||[];cons
   if(r.resume_reason)card.append(el('p','Resolved: '+r.resume_reason));root.append(card);}
  $('updated').textContent='Updated '+date(data.generated_at);$('pagination').hidden=true;}
 // payments-verify A5: Admin › Payments — filters, refund with a reason (owner only, audited).
-// admin-fixes items 3 + 6: one card per payment with its receipt (number, masked Razorpay id, paid time,
+// admin-fixes items 3 + 6: one card per payment with its receipt (number, masked gateway id, paid time,
 // "View receipt" = the member's own receipt), actions in their own column, and the refund as an inline
 // confirm (amount + reason) shown only for a refundable payment; a paid one that cannot be refunded says why.
 function rupees(minor){return F.money(minor);}
@@ -205,14 +205,14 @@ function refundConfirm(p,slot,opener){slot.replaceChildren();opener.disabled=tru
 // Refund in full as an outline danger button, the receipt opening with the shared chevron, owner Print / PDF.
 // payments-admin.js adds the tabs (links, webhook log, gateways and switches) and each payment's details.
 let payMember='';
-function renderPayments(data){const root=$('report');if(window.PaymentsAdmin)PaymentsAdmin.showList();
+function renderPayments(data){const root=$('report');if(window.PaymentsAdmin){PaymentsAdmin.showList();PaymentsAdmin.names(data.provider_names);}
  const top=el('div',undefined,'page-actions');const strip=el('div',undefined,'info-strip');
  strip.append(el('span',data.test_mode?`Billing mode: ${human(data.mode)} · Test payments (no real money moves).`:`Billing mode: ${human(data.mode)}.`,'info-item'));
  strip.append(el('span',data.webhook_last_received_at?`Webhook last received: ${date(data.webhook_last_received_at)}`:`Webhook last received: never. ${data.webhook_hint||''}`,data.webhook_last_received_at?'info-item':'info-item warn-line'));
  top.append(strip);root.append(top);
  const form=el('form',undefined,'card filters filter-row');form.setAttribute('aria-label','Filter payments');
  const applyPay=()=>{payFilter={};for(const s of form.querySelectorAll('select,input[type=date]'))if(s.value)payFilter[s.name]=s.value;page=1;load();};
- for(const [key,options] of [['status',['','paid','refunded','pending','failed','cancelled','not_completed']],['product',['','verification','date_mechanics','relationship_entry','engagement_marriage','late_cancellation','guru']],['provider',['','razorpay','payu','google_play','apple']],['mode',['','test','live','sandbox','live_pilot']]]){
+ for(const [key,options] of [['status',['','paid','refunded','pending','failed','cancelled','not_completed']],['product',['','verification','date_mechanics','relationship_entry','engagement_marriage','late_cancellation','guru']],['provider',['','payu','google_play','apple',...(data.legacy_providers||[])]],['mode',['','test','live','sandbox','live_pilot']]]){
   const label=el('label',undefined,'filter-field');label.append(el('span',human(key)));const select=el('select');select.name=key;for(const o of options){const opt=el('option',o?(key==='product'?human(o):key==='provider'&&window.PaymentsAdmin?PaymentsAdmin.gateway(o):plain(key,o)):'All');opt.value=o;opt.selected=(payFilter[key]||'')===o;select.append(opt);}label.append(select);form.append(label);
   select.addEventListener('change',applyPay);}
  for(const [key,text] of [['from','From'],['to','To']]){const l=el('label',undefined,'filter-field');const i=el('input');i.type='date';i.name=key;i.value=payFilter[key]||'';i.addEventListener('change',applyPay);l.append(el('span',text),i);form.append(l);}
@@ -264,14 +264,14 @@ function renderResets(data){const root=$('report');
  $('updated').textContent='Updated '+date(data.generated_at);$('pagination').hidden=true;}
 // full-journey: Provider status. A live check runs only when the owner presses "Check now" (5 per
 // 10 minutes, audited). Results show OK or the exact problem and which setting to fix; never a key.
-const providerNames={signzy:'Signzy',razorpay:'Razorpay',msg91:'MSG91',openai_text:'OpenAI · Guru (text)',openai_images:'OpenAI · Avatar (images)',firebase:'Firebase (push)',sentry:'Sentry'};
+const providerNames={signzy:'Signzy',payu:'PayU',msg91:'MSG91',openai_text:'OpenAI · Guru (text)',openai_images:'OpenAI · Avatar (images)',firebase:'Firebase (push)',sentry:'Sentry'};
 function providerResult(box,r){box.replaceChildren();const head=iel('p',r.status==='ok'?'success':r.status==='not_configured'?'todo':'warning',r.status==='ok'?'OK':r.status==='not_configured'?'Not configured':'Problem','provider-status is-'+r.status);box.append(head);
  const list=el('ul',undefined,'provider-items');for(const i of r.items||[]){const li=el('li',undefined,i.ok?'is-ok':'is-problem');li.append(iel('strong',i.ok?'check':'no',i.label));if(i.detail)li.append(el('span',' · '+i.detail));if(i.fix)li.append(el('span',' · Fix: '+i.fix,'provider-fix'));list.append(li);}
  box.append(list);if(r.latency_ms!==undefined)box.append(el('p',`${r.latency_ms} ms · checked ${date(r.checked_at||Math.floor(Date.now()/1000))}`,'muted'));}
 function renderProviders(data){const root=$('report');
- root.append(el('p',`Signzy and Razorpay show up to 20 records each, pending first. The list refreshes locally every 15 seconds. Check now requests status for the selected transaction. Up to ${data.check_limit||20} checks per ${data.check_window_minutes||10} minutes${data.avatar_test_limit?` (the avatar test image, which costs money: ${data.avatar_test_limit})`:''}; every check is recorded in the access audit.`,'muted'));
+ root.append(el('p',`Signzy and PayU show up to 20 records each, pending first. The list refreshes locally every 15 seconds. Check now requests status for the selected transaction. Up to ${data.check_limit||20} checks per ${data.check_window_minutes||10} minutes${data.avatar_test_limit?` (the avatar test image, which costs money: ${data.avatar_test_limit})`:''}; every check is recorded in the access audit.`,'muted'));
  for(const key of data.providers){const card=el('section',undefined,'card provider-card');card.append(el('h2',providerNames[key]||key));const box=el('div',undefined,'provider-result');box.append(el('p','Not checked yet.','muted'));
-  if(key==='signzy'||key==='razorpay'){card.append(el('p','Reload the dashboard to see transaction checks.','muted'));root.append(card);continue;}
+  if(key==='signzy'||key==='payu'){card.append(el('p','Reload the dashboard to see transaction checks.','muted'));root.append(card);continue;}
   const button=el('button','Check now');button.addEventListener('click',async()=>{button.disabled=true;button.textContent='Checking…';
    try{providerResult(box,await api('/api/providers/check',{method:'POST',body:JSON.stringify({provider:key})}));}catch(error){box.replaceChildren(el('p',error.message,'provider-status is-problem'));}finally{button.disabled=false;button.textContent='Check now';}});
   card.append(button);

@@ -1,5 +1,5 @@
-"""Admin > Payments, the control side: the live switches (gateway, BGV), the gateway credentials,
-payment links, one payment's timeline, and the webhook log. admin_payments has the list, receipts and
+"""Admin > Payments, the control side: the BGV switch, the PayU credentials and price list, payment
+links (the owner's test payment), one payment's timeline and a check with PayU, and the webhook log. admin_payments has the list, receipts and
 refunds. The admin app checks the owner role, CSRF, the authenticator code and writes the audit line.
 
 Nothing here ever returns a saved credential, a payload, a hash or a card detail. A credential's state
@@ -21,7 +21,7 @@ import platform_settings
 from api_contract import ApiError
 
 log = logging.getLogger('dhashu.payment_admin')
-WEBHOOK_PATHS = {'razorpay': '/billing/webhooks/razorpay', 'payu': '/api/v1/payments/payu/webhook'}
+WEBHOOK_PATHS = {catalog.PROVIDER: '/api/v1/payments/payu/webhook'}
 WEBHOOK_LIMIT = 200
 LINK_LIMIT = 100
 
@@ -58,10 +58,19 @@ def settings(conn):
         gateways.append({'gateway': gateway, 'name': gateway_settings.NAMES[gateway], 'active': gateway == gateway_settings.provider(), 'slots': slots,
                          'webhook_path': WEBHOOK_PATHS[gateway], 'webhook_url': origin + WEBHOOK_PATHS[gateway] if origin else None})
     return {'mode': mode, 'environment': gateway_settings.environment(mode), 'provider': gateway_settings.provider(),
-            'provider_source': 'admin' if platform_settings.stored(platform_settings.PROVIDER_KEY) else 'server',
             'payments_enabled': launch_controls.payments_enabled(), 'bgv_mode': launch_controls.bgv_mode(), 'bgv_source': 'admin' if platform_settings.stored(platform_settings.BGV_KEY) else 'server',
             'storage_ready': gateway_settings.storage_ready(), 'gateways': gateways, 'links_ready': bool(origin),
-            'provider_history': _setting(conn, platform_settings.PROVIDER_KEY, emails), 'bgv_history': _setting(conn, platform_settings.BGV_KEY, emails)}
+            'prices': prices(), 'bgv_history': _setting(conn, platform_settings.BGV_KEY, emails)}
+
+
+def prices():
+    """The price list as members are charged it (billing_catalog.amount: DHASHU_BILLING_PRICES_JSON applies).
+    charged is what one checkout takes in the current mode (Rs 1 in the older sandbox / live pilot modes)."""
+    tester_only = catalog.mode() in ('sandbox', 'live_pilot')
+    return [{'product': name, 'label': item['label'], 'amount': item['amount'], 'catalogue_amount': catalog.PRODUCTS[name]['amount'],
+             'overridden': item['amount'] != catalog.PRODUCTS[name]['amount'],
+             'charged': catalog.SANDBOX_TEST_AMOUNT if tester_only else item['amount']}
+            for name, item in catalog.catalogue().items()]
 
 
 def _store(conn, key, value, actor, reason):
@@ -69,17 +78,6 @@ def _store(conn, key, value, actor, reason):
         platform_settings.write(conn, key, value, actor, reason)
     platform_settings.clear()
     platform_settings.refresh(conn, force=True)
-
-
-def set_provider(conn, gateway, reason, actor):
-    """New one-time payments use this gateway. Existing ones finish, verify and refund where they began."""
-    platform_settings.refresh(conn, force=True)
-    gateway_settings.require_ready(gateway)
-    if gateway == gateway_settings.provider() and platform_settings.stored(platform_settings.PROVIDER_KEY):
-        raise ApiError('no_change', f'{gateway_settings.NAMES[gateway]} is already the active gateway.', 409)
-    _store(conn, platform_settings.PROVIDER_KEY, gateway, actor, reason)
-    log.info('payment gateway changed to %s', gateway)
-    return {'provider': gateway_settings.provider()}
 
 
 def set_bgv(conn, mode, reason, actor):
@@ -141,15 +139,13 @@ def save_credentials(conn, gateway, where, values, actor):
     for name, value in typed.items():
         if not fields[name][2].fullmatch(value):
             raise ApiError('validation_error', f'{fields[name][0]} does not look right. Copy it again from the {gateway_settings.NAMES[gateway]} dashboard.')
-    if gateway == 'razorpay' and 'key_id' in typed and not typed['key_id'].startswith(f'rzp_{where}_'):
-        raise ApiError('validation_error', f'This Key ID is not a {where} key (it must start with rzp_{where}_).')
     platform_settings.refresh(conn, force=True)
     # A key from one account with a secret from another can never work: the required ones are saved together.
     absent = [label for name, (label, required, _) in fields.items()
               if required and name not in typed and gateway_settings.source(gateway, name, where) != 'admin']
     if any(fields[name][1] for name in typed) and absent:
         raise ApiError('validation_error', 'Enter these together the first time: ' + ', '.join(label for label, required, _ in fields.values() if required) + '.')
-    if gateway == 'payu' and 'merchant_key' in typed:
+    if 'merchant_key' in typed:
         if typed['merchant_key'] == gateway_settings.value('payu', 'merchant_key', 'live' if where == 'test' else 'test'):
             raise ApiError('validation_error', 'The same Merchant key cannot be both live and test.')
     now, protect = int(time.time()), gateway_settings.cipher()
@@ -183,12 +179,8 @@ def test_connection(conn, gateway, where):
         return {'status': 'not_configured', 'message': 'Missing: ' + ', '.join(absent) + '.'}
     started = time.monotonic()
     try:
-        if gateway == 'payu':
-            import billing_payu
-            accepted = billing_payu.PayU(where).ping()
-        else:
-            import billing_razorpay
-            accepted = billing_razorpay.ping(where)
+        import billing_payu
+        accepted = billing_payu.PayU(where).ping()
     except ApiError as error:
         if getattr(error, 'http_status', None) in (401, 403):
             accepted = False
@@ -225,7 +217,7 @@ def detail(conn, purchase_id):
         events.append({'at': r['created_at'], 'what': f'Refund of ₹{r["amount"] / 100:,.2f} asked by {r["by"] or "an administrator"}', 'tone': 'idle'})
         if r['status'] in ('processed', 'failed'):
             events.append({'at': r['updated_at'], 'what': 'Refund completed' if r['status'] == 'processed' else 'Refund failed', 'tone': 'ok' if r['status'] == 'processed' else 'bad'})
-    remaining = billing_refunds.remaining(conn, row) if row['product'] != 'guru' and row['mode'] == catalog.mode() else 0
+    remaining = billing_refunds.remaining(conn, row) if row['product'] != 'guru' and row['provider'] == catalog.PROVIDER and row['mode'] == catalog.mode() else 0
     if any(r['status'] in billing_refunds.OPEN for r in refunds):
         remaining = 0
     return {'id': row['id'], 'member': row['user_id'], 'product': row['product'], 'amount': row['amount'], 'mode': row['mode'], 'status': state,
@@ -236,7 +228,7 @@ def detail(conn, purchase_id):
 
 
 def gateway_name(row):
-    return gateway_settings.NAMES.get(row['provider'], {'google_play': 'Google Play', 'apple': 'App Store'}.get(row['provider'], row['provider']))
+    return catalog.provider_name(row['provider'])
 
 
 def _row(conn, purchase_id):
@@ -249,13 +241,32 @@ def _row(conn, purchase_id):
 
 
 def _check(conn, row):
-    """May the owner ask the gateway about this payment now? Same rule and queue as Provider status."""
-    from admin_dashboard import transaction_checks
-    if row['provider'] not in gateway_settings.GATEWAYS or transaction_checks.paused(row['provider']):
+    """May the owner ask PayU about this payment now (check_now)? Reads only; rate-limited by the route."""
+    if row['provider'] != catalog.PROVIDER:
+        legacy = row['provider'] in catalog.LEGACY_PROVIDERS
+        return {'can_refresh': False, 'check_note': 'Made with an earlier payment gateway (legacy): it cannot be checked or refunded here.' if legacy else ''}
+    if catalog.mode() == 'disabled' or row['mode'] != catalog.mode() or not row['provider_id']:
         return {'can_refresh': False, 'check_note': ''}
-    found = transaction_checks.rows(conn, row['provider'], row['id'])
-    item = transaction_checks.describe(conn, row['provider'], found[0]) if found else {'enabled': False, 'reason': ''}
-    return {'can_refresh': item['enabled'], 'check_note': '' if item['reason'] == transaction_checks.NOTHING_PENDING else item['reason']}
+    return {'can_refresh': True, 'check_note': ''}
+
+
+def check_now(conn, purchase_id):
+    """Ask PayU about one payment now, from its detail view (a read at PayU: nothing is charged or
+    refunded). An unpaid order is read again; a paid one has its refunds read (and refunds made in
+    PayU's dashboard picked up). Returns the refreshed detail."""
+    row = _row(conn, purchase_id)
+    if row['provider'] != catalog.PROVIDER:
+        raise ApiError('legacy_gateway', 'This payment was made with an earlier payment gateway and cannot be checked here.', 409)
+    if row['mode'] != catalog.mode():
+        raise ApiError('environment_mismatch', f'Paid in {row["mode"]} mode; billing is now in {catalog.mode()} mode.', 409)
+    if not row['provider_id']:
+        raise ApiError('check_unavailable', 'This payment never reached PayU.', 409)
+    conn.commit()                                   # no transaction is held while PayU is asked
+    if row['payment_status'] == 'captured':
+        billing_refunds.refresh(conn, row['id'])
+    else:
+        billing.settle(conn, row['user_id'], row['id'], billing.gateway_for(row).status(row))
+    return detail(conn, purchase_id)
 
 
 # ── payment links ────────────────────────────────────────────────────────────
@@ -271,13 +282,15 @@ def links(conn):
         out.append({'id': r['id'], 'member': r['user_id'], 'product': r['product'], 'status': state, 'created_at': r['created_at'], 'expires_at': r['expires_at'],
                     'by': _by(emails, r['created_by']), 'purchase_id': r['purchase_id'], 'can_withdraw': state in ('waiting', 'opened')})
     return {'links': out, 'ready': bool(payment_links.origin()), 'hours': list(payment_links.HOURS),
-            'products': [{'product': k, 'label': v['label'], 'amount': v['amount']} for k, v in catalog.PRODUCTS.items()]}
+            # The one price resolver (billing_catalog.amount): an override shows here exactly as it is charged.
+            'products': [{'product': k, 'label': v['label'], 'amount': v['amount']} for k, v in catalog.catalogue().items()]}
 
 
 # ── webhook log ──────────────────────────────────────────────────────────────
 
 def webhooks(conn, provider='', outcome=''):
-    if provider not in ('', *gateway_settings.GATEWAYS) or outcome not in ('', 'ok', 'refused'):
+    """The webhook log (codes only). Rows from an earlier gateway stay listed, labelled as legacy."""
+    if provider not in ('', *gateway_settings.GATEWAYS, *catalog.LEGACY_PROVIDERS) or outcome not in ('', 'ok', 'refused'):
         raise ApiError('validation_error', 'Unknown filter.')
     where, args = [], []
     if provider:
@@ -287,5 +300,7 @@ def webhooks(conn, provider='', outcome=''):
     rows = auth_sessions.sql(conn, 'SELECT id, provider, kind, outcome, http_status, purchase_id, received_at FROM "PaymentWebhookLog"'
                              + (' WHERE ' + ' AND '.join(where) if where else '') + f' ORDER BY received_at DESC, id LIMIT {WEBHOOK_LIMIT}', tuple(args)).fetchall()
     origin = payment_links.origin()
-    return {'events': [dict(r) for r in rows], 'endpoints': [{'gateway': g, 'name': gateway_settings.NAMES[g], 'url': (origin or '') + path} for g, path in WEBHOOK_PATHS.items()],
+    return {'events': [{**dict(r), 'provider_name': catalog.provider_name(r['provider'])} for r in rows],
+            'endpoints': [{'gateway': g, 'name': gateway_settings.NAMES[g], 'url': (origin or '') + path} for g, path in WEBHOOK_PATHS.items()],
+            'providers': [{'value': g, 'label': catalog.provider_name(g)} for g in (*gateway_settings.GATEWAYS, *catalog.LEGACY_PROVIDERS)],
             'limit': WEBHOOK_LIMIT}

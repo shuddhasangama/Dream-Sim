@@ -450,9 +450,9 @@ def health(conn, now=None):
     if last:
         age = max(0, now - int(last))
         words = f'{age // 60} min ago' if age < 7200 else f'{age // 3600} h ago' if age < 172800 else f'{age // 86400} days ago'
-        chips.append(_chip('webhook', 'Razorpay webhook', 'green' if age < 7 * 86400 else 'amber', 'Last received ' + words))
+        chips.append(_chip('webhook', 'PayU webhook', 'green' if age < 7 * 86400 else 'amber', 'Last received ' + words))
     else:
-        chips.append(_chip('webhook', 'Razorpay webhook', 'amber', 'None received yet'))
+        chips.append(_chip('webhook', 'PayU webhook', 'amber', 'None received yet'))
     mode = billing_catalog.mode()
     chips.append(_chip('billing', 'Billing', 'green' if mode == 'live' else 'amber',
                        {'test': 'Test payments (no real money)', 'sandbox': 'Sandbox (Rs 1 test)', 'live': 'Live payments', 'live_pilot': 'Live pilot', 'disabled': 'Payments off'}.get(mode, mode)))

@@ -49,7 +49,7 @@ class SharedLookTests(unittest.TestCase):
         for attr, value in re.findall(r'\s(src|href)="([^"]*)"', text):
             if value.startswith(('http://', 'https://', '//')):
                 if attr == 'src':
-                    self.assertEqual(value, 'https://checkout.razorpay.com/v1/checkout.js', name)   # the one allowed script
+                    self.fail(f'{name}: no third-party script is loaded ({value})')     # PayU opens by a form post
                 else:
                     self.assertFalse(value.endswith('.css') or 'fonts.' in value, f'{name}: {value}')
         self.assertNotRegex(text, r'fonts\.googleapis|fonts\.gstatic', name)
@@ -173,7 +173,7 @@ class SharedLookTests(unittest.TestCase):
                           links={'refund_policy': '/refund-policy'}, error=None)
         self.check_shared(pay, 'pay_checkout')
         for field in ('id="pay" data-token="t"', 'data-purchase="p1"', 'id="pay-open"', 'id="pay-options"', 'pay-checkout.js',
-                      'https://checkout.razorpay.com/v1/checkout.js', '₹199', 'class="pay-button"'):
+                      '₹199', 'class="pay-button"', 'handled by PayU'):
             self.assertIn(field, pay)
 
     def test_return_page(self):

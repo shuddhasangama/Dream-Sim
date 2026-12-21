@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parent
 _Flow = type('_Flow', (flow.PaymentsFlowTests,), {k: None for k in dir(flow.PaymentsFlowTests) if k.startswith('test_')})
 SECRET_PATTERNS = {
     'private key': re.compile(r'-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----'),
-    'razorpay secret-looking key': re.compile(r'rzp_live_[A-Za-z0-9]{10,}'),
+    'earlier gateway live key': re.compile(r'rzp_live_[A-Za-z0-9]{10,}'),
     'openai key': re.compile(r'\bsk-[A-Za-z0-9]{20,}'),
     'aws key': re.compile(r'\bAKIA[0-9A-Z]{16}\b'),
     'google api key': re.compile(r'\bAIza[0-9A-Za-z_-]{35}\b'),
@@ -37,15 +37,15 @@ class LogScrubbingTests(_Flow):
         self.addCleanup(root.removeHandler, handler)
         observability.install_log_masking()
         data = self.order()
-        oid = data['checkout']['order_id']
-        pid, signature = self.fake.pay_order(oid)
-        self.api('orders/' + data['purchase_id'] + '/verify', body={'razorpay_order_id': oid, 'razorpay_payment_id': pid, 'razorpay_signature': 'f' * 64})
-        self.api('orders/' + data['purchase_id'] + '/verify', body={'razorpay_order_id': oid, 'razorpay_payment_id': pid, 'razorpay_signature': signature})
+        fields = self.fields(data)
+        signature = fields['hash']
+        self.api('orders/' + data['purchase_id'] + '/verify', body={'fields': {**fields, 'hash': 'f' * 128}})
+        self.api('orders/' + data['purchase_id'] + '/verify', body={'fields': fields})
         # Anything a careless log line might say is masked by the record factory.
         logging.getLogger('dhashu.test').warning('member +919876543210 used otp 482913 with Bearer %s and signature %s, card 4111 1111 1111 1111, aadhaar 2345 6789 0123',
                                                  'A' * 40, signature)
         text = stream.getvalue()
-        for leaked in ('9876543210', '482913', 'A' * 40, signature, '4111 1111 1111 1111', '2345 6789 0123', flow.KEY_SECRET, flow.WEBHOOK_SECRET):
+        for leaked in ('9876543210', '482913', 'A' * 40, signature, '4111 1111 1111 1111', '2345 6789 0123', flow.SALT):
             self.assertNotIn(leaked, text)
 
 
@@ -71,7 +71,7 @@ class BundleSecretScanTests(unittest.TestCase):
         html = (ROOT / 'mobile' / 'index.html').read_text(encoding='utf-8')
         policy = re.search(r'Content-Security-Policy" content="([^"]+)"', html).group(1)
         self.assertIn("script-src 'self'", policy)
-        self.assertNotIn('razorpay', policy)                                     # checkout runs in the in-app browser
+        self.assertNotIn('payu', policy)                                         # checkout runs in the in-app browser
         self.assertNotIn("'unsafe-eval'", policy)
         self.assertIn("object-src 'none'", policy)
 
@@ -87,7 +87,8 @@ class HeaderTests(_Flow):
         self.assertEqual(page.headers['X-Frame-Options'], 'DENY')
         checkout = self.client.get(self.order()['checkout_path'])
         self.assertEqual(checkout.headers['Cache-Control'], 'no-store')
-        self.assertEqual(checkout.headers['Referrer-Policy'], 'no-referrer')     # the token never leaks in a Referer
+        # PayU needs our origin as the referrer; the path (with the token) is never sent.
+        self.assertIn(checkout.headers['Referrer-Policy'], ('no-referrer', 'strict-origin'))
 
 
 class UploadTests(unittest.TestCase):

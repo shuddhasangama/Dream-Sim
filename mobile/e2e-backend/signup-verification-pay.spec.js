@@ -1,6 +1,6 @@
 // signup-pay (production bug, 1 Dec): a NEW member still in sign-up pays for verification against
 // the REAL local backend in billing TEST mode with NO bypass (tools/e2e_server.py --payments, port
-// 5001; Razorpay is a fake inside that process and /__e2e/razorpay/pay plays its checkout).
+// 5001; PayU is a fake inside that process and /__e2e/payu/pay plays its hosted page).
 // - DigiLocker is refused until the payment is captured, and passes the payment gate after it;
 // - the member stays in sign-up throughout (journey onboarding, never admitted by paying);
 // - the Verification summary shows the payment as it changes.
@@ -49,7 +49,7 @@ test('a new member in sign-up pays verification; DigiLocker opens only after cap
   expect(order.state).toBe('checkout');
   expect(order.checkout_path).toMatch(/^\/pay\/checkout\//);
   await inSignup();                                                    // mid-payment: still sign-up
-  const fields = await (await api.post('/__e2e/razorpay/pay', {data: {purchase_id: order.purchase_id}})).json();
+  const fields = await (await api.post('/__e2e/payu/pay', {data: {purchase_id: order.purchase_id}})).json();   // {fields: {...}}
   const paid = (await me.post(`/payments/orders/${order.purchase_id}/verify`, fields)).data;
   expect(paid.state).toBe('paid');
 

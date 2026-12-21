@@ -47,15 +47,35 @@ class ValidateTests(unittest.TestCase):
                 blocks = 'Court record' in vr.blocking(rules, stats, states)
                 self.assertEqual(blocks, req == 'required' and not passes, (req, review, state, reviewed))
 
+    @patch.dict(os.environ, {'DHASHU_EMPLOYMENT_CHECK_ENABLED': '1'})   # employment screening switched on
     def test_employment_salaried_only_or_everyone(self):
         everyone = vr.validate({'employment': {'scope': 'everyone'}})
         self.assertEqual(vr.requirement(vr.DEFAULTS, 'employment', {'employment_category': 'Self-employed'}), 'optional')
         self.assertEqual(vr.requirement(vr.DEFAULTS, 'employment', {'employment_category': 'Salaried'}), 'required')
         self.assertEqual(vr.requirement(everyone, 'employment', {'employment_category': 'Self-employed'}), 'required')
 
+    @patch.dict(os.environ, {'DHASHU_EMPLOYMENT_CHECK_ENABLED': '1'})   # employment screening switched on
     def test_off_operations_never_queue_paid_calls(self):
         rules = vr.validate({'court': {'requirement': 'off'}, 'fir': {'requirement': 'optional'}})
         self.assertEqual(vr.off_operations(rules), {'individual_search', 'individual_result'})
+
+    def test_employment_switch_reads_only_the_listed_values(self):
+        import bgv_policy
+        for value in ('1', 'true', 'TRUE', 'yes', 'on', ' On '):
+            self.assertTrue(bgv_policy.employment_check_enabled({'DHASHU_EMPLOYMENT_CHECK_ENABLED': value}), value)
+        for value in ('', '0', 'false', 'no', 'off', 'enabled', '2'):
+            self.assertFalse(bgv_policy.employment_check_enabled({'DHASHU_EMPLOYMENT_CHECK_ENABLED': value}), value)
+        self.assertFalse(bgv_policy.employment_check_enabled({}))
+
+    @patch.dict(os.environ, {'DHASHU_EMPLOYMENT_CHECK_ENABLED': '0'})
+    def test_employment_switched_off_is_off_whatever_the_saved_rule(self):
+        for scope in ('salaried', 'everyone'):
+            rules = vr.validate({'employment': {'requirement': 'required', 'scope': scope}})
+            self.assertEqual(vr.requirement(rules, 'employment', {'employment_category': 'Salaried'}), 'off')
+            self.assertNotIn('Employment', vr.blocking(rules, {'employment_category': 'Salaried'}, {'employment': ('not_confirmed', None)}))
+            self.assertTrue({'current_employer', 'employment_history'} <= vr.off_operations(rules))
+        self.assertNotIn('digilocker_details', vr.off_operations(vr.DEFAULTS))        # the DigiLocker details check still runs
+        self.assertIn('digilocker_details', vr.off_operations(vr.validate({'documents': {'requirement': 'off'}})))
 
 
 class RulesInActionTests(Base):
@@ -81,6 +101,24 @@ class RulesInActionTests(Base):
         self.assertEqual(self.status(), 'pending')                     # employment (Salaried) still open
         bgv_repair.review_check(self.conn, self.m.uid, 'employment', 'satisfied', REASON, 'admin1')
         self.assertEqual(self.status(), 'verified')
+
+    def test_employment_switched_off_never_blocks_approval_and_is_hidden_from_review(self):
+        # DHASHU_EMPLOYMENT_CHECK_ENABLED off (the default): the Salaried member's earlier employment row (not confirmed)
+        # stays stored as it is, is in no review queue, cannot be reviewed, and court + FIR alone verify the member.
+        with patch.dict(os.environ, {'DHASHU_EMPLOYMENT_CHECK_ENABLED': '0'}):
+            earlier = self.m.row('current_employer')
+            board = json.dumps(bgv_repair.board(self.conn, can_act=True))
+            self.assertNotIn('"employment"', board); self.assertNotIn('Employment', board)
+            self.assertNotIn('employment', [c['check'] for c in bgv_repair.member_checks(self.conn, self.m.uid)['checks']])
+            import verification_reset
+            self.assertFalse([i for i in verification_reset.candidates(self.conn) if i['step'] == 'current_employer'])
+            with self.assertRaises(ApiError):
+                bgv_repair.review_check(self.conn, self.m.uid, 'employment', 'satisfied', REASON, 'admin1')
+            self.collect()
+            self.assertEqual(self.status(), 'verified')
+            self.assertNotIn('employment', [c['check'] for c in bgv_repair.member_status(self.conn, self.m.uid)['checks']])
+            self.assertEqual(dict(self.m.row('current_employer')), dict(earlier))        # historical row untouched
+            self.assertNotIn('current_employer', self.m.calls); self.assertNotIn('employment_history', self.m.calls)
 
     def test_turning_fir_off_verifies_a_member_waiting_only_on_fir_with_the_impact_count(self):
         self.collect(('individual_result',))                          # court collected, FIR still not collected

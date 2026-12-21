@@ -100,12 +100,20 @@ def bgv_field(field: str) -> str:
     return BGV_FIELD.get(field, field)
 
 
+def checked_fields() -> tuple[str, ...]:
+    """The VERIFIED fields that verification can currently tick. Profession is only checked through employment
+    screening, so while that is switched off (bgv_policy.employment_check_enabled) it is self-declared: no verified
+    tick, not in the verified group and not counted toward verification progress. Saved values are unchanged."""
+    import bgv_policy
+    return VERIFIED if bgv_policy.employment_check_enabled() else tuple(f for f in VERIFIED if f != "profession")
+
+
 def verified_field_set(verification_rows: list[dict[str, Any]]) -> set[str]:
     """Which VERIFIED-group stats fields are currently verified for this
     user, keyed by the STATS name (income_band), not the BGV name
     (salary_bracket) — what rows()/editable() actually take."""
     by_bgv_key = {r["field"]: r["status"] for r in verification_rows}
-    return {field for field in VERIFIED if by_bgv_key.get(bgv_field(field)) == bgv.VERIFIED}
+    return {field for field in checked_fields() if by_bgv_key.get(bgv_field(field)) == bgv.VERIFIED}
 
 
 # Why each group is what it is, in words a person should read.
@@ -187,6 +195,7 @@ def rows(stats: dict[str, Any], state: dict[str, bool],
     import onboarding
     stats = tidy(stats, onboarding.STAT_OPTIONS)
     out = []
+    checked = checked_fields()
     for field in EDITABLE + VERIFIED:
         verdict = editable(field, state, verified_now=field in verified_fields)
         if field=='age' and stats.get('identity_session_id'):
@@ -194,7 +203,7 @@ def rows(stats: dict[str, Any], state: dict[str, bool],
         # `group` lets a client show the BGV-verified fields together
         # without keeping its own copy of which fields those are.
         out.append({"key": field, "value": stats.get(field), **verdict,
-                    "group": "verified" if ((field in verified_fields or field=="age" and stats.get("identity_session_id")) if stats.get("signup_version")==3 else field in VERIFIED) else "declared"})
+                    "group": "verified" if ((field in verified_fields or field=="age" and stats.get("identity_session_id")) if stats.get("signup_version")==3 else field in checked) else "declared"})
     return out
 
 

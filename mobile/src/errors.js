@@ -22,7 +22,7 @@ export const ACTION_LABELS = {
 };
 
 // Words members should never see: provider and infrastructure names, code-ish text.
-const PROVIDERS = /\b(signzy|razorpay|payu|openai|gpt|msg91|postgres(?:ql)?|sqlite|sql|flask|python|redis|railway|alembic|webhook|traceback|exception|stack|null|undefined|json|nonce|adapter|sandbox|config(?:ure|uration)?|\.py)\b/i;
+const PROVIDERS = /\b(signzy|payu|openai|gpt|msg91|postgres(?:ql)?|sqlite|sql|flask|python|redis|railway|alembic|webhook|traceback|exception|stack|null|undefined|json|nonce|adapter|sandbox|config(?:ure|uration)?|\.py)\b/i;
 const CODEISH = /[a-z]+_[a-z_]+|[{}<>\[\]=*]|\b[A-Z]{2,}_[A-Z_]+\b|0x[0-9a-f]+|\b(?:select|insert|update|delete)\b[\s\S]*\b(?:from|into|set|where)\b/i;
 
 export function memberSafe(text) {

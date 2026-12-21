@@ -74,15 +74,15 @@ class FakePaymentRegressionTests(RouteTestCase):
 
 class LocalE2EPaymentPolicyTests(unittest.TestCase):
     def test_local_server_uses_explicit_waiver_and_removes_provider_keys(self):
-        with mock.patch.dict(os.environ, {'PAYMENTS_ENABLED': '0', 'RAZORPAY_KEY_ID': 'test-only'}, clear=True):
+        with mock.patch.dict(os.environ, {'PAYMENTS_ENABLED': '0', 'PAYU_TEST_MERCHANT_KEY': 'test-only'}, clear=True):
             self.assertEqual(e2e_server.prepare_environment('/tmp/sec-pay-test'),
                              Path('/tmp/sec-pay-test/e2e.db'))
             self.assertEqual(os.environ['DHASHU_PAYMENT_BYPASS'], '1')
             self.assertEqual(os.environ['DHASHU_BILLING_MODE'], 'sandbox')
-            self.assertNotIn('RAZORPAY_KEY_ID', os.environ)
+            self.assertNotIn('PAYU_TEST_MERCHANT_KEY', os.environ)
 
     def test_local_server_refuses_production_marker_before_mutating_environment(self):
-        with mock.patch.dict(os.environ, {'RAILWAY_ENVIRONMENT': 'production', 'RAZORPAY_KEY_ID': 'test-only'}, clear=True):
+        with mock.patch.dict(os.environ, {'RAILWAY_ENVIRONMENT': 'production', 'PAYU_TEST_MERCHANT_KEY': 'test-only'}, clear=True):
             with self.assertRaises(SystemExit):
                 e2e_server.prepare_environment('/tmp/sec-pay-test')
-            self.assertEqual(os.environ['RAZORPAY_KEY_ID'], 'test-only')
+            self.assertEqual(os.environ['PAYU_TEST_MERCHANT_KEY'], 'test-only')

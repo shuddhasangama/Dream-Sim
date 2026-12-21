@@ -16,7 +16,7 @@ ACTIONS = {'retry', 'fix', 'refresh', 'signin', 'support', 'update', 'wait', 'ba
            'go:dashboard', 'go:reach', 'go:week', 'go:guru', 'go:verify', 'go:prefs', 'go:settings'}
 CLIENT_CASES = {'network', 'timeout', 'offline', 'server_error', 'maintenance', 'unknown',
                 'session_expired', 'session_revoked', 'update_required', 'rate_limited'}
-FORBIDDEN = re.compile(r'\b(signzy|razorpay|openai|gpt|msg91|sql|postgres|exception|traceback|stack trace|null|undefined)\b|[a-z]+_[a-z]+', re.I)
+FORBIDDEN = re.compile(r'\b(signzy|payu|openai|gpt|msg91|sql|postgres|exception|traceback|stack trace|null|undefined)\b|[a-z]+_[a-z]+', re.I)
 
 
 class ErrorCatalogueTests(unittest.TestCase):

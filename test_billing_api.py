@@ -4,7 +4,8 @@ from unittest import mock
 import auth_sessions
 import billing_service
 import db
-from test_billing_service import FakeGateway
+import payment_gateway
+from test_billing_service import FakeGateway, _real_by_name, fake_active, fake_by_name
 from test_segment_efg_routes import RouteTestCase, app_module
 
 
@@ -13,7 +14,8 @@ class BillingApiTests(RouteTestCase):
         super().setUp()
         p=mock.patch.dict(app_module.app.config,{'AUTH_ENABLED':True,'AUTH_PUBLIC_ORIGIN':'http://localhost'});p.start();self.addCleanup(p.stop)
         p=mock.patch.dict(os.environ,{'DHASHU_BILLING_MODE':'sandbox','DHASHU_BILLING_TESTERS':'owner,partner','DHASHU_PAYMENT_BYPASS':'0'});p.start();self.addCleanup(p.stop)
-        p=mock.patch.object(billing_service,'Razorpay',FakeGateway);p.start();self.addCleanup(p.stop)
+        for name,fake in (('active',fake_active),('by_name',fake_by_name)):
+            p=mock.patch.object(payment_gateway,name,fake);p.start();self.addCleanup(p.stop)
         self.tokens={}
         for uid in ('owner','partner'):
             self.make_user(uid)
@@ -37,7 +39,8 @@ class BillingApiTests(RouteTestCase):
         pid=q.json['data']['id']
         checkout=self.post('purchases/'+pid+'/checkout',{})
         self.assertEqual(checkout.status_code,200)
-        self.assertIn('order_id',checkout.json['data']['checkout'])
+        self.assertEqual(checkout.json['data']['checkout']['provider'],'payu')
+        self.assertTrue(checkout.json['data']['checkout_path'].startswith('/pay/checkout/'))
         self.login_browser('partner')
         self.assertEqual(self.client.get('/api/v1/billing/purchases/'+pid).status_code,404)
 
@@ -78,4 +81,5 @@ class BillingApiTests(RouteTestCase):
 
     def test_page_renders_and_webhook_requires_signature(self):
         self.assertEqual(self.client.get('/billing').status_code,200)
-        self.assertEqual(self.client.post('/billing/webhooks/razorpay',json={}).status_code,401)
+        with mock.patch.object(payment_gateway,'by_name',_real_by_name),mock.patch.dict(os.environ,{'PAYU_TEST_MERCHANT_KEY':'k1','PAYU_TEST_MERCHANT_SALT':'s1'}):
+            self.assertEqual(self.client.post('/api/v1/payments/payu/webhook',data={'key':'k1','txnid':'ds1','status':'success','hash':'f'*128}).status_code,401)

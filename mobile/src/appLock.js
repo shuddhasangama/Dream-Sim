@@ -9,7 +9,7 @@
 // quick-fixes item 14 (owner, 2 Dec; deliberately changed): it only locked after MORE than 60 s away, so a
 // quick phone lock + unlock never locked it. "Lock DhaShu" is now Immediately (default) / After 1 minute /
 // After 5 minutes. Immediately = any leave (screen off, home, app switch) locks on return. When DhaShu itself
-// opens something that briefly leaves the app (biometric prompt, share sheet, Custom Tab, Razorpay, picker,
+// opens something that briefly leaves the app (biometric prompt, share sheet, Custom Tab, PayU, picker,
 // permission dialog, calendar / maps), expectExternal(kind) lets that ONE return through without locking.
 // Privacy: iOS shows a blur cover whenever the app resigns active; Android sets
 // FLAG_SECURE (no screenshots, blank app-switcher thumbnail) on private screens only,
@@ -22,7 +22,7 @@ export const LOCK_AFTER_KEY = 'dhashu.appLock.after';
 export const LOCK_CHOICES = {immediately: 0, '1m': LOCK_AFTER_MS, '5m': 5 * 60_000};
 export const LOCK_CHOICE_LABELS = {immediately: 'Immediately', '1m': 'After 1 minute', '5m': 'After 5 minutes'};
 // How long an expected hand-off may keep DhaShu away without locking (one return only).
-export const EXTERNAL_WINDOWS = {digilocker: 10 * 60_000, facecheck: 10 * 60_000, razorpay: 10 * 60_000, payu: 15 * 60_000};
+export const EXTERNAL_WINDOWS = {digilocker: 10 * 60_000, facecheck: 10 * 60_000, payu: 15 * 60_000};
 export const EXTERNAL_DEFAULT_MS = 2 * 60_000;
 // BiometryType values from @capgo/capacitor-native-biometric (fingerprint, face, iris,
 // device credential = PIN/pattern/password fallback).
@@ -58,7 +58,7 @@ export function createAppLock({biometric, store, now = () => Date.now()}) {
     // Call right BEFORE DhaShu opens something that leaves the app; the next return within the window is not locked.
     expectExternal(kind = 'other') {
       const until = now() + (EXTERNAL_WINDOWS[kind] ?? EXTERNAL_DEFAULT_MS);
-      // A nested call (e.g. Razorpay, then the shared in-app browser helper) never shortens a longer window.
+      // A nested call (e.g. PayU, then the shared in-app browser helper) never shortens a longer window.
       expected = expected && now() <= expected.until && expected.until > until ? expected : {kind, until};
     },
     async verify() {
@@ -114,9 +114,11 @@ export function expectExternal(kind = 'other') { try { activeLock?.expectExterna
 export function createPrivacy({plugin, platform}) {
   let current = null;
   return {
-    async setPrivate(isPrivate) {
+    // allowCapture: the owner's Admin switch "Block screenshots & screen recording" is OFF (journey/status
+    // screen_protection: false). Then nothing is blocked or covered on any screen. Anything else keeps the block.
+    async setPrivate(isPrivate, {allowCapture = false} = {}) {
       if (!plugin || (platform !== 'android' && platform !== 'ios')) return 'unsupported';
-      const want = platform === 'ios' ? true : !!isPrivate;   // iOS: always cover on resign-active
+      const want = allowCapture === true ? false : platform === 'ios' ? true : !!isPrivate;   // iOS: always cover on resign-active
       if (want === current) return want ? 'on' : 'off';
       current = want;
       try {

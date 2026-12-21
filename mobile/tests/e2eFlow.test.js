@@ -23,7 +23,7 @@ test('catalogue: every entry has a title, a message under 140 characters and one
     assert.ok(e.message && e.message.length <= 140, `${code}: message ${e.message?.length}`);
     assert.ok(ACTION_LABELS[e.action], `${code}: action ${e.action}`);
     assert.ok(/[.!?]$/.test(e.message), `${code}: a full sentence`);
-    assert.doesNotMatch(`${e.title} ${e.message}`, /\b(signzy|razorpay|openai|msg91|sql|exception|traceback|null|undefined)\b|[a-z]+_[a-z]+/i, `${code}: member-safe words`);
+    assert.doesNotMatch(`${e.title} ${e.message}`, /\b(signzy|payu|openai|msg91|sql|exception|traceback|null|undefined)\b|[a-z]+_[a-z]+/i, `${code}: member-safe words`);
   }
   for (const c of ['network', 'timeout', 'offline', 'rate_limited', 'server_error', 'maintenance', 'unknown', 'session_expired', 'session_revoked', 'update_required']) {
     assert.ok(CODES[c], `client case ${c}`);

@@ -10,7 +10,7 @@ and never count as outages.
 
 CircuitOpen is a ConnectionError, so every caller's existing "provider
 unavailable" path (OTP delivery error, Guru guided fallback, Signzy receipt,
-Razorpay 503) handles it with no new code. Per process; thread-safe.
+PayU 503) handles it with no new code. Per process; thread-safe.
 
     DHASHU_BREAKER_FAILURES       consecutive failures before opening (default 5)
     DHASHU_BREAKER_RESET_SECONDS  seconds open before a trial call (default 30)

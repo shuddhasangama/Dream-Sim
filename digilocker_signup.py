@@ -21,8 +21,19 @@ from signzy.digilocker_eaadhaar import identity_fields
 VERSION = 'digilocker-identity-photo-v2'
 BUNDLE_VERSION = 'digilocker-screening-v3'
 PHOTO_VERSIONS = {VERSION, BUNDLE_VERSION}
-BUNDLE_CONSENT = 'I consent to sharing Aadhaar name, date of birth, document address, photo and available mobile number from DigiLocker through Signzy. DhaShu may use these details for criminal court, FIR and current-employer screening and a future selfie-to-document face comparison, and securely store the results.'
-CONSENT = 'I consent to sharing my DigiLocker name, date of birth, document address and document photo with DhaShu through Signzy for identity checks and a future selfie-to-document face comparison.'
+# The screening consent names employment only while employment screening is switched on
+# (bgv_policy.employment_check_enabled, DHASHU_EMPLOYMENT_CHECK_ENABLED). The version id is unchanged: the
+# exact text a member agreed to is stored with every queued check (bgv_bundle snapshot 'consent.text').
+BUNDLE_CONSENT_EMPLOYMENT = 'I consent to sharing Aadhaar name, date of birth, document address, photo and available mobile number from DigiLocker through Signzy. DhaShu may use these details for criminal court, FIR and current-employer screening and a future selfie-to-document face comparison, and securely store the results.'
+BUNDLE_CONSENT_SCREENING = 'I consent to sharing Aadhaar name, date of birth, document address, photo and available mobile number from DigiLocker through Signzy. DhaShu may use these details for criminal court and FIR screening and a future selfie-to-document face comparison, and securely store the results.'
+
+
+def bundle_consent():
+    import bgv_policy
+    return BUNDLE_CONSENT_EMPLOYMENT if bgv_policy.employment_check_enabled() else BUNDLE_CONSENT_SCREENING
+
+
+CONSENT ='I consent to sharing my DigiLocker name, date of birth, document address and document photo with DhaShu through Signzy for identity checks and a future selfie-to-document face comparison.'
 
 def now():
     return datetime.now(timezone.utc)
@@ -131,7 +142,7 @@ def view(conn, uid):
         cfg = configuration(uid)
     except ApiError:
         return {'enabled': False}
-    result = {'enabled':True, 'environment':cfg.environment, 'consent_version':BUNDLE_VERSION, 'consent_text':BUNDLE_CONSENT,
+    result = {'enabled':True, 'environment':cfg.environment, 'consent_version':BUNDLE_VERSION, 'consent_text':bundle_consent(),
               'cooldown_minutes':cooldown_minutes(),
               'session':None, 'overall_approval':False}
     # dec3 (P0): an authentication pause re-checks itself from here too (atomic claim, one probe
@@ -272,8 +283,8 @@ def create(conn, uid, body):
             if not ended:
                 return
             sid = str(uuid.uuid4())
-        # Request Aadhaar with photo only. Employment screening can use available PAN records
-        # (consent digilocker-screening-v3). Older consent versions only describe sessions that
+        # Request Aadhaar with photo only. Employment screening (only while it is switched on) can use
+        # available PAN records (consent digilocker-screening-v3). Older consent versions only describe sessions that
         # already exist; they are never used to start a new one.
         if body['consent_version'] != BUNDLE_VERSION:
             raise ApiError('agreement_changed', 'The DigiLocker consent has been updated. Review it and agree again to continue.', 409)
@@ -433,7 +444,11 @@ def complete(conn, uid, sid, body):
                 if row['consent_version']==BUNDLE_VERSION:
                     import json
                     declared=json.loads(db.fetch_one(conn,'User',id=uid)['stats_json'] or '{}')
-                    identity['_bundle']={'version':BUNDLE_VERSION,'accepted_at':row['created_at'],'pan_scope':True,'employer':declared.get('employer','')}
+                    import bgv_policy
+                    # pan_scope keeps the DigiLocker document listing (the 'documents' name/DOB check). The
+                    # employer declaration is bundled only while employment screening is switched on.
+                    identity['_bundle']={'version':BUNDLE_VERSION,'accepted_at':row['created_at'],'pan_scope':True,
+                                         'employer':declared.get('employer','') if bgv_policy.employment_check_enabled() else ''}
                 protected = protection.seal(identity)
                 underage = not identity['adult']
                 state = 'needs_review' if underage else 'complete'

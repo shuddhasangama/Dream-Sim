@@ -1,19 +1,17 @@
 """dec-pay: real charges (live mode), server-owned amounts, startup refusal of unsafe
-production settings, signed + fresh webhooks only. Razorpay is faked: no network."""
-import hashlib
-import hmac
-import json
+production settings, PayU-signed webhooks only. PayU is faked: no network."""
 import os
-import time
 import unittest
 from unittest import mock
 
 import billing_catalog
+import payment_gateway
 import test_billing_api
 from api_contract import ApiError
+from test_billing_service import _real_by_name
 
-LIVE_ENV = {'RAILWAY_ENVIRONMENT_NAME': 'production', 'DHASHU_BILLING_MODE': 'live', 'RAZORPAY_KEY_ID': 'rzp_live_abc123',
-            'RAZORPAY_KEY_SECRET': 'secret-value', 'RAZORPAY_WEBHOOK_SECRET': 'w' * 32}
+LIVE_ENV = {'RAILWAY_ENVIRONMENT_NAME': 'production', 'DHASHU_BILLING_MODE': 'live', 'PAYU_MERCHANT_KEY': 'livekey1',
+            'PAYU_MERCHANT_SALT': 'secret-value'}
 
 
 class CatalogTests(unittest.TestCase):
@@ -33,29 +31,29 @@ class CatalogTests(unittest.TestCase):
                 billing_catalog.price('anyone', 'verification')
 
     def test_live_gateway_requires_live_keys(self):
-        import billing_razorpay
-        with mock.patch.dict(os.environ, {'DHASHU_BILLING_MODE': 'live', 'RAZORPAY_KEY_ID': 'rzp_test_x', 'RAZORPAY_KEY_SECRET': 's'}):
+        import billing_payu
+        test_only = {'DHASHU_BILLING_MODE': 'live', 'PAYU_MERCHANT_KEY': '', 'PAYU_MERCHANT_SALT': '',
+                     'PAYU_TEST_MERCHANT_KEY': 'testkey', 'PAYU_TEST_MERCHANT_SALT': 's'}
+        with mock.patch.dict(os.environ, test_only):
             with self.assertRaises(ApiError):
-                billing_razorpay.Razorpay()
-        with mock.patch.dict(os.environ, {'DHASHU_BILLING_MODE': 'live', 'RAZORPAY_KEY_ID': 'rzp_live_x', 'RAZORPAY_KEY_SECRET': 's'}):
-            billing_razorpay.Razorpay()
+                billing_payu.PayU()
+        with mock.patch.dict(os.environ, {**test_only, 'PAYU_MERCHANT_KEY': 'livekey', 'PAYU_MERCHANT_SALT': 's'}):
+            self.assertIn('secure.payu.in', billing_payu.PayU().checkout_url)
 
 
 class StartupCheckTests(unittest.TestCase):
-    def test_production_needs_live_keys_and_refuses_test_keys(self):
+    def test_production_refuses_sandbox_and_a_shared_key(self):
         self.assertIsNone(billing_catalog.startup_check(LIVE_ENV))
         self.assertIsNone(billing_catalog.startup_check({**LIVE_ENV, 'DHASHU_BILLING_MODE': 'disabled'}))
-        # payments-verify: a TEST key in live mode is now refused in EVERY environment (was: staging allowed it).
-        with self.assertRaises(RuntimeError) as staging:
-            billing_catalog.startup_check({**LIVE_ENV, 'RAILWAY_ENVIRONMENT_NAME': 'staging', 'RAZORPAY_KEY_ID': 'rzp_test_x'})
-        self.assertIn('TEST', str(staging.exception))
-        for broken, word in (({'RAZORPAY_KEY_ID': 'rzp_test_x'}, 'TEST'), ({'RAZORPAY_KEY_ID': ''}, 'RAZORPAY_KEY_ID'),
-                             ({'RAZORPAY_KEY_SECRET': ''}, 'RAZORPAY_KEY_SECRET'), ({'RAZORPAY_WEBHOOK_SECRET': 'short'}, 'RAZORPAY_WEBHOOK_SECRET'),
-                             ({'DHASHU_BILLING_MODE': 'sandbox'}, 'sandbox')):
+        self.assertIsNone(billing_catalog.startup_check({**LIVE_ENV, 'DHASHU_BILLING_MODE': 'test'}))
+        for broken, word in (({'PAYU_TEST_MERCHANT_KEY': 'livekey1'}, 'PAYU_TEST_MERCHANT_KEY'),
+                             ({'DHASHU_BILLING_MODE': 'sandbox'}, 'sandbox'),
+                             ({'DHASHU_BILLING_MODE': 'nonsense'}, 'DHASHU_BILLING_MODE')):
             with self.assertRaises(RuntimeError) as ctx:
                 billing_catalog.startup_check({**LIVE_ENV, **broken})
             self.assertIn(word, str(ctx.exception))
             self.assertNotIn('secret-value', str(ctx.exception))                                 # names only, never values
+            self.assertNotIn('livekey1', str(ctx.exception))
 
 
 class LiveRouteTests(unittest.TestCase):
@@ -64,17 +62,14 @@ class LiveRouteTests(unittest.TestCase):
     def setUp(self):
         self.f = test_billing_api.BillingApiTests('test_browser_flow_and_owner_isolation')
         self.f.setUp(); self.addCleanup(self.f.doCleanups)
-        p = mock.patch.dict(os.environ, {'DHASHU_BILLING_MODE': 'live', 'DHASHU_BILLING_TESTERS': '', 'RAZORPAY_WEBHOOK_SECRET': 'w' * 32})
+        p = mock.patch.dict(os.environ, {'DHASHU_BILLING_MODE': 'live', 'DHASHU_BILLING_TESTERS': '',
+                                         'PAYU_MERCHANT_KEY': 'livekey1', 'PAYU_MERCHANT_SALT': 'livesalt1'})
         p.start(); self.addCleanup(p.stop)
         self.client, self.post = self.f.client, self.f.post
 
-    def signed(self, event):
-        raw = json.dumps(event).encode()
-        return raw, hmac.new(b'w' * 32, raw, hashlib.sha256).hexdigest()
-
-    def webhook(self, raw, signature=None):
-        headers = {'Content-Type': 'application/json', **({'X-Razorpay-Signature': signature} if signature else {})}
-        return self.client.post('/billing/webhooks/razorpay', data=raw, headers=headers)
+    def webhook(self, fields):
+        with mock.patch.object(payment_gateway, 'by_name', _real_by_name):
+            return self.client.post('/api/v1/payments/payu/webhook', data=fields)
 
     def test_every_member_buys_at_the_server_price_and_cannot_set_it(self):
         quote = self.post('quotes', {'product': 'verification'})
@@ -85,21 +80,19 @@ class LiveRouteTests(unittest.TestCase):
         self.assertEqual(checkout.status_code, 200)
         self.assertEqual(checkout.json['data']['checkout']['amount'], 199900)
 
+    def test_the_override_is_the_live_price(self):
+        with mock.patch.dict(os.environ, {'DHASHU_BILLING_PRICES_JSON': '{"verification":1000}'}):
+            quote = self.post('quotes', {'product': 'verification'})
+            self.assertEqual(quote.json['data']['amount'], 1000)
+            self.assertEqual(self.client.get('/api/v1/billing/config').json['data']['products']['verification']['amount'], 1000)
+
     def test_the_simulated_gateway_is_refused_while_real_billing_is_on(self):
         self.assertEqual(self.client.post('/pay/availability/confirm', headers={'Origin': 'http://localhost'}).status_code, 404)
 
-    def test_webhooks_must_be_signed_and_fresh(self):
-        fresh = {'event': 'payment.authorized', 'payload': {}, 'created_at': int(time.time())}
-        raw, signature = self.signed(fresh)
-        self.assertEqual(self.webhook(raw).status_code, 401)                                     # unsigned
-        self.assertEqual(self.webhook(raw, 'f' * 64).status_code, 401)                           # wrong signature
-        self.assertEqual(self.webhook(raw, signature).status_code, 200)
-        self.assertEqual(self.webhook(raw, signature).status_code, 200)                          # exact duplicate: no-op
-        old, old_signature = self.signed({**fresh, 'created_at': int(time.time()) - 3 * 86400})
-        r = self.webhook(old, old_signature)
-        self.assertEqual((r.status_code, r.json['code']), (400, 'stale_event'))                 # replay of an old event
-        missing, missing_signature = self.signed({'event': 'payment.authorized', 'payload': {}})
-        self.assertEqual(self.webhook(missing, missing_signature).status_code, 400)
+    def test_webhooks_must_carry_payus_hash(self):
+        fields = {'key': 'livekey1', 'txnid': 'ds0000000000000000000000001', 'amount': '1999.00', 'status': 'success'}
+        self.assertEqual(self.webhook(fields).status_code, 401)                                  # unsigned
+        self.assertEqual(self.webhook({**fields, 'hash': 'f' * 128}).status_code, 401)           # wrong hash
 
 
 if __name__ == '__main__':

@@ -17,14 +17,14 @@ from admin_dashboard import audit_view
 
 ROOT = pathlib.Path(__file__).resolve().parent
 # Concrete examples of every dynamic action shape the code builds (prefix + value).
-SAMPLES = ['transaction_refresh_signzy', 'transaction_refresh_razorpay',
-           'report_view', 'report_search', 'provider_check_msg91_restricted', 'provider_check_razorpay_waiting_client', 'provider_check_openai_text_ok',
+SAMPLES = ['transaction_refresh_signzy', 'transaction_refresh_payu',
+           'report_view', 'report_search', 'provider_check_msg91_restricted', 'provider_check_payu_waiting_client', 'provider_check_openai_text_ok',
            'provider_check_openai_images_not_configured', 'provider_test_push_sent', 'provider_sentry_test_sent', 'provider_sentry_test_not_sent',
            'provider_avatar_test_ok', 'guru_ai_test_ok', 'guru_ai_test_failed', 'verification_reset_digilocker', 'verification_reset_liveness',
            'bgv_review_satisfied', 'bgv_review_not_satisfied', 'bgv_review_waived', 'bgv_review_invalid', 'bgv_review_waived_refused',
            'bgv_result_recheck', 'bgv_result_recheck_refused', 'waitlist_invite_created', 'waitlist_invite_existing', 'problem_triage_resolved',
            'problem_triage_in_progress', 'export_users rows=3 filters=none', 'export_guru_members rows=4 filters=none', 'export_audit rows=1 filters=type:changes', 'member_lock', 'member_unlock',
-           'session_revoke', 'session_revoke_noop', 'payment_refund', 'payment_refund_refused',
+           'session_revoke', 'session_revoke_noop', 'payment_refund', 'payment_refund_refused', 'payment_check', 'payment_check_refused',
            'restaurant_rules', 'restaurant_slot', 'restaurant_confirm']
 
 

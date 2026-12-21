@@ -14,7 +14,8 @@ from api_contract import ApiError
 
 class BgvAppTests(unittest.TestCase):
     def setUp(self):
-        self.env = patch.dict(os.environ, {'DHASHU_BGV_APP_ENABLED':'1','SIGNZY_ENV':'preproduction',
+        # These tests submit the Signzy current-employer check, so employment screening is switched on here.
+        self.env = patch.dict(os.environ, {'DHASHU_BGV_APP_ENABLED':'1','SIGNZY_ENV':'preproduction','DHASHU_EMPLOYMENT_CHECK_ENABLED':'1',
             'SIGNZY_TEST_API_KEY':'synthetic', 'SIGNZY_RECEIPT_ENCRYPTION_KEY':Fernet.generate_key().decode()})
         self.env.start()
         self.conn = sqlite3.connect(':memory:'); self.conn.row_factory = sqlite3.Row

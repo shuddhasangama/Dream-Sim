@@ -189,7 +189,7 @@ export function previewTransport() {
     lock_in: null, date_plan: null,
     matches: [
       { id: 'match-1', week: 1, slot: 1, revealed_at: 'Mon:12', window_closes_at: 'Tue:12', action: 'none', status: 'open',
-        candidate: { display_name: 'Priya Sharma', city: 'Bangalore', bgv_status: 'verified', employment_category:'Self-employed', verification_summary:{shared:true,sandbox:true,checks:[{key:'court',label:'Criminal court',status:'verified',status_label:'Verified',checked_on:'2026-11-03'},{key:'fir',label:'FIR',status:'verified',status_label:'Verified',checked_on:'2026-11-03'},{key:'employment',label:'Employment',status:'history_found',status_label:'History found',checked_on:'2026-11-02'}]}, visions: [{ key: 'Intimacy', stance: ['Emotional'] }], stats: { age: 29, height_cm: 162, profession: 'Design', income_band: '₹₹', education: "Master's", diet: 'Vegetarian', nationality: 'IN' } },
+        candidate: { display_name: 'Priya Sharma', city: 'Bangalore', bgv_status: 'verified', employment_category:'Self-employed', verification_summary:{shared:true,sandbox:true,checks:[{key:'court',label:'Criminal court',status:'verified',status_label:'Verified',checked_on:'2026-11-03'},{key:'fir',label:'FIR',status:'verified',status_label:'Verified',checked_on:'2026-11-03'}]}, visions: [{ key: 'Intimacy', stance: ['Emotional'] }], stats: { age: 29, height_cm: 162, profession: 'Design', income_band: '₹₹', education: "Master's", diet: 'Vegetarian', nationality: 'IN' } },
         their_interest: false, allowed_actions: ['interest', 'pass'] },
       { id: 'match-2', week: 1, slot: 2, revealed_at: 'Tue:12', window_closes_at: 'Wed:12', action: 'none', status: 'not_yet_revealed',
         candidate: null, their_interest: false, allowed_actions: [] },
@@ -278,14 +278,15 @@ export function previewTransport() {
   // round3-fixes-spec.md §3: all five start actually verified, matching
   // the "Verified" pill this fixture's user already shows — editing one
   // reopens it (see the PATCH handler below), same as the real API.
-  let statsChecks = { age: 'verified', education: 'verified', nationality: 'verified', profession: 'verified', income_band: 'verified' };
+  // Profession is self-declared while employment screening is off (stats_edit.checked_fields): no verified tick.
+  let statsChecks = { age: 'verified', education: 'verified', nationality: 'verified', income_band: 'verified' };
   const statChanges = [];
   const STAT_OPTIONS = { employment_category:workCategories,share_verification_summary:['Yes','No'], education: ["Bachelor's", "Master's", 'PhD'], nationality: ['IN', 'NRI'], profession: ['Engineering', 'Design', 'Medicine', 'Law'], diet: ['Vegetarian', 'Vegan', 'Everything'], smoking: ['Never', 'Occasionally', 'Regularly'], drinking: ['Never', 'Socially', 'Regularly'], fitness_routine: ['Sedentary', 'Occasional', 'Gym 3x/week', 'Athlete'], marital_history: ['Never married', 'Divorced', 'Widowed'], has_children: ['No', 'Yes'], ethnicity: ['South Asian', 'East Asian', 'Mixed', 'Other'], religion: ['Hindu', 'Muslim', 'Christian', 'Other'], languages: ['English', 'Hindi', 'Tamil', 'Bengali'], cuisine: ['North Indian', 'South Indian', 'Italian', 'Cafe', 'Any'], income_band: ['₹₹ · 10L–25L', '₹₹₹ · 25L–50L', '₹₹₹₹ · 50L+'], budget: ['₹1,500–2,500', '₹2,500–4,000', '₹4,000+', 'Any'] };
   const STAT_RANGES = { age: [21, 75], height_cm: [140, 210], weight_kg: [40, 150], waist_in: [20, 55], children_count: [1, 10] };
-  const VERIFIED_KEYS = ['age', 'education', 'nationality', 'profession', 'income_band'];
+  const VERIFIED_KEYS = ['age', 'education', 'nationality', 'income_band'];
   const VERIFIED_EDIT_WARNING = 'Editing a verified field re-opens its BGV check.';
   function statsRows() {
-    const editable = ['employment_category','share_verification_summary','height_cm', 'weight_kg', 'waist_in', 'diet', 'religion', 'has_children', 'children_count', 'smoking', 'drinking', 'fitness_routine', 'marital_history', 'ethnicity', 'languages', 'cuisine', 'budget'];
+    const editable = ['employment_category','share_verification_summary','height_cm', 'weight_kg', 'waist_in', 'diet', 'religion', 'has_children', 'children_count', 'smoking', 'drinking', 'fitness_routine', 'marital_history', 'ethnicity', 'languages', 'cuisine', 'budget', 'profession'];
     return [
       ...editable.map((key) => ({ key, value: statsData[key] ?? null, editable: true, why: 'open', reason: null, warning: null, check: null, group: 'declared' })),
       ...VERIFIED_KEYS.map((key) => {
@@ -363,7 +364,7 @@ export function previewTransport() {
       if(path==='/api/v1/payments/orders'&&method==='POST'){
         if(!prices[body?.product])return err('Unknown product.',400);
         if(['paid','already_paid'].includes(store[body.product]))return ok(offer(body.product,{state:'already_paid'}));
-        return ok(offer(body.product,{state:'checkout',checkout_path:'/pay/checkout/preview-token-'+'b'.repeat(24),...(globalThis.__payProvider==='payu'?{provider:'payu',checkout:{provider:'payu',description:labels[body.product]}}:{provider:'razorpay',checkout:{key:'rzp_test_preview'}})}));
+        return ok(offer(body.product,{state:'checkout',checkout_path:'/pay/checkout/preview-token-'+'b'.repeat(24),provider:'payu',checkout:{provider:'payu',description:labels[body.product]}}));
       }
       if(/\/refresh$|\/outcome$/.test(path)){const product=Object.keys(store).find(k=>store[k])||'verification';return ok(offer(product));}
       if(path==='/api/v1/payments/history')return ok({payments:(globalThis.__payHistory||[]),due:(globalThis.__payDue||[]),guru:globalThis.__guruAccess||{required:false,state:'open',locked:false},links:{refund_policy:'/refund-policy'}});

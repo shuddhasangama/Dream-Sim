@@ -1,6 +1,6 @@
 {% extends "public_base.html" %}
-{# payments-verify: the hosted secure payment page (Razorpay checkout). Shared base and stylesheet (dec3 phone
-   fixes O); the Razorpay script, its CSP entry, the data attributes and the options JSON are unchanged. #}
+{# payments-verify: the hosted payment page's status side (an expired link, already paid, or a checkout that
+   could not open). PayU itself opens from pay_payu.html. Shared base and stylesheet (dec3 phone fixes O). #}
 {% block meta %}<meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer">{% endblock %}
 {% block title %}DhaShu · Secure payment{% endblock %}
 {% block body_class %}pay-page{% endblock %}
@@ -19,7 +19,7 @@
       <p class="pay-status" id="pay-status" role="status" aria-live="polite">{% if already %}Already paid. Nothing more to pay.{% else %}Opening secure checkout…{% endif %}</p>
       <button class="pay-button" id="pay-open" type="button" {% if already %}hidden{% endif %}>Pay securely</button>
       <a class="pay-button pay-secondary" id="pay-back" href="dhashu://pay/return?purchase={{ offer.purchase_id or '' }}">Back to DhaShu</a>
-      <p class="pay-hint">UPI, cards and netbanking are handled by Razorpay. DhaShu never sees or stores your card, UPI or bank details.</p>
+      <p class="pay-hint">UPI, cards and netbanking are handled by PayU. DhaShu never sees or stores your card, UPI or bank details.</p>
     </section>
     <script type="application/json" id="pay-options" nonce="{{ csp_nonce() }}">{{ (options or {}) | tojson }}</script>
   {% endif %}
@@ -28,7 +28,6 @@
 {% endblock %}
 {% block scripts %}
 {% if not error %}
-<script src="https://checkout.razorpay.com/v1/checkout.js"></script>
 <script src="/static/pay-checkout.js" nonce="{{ csp_nonce() }}"></script>
 {% endif %}
 {% endblock %}

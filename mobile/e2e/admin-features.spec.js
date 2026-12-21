@@ -16,7 +16,7 @@ function api(path, search, state, body, method) {
   const q = new URLSearchParams(search);
   if (path === '/api/session') return {email: 'owner@example.test', role: 'owner', sections: SECTIONS, csrf: 'synthetic'};
   if (path.endsWith('/overview')) return {...g, metrics: [{label: 'Enabled accounts', value: 40, note: 'Synthetic', filter: 'enabled'}], groups: [], funnel: [], open_problems: 2,
-    health: [{key: 'server', label: 'Server', tone: 'green', text: 'Ready (database answers)'}, {key: 'webhook', label: 'Razorpay webhook', tone: 'amber', text: 'None received yet'},
+    health: [{key: 'server', label: 'Server', tone: 'green', text: 'Ready (database answers)'}, {key: 'webhook', label: 'PayU webhook', tone: 'amber', text: 'None received yet'},
       {key: 'billing', label: 'Billing', tone: 'amber', text: 'Test payments (no real money)'}, {key: 'signzy', label: 'Signzy', tone: 'red', text: '1 active pause'}]};
   if (path === '/api/funnel') {
     state.funnel.push(search);

@@ -160,6 +160,8 @@ def review_check(conn, uid, check, decision, reason, actor):
     legal = check in LEGAL_REVIEW
     if (check not in REVIEWABLE and not legal) or decision not in DECISIONS or (legal and decision == 'waived'):
         raise ApiError('validation_error', 'Choose the check and Satisfied, Not satisfied or Waive (court and FIR cannot be waived).')
+    if check == 'employment' and not bgv_policy.employment_check_enabled():
+        raise ApiError('state_conflict', 'Employment screening is switched off; there is nothing to review.', 409)
     reason = _reason(reason, decision)
     operation, key, label = LEGAL_REVIEW[check] if legal else REVIEWABLE[check]
     rules = verification_rules.current(conn)['rules']
@@ -281,6 +283,8 @@ def member_checks(conn, uid):
                     'requirement': req, 'review': rules[key]['review'], 'required': req == 'required',
                     'actions': actions, 'next_step': nxt or 'Nothing to do yet'})
     for check, (operation, key, label) in REVIEWABLE.items():
+        if check == 'employment' and not bgv_policy.employment_check_enabled():
+            continue                    # switched off: no employment row, review or action; earlier rows stay stored
         row = _latest(conn, uid, operation)
         state = row['state'] if row else 'not_started'
         req = verification_rules.requirement(rules, check, stats)

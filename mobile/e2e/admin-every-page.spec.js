@@ -27,7 +27,7 @@ for (const width of [1280, 1024, 768]) {
         await page.waitForTimeout(450);                                           // count-up finished
         if (s === 'providers') {
           await expect(page.locator('[data-provider="signzy"]')).toContainText('Checks paused');
-          await expect(page.locator('[data-provider="razorpay"] .provider-result')).toContainText('purchase123');
+          await expect(page.locator('[data-provider="payu"] .provider-result').first()).toContainText('purchase123');
         }
         const text = await page.locator('main').innerText();
         expect(text, `${s}: bad text`).not.toMatch(BAD_TEXT);
