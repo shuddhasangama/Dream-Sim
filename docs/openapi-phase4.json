@@ -781,6 +781,7 @@
                     "minLength": 1,
                     "type": "string"
                   },
+                  "meeting_area": {},
                   "pass_reason": {
                     "maxLength": 10000,
                     "type": "string"
@@ -16349,6 +16350,7 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "meeting_area": {},
                   "proposal_id": {
                     "type": "string",
                     "maxLength": 256,

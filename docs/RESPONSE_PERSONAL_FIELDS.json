@@ -16,6 +16,7 @@
   "hours_until_health",
   "image_expires_at",
   "languages",
+  "lat",
   "late",
   "latest",
   "mental_health",

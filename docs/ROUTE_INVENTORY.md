@@ -394,6 +394,7 @@ Totals: disabled-with-sign-in 12, member 201, member-web 114, public 23, server-
 | POST | `/api/guru/test-ai` | admin: owner |
 | POST | `/api/login` | public |
 | POST | `/api/logout` | admin: role section |
+| GET,POST | `/api/markets/<code>/neighbourhoods` | admin: role section |
 | POST | `/api/markets/readiness` | admin: owner |
 | GET | `/api/members/<user_id>` | admin: role section |
 | GET | `/api/members/<user_id>/notes` | admin: role section |

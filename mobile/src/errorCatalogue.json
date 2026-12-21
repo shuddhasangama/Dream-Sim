@@ -864,6 +864,12 @@
    "action": "support",
    "useServerMessage": true
   },
+  "meeting_area_required": {
+   "title": "Choose a meeting area",
+   "message": "Choose a meeting area you can travel to before pairing.",
+   "action": "fix",
+   "useServerMessage": true
+  },
   "reason_required": {
    "title": "Reason needed",
    "message": "Give a short reason for this change.",
