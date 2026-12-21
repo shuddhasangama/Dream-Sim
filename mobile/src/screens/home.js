@@ -1,4 +1,5 @@
 import * as plans from '../signupVision.js';
+import neighbourhoods from '../../../launch_neighbourhoods.json' with {type: 'json'};
 import {savedStats,GROUPS,LABELS} from '../signupStats.js';
 import {compactStatus} from '../homeStatus.js';
 import {skeleton} from '../ui/skeleton.js';   // dec3 item 4: skeletons, never a bare "Loading…"
@@ -275,6 +276,8 @@ let revealPart = false;   // dec3: bring the opened part into view after the nex
 // all three actually live now, so the ring just gets pre-selected.
 export function selectRing(key) { if (RING_DEFS.some((r) => r.key === key)) selectedRing = key; }
 
+const placeNames = new Map(Object.values(neighbourhoods).flat().map(({id, name}) => [id, name]));
+
 export function ringTiles(key, ctx) {
   const { folds, statsSummary, safe } = ctx;
   if (key === 'vision') {
@@ -286,7 +289,7 @@ export function ringTiles(key, ctx) {
     const tiles = elementKeys.slice(0, 4).map((k) => ({
       key: k === 'Kids' ? 'Want Kids' : k, value: k === 'Intimacy' ? (stanceOf(byKey.get(k)).join(', ') || 'None selected') : byKey.has(k) ? 'Yes' : 'No',
     }));
-    return { tiles, summary: plans.planLabel(f.data) || 'Your own Vision' };
+    return { tiles, summary: plans.planLabel(f.data) };
   }
   if (key === 'chemistry') {
     const f = folds.chemistry;
@@ -306,6 +309,9 @@ export function ringTiles(key, ctx) {
   // escaped value. Building it into the value made the escaped HTML show as text.
   const tiles = verified.map(([k, label]) => ({ key: label, verified: byKey.get(k)?.check === 'verified', value: String(shown(k) ?? (byKey.get(k)?.check === 'verified' ? '' : '—')) }));
   tiles.push({key: 'City (Date)', value: ctx.profile?.city || ctx.profile?.stats?.city || '—'});
+  const places = statsSummary?.details?.neighbourhoods ?? ctx.profile?.neighbourhoods ?? ctx.profile?.stats?.neighbourhoods;
+  const names = Array.isArray(places) ? places.filter(id => typeof id === 'string').map(id => placeNames.get(id) || id.replaceAll('-', ' ')) : [];
+  tiles.push({key: 'Neighbourhood', value: names.join(', ') || '—'});
   const { answered, total } = statsProgress(statsSummary);
   return { tiles, summary: 'About you' };
 }
@@ -408,7 +414,9 @@ export function render(ctx) {
       <div class="p-editor-panel" data-editor-body="${selectedRing}">
         ${readOnly ? readProfile(selectedRing,ctx) : selectedRing==='stats' ? renderStatsEditor(ctx) : renderFoldBody(selectedRing,ctx)}
         ${pageExplainer(selectedRing,safe)}
-      </div>` : `<div class="p-detail-head"><span class="h-part-head">${partIcon(selectedRing, 'h-part-icon')}<span class="p-detail-title">${ringDef.label}</span></span></div>
+      </div>` : `<div class="p-detail-head"><span class="h-part-head">${partIcon(selectedRing, 'h-part-icon')}<span class="p-detail-title">${ringDef.label}</span></span>
+        ${selectedRing === 'vision' && detail.summary ? `<span class="p-detail-summary">${safe(detail.summary)}</span>` : ''}
+      </div>
 
       ${detail.blocked ? `<p class="hint">${safe(detail.blocked)}</p>` : `<div class="p-fact-grid">${(detail.tiles || []).map((t) => `<div class="p-fact-tile"><div class="p-fact-key">${safe(t.key)}</div><div class="p-fact-value">${t.verified ? '<i class="icon-slot" data-icon="verified" aria-hidden="true"></i> ' : ''}${safe(t.value)}</div></div>`).join('')}</div>`}
       ${!detail.blocked ? (editorOpen ? '' : `<button type="button" class="p-outline-cta${inline?' profile-review-toggle':''}" ${inline?'aria-expanded="false"':''} data-open-editor="${selectedRing}">${readOnly ? 'View full ' + ringDef.label : ringDef.cta} ${inline?'':'<i class="icon-slot" data-icon="forward" aria-hidden="true"></i>'}</button>`) : ''}`}

@@ -92,6 +92,8 @@
 
 /* ── part panel header: the same 32 px icon beside the part's name ─────────────── */
 #home-part .p-detail-head{align-items:center}
+#home-part .p-detail-summary{white-space:normal;text-align:right;font-weight:600}
+#home-part .p-fact-value{overflow-wrap:anywhere}
 .h-part-head{display:inline-flex;align-items:center;gap:6px;min-width:0}
 .h-part-head .h-part-icon{width:40px;height:40px;margin-left:-4px}
 
