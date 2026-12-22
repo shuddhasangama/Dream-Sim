@@ -145,3 +145,14 @@ test('the match card: deadline chip, Interested / Pass, calm after-decision line
     assert.doesNotMatch(decided, /Like/);
   } finally { globalThis.localStorage = before; }
 });
+
+test('a first lock removes later matches from the Week strip and countdown',()=>{
+  for (const [day,hour,i] of [['Mon',13,0],['Tue',12,1],['Sun',22,6]]) {
+    const d=data({mode:'locked_in', clock:sim(day,hour),schedule:{grid:grid(i)},matches:[],
+      lock_in:{status:'active',week:48,dates_completed:0,date_area:'Bellandur'}});
+    const html=render(ctx(d,{journey:{surfaces:[],next_action:{body:'Review preferences'}}}));
+    assert.doesNotMatch(html,/Match [123]|Match 1 closes/);
+    assert.match(html,/First date area.*Bellandur/);
+    if(i<2) assert.match(html,/Calendar opens in/);
+  }
+});

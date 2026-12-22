@@ -10,7 +10,7 @@ class SignupMatchingTests(RouteTestCase):
         super().setUp()
         for uid,gender in [('a','male'),('b','female'),('c','male')]:
             self.make_user(uid)
-            db.insert_row(self.conn,'User',{**db.fetch_one(self.conn,'User',id=uid),'stats_json':json.dumps({'city':'Bengaluru','gender':gender})})
+            db.insert_row(self.conn,'User',{**db.fetch_one(self.conn,'User',id=uid),'stats_json':json.dumps({'city':'Bengaluru','gender':gender,'neighbourhoods':['indiranagar']})})
             db.insert_row(self.conn,'Account',dict(id=uid,user_id=uid,created_at=0,verified_phone=1,auth_enabled=1))
         p=patch('async_rehearsal.enabled',return_value=False);p.start();self.addCleanup(p.stop)
         p=patch('fixed_test_pairs.configured',return_value={});p.start();self.addCleanup(p.stop)

@@ -38,11 +38,11 @@ def options(city):
             'budget': list(onboarding.STAT_OPTIONS['budget'])}
 
 
-def missing(stats):
+def missing(stats, prefs=None):
     stats = stats or {}
     gaps = []
     if neighbourhood_catalog.choices(stats.get('city')) if stats.get('city') else []:
-        if not _list(stats.get('neighbourhoods')):
+        if not _list(stats.get('neighbourhoods')) and not (prefs or {}).get('date_areas'):
             gaps.append('neighbourhoods')
     if not (isinstance(stats.get('diet'), str) and stats['diet'].strip()):
         gaps.append('diet')
@@ -64,7 +64,8 @@ def message(gaps, before):
 
 def require(conn, uid, before):
     """Raise 409 date_preferences_required when the member's own preferences are incomplete."""
-    gaps = missing(_stats(conn, uid))
+    row = db.fetch_one(conn, 'User', id=uid) or {}
+    gaps = missing(db.load_json_field(row.get('stats_json'), {}), db.load_json_field(row.get('preferences_json'), {}))
     if gaps:
         raise ApiError(CODE, message(gaps, before), 409)
 
@@ -75,7 +76,7 @@ def view(conn, uid, get_clock=None):
     locked=bool(get_clock and __import__('reach_access').state(conn,{'user_id':uid,'journey_state':row['journey_state']},get_clock())['locked'])
     stats = stats_edit.tidy(_stats(conn, uid), onboarding.STAT_OPTIONS)
     return {'location_locked':locked, 'values': {f: stats.get(f) for f in FIELDS}, 'options': options(stats.get('city')),
-            'missing': missing(stats), 'labels': LABELS, 'city': stats.get('city'),
+            'missing': missing(stats, db.load_json_field(row['preferences_json'], {})), 'labels': LABELS, 'city': stats.get('city'),
             'cities': [c['name'] for c in __import__('launch_cities').active()],
             'neighbourhoods_by_city': {c['name']: neighbourhood_catalog.choices(c['name']) for c in __import__('launch_cities').active()},
             'diet_locked': bool(isinstance(stats.get('diet'), str) and stats['diet'].strip())}
@@ -103,8 +104,9 @@ def save(conn, uid, body, get_clock=None):
             if not city or not city['enabled']:
                 raise ApiError('validation_error','Choose an available dating city.')
             prefs = db.load_json_field(row['preferences_json'], {})
-            if (prefs.get('partner_choices') or {}).pop('neighbourhoods', None) is not None:
-                row['preferences_json'] = json.dumps(prefs)
+            import meeting_area
+            meeting_area.clear_filter(prefs)
+            row['preferences_json'] = json.dumps(prefs)
             stats['city']=city['name']
             stats['neighbourhoods']=[]
         opts = options(stats.get('city'))

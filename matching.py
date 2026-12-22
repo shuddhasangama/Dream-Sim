@@ -151,7 +151,8 @@ IGNORABLE_DEALBREAKERS = ("veg_only",
                           # ALREADY has (stats.has_children) — not the
                           # Kids pillar used for future-parenting compatibility.
                           "no_existing_children", "has_existing_children")
-IGNORABLE = IGNORABLE_LEVERS + IGNORABLE_DEALBREAKERS + ("neighbourhoods",)
+# City-wide travel requires its own affirmative choice. Bulk widening never changes it.
+IGNORABLE = IGNORABLE_LEVERS + IGNORABLE_DEALBREAKERS
 
 # Gender is absent on purpose. It is not a preference in this model, it
 # is who the person is looking for, and there is no orientation field to
@@ -172,6 +173,13 @@ def ignored_set(preferences: dict[str, Any] | None) -> set[str]:
 _OPPOSITES = {"wants_kids": "no_kids_wanted", "no_kids_wanted": "wants_kids",
               "no_existing_children": "has_existing_children",
               "has_existing_children": "no_existing_children"}
+
+
+def _saved_ignored(prefs, names):
+    # Keep the meaning of a legacy area filter until the member saves date areas.
+    if 'neighbourhoods' in (prefs.get('ignored') or []):
+        return sorted(set(names) | {'neighbourhoods'})
+    return sorted(names)
 
 
 def set_ignored(user: dict[str, Any], name: str, ignore: bool) -> dict[str, Any]:
@@ -207,7 +215,7 @@ def set_ignored(user: dict[str, Any], name: str, ignore: bool) -> dict[str, Any]
     return {**user, "preferences": {
         **prefs,
         "fixed": {**prefs["fixed"], "dealbreakers": tags},
-        "ignored": sorted(current),
+        "ignored": _saved_ignored(prefs, current),
     }}
 
 
@@ -216,7 +224,7 @@ def set_ignored_all(user: dict[str, Any], ignore: bool) -> dict[str, Any]:
     "Show all" — and the reason ignoring never deletes anything."""
     return {**user, "preferences": {
         **user["preferences"],
-        "ignored": sorted(IGNORABLE) if ignore else [],
+        "ignored": _saved_ignored(user["preferences"], IGNORABLE if ignore else []),
         "health_filter_ignored": bool(ignore),
         "work_verification_ignored": bool(ignore),
     }}
@@ -311,6 +319,20 @@ def _stances(user: dict[str, Any]) -> dict[str, set[str]]:
     return {v["key"]: set(v.get("stance") or []) for v in user["visions"]}
 
 
+def kids_intent(user):
+    return user.get('stats', {}).get('kids_intent') or (
+        'want' if any(v['key'] == 'Kids' for v in user['visions']) else 'undecided')
+
+
+def vision_summary(user):
+    import vision_plans
+    if not user.get('visions'):
+        return None
+    plan = user['stats'].get('vision_template') or vision_plans.plan_for(_stances(user))
+    return {'plan': vision_plans.LABELS.get(plan, 'Custom together'), 'kids_intent': kids_intent(user),
+            'pillars': [v['key'] for v in user['visions']]}
+
+
 def visions_compatible(user_a: dict[str, Any], user_b: dict[str, Any]) -> bool:
     """Whether two people's visions can meet.
 
@@ -341,9 +363,7 @@ def visions_compatible(user_a: dict[str, Any], user_b: dict[str, Any]) -> bool:
     A pillar chosen with no stance recorded (VISION_STANCE_AT_SIGNUP)
     likewise cannot disagree with anything, so it passes.
     """
-    def intent(u):
-        return u.get('stats', {}).get('kids_intent') or ('want' if any(v['key']=='Kids' for v in u['visions']) else 'undecided')
-    if {intent(user_a),intent(user_b)} == {'want','no'}:
+    if {kids_intent(user_a), kids_intent(user_b)} == {'want','no'}:
         return False
     a, b = _stances(user_a), _stances(user_b)
     for key in a.keys() & b.keys():
@@ -861,8 +881,6 @@ def filter_states(user: dict[str, Any], pool: list[dict[str, Any]]) -> list[dict
     # that only appears once you hold the filter can never be the row you
     # use to start holding it.
     held = set(prefs.get("fixed", {}).get("dealbreakers", []))
-    if prefs.get('partner_choices', {}).get('neighbourhoods'):
-        names.append('neighbourhoods')
     names += list(IGNORABLE_DEALBREAKERS)
 
     out = []

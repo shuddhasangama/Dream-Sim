@@ -66,6 +66,8 @@ import stage_gate
 import vision
 import week_map
 import week_service
+import meeting_area
+import neighbourhood_catalog
 from api_contract import ApiError, allowlist
 from generate_users import COHABIT_FOCUS, KIDS_STANCES, from_user_row, to_user_row
 
@@ -1182,6 +1184,15 @@ def zero_reason(user: dict, pool: list[dict], counts: dict, counting_unverified:
     here is estimated: every count is a real count of the pool."""
     if (counts or {}).get("mutual_open", 0) > 0:
         return None
+    if user.get('stats') is not None and meeting_area.saved(user) is not None and user.get('city') and user.get('visions'):
+        import partner_preferences
+        if neighbourhood_catalog.date_ids(user['city']):
+            flexible = partner_preferences.update(user, 'neighbourhoods', ['Any'])
+            added = matching.reciprocity_counts(flexible, pool)['mutual_open']
+            if added or not set(meeting_area.saved(user)).intersection(neighbourhood_catalog.date_ids(user['city'])):
+                return {'code': 'filters_too_narrow', 'filter': 'neighbourhoods', 'side': 'yours',
+                        'message': 'Choose a shared date area or select Any if you can travel across the city.',
+                        'fixes': [{'action': 'open_filters', 'filter': 'neighbourhoods', 'label': 'Choose date areas'}]}
     result = _zero_reason(user, pool, counts, counting_unverified, filters)
     # quick-fixes item 16: a distance fix also carries the server's suggestion ("Widen to 50 km", applied at once).
     if result and any(f.get("filter") == "distance_km" for f in result.get("fixes") or []):
@@ -1373,6 +1384,7 @@ def _reach_state(user_id: str) -> dict:
     counts = matching.reciprocity_counts(fresh, pool)
     return {
         "partner_choices": __import__("partner_preferences").view(fresh),
+        "vision_summary": matching.vision_summary(fresh),
         "zero_reason": zero_reason(fresh, pool, counts, counting_unverified, filters),   # bug-zero
         "city": fresh.get("city"),   # vis-reachov: the member's own city, for "28 people fit you in Bangalore"
         "health_filter": profile_choices.reach_health(fresh),
@@ -1467,6 +1479,15 @@ def reach_set_range():
     updated = matching.set_range(user, lever, lo, hi)
     save_preferences(user["user_id"], updated["preferences"])
     return jsonify(_reach_state(user["user_id"]))
+
+
+def preview_areas(user, values):
+    import partner_preferences
+    if reach_locked(user):
+        raise ApiError('reach_locked', 'REACH is paused during matching.', 403)
+    candidate = partner_preferences.update(user, 'neighbourhoods', values)
+    pool, _ = reach_pool(user)
+    return matching.reciprocity_counts(candidate, pool)
 
 
 @app.route("/reach/preview-range", methods=["POST"])
@@ -1754,13 +1775,13 @@ def week():
     slots = []
     for row in rows:
         candidate = load_user(row["candidate_id"])
-        if candidate is None:
+        if candidate is None or not meeting_area.shared(user, candidate):
             continue
         slots.append(
             {
                 "row": row,
-                "status": _match_status({**row, 'action':'none'} if row.get('meeting_area') else row, clock),
-                "meeting_area": week_service.area_prompt(get_db(), user, candidate, row),
+                "status": _match_status(row, clock),
+                "date_area": meeting_area.preview(user, candidate),
                 "candidate": named_for(user["user_id"], candidate),
                 "their_interest_real": row["candidate_id"] in already_interested,
             }
@@ -4996,12 +5017,7 @@ def _api_match_view(user, row):
     result['candidate']['employment_category']=candidate['stats'].get('employment_category')
     result['candidate']['verified_fields'] = sorted(stats_edit.verified_field_set(db.fetch_all(get_db(), 'Verification', user_id=candidate['user_id'])))
     result['their_interest'] = candidate['user_id'] in _interested_in_me(user['user_id'], row['week'])
-    if row['action'] != 'pass' and week_service.status({**row,'action':'none'}, get_clock()) == 'open' and not _my_active_lockin(user['user_id']):
-        area = week_service.area_prompt(get_db(), user, candidate, row)
-        if area:
-            result['meeting_area'] = area
-            if row.get('meeting_area'):
-                result['status'] = state = 'open'
+    result['date_area'] = meeting_area.preview(user, candidate)
     # Filter editing is frozen during review; that must not disable Like/Pass.
     if row['week'] == get_clock().week and state == 'open' and user['journey_state']=='dating' and not _my_active_lockin(user['user_id']):
         result['allowed_actions'] = ['pass']
@@ -5019,6 +5035,8 @@ def _api_match_detail(user, match_id):
         raise ApiError('not_found', 'Match not found.', 404)
     if week_service.status(row, get_clock()) == 'not_yet_revealed':
         raise ApiError('not_found', 'Match not found.', 404)
+    if not week_service.visible_matches(get_db(), user['user_id'], [row]):
+        raise ApiError('not_found', 'Match not found.', 404)
     return _api_match_view(user, row)
 
 
@@ -5032,6 +5050,7 @@ def _api_week_state(user):
     clock = get_clock()
     mode = 'post_dating' if user['journey_state'] != 'dating' else ('locked_in' if state['current_lock_in'] else 'dating')
     rows = db.fetch_all(get_db(), 'Match', user_id=user['user_id'], week=clock.week) if mode == 'dating' else []
+    rows = week_service.visible_matches(get_db(), user['user_id'], rows) if rows else []
     prepared = bool(rows or db.fetch_one(get_db(), 'MatchBatch', user_id=user['user_id'], week=clock.week))
 
     # round3-fixes-spec.md §5.2/§5.3: the same "replace in place"
@@ -5042,6 +5061,10 @@ def _api_week_state(user):
     # widening that allowlist for an internal computation.
     personal_debrief = None
     if mode == 'locked_in':
+        active = _my_active_lockin(user['user_id'])
+        agreed = meeting_area.first_date(active)
+        if agreed:
+            state['current_lock_in']['date_area'] = neighbourhood_catalog.labels(user['city']).get(agreed)
         raw_plan = _dateplan_for_lockin(state['current_lock_in']['id'])
         if raw_plan is not None and raw_plan.get('status') == 'confirmed':
             personal_debrief = week_map.personal_debrief_moment(raw_plan)
@@ -5254,7 +5277,7 @@ register_api(
     relationship={'get_db':get_db,'get_clock':get_clock,'week_to_date':week_to_date,'derive':derive_availability,'vision_options':VISION_STANCE_OPTIONS},
     after_date={'get_db':get_db,'get_clock':get_clock,'week_to_date':week_to_date},
     evolution={'get_db':get_db,'get_clock':get_clock,'stats_situation':_stats_situation,'milestones':_milestones_for},
-    reach_state=_reach_state,
+    reach_state=_reach_state, area_preview=preview_areas,
     date_cycle={"get_db":get_db,"get_clock":get_clock,"epoch":WEEK_ONE_MONDAY},
     planning={'get_db': get_db, 'get_clock': get_clock, 'slot_datetime': slot_datetime,
               'agreement_context': _date_ceremony_context},

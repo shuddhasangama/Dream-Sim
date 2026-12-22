@@ -30,7 +30,9 @@ class SummaryTests(_Week):
             summary = self.get('/api/v1/verification/summary')
             self.assertEqual(summary.status_code, 200, summary.get_data(as_text=True)[:300])
             data = summary.get_json()['data']
-            self.assertEqual(set(data), set(verification_summary.PARTS))
+            self.assertEqual(set(data), set(verification_summary.PARTS) | {'signup'})
+            import self_signup
+            self.assertEqual(data['signup'], self_signup.progress(self.conn, 'owner'))
             for key, path in verification_summary.PARTS.items():
                 own = self.get(path)
                 if own.status_code == 200 and not (isinstance(data[key], dict) and 'error' in data[key]):

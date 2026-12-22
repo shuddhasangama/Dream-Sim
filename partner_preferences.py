@@ -2,7 +2,7 @@
 import copy
 import onboarding
 import neighbourhood_catalog as areas
-import launch_cities
+import meeting_area
 
 FIELDS = {'religion':'Religion', 'nationality':'Nationality', 'education':'Education',
           'diet':'Diet', 'smoking':'Smoking', 'drinking':'Drinking'}
@@ -33,35 +33,43 @@ def view(user):
             selected=[]
         result.append({'field':field,'name':key(field),'label':label,'options':options,
                        'selected':selected,'ignored':key(field) in off or not selected})
-    places = areas.choices(user.get('city'), 'reach')
-    if places or saved.get('neighbourhoods'):
+    city = user.get('city')
+    places = areas.date_choices(city)
+    choices = meeting_area.saved(user)
+    if areas.choices(city, 'reach') or choices or choices is None:
         options = [p['id'] for p in places]
-        selected = [v for v in saved.get('neighbourhoods', []) if v in options]
+        selected = [v for v in choices or [] if v in options]
         result.append(dict(field='neighbourhoods', name='neighbourhoods', label='Neighbourhoods',
                            options=options, places=places, selected=selected,
-                           unavailable=len(selected) < len(saved.get('neighbourhoods', [])),
-                           ignored='neighbourhoods' in off or not saved.get('neighbourhoods')))
+                           unavailable=choices is not None and (len(selected) < len(choices) or
+                               (not choices and bool(user.get('stats', {}).get('neighbourhoods')))),
+                           unavailable_names=[p['name'] for p in areas.choices(city, 'reach') if p['id'] not in options],
+                           ignored=choices is None))
     return result
 
 
 def selected_areas(user):
-    prefs = user.get('preferences') or {}
-    values = prefs.get('partner_choices', {}).get('neighbourhoods')
-    if not values or 'neighbourhoods' in prefs.get('ignored', []):
-        return set()
-    return set(values)
+    return set(meeting_area.saved(user) or [])
 
 
 def area_fit(user, candidate):
-    selected = selected_areas(user)
-    return not selected or (launch_cities.code(user.get('city')) == launch_cities.code(candidate.get('city'))
-                            and bool(selected.intersection(areas.enabled_ids(user.get('city'), 'reach'),
-                                                           candidate['stats'].get('neighbourhoods') or [])))
+    # Legacy simulations without any location data still use the city-distance model.
+    def scoped(u):
+        stats = u.get('stats') or {}
+        return bool((u.get('preferences') or {}).get('date_areas')) or 'neighbourhoods' in stats or 'signup_version' in stats or bool(
+            (u.get('preferences') or {}).get('partner_choices', {}).get('neighbourhoods'))
+    if not scoped(user) and not scoped(candidate):
+        return True
+    return bool(meeting_area.shared(user, candidate))
 
 
 def update(user, field, values):
     if field == 'neighbourhoods':
-        areas.validate(user.get('city'), values, 'reach')
+        chosen = areas.validate_reach(user.get('city'), values)
+        result = copy.deepcopy(user)
+        meeting_area.clear_filter(result['preferences'])
+        result['preferences']['date_areas'] = list(chosen)
+        return result
     elif field not in FIELDS or type(values) is not list or any(type(v) is not str or v not in onboarding.STAT_OPTIONS[field] for v in values) or len(values)!=len(set(values)):
         raise ValueError('Choose listed partner preferences.')
     result=copy.deepcopy(user)

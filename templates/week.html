@@ -175,21 +175,11 @@
     <div class="micro" style="margin-top:6px;">Photo (identity-verified) shown after Vision in the real product — not rendered in this simulation.</div>
 
     <div class="interest-flag {% if s.their_interest_real %}yes{% endif %}">
-      {% if s.meeting_area %}You both need to agree on a meeting area before pairing.{% elif s.their_interest_real %}They've already expressed interest in you — expressing interest back will match you.{% else %}Expressing interest won't force anything — they'll only be told if it's mutual.{% endif %}
+      {% if s.date_area %}First date in {{ s.date_area.name }} if you both say yes. {% endif %}{% if s.their_interest_real %}They've already expressed interest in you — expressing interest back will match you.{% else %}Expressing interest won't force anything — they'll only be told if it's mutual.{% endif %}
     </div>
 
     <form method="post" action="{{ url_for('week_act') }}" class="action-row">
       <input type="hidden" name="match_id" value="{{ s.row.id }}">
-      {% if s.meeting_area %}
-      <label>Different meeting areas. Choose where you can travel before pairing.
-        <select name="meeting_area" required>
-          <option value="">Choose an area</option>
-          {% for p in s.meeting_area.options %}
-          <option value="{{ p.id }}" {% if s.meeting_area.mine == p.id %}selected{% endif %}>{{ p.name }}{% if s.meeting_area.proposed == p.id %} · Suggested by your match{% endif %}</option>
-          {% endfor %}
-        </select>
-      </label>
-      {% endif %}
       <button type="submit" formnovalidate name="action" value="pass" class="btn-secondary">Pass</button>
       <button type="submit" name="action" value="interest" class="btn-primary">Express interest</button>
     </form>

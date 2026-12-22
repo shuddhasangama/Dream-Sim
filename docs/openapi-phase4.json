@@ -20453,6 +20453,58 @@
           }
         }
       }
+    },
+    "/reach/preview-areas": {
+      "post": {
+        "x-generated": true,
+        "operationId": "postReachPreviewAreas",
+        "responses": {
+          "200": {
+            "description": "Actor-scoped result in the data/error envelope."
+          },
+          "400": {
+            "description": "Invalid strict JSON body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "selected_values": {
+                    "items": {},
+                    "maxItems": 500,
+                    "type": "array"
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "selected_values"
+                ]
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {

@@ -24,3 +24,25 @@ test('headline uses the server mutual count including zero and singular',()=>{
  assert.ok(html.includes(`${n} ${n===1?'person':'people'} available`));
  }
 });
+
+test('compact neighbourhood dropdown is below Age and Distance and uses the saved Vision',()=>{
+ const sliders=['age','height_cm','distance_km'].map(key=>({key,label:key,min:0,max:100,current:[1,50]}));
+ const areas={field:'neighbourhoods',name:'neighbourhoods',places:[{id:'a',name:'HSR Layout'},{id:'b',name:'MG Road'}],
+   selected:['a','b'],unavailable_names:['JP Nagar'],ignored:false};
+ const html=render({safe,data:data({sliders,city:'Bangalore',partner_choices:[areas],
+   vision_summary:{plan:'Family',kids_intent:'want',pillars:['Intimacy','Kids']}})});
+ assert.deepEqual([...html.matchAll(/data-chip="([^"]+)"/g)].map(m=>m[1]),['age','distance_km','neighbourhoods','height_cm']);
+ assert.match(html,/Vision · Family/);assert.match(html,/Wants children/);
+ assert.match(html,/HSR Layout \+1/);assert.match(html,/Any · Bengaluru/);
+ assert.match(html,/JP Nagar/);assert.doesNotMatch(html,/data-open-sheet="neighbourhoods"/);
+});
+
+test('a city-wide choice is distinct from four explicit REACH areas',()=>{
+ const places=['Bellandur','Indiranagar','Koramangala','Whitefield'].map(name=>({name,id:name}));
+ const areas={field:'neighbourhoods',name:'neighbourhoods',places,selected:places.map(p=>p.id),ignored:false};
+ const page=area=>render({safe,data:data({city:'Bangalore',partner_choices:[area]})});
+ assert.match(page(areas),/Bellandur \+3/);
+ assert.equal((page(areas).match(/name="area"[^>]+checked/g)||[]).length,4);
+ assert.doesNotMatch(page(areas),/up to 3|updates Stats|data-area-any checked/);
+ assert.match(page({...areas,selected:[],ignored:true}),/data-area-any checked/);
+});

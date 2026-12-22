@@ -412,6 +412,8 @@ def from_user_row(row: dict[str, Any]) -> dict[str, Any]:
     # every other user whose pool contained it. Normalising here fixes
     # every read path at once and needs no migration.
     stats = onboarding.normalise_stats(stats)
+    # An omitted date area on a stored profile is not permission to travel city-wide.
+    stats.setdefault('neighbourhoods', [])
     # bug-age (Dec): one source of truth for "which REACH filters exist" = the member's own
     # Stats. A filter whose stat is filled is open on every read, whichever path wrote the stat
     # (sign-up, the editor, DigiLocker's verified age, an import). Before, only two save paths

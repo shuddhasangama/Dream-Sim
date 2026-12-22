@@ -161,13 +161,6 @@ def reciprocal_offer(conn, user, pool, locked, recent, clock):
     return offers
 
 
-def area_prompt(conn, user, candidate, row):
-    other = db.fetch_one(conn, 'Match', user_id=row['candidate_id'], candidate_id=row['user_id'], week=row['week'])
-    if other and other['action']=='pass':
-        return None
-    return meeting_area.prompt(user, candidate, row.get('meeting_area'), (other or {}).get('meeting_area'))
-
-
 def decide(conn, uid, match_id, action, pass_reason, clock, area=None):
     if __import__('discovery').enabled():
         raise ApiError('discovery_required','Update the app and use daily discovery to choose a pairing.',409)
@@ -187,8 +180,7 @@ def decide(conn, uid, match_id, action, pass_reason, clock, area=None):
         import member_safety
         member_safety.require_unblocked(conn, uid, row['candidate_id'])
         user = eligible_user(conn, uid)
-        changing = row['action']=='interest' and bool(row.get('meeting_area')) and not active_for(conn, uid)
-        if row['action'] != 'none' and not changing:
+        if row['action'] != 'none':
             if row['action'] == action and row['pass_reason'] == reason:
                 return {'match_id': row['id'], 'action': action, 'replayed': True}
             raise ApiError('state_conflict', 'A decision has already been recorded.', 409)
@@ -211,14 +203,16 @@ def decide(conn, uid, match_id, action, pass_reason, clock, area=None):
             import date_preferences   # client answer 3: mandatory before a match is accepted
             date_preferences.require(conn, uid, 'accept a match')
             candidate = eligible_user(conn, row['candidate_id'])
-            choice = meeting_area.check(user, candidate, area, row.get('meeting_area'), (their or {}).get('meeting_area'))
-            if choice and their and their['action']=='pass':
+            choice = meeting_area.check(user, candidate, area)
+            if their and their['action'] == 'pass':
                 raise ApiError('match_unavailable', 'This introduction has ended.', 409)
+            if their and their['action'] == 'interest' and their.get('meeting_area') not in (None, choice):
+                raise ApiError('match_unavailable', 'The shared date area has changed. Refresh your week.', 409)
             if active_for(conn, row['candidate_id']):
                 raise ApiError('match_unavailable', 'This match is no longer available.', 409)
         sql(conn, 'UPDATE "Match" SET action = ?, pass_reason = ?, meeting_area = ? WHERE id = ?',
             (action, reason, choice, row['id']))
-        if action == 'interest' and their and their['action'] == 'interest' and choice == their.get('meeting_area'):
+        if action == 'interest' and their and their['action'] == 'interest':
             # Both approvals were checked when submitted; also check the other
             # side now in case their contact approval has since been revoked.
             if not signup_verification.matching_satisfied(db.fetch_one(conn, 'Account', user_id=row['candidate_id'])):
@@ -243,4 +237,14 @@ def decide(conn, uid, match_id, action, pass_reason, clock, area=None):
 def visible_matches(conn, uid, rows):
     import member_safety
     blocked = member_safety.blocked_ids(conn, uid)
-    return sorted((r for r in rows if r['candidate_id'] not in blocked), key=lambda r: r['slot'])
+    if not rows:
+        return []
+    owner = from_user_row(db.fetch_one(conn, 'User', id=uid))
+    visible = []
+    for row in rows:
+        if row['candidate_id'] in blocked:
+            continue
+        candidate = db.fetch_one(conn, 'User', id=row['candidate_id'])
+        if candidate and meeting_area.shared(owner, from_user_row(candidate)):
+            visible.append(row)
+    return sorted(visible, key=lambda r: r['slot'])

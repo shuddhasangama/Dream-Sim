@@ -185,7 +185,11 @@ def save_stats(conn,uid,body):
         stats.update(clean,declared_age=age,declared_gender=body['gender'],health_shared=shared,city=city['name'],gender=body['gender'],signup_stats_saved=True,age=identity['age'] if identity else age,age_band=onboarding.age_band_for(identity['age'] if identity else age))
         user['stats_json']=json.dumps(stats,ensure_ascii=False)
         import matching   # client answer 5: REACH filters follow the Stats just given (only ever adds)
-        user['preferences_json']=json.dumps(matching.unlock_levers_for(db.load_json_field(user.get('preferences_json'),{}),stats),ensure_ascii=False)
+        prefs = matching.unlock_levers_for(db.load_json_field(user.get('preferences_json'),{}),stats)
+        if saved_stats.get('city') != stats.get('city'):
+            import meeting_area
+            meeting_area.clear_filter(prefs)
+        user['preferences_json']=json.dumps(prefs,ensure_ascii=False)
         db.insert_row(conn,'User',user)
         draft=db.fetch_one(conn,'EnrollmentDraft',id=uid)
         payload=db.load_json_field(draft['payload_json'],{})

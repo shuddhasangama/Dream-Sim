@@ -12,7 +12,7 @@ import accelerated_clock
 from api_contract import ApiError, json_object
 
 
-def register_api(app, *, current_user, reach_locked, reach_state, reach_actions,
+def register_api(app, *, current_user, reach_locked, reach_state, reach_actions, area_preview,
                  journey_state=None, week_reads=None, week_prepare=None, match_action=None, planning=None, date_cycle=None, evolution=None, after_date=None, relationship=None, enrollment=None,
                  get_clock=None, set_clock=None):
     api = Blueprint("api_v1", __name__, url_prefix="/api/v1")
@@ -134,7 +134,7 @@ def register_api(app, *, current_user, reach_locked, reach_state, reach_actions,
             # can show one gentle reminder (Home itself only shows after sign-up). The member's own gaps (labels).
             if evolution and state.get('user', {}).get('journey_state') in ('onboarding', 'dating'):
                 import date_preferences
-                gaps = date_preferences.missing(date_preferences._stats(evolution['get_db'](), g.api_user['user_id']))
+                gaps = date_preferences.missing(date_preferences._stats(evolution['get_db'](), g.api_user['user_id']), g.api_user.get('preferences'))
                 if gaps:
                     state = {**state, 'setup_later': {'date_preferences': [date_preferences.LABELS.get(k, k) for k in gaps]}}
             import account_deletion
@@ -217,6 +217,11 @@ def register_api(app, *, current_user, reach_locked, reach_state, reach_actions,
         def decide_match(match_id):
             body = json_object(required={'action'}, optional={'pass_reason', 'meeting_area'})
             return jsonify(match_action(g.api_user, match_id, body))
+
+    @api.post('/reach/preview-areas')
+    def preview_areas():
+        body = json_object(required={'selected_values'})
+        return jsonify(counts=area_preview(g.api_user, body['selected_values']))
 
     def action_view(action):
         def view():

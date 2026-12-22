@@ -1,43 +1,71 @@
-"""Agreement belongs to an introduction, never to the member's permanent profile."""
+"""One explicit date area choice, shared by REACH, introductions and first-date booking."""
+import hashlib
 import launch_cities
 import neighbourhood_catalog as catalogue
 from api_contract import ApiError
 
 
-def priority(a, b):
-    left = a.get('stats', {}).get('neighbourhoods') or []
-    right = b.get('stats', {}).get('neighbourhoods') or []
-    if not left or not right:
-        return 1
-    if launch_cities.code(a.get('city')) != launch_cities.code(b.get('city')):
-        return 2
-    common = set(left).intersection(right)
-    return 0 if common and common & catalogue.enabled_ids(a.get('city'), 'booking') else 2
+def saved(user):
+    """None means city-wide consent. Never infer that consent from missing legacy filters."""
+    stats = user.get('stats') or {}
+    values = stats.get('neighbourhoods') or []
+    prefs = user.get('preferences') or {}
+    # REACH is separate from the three profile areas. Only an explicit save overrides them.
+    override = prefs.get('date_areas')
+    if override:
+        return None if override == ['Any'] else override
+    legacy = (prefs.get('partner_choices') or {}).get('neighbourhoods')
+    # An old partner filter was never permission to travel outside the user's own areas.
+    if legacy and 'neighbourhoods' not in (prefs.get('ignored') or []):
+        return [v for v in values if v in legacy]
+    return values
 
 
-def prompt(a, b, mine=None, theirs=None):
+def clear_filter(prefs):
+    prefs.pop('date_areas', None)
+    (prefs.get('partner_choices') or {}).pop('neighbourhoods', None)
+    if 'neighbourhoods' in (prefs.get('ignored') or []):
+        prefs['ignored'] = [key for key in prefs['ignored'] if key != 'neighbourhoods']
+
+
+def shared(a, b):
+    """Return only bookable areas accepted by both people, independent of response order."""
     city = launch_cities.code(a.get('city'))
     if not city or city != launch_cities.code(b.get('city')):
-        return None
-    options = catalogue.choices(city, 'booking')
-    allowed = {p['id'] for p in options}
-    left, right = (set(u['stats'].get('neighbourhoods') or []) for u in (a,b))
-    if not mine and not theirs and (not left or not right or left & right & allowed):
-        return None
-    # Only disclose an explicitly proposed place, never the other member's list.
-    return dict(options=[{'id': p['id'], 'name': p['name']} for p in options],
-                mine=mine if mine in allowed else None, proposed=theirs if theirs in allowed else None)
-
-
-def check(a, b, selected, mine=None, theirs=None):
-    state = prompt(a, b, mine, theirs)
-    if state is None:
+        return frozenset()
+    common = catalogue.date_ids(city)
+    for member in (a, b):
+        selected = saved(member)
         if selected is not None:
-            raise ApiError('state_conflict', 'Refresh to see the current meeting preferences.', 409)
+            common = common.intersection(selected)
+    return common
+
+
+def priority(a, b):
+    return 0 if shared(a, b) else 2
+
+
+def pick(a, b):
+    # Stable across devices and workers, without sending every Any/Any pair to the first area.
+    common = shared(a, b)
+    if not common:
         return None
-    if not isinstance(selected, str) or selected not in {p['id'] for p in state['options']}:
-        raise ApiError('meeting_area_required', 'Choose a meeting area you can travel to before pairing.', 409)
-    return selected
+    pair = '|'.join(sorted((a['user_id'], b['user_id'])))
+    return min(common, key=lambda place: hashlib.sha256(f'{pair}|{place}'.encode()).digest())
+
+
+def preview(a, b):
+    chosen = pick(a, b)
+    if chosen:
+        return {'id': chosen, 'name': catalogue.labels(a['city'])[chosen]}
+    return None
+
+
+def check(a, b, selected=None):
+    chosen = pick(a, b)
+    if not chosen or (selected is not None and selected != chosen):
+        raise ApiError('match_unavailable', 'The meeting area is no longer available. Refresh your week.', 409)
+    return chosen
 
 
 def first_date(active):

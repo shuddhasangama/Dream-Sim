@@ -121,12 +121,22 @@ class DigiLockerSignupTests(unittest.TestCase):
             with self.assertRaises(ApiError): service.complete(self.conn,'u1',sid,{'consent_completed':True})
             self.assertEqual(opener.return_value.open.call_count,1)
         self.assertEqual(service.view(self.conn,'u1')['session']['state'],'outcome_unknown')
-    def test_unconfirmed_attempt_cooldown_and_no_repeat_vendor_call(self):
-        # payments-verify B4 (owner decision) replaces the 30-minute cooldown after a consent the
-        # member CANCELLED at DigiLocker (202): "Try again" is offered at once. Still true: the same
-        # link is never retrieved twice (no repeat vendor call) and the daily link limit applies.
+    def test_incomplete_setup_keeps_link_and_never_repeats_immediately(self):
         sid=self.create(); call=self.provider({},202)
-        service.complete(self.conn,'u1',sid,{'consent_completed':True})
+        for _ in range(2):
+            with self.assertRaises(ApiError) as error:
+                service.complete(self.conn,'u1',sid,{'consent_completed':True})
+            self.assertEqual(error.exception.code,'digilocker_not_finished')
+        self.assertEqual(call.call_count,1)
+        result=service.view(self.conn,'u1')['session']
+        self.assertEqual(result['state'],'awaiting_consent')
+        self.assertTrue(result['setup_pending'])
+        self.assertIn('consent_url',result)
+
+    def test_unconfirmed_after_setup_limit_can_restart_without_repeat_vendor_call(self):
+        sid=self.create(); call=self.provider({},202)
+        with patch.object(service,'SETUP_CHECKS',0):
+            service.complete(self.conn,'u1',sid,{'consent_completed':True})
         result=service.view(self.conn,'u1')['session']
         self.assertEqual(result['state'],'not_confirmed'); self.assertFalse(result['cooling_down'])
         self.assertTrue(result['can_restart'])

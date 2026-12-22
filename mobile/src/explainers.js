@@ -35,7 +35,7 @@ const PAGES = {
   stats: () => ({title: 'How Stats work', steps: [
     ['Checked details', 'Age, education, nationality and income band are checked during verification. Profession is self-declared.'],
     ['Your details', 'Everything else is self-declared. The count shows how many are answered.'],
-    ['Used by REACH', 'REACH filters use your Stats only.'],
+    ['Used by REACH', 'REACH starts with your profile areas. Change them for matching without editing your profile.'],
   ]}),
   // verification.js steps(): payment → DigiLocker → live face → avatar → background checks.
   verify: () => ({title: 'How verification works', chip: 'Once', steps: [
@@ -61,7 +61,7 @@ const PAGES = {
 export function pageExplainer(key, safe, ctx = {}) {
   const make = PAGES[key];
   // dec3 phone fixes C: on Verification the explainer's numbered steps are the same five steps as "Your steps"
-  // right below, so it starts closed there (one step list on screen); everywhere else the first sight opens it.
-  return make ? explainer({id: `how-${key}`, startClosed: key === 'verify', ...make(ctx)}, safe) : '';
+  // right below, so it starts closed there (one step list on screen); Stats also keeps the questions in view on first use.
+  return make ? explainer({id: `how-${key}`, startClosed: key === 'verify' || key === 'stats', ...make(ctx)}, safe) : '';
 }
 export const EXPLAINER_PAGES = Object.keys(PAGES);

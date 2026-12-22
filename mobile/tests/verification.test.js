@@ -145,3 +145,14 @@ test('signup hides approval while generating an avatar and until the member choo
     assert.equal(signup.render().includes('id="signup-next"'), state==='accepted', state);
   }
 });
+
+test('completed checks override stale search rows without suppressing other live work',()=>{
+  const data={enabled:true,results:[{operation:'fir_search',state:'result_available'},{operation:'fir_result',state:'verified'}],
+    status:{checks_done:true,checks_running:false,verified:true,checks:[]},bundle:{consented:true},
+    digilocker:{session:{identity:{name:'Sample'}}},face:{operation:'liveness_secure',state:'matched'},avatar:{state:'accepted'}};
+  assert.equal(processing(data),false);
+  assert.doesNotMatch(render({safe,data}),/Checks are running in the background/);
+  assert.equal(processing({...data,status:{checks_done:false,checks_running:true}}),true);
+  assert.equal(processing({...data,avatar:{state:'queued'}}),true);
+  assert.equal(processing({...data,status:undefined}),true);
+});

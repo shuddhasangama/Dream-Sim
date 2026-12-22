@@ -34,7 +34,13 @@ def state(conn,user,clock):
         return {'locked':False,'reason':None}
     all_active=db.fetch_all(conn,'LockIn',status='active')
     unavailable={member for pair in all_active for member in (pair['user_a'],pair['user_b'])}
+    from generate_users import from_user_row
+    import meeting_area
+    owner = from_user_row(db.fetch_one(conn, 'User', id=uid))
     for row in matches:
+        person = db.fetch_one(conn, 'User', id=row['candidate_id'])
+        if not person or not meeting_area.shared(owner, from_user_row(person)):
+            continue
         reveal=clock_module.SimulationClock.parse(row['week'],row['revealed_at'])
         # Do not unlock between the first and subsequent daily reveals.
         if clock<reveal:
@@ -43,8 +49,7 @@ def state(conn,user,clock):
         closed_pair=any(r['week']==row['week'] and candidate in (r['user_a'],r['user_b']) and r['status'] in ('released','completed') for r in pairs)
         if closed_pair or row['action']=='pass' or candidate in unavailable:
             continue
-        person=db.fetch_one(conn,'User',id=candidate)
-        if not person or not __import__('launch_controls').cleared(person['bgv_status']) or person['journey_state']!='dating':
+        if not __import__('launch_controls').cleared(person['bgv_status']) or person['journey_state']!='dating':
             continue
         their=db.fetch_one(conn,'Match',user_id=candidate,candidate_id=uid,week=row['week'])
         if their and their['action']=='pass':

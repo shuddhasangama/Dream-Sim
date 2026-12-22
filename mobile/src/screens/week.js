@@ -55,6 +55,11 @@ export function render(ctx) {
   return dating(ctx);
 }
 
+function dateArea(area, safe) {
+  return area?.name ? `<p class="hint">First date in <strong>${safe(area.name)}</strong> if you both say yes.</p>` : '';
+}
+
+// Compatibility with earlier servers that still require an area agreement.
 function meetingArea(area,safe) {
  if(!area)return '';
  const label=id=>area.options.find(p=>p.id===id)?.name;
@@ -69,9 +74,9 @@ function discoveryView({data,safe}) {
  const profile=p=>`<p><strong>${safe(p.age)} years · ${safe(p.city)}</strong> <span class="badge">${safe(p.verification)}</span></p><p>${(p.pillars||[]).map(safe).join(' · ')}</p>`;
  const pages=(kind,page,more)=>page>1||more?`<p class="hint">Page ${safe(page)}</p><div class="action-row">${page>1?`<button data-discovery-page="${kind}" data-page="${safe(page-1)}">Previous</button>`:''}${more?`<button data-discovery-page="${kind}" data-page="${safe(page+1)}">Next</button>`:''}</div>`:'';
  return `<section class="card"><h1>Discover together</h1><p>${safe(data.message)}</p><p class="hint">Up to ${data.quota} profiles per day. Resets at midnight IST. Wednesday onward, new pairings plan for the following weekend. A view or interest does not reserve anyone.</p></section>
- ${data.proposals.map(p=>`<section class="card"><h2>A mutual connection</h2>${profile(p.profile)}<p>Both of you expressed interest. Confirm to enter an exclusive date cycle. You will choose date preferences and a shared time next.</p><p>Respond by ${safe(dateTime(p.expires_at))}.</p>${meetingArea(p.meeting_area,safe)}<button data-proposal="${safe(p.id)}" ${p.meeting_area?!p.meeting_area.options.length?'disabled':'':p.confirmed?'disabled':''}>${p.meeting_area?'Agree to this area':p.confirmed?'Waiting for confirmation':'Confirm pairing'}</button><button data-discovery-id="${safe(p.profile.id)}" data-discovery-action="pass">Decline</button></section>`).join('')}
+ ${data.proposals.map(p=>`<section class="card"><h2>A mutual connection</h2>${profile(p.profile)}<p>Both of you expressed interest. Confirm to enter an exclusive date cycle. You will choose date preferences and a shared time next.</p><p>Respond by ${safe(dateTime(p.expires_at))}.</p>${dateArea(p.date_area,safe)}${meetingArea(p.meeting_area,safe)}<button data-proposal="${safe(p.id)}" ${p.meeting_area?!p.meeting_area.options.length?'disabled':'':p.confirmed?'disabled':''}>${p.meeting_area?'Agree to this area':p.confirmed?'Waiting for confirmation':'Confirm pairing'}</button><button data-discovery-id="${safe(p.profile.id)}" data-discovery-action="pass">Decline</button></section>`).join('')}
  ${pages('proposals',data.proposals_page||1,data.proposals_has_more)}
- ${data.profiles.map(p=>`<section class="card">${profile(p)}${safetyActions('discovery',p.id,safe)}<button data-discovery-id="${safe(p.id)}" data-discovery-action="interest" ${!data.date_ready||!(p.matchable??p.verification==='Verified')||p.action==='interest'?'disabled':''}>${p.action==='interest'?'Interest saved privately':'Interested'}</button><button data-discovery-id="${safe(p.id)}" data-discovery-action="pass">Pass for now</button></section>`).join('')}
+ ${data.profiles.map(p=>`<section class="card">${profile(p)}${dateArea(p.date_area,safe)}${safetyActions('discovery',p.id,safe)}<button data-discovery-id="${safe(p.id)}" data-discovery-action="interest" ${!data.date_ready||!(p.matchable??p.verification==='Verified')||p.action==='interest'?'disabled':''}>${p.action==='interest'?'Interest saved privately':'Interested'}</button><button data-discovery-id="${safe(p.id)}" data-discovery-action="pass">Pass for now</button></section>`).join('')}
  ${!data.profiles.length&&!data.proposals.length?`<section class="card"><p>${safe(data.empty_message)}</p><button data-week-nav="reach">Review REACH filters</button></section>`:''}
  ${data.passed?.length||data.passed_page>1?`<details class="card"><summary>Reconsider profiles I passed</summary><p>This only resets your own pre-date pass. Blocks and previous dates stay excluded.</p>${data.passed.map((id,i)=>`<button data-discovery-id="${safe(id)}" data-discovery-action="reset">Reconsider passed profile ${((data.passed_page||1)-1)*20+i+1}</button>`).join('')}${pages('passed',data.passed_page||1,data.passed_has_more)}</details>`:''}`;
 }
@@ -89,6 +94,7 @@ function lockedIn(ctx) {
   return `${weekHeader(ctx)}
     ${pairContext(ctx)}
     <section class="p-card wk-stats">
+      ${li?.date_area ? `<div class="stat-row"><span>First date area</span><strong>${safe(li.date_area)}</strong></div>` : ''}
       <div class="stat-row"><span>Status</span><strong>${safe(li?.status)}</strong></div>
       <div class="stat-row"><span>Since</span><strong>${safe(formatWeek(li?.week, {current: data.clock?.week}) || '—')}</strong></div>
       <div class="stat-row"><span>Dates completed</span><strong>${safe(li?.dates_completed ?? 0)}</strong></div>
@@ -113,7 +119,7 @@ export function stageLabel(data) {
   if (data.date_plan && ['calendar_open', 'calendar_closed', 'dates_live'].includes(data.phase)) return data.date_plan.status==='confirmed' ? 'Date is set' : 'Planning your date';
   if (data.waiting && data.mode === 'dating' && data.phase !== 'before_week_start') return 'Waiting for next week';   // next-fixes item 9
   if (data.mode === 'locked_in' && !data.date_plan && data.phase==='calendar_open') return 'Pick your times';
-  if (data.mode==='locked_in' && ['match_1_open','match_2_open','match_3_open'].includes(data.phase)) return 'Matched';
+  if (data.mode==='locked_in' && ['before_week_start','match_1_open','match_2_open','match_3_open'].includes(data.phase)) return 'Matched';
   return STAGES[data.phase] || 'This week';
 }
 const CHECKPOINTS = [['Mon', 12, 'Match 1'], ['Tue', 12, 'Match 2'], ['Wed', 12, 'Match 3'], ['Wed', 18, 'Calendar opens'],
@@ -127,10 +133,11 @@ export function weekMinute(clock, nowMs = Date.now()) {
   const ist = new Date(nowMs + 330 * 60000);
   return ((ist.getUTCDay() + 6) % 7) * 1440 + ist.getUTCHours() * 60 + ist.getUTCMinutes();
 }
-export function countdownText(clock, nowMs = Date.now()) {
+export function countdownText(clock, nowMs = Date.now(), paired = false) {
   const now = weekMinute(clock, nowMs);
   if (now == null) return '';
-  let target = CHECKPOINTS.map(([d, h, label]) => ({at: DAY_ORDER.indexOf(d) * 1440 + h * 60, label})).find((c) => c.at > now);
+  let target = (paired ? CHECKPOINTS.slice(3) : CHECKPOINTS).map(([d, h, label]) => ({at: DAY_ORDER.indexOf(d) * 1440 + h * 60, label})).find((c) => c.at > now);
+  if (!target && paired) return '';
   if (!target) target = {at: 7 * 1440 + 12 * 60, label: 'Next Match 1'};          // Monday noon, next week
   return `${target.label} in ${spanText(target.at - now)}`;
 }
@@ -143,7 +150,7 @@ export function waitingCountdown(clock, nowMs = Date.now()) {
   const target = now < 12 * 60 ? 12 * 60 : 7 * 1440 + 12 * 60;
   return `${spanText(target - now)} to go`;   // the arrival line beside it already says "Your matches arrive …"
 }
-export const countdownFor = (data, nowMs = Date.now()) => (data?.waiting ? waitingCountdown(data.clock, nowMs) : countdownText(data?.clock, nowMs));
+export const countdownFor = (data, nowMs = Date.now()) => (data?.waiting ? waitingCountdown(data.clock, nowMs) : countdownText(data?.clock, nowMs, data?.mode === 'locked_in'));
 // The exact next arrival from the server (week/day/hour), in IST words: "Mon 7 Dec, 12:00".
 export const arrivalText = (waiting) => (waiting?.next ? weekMoment(waiting.next.week, waiting.next.day, waiting.next.hour) : '');
 // next-fixes item 9 (c): plain words for the moments members misread, each with a one-line description.
@@ -340,8 +347,8 @@ function weekHeader(ctx) {
   if (!schedule?.grid) return '';
   const { grid } = schedule;
   const byDay = withRealDateOnly(momentsByDay(grid), data.date_plan);
-  const repeat=(data.lock_in?.dates_completed||0)>0;
-  for(const day of Object.keys(byDay)) byDay[day]=byDay[day].filter(m=>m.key!=='rank' && !(repeat && (m.tone==='match'||m.tone==='reality')));
+  const paired = data.mode === 'locked_in' || (data.lock_in?.dates_completed || 0) > 0;
+  for(const day of Object.keys(byDay)) byDay[day]=byDay[day].filter(m=>m.key!=='rank' && !(paired && (m.tone==='match'||m.tone==='reality'||m.key?.startsWith('match_'))));
   const real=confirmedDateMoment(data.date_plan);
   if(real && byDay[real.day]) {
     byDay[real.day]=byDay[real.day].filter(m=>m.tone!=='date');
@@ -401,7 +408,7 @@ function weekHeader(ctx) {
       <span class="wk-stage" role="status" aria-live="polite">${safe(stage)}</span>
       <span class="wk-countdown" data-countdown aria-hidden="false">${safe(countdownFor(data))}</span>
     </div>
-    ${data.waiting && arrivalText(data.waiting) ? `<p class="wk-arrive">Your matches arrive <strong>${safe(arrivalText(data.waiting))}</strong></p>` : ''}
+    ${!paired && data.waiting && arrivalText(data.waiting) ? `<p class="wk-arrive">Your matches arrive <strong>${safe(arrivalText(data.waiting))}</strong></p>` : ''}
     <div class="wk-progress" aria-hidden="true"><span class="wk-progress-fill wk-p-${Math.max(0, states.indexOf('today') + 1)}"></span></div>
 
     <div class="p-day-strip">${grid.days.map((d, i) => {
@@ -481,7 +488,7 @@ function eventCard(m, day, matchBySlot, ctx) {
 }
 
 function matchSlot(m, safe, rehearsal = false, myActivities = {}) {
-  if (m.status === 'acted') return `<p class="wk-decided">${m.candidate ? safe(m.candidate.display_name) + ' — ' : ''}<i class="icon-slot" data-icon="check" aria-hidden="true"></i> Your decision: ${safe(m.action==='interest'?'Interested':'Pass')}. ${m.action==='interest'?"We'll tell you if it's mutual. Next: wait for mutual interest, then save availability. Your choice is preserved while your partner is away.":'This match will not come back. Next: review another revealed match when available.'}</p>${m.candidate?safetyActions('match',m.id,safe):''}`;
+  if (m.status === 'acted') return `<p class="wk-decided">${m.candidate ? safe(m.candidate.display_name) + ' — ' : ''}<i class="icon-slot" data-icon="check" aria-hidden="true"></i> Your decision: ${safe(m.action==='interest'?'Interested':'Pass')}. ${m.action==='interest'?"Waiting for their response. If you both say Interested before the window closes, you’ll match and can plan your date.":'This match will not come back. Next: review another revealed match when available.'}</p>${m.candidate?safetyActions('match',m.id,safe):''}`;
   if (m.status === 'no_response') return '<p class="hint wk-closed">Window closed with no response.</p>';
   if (m.status === 'closed') return '<p class="hint wk-closed">This window has closed.</p>';
   const c = m.candidate;
@@ -500,7 +507,7 @@ function matchSlot(m, safe, rehearsal = false, myActivities = {}) {
     </details><details><summary>Bio</summary>${c.health?.consent ? `<h3>Shared health &amp; accessibility</h3><p>${safe((c.health.categories||[]).map(k=>c.health_labels?.[k]||k).join(', '))}</p><p>${safe(c.health.note||'')}</p><p class="hint">Self-declared; not medically verified.</p>` : '<p class="hint">Health/accessibility not shared. This does not indicate absence of a condition.</p>'}</details>
     <details><summary>Chemistry</summary>${c.avatar&&c.photo?`${m.viewer_avatar?.photo?`<img class="avatar-mini" src="${safe(m.viewer_avatar.photo)}" alt="Your avatar">`: ''}<img class="avatar-mini" src="${safe(c.photo)}" alt="Match avatar"><p class="hint">AI avatar · Verification pending</p>`:''}<p>Shared interests: ${safe(Object.entries(c.activities||{}).filter(([k,v])=>['good','improve'].includes(v)&&['good','improve'].includes(myActivities[k])).map(([k])=>k).join(', ')||'None recorded yet')}</p>${Object.entries(c.activities||{}).filter(([,v])=>v!=='no').map(([k,v])=>`<p>${safe(k)} · ${safe(({good:'Enjoys / skilled',improve:'Developing',maybe:'Open to trying'})[v]||v)}</p>`).join('')||'<p>Interests not shared yet.</p>'}
     ${c.partner_any?.length?`<p class="hint">Your answer doesn’t matter to this match for: ${safe(c.partner_any.join(', '))}.</p>`:''}<details><summary>Not for me</summary>${Object.entries(c.activities||{}).filter(([,v])=>v==='no').map(([k])=>`<p>${safe(k)}</p>`).join('')||'<p>None shared.</p>'}</details></details></div>` : ''}
-    ${meetingArea(m.meeting_area,safe)}
+    ${dateArea(m.date_area,safe)}${meetingArea(m.meeting_area,safe)}
     ${m.their_interest && !m.meeting_area ? '<p class="hint">They are already interested in you — saying Interested will match you.</p>' : ''}
     ${m.allowed_actions?.includes('pass') ? '<textarea class="pass-reason" placeholder="Optional — why you\'re passing" maxlength="1000"></textarea>' : ''}
     <div class="action-row">
@@ -621,6 +628,10 @@ export function bind(root, ctx) {
     const reason = action === 'pass' ? card.querySelector('.pass-reason')?.value.trim() || null : undefined;
     const body = action === 'pass' ? { action, pass_reason: reason } : { action };
     if(area)body.meeting_area=area.value;
+    else if(action==='interest') {
+      const shown=ctx.data.matches?.find(m=>m.id===matchId)?.date_area;
+      if(shown) body.meeting_area=shown.id;
+    }
     // `replayed:true` on the response means this exact decision was already
     // recorded (§3 idempotency) — either way the reload below shows the
     // real current state, so there's nothing further to special-case here.

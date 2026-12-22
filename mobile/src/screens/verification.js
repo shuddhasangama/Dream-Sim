@@ -64,7 +64,14 @@ export async function load(session, params) {
 const FACE_WORK=['queued_create','creating','queued_get','retrieving'];
 const DOCUMENT_WORK=['creating','retrieving'];
 const CHECK_WORK=['queued','processing','result_available'];
-export function processing(data){if(data?.verification_paused)return false;return (DOCUMENT_WORK.includes(data?.digilocker?.session?.state)&&!data?.digilocker?.session?.recovery_required)||FACE_WORK.includes(data?.face?.state)||['queued','submitting'].includes(data?.avatar?.state)||(data?.results||[]).some(r=>CHECK_WORK.includes(r.state)&&!r.recovery_required);}
+export function processing(data) {
+  if (data?.verification_paused) return false;
+  const status = data?.status;
+  const checks = status?.checks_done || status?.verified ? false :
+    (status?.checks_running ?? (data?.results || []).some(r => CHECK_WORK.includes(r.state) && !r.recovery_required));
+  return (DOCUMENT_WORK.includes(data?.digilocker?.session?.state) && !data.digilocker.session.recovery_required)
+    || FACE_WORK.includes(data?.face?.state) || ['queued','submitting'].includes(data?.avatar?.state) || checks;
+}
 // dec3 (P0): "Verified" too early. The server may approve the member while the avatar is still being
 // made (or waiting for the member's pick); the app said "You are verified" and jumped Home, interrupting
 // the avatar step. While this is true nothing claims Verified and nothing leaves for Home.
@@ -255,7 +262,7 @@ export function render({data,safe,busy=false,journey}) {
     ${sequence(data,safe)}</div>
     ${stepCards}
     ${''/* dec3 phone fixes C: the avatar hint repeated the Avatar step and "Follow each check below" said nothing; gone. */}
-    ${data._statusError||processing(data)?`<p class="bgv-live-status" role="status">${data._statusError?safe(data._statusError):'<span class="bgv-progress-dot" aria-hidden="true"></span> Checks are running in the background. Status updates automatically.'}</p>`:''}
+    ${data._statusError||processing(data)?`<p class="bgv-live-status" role="status">${data._statusError?safe(data._statusError):`<span class="bgv-progress-dot" aria-hidden="true"></span> ${rolled==='done' || data.status?.checks_done ? '' : 'Checks are running in the background. '}Status updates automatically.`}</p>`:''}
     <details class="card verification-fold has-chevron" id="verification-checks" data-step-card="checks" ${foldOpen('verification-checks',rolled==='attention')}>${summary('Background checks',rolled,false,ROLLUP_LABEL[rolled])}
       <section aria-label="Verification checklist" aria-live="polite"><p class="hint">These run automatically after identity sharing and consent.</p>
       ${checkRows.map(r=>r.html).join('\n      ')}

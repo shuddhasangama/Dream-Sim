@@ -34,7 +34,7 @@ export function chipGroup({name, legend, items = [], chosen = [], type = 'checkb
   const search = items.length >= SEARCH_FROM;
   const describe = [helper ? `${gid}-help` : '', capped ? `${gid}-count` : '', `${gid}-err`].filter(Boolean).join(' ');
   const compact = dropdown && items.length > 0;
-  const selection = selected.map(x => x.label).join(', ');
+  const selection = choiceText(selected.map(x => x.label),name==='s__neighbourhoods');
   const group = `<fieldset class="chip-group${capped ? ' limit-group' : ''}${type === 'radio' ? ' is-single' : ''}${extraClass ? ' ' + extraClass : ''}" id="${safe(gid)}" data-question data-chip-kind="${type}"${capped ? ` data-limit="${max}" data-limit-name="${safe(name)}"` : ''} ${attrs}>
     <legend class="q-label${compact ? ' visually-hidden' : ''}">${legend}</legend>
     ${helper ? `<p class="q-help" id="${safe(gid)}-help">${helper}</p>` : ''}
@@ -154,12 +154,16 @@ export function questionAnswered(q) {
 export function asked(q) { return !q.hidden && !q.closest('[hidden]') && [...q.querySelectorAll('input[name],select[name],textarea[name]')].some((el) => !el.disabled); }
 
 // Re-count "x of y answered" per section and the overall bar (when it counts live).
+function choiceText(labels, compact) {
+  return compact && labels.length>1 ? labels[0]+' +'+(labels.length-1) : labels.join(', ');
+}
+
 export function refreshCounts(form) {
   if (!form) return;
   form.querySelectorAll('details.choice-dropdown').forEach(dropdown => {
     const labels = [...dropdown.querySelectorAll('input:checked')].map(box => (box.closest('label').querySelector('.chip-text') || box.closest('label')).textContent.trim());
     const summary = dropdown.querySelector('[data-choice-value]');
-    const value = labels.join(', ') || 'Choose…';
+    const value = choiceText(labels,dropdown.querySelector('input[name=s__neighbourhoods]')) || 'Choose…';
     if (summary.textContent !== value) summary.textContent = value;
   });
   let all = 0, done = 0;
@@ -167,7 +171,7 @@ export function refreshCounts(form) {
     const qs = [...section.querySelectorAll('[data-question]')].filter((q) => q.closest('[data-form-section]') === section && asked(q));
     const n = qs.filter(questionAnswered).length;
     const out = section.querySelector('[data-section-count]');
-    if (out && qs.length && !section.hasAttribute('data-count-static')) out.textContent = answeredText(n, qs.length);
+    if (out && qs.length && !section.hasAttribute('data-count-static')) out.textContent = form.id==='signup-stats-modern' ? n+'/'+qs.length : answeredText(n, qs.length);
     section.classList.toggle('is-complete', !!qs.length && n === qs.length);
     if (!section.hasAttribute('data-count-skip')) { all += qs.length; done += n; }
   });

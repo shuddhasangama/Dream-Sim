@@ -278,7 +278,7 @@ def snapshot(conn, uid, cycle, passed_page=1, proposals_page=1):
             other=member(conn,row['candidate_id'])
             if compatible(conn,user,other,cycle):
                 pick=decision(conn,uid,other['user_id'])
-                profiles.append({**preview(other),'action':pick['action'] if pick else 'none'})
+                profiles.append({**preview(other),'date_area':meeting_area.preview(user,other),'action':pick['action'] if pick else 'none'})
     proposals=[]
     p = db._placeholder(conn)
     proposal_sql = (f'SELECT * FROM "DiscoveryProposal" WHERE state={p} AND cycle={p} '
@@ -291,10 +291,8 @@ def snapshot(conn, uid, cycle, passed_page=1, proposals_page=1):
         if compatible(conn,user,member(conn,other),cycle):
             peer = member(conn,other)
             confirmed = bool(row['confirm_a'] if uid==row['user_a'] else row['confirm_b'])
-            area = row.get('meeting_area')
-            prompt = meeting_area.prompt(user, peer, area if confirmed else None, None if confirmed else area)
             proposals.append(dict(id=row['id'],profile=preview(peer),expires_at=row['expires_at'],
-                confirmed=confirmed, **({'meeting_area':prompt} if prompt else {})))
+                confirmed=confirmed, date_area=meeting_area.preview(user,peer)))
     code='signup_incomplete' if not complete(user) else 'city_waitlist' if not status['discovery'] else 'allocated' if unavailable(conn,uid,cycle) else 'city_not_ready' if not status['ready'] else 'verification_pending' if not __import__('launch_controls').cleared(user['bgv_status']) else 'ready'
     messages={'signup_incomplete':'Complete Vision, age, gender, city and Chemistry to explore.',
         'city_waitlist':'Your city is on the waitlist. We will open discovery when it is ready.',
@@ -408,7 +406,7 @@ def confirm(conn, uid, proposal_id, clock, area=None):
             pick=decision(conn,x['user_id'],y['user_id'])
             if not pick or pick['action']!='interest' or pick['updated_at']<=time.time()-INTEREST_SECONDS:
                 raise ApiError('pair_unavailable','This pairing is no longer available.',409)
-        choice = meeting_area.check(a,b,area,row.get('meeting_area'))
+        choice = meeting_area.check(a,b,area)
         if choice != row.get('meeting_area'):
             row['confirm_a'] = row['confirm_b'] = 0
             row['meeting_area'] = choice

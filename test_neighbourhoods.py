@@ -72,27 +72,38 @@ class AreaAdmin(test_admin_markets.Base):
 
 
 class Reach(unittest.TestCase):
-    def test_independent_optional_selection_and_mutual_counts(self):
+    def test_shared_areas_only_and_explicit_any(self):
         a=dict(user_id='a',gender='female',visions=[],city='Bangalore',stats={'neighbourhoods':['hsr-layout']},preferences={'fixed':{},'adjustable':{}})
         b=dict(a,user_id='b',gender='male',stats={'neighbourhoods':['whitefield','kr-puram']})
-        self.assertTrue(matching.mutual_open(a,b))
-        self.assertGreater(meeting_area.priority(a,b),meeting_area.priority(a,dict(b,stats=a['stats'])))
         choice=lambda user,values: preferences.update(user,'neighbourhoods',values)
-        filtered=choice(a,['jayanagar','jp-nagar'])
-        self.assertEqual(filtered['stats'],a['stats'])
-        self.assertFalse(matching.mutual_open(filtered,b))
-        with patch.object(areas, 'enabled_ids', return_value=frozenset()), patch.object(areas,'choices',return_value=[]):
-            self.assertFalse(matching.mutual_open(filtered,b))
-            self.assertTrue(preferences.view(filtered)[-1]['unavailable'])
-            self.assertFalse(preferences.view(filtered)[-1]['ignored'])
-        self.assertEqual(matching.reciprocity_counts(filtered,[b])['mutual_open'],0)
-        self.assertTrue(matching.mutual_open(choice(a,['kr-puram','yelahanka']),b))
-        self.assertFalse(matching.mutual_open(a,choice(b,['mg-road'])))
-        self.assertTrue(matching.mutual_open(choice(filtered,[]),b))
-        self.assertTrue(matching.mutual_open(matching.set_ignored_all(filtered,True),b))
-        self.assertFalse(matching.mutual_open(matching.set_ignored_all(filtered,False),b))
-        for wrong in [['saket'],['mg-road']*2,['indiranagar','whitefield','mg-road','koramangala']]:
+        self.assertFalse(matching.mutual_open(a,b))
+        self.assertFalse(matching.mutual_open(matching.set_ignored_all(a,True),b))
+        self.assertEqual(matching.reciprocity_counts(a,[b])['mutual_open'],0)
+        for selected in (['whitefield'], ['Any']):
+            flexible = choice(a,selected)
+            self.assertTrue(matching.mutual_open(flexible,b))
+            self.assertEqual(meeting_area.pick(flexible,b),'whitefield')
+            self.assertEqual(matching.reciprocity_counts(flexible,[b])['mutual_open'],1)
+            self.assertFalse(matching.mutual_open(flexible,dict(b,city='Delhi')))
+            self.assertFalse(matching.mutual_open(flexible,dict(b,stats={'neighbourhoods':[]})))
+        any_a,any_b=choice(a,['Any']),choice(b,['Any'])
+        self.assertIn(meeting_area.pick(any_a,any_b),areas.date_ids('BLR'))
+        self.assertEqual(meeting_area.pick(any_a,any_b),meeting_area.pick(any_b,any_a))
+        self.assertFalse(matching.mutual_open(any_a,dict(b,stats={'neighbourhoods':['kr-puram']})))
+        self.assertFalse(matching.mutual_open(dict(any_a,stats={**any_a['stats'],'kids_intent':'want'}),
+                                              dict(any_b,stats={**any_b['stats'],'kids_intent':'no'})))
+        self.assertEqual(a['stats']['neighbourhoods'],['hsr-layout'])
+        for wrong in [[],['saket'],['mg-road']*2,['Any','whitefield'],['jp-nagar']]:
             with self.assertRaises(ApiError):choice(a,wrong)
+
+    def test_legacy_partner_choice_never_silently_expands_travel(self):
+        user=dict(stats={'neighbourhoods':['whitefield']},city='Bangalore',
+                  preferences={'partner_choices':{'neighbourhoods':['bellandur']}})
+        self.assertEqual(meeting_area.saved(user),[])
+        self.assertTrue(preferences.view(user)[-1]['unavailable'])
+        user['preferences']['ignored']=['neighbourhoods']
+        self.assertEqual(meeting_area.saved(user),['whitefield'])
+        self.assertEqual(meeting_area.saved(matching.set_ignored_all(user,True)),['whitefield'])
 
 
 def move(conn,uid,ids):
@@ -104,25 +115,98 @@ def move(conn,uid,ids):
 class Weekly(test_week_api.WeekApiTests):
     locals().update({k:None for k in dir(test_week_api.WeekApiTests) if k.startswith('test_')})
 
-    def test_different_areas_require_explicit_agreement(self):
+    def test_existing_members_resume_after_startup_without_rewriting_progress(self):
+        # Pre-update locks can have no agreed area, even across different neighbourhoods.
+        move(self.conn,'owner',['whitefield'])
+        move(self.conn,'partner',['indiranagar'])
+        self.make_lockin('owner','partner')
+        self.make_plan('lock-1',status='confirmed')
+        mid = self.match('stranger','partner')
+        self.conn.execute('UPDATE "Match" SET action=? WHERE id=?',('interest',mid))
+        self.conn.commit()
+        before = self.domain_snapshot()
+        db.init_db(self.conn)
+        for uid in ('owner','partner'):
+            state = self.request('/week',uid=uid).json['data']
+            self.assertEqual(state['mode'],'locked_in')
+            self.assertEqual(state['lock_in']['id'],'lock-1')
+            self.assertEqual(state['date_plan']['status'],'confirmed')
+        self.assertEqual(self.request('/week',uid='stranger').status_code,200)
+        self.assertEqual(before,self.domain_snapshot())
+
+    def test_preview_to_generated_week_to_first_calendar(self):
+        for uid, gender, ids in [('owner','female',['whitefield']), ('partner','male',['bellandur','mg-road'])]:
+            row = db.fetch_one(self.conn,'User',id=uid)
+            row['stats_json'] = json.dumps({**json.loads(row['stats_json']), 'gender':gender, 'neighbourhoods':ids})
+            row['vision_json'] = json.dumps([{'key':'Intimacy','stance':['Emotional']}])
+            db.insert_row(self.conn,'User',row)
+        self.assertEqual(self.request('/reach').json['data']['counts']['mutual_open'],0)
+        payload = {'selected_values':['Any']}
+        preview = self.request('/reach/preview-areas',method='POST',body=payload)
+        self.assertEqual(preview.json['data']['counts']['mutual_open'],1)
+        self.assertEqual(self.request('/reach').json['data']['counts']['mutual_open'],0)
+        applied = self.request('/reach/set-choices',method='POST',body=dict(payload,field='neighbourhoods'))
+        self.assertEqual(applied.json['data']['counts']['mutual_open'],1)
+        self.assertEqual(self.request('/week/prepare',method='POST',body={}).status_code,200)
+        cards = db.fetch_all(self.conn,'Match')
+        self.assertEqual(len(cards),2)
+        chosen = None
+        for card in cards:
+            uid, mid = card['user_id'],card['id']
+            area = self.request('/matches/'+mid,uid=uid).json['data']['date_area']['id']
+            self.assertIn(area,['bellandur','mg-road'])
+            if chosen:
+                self.assertEqual(chosen,area)
+            chosen = area
+            result = self.action(uid,mid,'interest',meeting_area=area)
+            self.assertEqual(result.status_code,200,result.json)
+        lock, = db.fetch_all(self.conn,'LockIn')
+        base = '/lock-ins/'+lock['id']
+        slot = {'day':'Sat','meal_slot':'dinner'}
+        self.set_clock(day='Wed',hour=18)
+        for uid in ('owner','partner'):
+            cal = self.request(base+'/calendar',uid=uid).json['data']
+            self.assertEqual(cal['date_neighbourhoods']['mine'],[chosen])
+            body = {k:v[0] if k=='diet' else [v[0]] for k,v in cal['alignment']['options'].items()}
+            update = self.request(base+'/alignment',uid=uid,method='PUT',body=dict(body,neighbourhoods=[chosen]))
+            self.assertEqual(update.status_code,200,update.json)
+            available = self.request(base+'/availability',uid=uid,method='PUT',body={'slots':[slot]})
+            self.assertEqual(available.status_code,200,available.json)
+        plan = self.request(base+'/date-plan',method='POST',body=slot)
+        self.assertEqual(plan.status_code,200,plan.json)
+        self.assertEqual(len(db.fetch_all(self.conn,'DatePlan')),1)
+        self.assertEqual(json.loads(db.fetch_one(self.conn,'User',id='owner')['stats_json'])['neighbourhoods'],['whitefield'])
+
+    def test_disjoint_areas_never_generate_and_stale_cards_cannot_lock(self):
+        row = db.fetch_one(self.conn, 'User', id='partner')
+        row['stats_json'] = json.dumps({**json.loads(row['stats_json']), 'gender':'male'})
+        db.insert_row(self.conn, 'User', row)
         move(self.conn,'owner',['whitefield'])
         move(self.conn,'partner',['electronic-city'])
+        self.assertEqual(self.request('/week/prepare',method='POST',body={}).json['data']['matches'],[])
+        self.assertFalse(db.fetch_all(self.conn,'Match'))
+        a=self.match('owner','partner')
+        self.assertEqual(self.request('/week').json['data']['matches'],[])
+        self.assertEqual(self.request('/matches/'+a).status_code,404)
+        self.assertEqual(self.action('owner',a,'interest').status_code,409)
+        self.assertFalse(db.fetch_all(self.conn,'LockIn'))
+        self.assertEqual(self.request('/reach').status_code,200)
+
+    def test_shared_area_automatically_locks_and_carries_into_planning(self):
+        move(self.conn,'owner',['whitefield','bellandur'])
+        move(self.conn,'partner',['electronic-city','bellandur'])
         a=self.match('owner','partner')
         b=self.match('partner','owner')
-        state=self.request('/matches/'+a).json['data']['meeting_area']
-        self.assertIsNone(state['proposed'])
-        self.assertEqual(len(state['options']),10)
-        self.assertEqual(self.action('owner',a,'interest').status_code,409)
-        self.assertEqual(self.action('owner',a,'interest',meeting_area='saket').status_code,409)
-        self.assertEqual(self.action('owner',a,'interest',meeting_area='whitefield').status_code,200)
-        self.assertEqual(self.action('partner',b,'interest',meeting_area='bellandur').status_code,200)
-        self.assertFalse(db.fetch_all(self.conn,'LockIn'))
         state=self.request('/matches/'+a).json['data']
-        self.assertEqual(state['meeting_area']['proposed'],'bellandur')
-        self.assertIn('interest',state['allowed_actions'])
-        self.assertEqual(self.action('owner',a,'interest',meeting_area='bellandur').status_code,200)
+        self.assertNotIn('meeting_area',state)
+        self.assertEqual(state['date_area'],{'id':'bellandur','name':'Bellandur'})
+        self.assertEqual(self.action('owner',a,'interest',meeting_area='whitefield').status_code,409)
+        self.assertEqual(self.action('owner',a,'interest').status_code,200)
+        self.assertFalse(db.fetch_all(self.conn,'LockIn'))
+        self.assertEqual(self.action('partner',b,'interest').status_code,200)
         active=db.fetch_all(self.conn,'LockIn')[0]
         self.assertEqual(active['meeting_area'],'bellandur')
+        self.assertEqual(self.request('/week').json['data']['lock_in']['date_area'],'Bellandur')
         base='/lock-ins/'+active['id']
         calendar=self.request(base+'/calendar').json['data']
         self.assertEqual(calendar['date_neighbourhoods']['mine'],['bellandur'])
@@ -130,34 +214,71 @@ class Weekly(test_week_api.WeekApiTests):
         body={k:v[0] if k=='diet' else [v[0]] for k,v in options.items()}
         self.assertEqual(self.request(base+'/alignment',method='PUT',body=dict(body,neighbourhoods=['whitefield'])).status_code,409)
         self.assertEqual(self.request(base+'/alignment',method='PUT',body=dict(body,neighbourhoods=['bellandur'])).status_code,200)
-        self.assertEqual(json.loads(db.fetch_one(self.conn,'User',id='owner')['stats_json'])['neighbourhoods'],['whitefield'])
+        self.assertEqual(json.loads(db.fetch_one(self.conn,'User',id='owner')['stats_json'])['neighbourhoods'],['whitefield','bellandur'])
+
+    def test_any_and_multiple_areas_are_symmetric_and_immediate(self):
+        self.request('/reach/set-choices',method='POST',body={'field':'neighbourhoods','selected_values':['Any']})
+        move(self.conn,'partner',['whitefield','bellandur'])
+        a=self.match('owner','partner')
+        b=self.match('partner','owner')
+        area=self.request('/matches/'+a).json['data']['date_area']
+        self.assertIn(area['id'],['whitefield','bellandur'])
+        self.assertEqual(self.request('/matches/'+b,uid='partner').json['data']['date_area'],area)
+        self.assertEqual(self.action('partner',b,'interest').status_code,200)
+        self.assertEqual(self.action('owner',a,'interest').status_code,200)
+        self.assertEqual(db.fetch_all(self.conn,'LockIn')[0]['meeting_area'],area['id'])
+
+    def test_reach_choice_works_when_signup_areas_were_skipped(self):
+        move(self.conn,'owner',[])
+        result=self.request('/reach/set-choices',method='POST',body={'field':'neighbourhoods','selected_values':['Any']})
+        self.assertEqual(result.status_code,200,result.json)
+        self.assertNotIn('neighbourhoods',self.request('/profile/date-preferences').json['data']['missing'])
+        self.assertEqual(self.action('owner',self.match('owner','partner'),'interest').status_code,200)
+
+    def test_independent_filter_overrides_profile_only_for_matching(self):
+        move(self.conn,'owner',['jp-nagar'])
+        move(self.conn,'partner',['bellandur'])
+        before = db.fetch_one(self.conn,'User',id='owner')['stats_json']
+        areas = ['bellandur','whitefield','koramangala','mg-road']
+        result = self.request('/reach/set-choices',method='POST',body={'field':'neighbourhoods','selected_values':areas})
+        self.assertEqual(result.status_code,200,result.json)
+        self.assertEqual(db.fetch_one(self.conn,'User',id='owner')['stats_json'],before)
+        self.assertEqual(self.request('/reach').json['data']['partner_choices'][-1]['selected'],areas)
+        a = self.match('owner','partner')
+        self.assertEqual(self.request('/matches/'+a).json['data']['date_area']['id'],'bellandur')
 
     def test_catalogue_and_reach_api(self):
         result=self.request('/catalog/signup-options')
         self.assertEqual(result.status_code,200,result.json)
         self.assertEqual(len(result.json['data']['neighbourhoods_by_city']['Bangalore']),21)
+        before=self.domain_snapshot()
+        self.assertEqual(self.request('/reach/preview-areas',method='POST',body={'selected_values':[]}).status_code,400)
+        preview=self.request('/reach/preview-areas',method='POST',body={'selected_values':['bellandur']})
+        self.assertEqual(preview.status_code,200,preview.json)
+        self.assertIn('mutual_open',preview.json['data']['counts'])
+        self.assertEqual(before,self.domain_snapshot())
         self.assertEqual(self.request('/profile/stats').json['data']['neighbourhood_labels']['jp-nagar'],'JP Nagar')
-        for values,expected in [(['saket'],400),(['bellandur'],200),([],200)]:
+        for values,expected in [(['saket'],400),(['bellandur'],200),(['indiranagar','whitefield','mg-road','koramangala'],200),([],400),(['Any'],200)]:
             reply=self.request('/reach/set-choices',method='POST',body={'field':'neighbourhoods','selected_values':values})
             self.assertEqual(reply.status_code,expected,reply.json)
             if expected==200:
                 selected=next(f for f in reply.json['data']['partner_choices'] if f['field']=='neighbourhoods')
-                self.assertEqual(selected['selected'],values)
-                self.assertEqual(selected['ignored'],not values)
+                self.assertEqual(selected['selected'],[] if values == ['Any'] else values)
+                self.assertEqual(selected['ignored'],values == ['Any'])
+                self.assertEqual(len(selected['unavailable_names']),11)
+                self.assertEqual(self.request('/profile/date-preferences').json['data']['values']['neighbourhoods'],['indiranagar'])
 
 
 class Daily(test_discovery_release.DiscoveryTests):
     locals().update({k:None for k in dir(test_discovery_release.DiscoveryTests) if k.startswith('test_')})
 
-    def test_counterproposal_clears_previous_confirmation(self):
-        move(self.conn,'partner',['electronic-city'])
+    def test_discovery_uses_same_area_and_preserves_both_confirmations(self):
+        move(self.conn,'partner',['bellandur','indiranagar'])
         pid=self.mutual()['id']
         clock=SimulationClock.at(1,'Mon',12)
-        with self.assertRaises(ApiError): discovery.confirm(self.conn,'owner',pid,clock)
-        self.assertFalse(discovery.confirm(self.conn,'owner',pid,clock,'indiranagar')['confirmed'])
-        self.assertFalse(discovery.confirm(self.conn,'partner',pid,clock,'bellandur')['confirmed'])
-        proposal=discovery.snapshot(self.conn,'owner',1)['proposals'][0]
-        self.assertFalse(proposal['confirmed'])
-        self.assertEqual(proposal['meeting_area']['proposed'],'bellandur')
-        self.assertTrue(discovery.confirm(self.conn,'owner',pid,clock,'bellandur')['confirmed'])
-        self.assertEqual(db.fetch_all(self.conn,'LockIn')[0]['meeting_area'],'bellandur')
+        with self.assertRaises(ApiError): discovery.confirm(self.conn,'owner',pid,clock,'whitefield')
+        self.assertFalse(discovery.confirm(self.conn,'owner',pid,clock)['confirmed'])
+        proposal=discovery.snapshot(self.conn,'partner',1)['proposals'][0]
+        self.assertEqual(proposal['date_area']['id'],'indiranagar')
+        self.assertTrue(discovery.confirm(self.conn,'partner',pid,clock)['confirmed'])
+        self.assertEqual(db.fetch_all(self.conn,'LockIn')[0]['meeting_area'],'indiranagar')

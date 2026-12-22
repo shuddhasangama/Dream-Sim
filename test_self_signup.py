@@ -99,7 +99,7 @@ class SelfSignupTests(RouteTestCase):
         response=self.client.put('/api/v1/signup/stats',headers=h,json=body)
         self.assertEqual(response.status_code,200,response.json)
         self.assertEqual(response.json['data']['values']['neighbourhoods'],body['fields']['neighbourhoods'])
-        for picks in [['saket'],['indiranagar']*2,['indiranagar','koramangala','mg-road','whitefield']]:
+        for picks in [['Any'],['saket'],['indiranagar']*2,['indiranagar','koramangala','mg-road','whitefield']]:
             body['fields']['neighbourhoods']=picks
             self.assertEqual(self.client.put('/api/v1/signup/stats',headers=h,json=body).status_code,400)
         for key in ['dob','gender','city']:

@@ -63,6 +63,26 @@ def enabled_ids(city, channel):
     return cache[key]
 
 
+def date_ids(city):
+    return enabled_ids(city, 'booking') & enabled_ids(city, 'reach')
+
+
+def date_choices(city, channel='reach'):
+    valid = date_ids(city)
+    return [p for p in choices(city, channel) if p['id'] in valid]
+
+
+def validate_reach(city, values):
+    enabled = date_ids(city)
+    if values == ['Any'] and enabled:
+        return values
+    if (not isinstance(values, list) or not values or len(values) > len(enabled)
+            or any(not isinstance(v, str) or v not in enabled for v in values)
+            or len(set(values)) != len(values)):
+        raise ApiError('validation_error', 'Choose available date areas or Any.')
+    return values
+
+
 def catalogue():
     return {city['name']: choices(city['code']) for city in launch_cities.CITIES}
 

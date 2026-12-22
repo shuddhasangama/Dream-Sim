@@ -19,9 +19,9 @@ export function fieldErrors(message){
 }
 export function neighbourhoodFields(city, selected, options, safe){
  const places=options.neighbourhoods_by_city?.[city]||[];
- return areaChoices({dropdown:true,name:'s__neighbourhoods',legend:'Where would you like to meet? <span class="legend-hint">(up to 3)</span>',max:3,safe,id:'signup-meet',
+ return areaChoices({dropdown:true,name:'s__neighbourhoods',legend:'Neighbourhoods <span class="legend-hint">(up to 3)</span>',max:3,safe,id:'signup-meet',
   places,chosen:Array.isArray(selected)?selected:[],
-  empty:city?'No neighbourhoods are listed for your city yet. You can leave this for now.':'Choose your city in Basics to see neighbourhoods.'});
+  empty:city?'No areas listed yet.':'Choose your city in Basics to see neighbourhoods.'});
 }
 const filled=v=>Array.isArray(v)?v.length>0:v!==null&&v!==undefined&&v!=='';
 // Use signup's own categories and field names for the member's saved Stats.
@@ -82,7 +82,7 @@ export function render({data,safe}){
  const count=keys=>{const asked=keys.filter(k=>!(k==='has_children'&&never));return [asked.filter(k=>filled(values[k])).length,asked.length];};
  const card=(id,title,helper,keys,extra='')=>{const [n,total]=count(keys);return sectionCard({id,title,helper,tag:'details',safe,answered:n,total,open:keys.some(k=>errors[k]),body:keys.map(field).join('')+extra});};
  const sums=[GROUPS.date,GROUPS.work,GROUPS.background,GROUPS.lifestyle].map(count);
-  return `<section class="card signup-stats-modern form-card"><header class="section-banner"><h1>About you</h1><p class="hint">Start with the required details. Everything else is optional.</p></header><form id="signup-stats-modern" class="stats-form" novalidate>
+  return `<section class="card signup-stats-modern form-card"><h1 class="visually-hidden">About you</h1><form id="signup-stats-modern" class="stats-form" novalidate>
  ${progressBar({answered:basicsDone+sums.reduce((a,[n])=>a+n,0),total:3+sums.reduce((a,[,t])=>a+t,0),safe,label:'Your answers'}).replace('data-form-progress','data-form-progress data-live')}
  <p id="signup-selection-note" role="status" class="hint"></p>
  ${data.age_discrepancy?'<p role="status" class="form-info">Your verified age differs from the age you entered. Your profile now uses the DigiLocker age. Contact support if the document is incorrect.</p>':''}<details class="form-section is-basics" id="signup-basics" data-form-section ${['age','gender','city'].some(k=>errors[k])?'open':''}><summary class="form-section-head"><span class="form-section-title">Basics · required</span><span class="form-section-count" data-section-count aria-live="polite">${basicsDone} of 3 answered</span></summary><fieldset><legend class="visually-hidden">Basics · required</legend>
@@ -118,6 +118,11 @@ export function bind(root,{session,run,patch,data,safe=String,onSaved}){
  });
  const resync=()=>{const c=form.elements.city.value;if(c&&c!==shownCity())meetFor(c,c===(data.values||{}).city?(data.values||{}).neighbourhoods||[]:[]);};
  resync();queueMicrotask(resync);setTimeout(resync,0);   // a draft restored right after bind
+ const dateSection=form.querySelector('#signup-date-preferences');
+ dateSection?.addEventListener('toggle',()=>{
+  if(dateSection.open && dateSection.getBoundingClientRect().bottom>window.innerHeight-80)
+   dateSection.scrollIntoView({block:'start'});
+ });
  bindFormKit(form);   // chips, filters, steppers, "x of y answered", Save loading state
  form.addEventListener('change',e=>{if(e.target?.name==='s__marital_history'){syncNever(form);refreshCounts(form);}});
  syncNever(form);refreshCounts(form);

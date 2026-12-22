@@ -187,7 +187,7 @@ export function createSignup({session, run, safe, finish, getBusy=()=>false, lat
     };
     return `<section class="card signup-intro" data-signup-step="${at}"><span class="eyebrow">CREATE YOUR PROFILE</span>
         <h2>Step ${at + 1} of ${steps().length} · ${SIGNUP_STEPS[at]}</h2>
-        <p>Choose what matters to you, then complete your details${checks?' and verification':''}.</p>
+        ${at===1?'':`<p>Choose what matters to you, then complete your details${checks?' and verification':''}.</p>`}
         <div class="signup-meter" role="progressbar" aria-label="Profile setup progress" aria-valuemin="1" aria-valuemax="${steps().length}" aria-valuenow="${at + 1}" aria-valuetext="Step ${at + 1} of ${steps().length}, ${SIGNUP_STEPS[at]}"><span class="w${at}"></span></div>
         <ol class="signup-progress${checks?'':' is-three'}">${steps().map(item).join('')}</ol>
         <p class="hint signup-step-note" role="status" aria-live="polite">${stepNote?safe(stepNote):''}</p></section>`;

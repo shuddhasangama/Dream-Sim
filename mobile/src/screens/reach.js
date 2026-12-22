@@ -17,8 +17,7 @@
 //     Kids-style paired choice only — the two kinds that ever had a real
 //     picker) opens a bottom sheet with that SAME picker markup, just
 //     moved off the main screen per the spec's own instruction.
-import {areaChoices} from '../ui/areas.js';
-import {bindFilters,bindLimits} from '../ui/limitChoice.js';
+import {areaDropdown, bindAreaDropdown, visionLine} from '../ui/reachAreas.js';
 import { skeleton } from '../ui/skeleton.js';
 import { editableFieldsForm, changedFields, fieldErrorsFromServer, fieldsEqual, withSubmittedValues, bindStatsForm } from '../statsFields.js';
 import { QUICK_PICKS, fmt, readout, chipValue, valueText, quickRange, nextStop, impactLine, debounce, previewCache, bindRangeSlider, toPct, scaleFor } from '../ui/rangeSlider.js';
@@ -81,10 +80,11 @@ function chipUnits(data) {
   const choiceGroups = groupChoices(filters.filter((f) => f.control === 'choice' && !explicit.has(f.name)));
   const ranges = sliders.map(sliderUnit);
   const area = data.partner_choices?.find(f=>f.field==='neighbourhoods');
-  if(area){
-    const label = area.selected.map(id=>area.places.find(p=>p.id===id)?.name).filter(Boolean).join(', ');
-    ranges.splice(ranges.findIndex(s=>s.chipKey==='distance_km')+1,0,
-      {kind:'multi',chipKey:area.name,label:area.label,active:!area.ignored,valueText:area.ignored?'Any':label||'Choose again',hasSheet:true,raw:area});
+  if (area) {
+    const rank = u => u.chipKey === 'age' ? 0 : u.chipKey === 'distance_km' ? 1 : 2;
+    ranges.sort((a,b) => rank(a)-rank(b));
+    const first = ranges.filter(u => rank(u) < 2).length;
+    ranges.splice(first, 0, {kind:'area', chipKey:area.name, raw:area});
   }
   return [
     ...ranges,
@@ -125,21 +125,23 @@ export function render(ctx) {
   const lockedLevers=(data.locked_levers||[]).filter(l=>!(data.partner_choices||[]).some(f=>f.field===l.stat));
 
   const zero=data.zero_reason;   // bug-zero: the server's own reason for a zero, with one-tap fixes
-  return `<section class="reach-review-heading"><span class="p-eyebrow">REACH — Reality Check</span><p>Who you want vs Who wants you back.</p><h1 class="reach-headline" data-reach-headline>${safe(headline(data, mutual, ctx))}</h1>${data.counting_unverified ? '<p class="hint">Includes unverified profiles</p>' : ''}</section>
+  return `<section class="reach-review-heading"><span class="p-eyebrow">REACH — Reality Check</span><h1 class="reach-headline" data-reach-headline>${safe(headline(data, mutual, ctx))}</h1>${data.counting_unverified ? '<p class="hint">Includes unverified profiles</p>' : ''}</section>
     ${widenShown()}
+    ${zero?.filter==='neighbourhoods' ? zeroCard(zero,safe) : ''}
     <details class="reach-filter-review" ${filtersOpen ? 'open' : ''}><summary>Review your filters</summary>
     ${data.discovery?`<section class="card"><h2>Available to explore</h2><p>${safe(data.discovery.message)}</p>${data.discovery.profiles.map(p=>`<div class="stat-row"><strong>${safe(p.age)} years · ${safe(p.city)}</strong><span>${safe(p.verification)}</span><p>${p.pillars.map(safe).join(' · ')}</p></div>`).join('')||`<p>${safe(data.discovery.empty_message)}</p>`}<p class="hint">Private preview only. No identity documents or background-check details are shared. After verification, use Week to express interest.</p></section>`:''}
 
-    <div class="p-reach-hint"><span>Choose your preferences</span>
-      <button type="button" class="p-text-link" id="show-all" data-ignore="${all_ignored ? 'false' : 'true'}">${all_ignored ? 'Put them back' : 'Any for everything'}</button>
+    ${visionLine(data.vision_summary,safe)}
+    <div class="p-reach-hint"><span>Preferences</span>
+      <button type="button" class="p-text-link" id="show-all" data-ignore="${all_ignored ? 'false' : 'true'}">${all_ignored ? 'Put them back' : units.some(u=>u.kind==='area')?'Any for other filters':'Any for everything'}</button>
     </div>
 
-    <div class="p-chip-row">${units.map((u) => chip(u, safe)).join('')}</div>
+    <div class="p-chip-row">${units.map(u => u.kind==='area' ? areaDropdown(u.raw, data, safe) : chip(u, safe)).join('')}</div>
 
-    ${ctx.onboarding?'':'<button type="button" class="p-outline-cta" id="reach-date-preferences">Edit city &amp; neighbourhoods</button>'}
+    ${ctx.onboarding?'':'<button type="button" class="p-outline-cta" id="reach-date-preferences">Edit profile location</button>'}
     <div class="p-card reach-missing">
       <div class="p-detail-title reach-missing-title">Missing a filter you expected?</div>
-      <div class="hint">A filter only appears once you've told us the matching stat — add it here without leaving REACH.</div>
+      <div class="hint">Add the missing detail to Stats.</div>
       ${lockedLevers.length ? `<ul class="locked-levers">${lockedLevers.map((l) => `<li><span>${safe(l.label)} <span class="hint">— add ${safe(l.needs)} to filter on it</span></span>${l.stat ? `<button type="button" class="secondary" data-lever-stat="${safe(l.stat)}">Add ${safe(l.needs)}</button>` : ''}</li>`).join('')}</ul>` : ''}
       ${data._stats ? `${editableFieldsForm(data._stats, safe, 'inline-stats-form')}
         <button id="cancel-stats-edit" class="secondary reach-cancel-stats" type="button">Cancel</button>`
@@ -230,24 +232,13 @@ function renderSheet(key, units, safe, data) {
 
 function multiSheet(unit,safe){
  const f=unit.raw;
- if(f.field==='neighbourhoods'){
-  return `<div class="p-chip-sheet-backdrop" data-close-sheet></div><section class="p-chip-sheet reach-sheet" role="dialog" aria-modal="true" aria-labelledby="reach-sheet-title">
-    <h2 id="reach-sheet-title">Neighbourhoods</h2>
-    <p class="hint">Choose up to 3. A match must have at least one of these meeting areas. Your own date preferences stay the same.</p>
-    ${f.unavailable&&!f.ignored?'<p role="alert">A saved area is unavailable. Choose another area or select Any to remove the filter.</p>':''}
-    <form id="reach-choice-form" data-field="neighbourhoods">
-      <label class="checkbox-row"><input type="checkbox" data-area-any ${f.ignored?'checked':''}> Any neighbourhood</label>
-      ${areaChoices({name:'values',legend:'Meeting areas',places:f.places,chosen:f.ignored?[]:f.selected,safe,id:'reach-areas',empty:'No areas available.'})}
-      <div class="reach-sheet-actions"><button type="submit" class="primary">Apply</button><button type="button" class="secondary" data-close-sheet>Cancel</button></div>
-    </form></section>`;
- }
  return `<div class="p-chip-sheet-backdrop" data-close-sheet></div><section class="p-chip-sheet reach-sheet" role="dialog" aria-modal="true" aria-labelledby="reach-sheet-title"><h2 id="reach-sheet-title">${safe(f.label)} preferences</h2><p class="hint">Choose who you’re open to. No selection means Any.</p><form id="reach-choice-form" data-field="${safe(f.field)}"><div class="reach-multi-options">${f.options.map(v=>`<label><input type="checkbox" name="values" value="${safe(v)}" ${!f.ignored&&f.selected.includes(v)?'checked':''}>${safe(v==='Everything'?'Non-vegetarian':v)}</label>`).join('')}</div><div class="reach-sheet-actions"><button type="submit" class="primary">Apply</button><button type="button" class="secondary" data-close-sheet>Cancel</button></div></form></section>`;
 }
 
 function sliderSheetBody(s, safe, data) {
   const d = draftFor(s), isDistance = s.key === 'distance_km', unit = isDistance ? ' km' : '';
   const thumb = (which, label) => `<div class="rs-thumb" data-thumb="${which}" role="slider" tabindex="${s.ignored ? -1 : 0}" aria-label="${safe(label)} ${safe(s.label.toLowerCase())}" aria-valuemin="${s.min}" aria-valuemax="${s.max}" aria-valuenow="${d[which]}" aria-valuetext="${safe(valueText(s, d[which]))}"${s.ignored ? ' aria-disabled="true"' : ''}></div>`;
-  const quick = isDistance ? `<div class="reach-quick" role="group" aria-label="Quick distances">${QUICK_PICKS.map((km) => { const on = !s.ignored && d.lo <= s.min && d.hi === km; return `<button type="button" class="reach-quick-chip${on ? ' is-active' : ''}" data-quick-km="${km}" aria-pressed="${on}">${fmt(km)} km</button>`; }).join('')}<button type="button" class="reach-quick-chip${s.ignored ? ' is-active' : ''}" data-quick-any aria-pressed="${s.ignored}">Anywhere in India</button></div>` : '';
+  const quick = isDistance ? `<div class="reach-quick" role="group" aria-label="Quick distances">${QUICK_PICKS.map((km) => { const on = !s.ignored && d.lo <= s.min && d.hi === km; return `<button type="button" class="reach-quick-chip${on ? ' is-active' : ''}" data-quick-km="${km}" aria-pressed="${on}">${fmt(km)} km</button>`; }).join('')}<button type="button" class="reach-quick-chip${s.ignored ? ' is-active' : ''}" data-quick-any aria-pressed="${s.ignored}">${data.partner_choices?.some(f=>f.field==='neighbourhoods') ? 'No distance limit' : 'Anywhere in India'}</button></div>` : '';
   const anyHint = s.ignored ? (isDistance ? "Distance isn't used to count people. Switch this off to set a range." : "This filter isn't used. Switch it off to set a range.")
     : (s.delta_if_ignored > 0 ? `+${fmt(s.delta_if_ignored)} on Any` : '');
   const foot = `${s.self_value != null ? `You: ${s.self_value} ${s.unit}` : ''}${s.suggested ? ` · suggested ${s.suggested[0]}–${s.suggested[1]}` : ''}`;
@@ -286,22 +277,7 @@ function pairedSheetBody([a, b], safe) {
 export function bind(root, ctx) {
   const { session, run, patch, data } = ctx;
   root.querySelector('#reach-date-preferences')?.addEventListener('click',()=>ctx.openDatePrefs?.());
-  const anyArea = root.querySelector('[data-area-any]');
-  if(anyArea){
-    const form=anyArea.form;
-    bindFilters(form);bindLimits(form);
-    const apply = form.querySelector('button[type=submit]');
-    apply.disabled=!anyArea.checked&&!form.querySelector('input[name=values]:checked');
-    form.addEventListener('change',event=>{
-      if(event.target===anyArea && anyArea.checked){
-        for(const box of form.querySelectorAll('input[name=values]:checked')){
-          box.checked=false;box.dispatchEvent(new Event('change',{bubbles:true}));
-        }
-      }
-      apply.disabled=false;
-      anyArea.checked=!form.querySelector('input[name=values]:checked');
-    });
-  }
+  bindAreaDropdown(root,ctx);
   root.querySelector('#reach-choice-form')?.addEventListener('submit',e=>{e.preventDefault();const values=new FormData(e.currentTarget).getAll('values'),field=e.currentTarget.dataset.field;
     run(async()=>{const next=await session.post('/api/v1/reach/set-choices',{field,selected_values:values});patch(next);sheetKey=null;});
   });
@@ -390,13 +366,19 @@ export function bind(root, ctx) {
     }
   }
   root.querySelectorAll('[data-zero-fix]').forEach((btn) => btn.addEventListener('click', () => {   // bug-zero one-tap fixes
+    if (btn.dataset.zeroFilter === 'neighbourhoods') {
+      root.querySelector('.reach-filter-review').open = true;
+      const menu = root.querySelector('.reach-areas');
+      if (menu) { menu.open = true; menu.querySelector('summary').focus(); }
+      return;
+    }
     const action = btn.dataset.zeroFix;
     if (action === 'finish_verification') { ctx.navigateTo?.('verify'); return; }
     if (action === 'complete_profile') { ctx.navigateTo?.('stats'); return; }
     run(async () => {
       const filter = btn.dataset.zeroFilter;
       const unit = filter ? chipUnits(data).find((u) => u.chipKey.split('|').includes(filter)) : null;
-      sheetKey = unit ? unit.chipKey : (chipUnits(data)[0]?.chipKey || null);
+      sheetKey = unit ? unit.chipKey : (chipUnits(data).find(u=>u.hasSheet)?.chipKey || null);
       sheetFocus = unit ? filter : null; draft = null; sheetError = null;
     });
   }));
