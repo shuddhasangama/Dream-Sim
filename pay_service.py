@@ -318,6 +318,7 @@ def status(conn, uid, product, reference=None):
     elif row and row['status'] == 'checkout_ready' and row['last_outcome'] in ('failed', 'cancelled'):
         state = row['last_outcome']
     elif row and row['last_outcome'] == EXPIRED and row['payment_status'] == 'unpaid':
+        state = 'not_paid'
         result['previous_attempt'] = EXPIRED
     else:
         state = 'not_paid'

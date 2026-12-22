@@ -246,6 +246,25 @@ class PaymentsFlowTests(_Base):
         # A late "cancelled" report never undoes a paid purchase.
         self.assertEqual(self.api('orders/' + data['purchase_id'] + '/outcome', body={'outcome': 'cancelled'}).json['data']['state'], 'paid')
 
+    def test_expired_unpaid_attempt_keeps_verification_readable_until_late_capture(self):
+        data = self.order()
+        billing_service.update(self.conn, data['purchase_id'], last_outcome='expired',
+                               last_error_code='PENDING_EXPIRED')
+        self.conn.commit()
+        for _ in range(2):
+            summary = self.request('/verification/summary')
+            self.assertEqual(summary.status_code, 200)
+            payment = summary.json['data']['payment']
+            self.assertEqual(payment['state'], 'not_paid')
+            self.assertFalse(payment['can_begin'])
+            offer = self.api('offer/verification').json['data']
+            self.assertEqual(offer['previous_attempt'], 'expired')
+            self.assertEqual(offer['purchase_id'], data['purchase_id'])
+        self.assertEqual(self.grants('owner', 'verification'), [])
+        self.assertEqual(self.webhook(self.fields(data)).status_code, 200)
+        self.assertEqual(self.api('offer/verification').json['data']['state'], 'paid')
+        self.assertEqual(self.order()['state'], 'already_paid')
+
     def test_authorized_payment_is_pending_until_captured(self):
         data = self.order()
         r = self.pay(data, status='authorized')
