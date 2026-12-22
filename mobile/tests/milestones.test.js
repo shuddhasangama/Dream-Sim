@@ -17,9 +17,10 @@ test('paired status takes precedence over incomplete dashboard data',()=>{
 
 test('owner can read detailed stats including multiple values while matched',()=>{
   const html=readProfile('stats',{safe:s=>String(s).replaceAll('<','&lt;'),dashboardStats:{
-    rows:[{key:'weight_kg',value:62}],details:{neighbourhoods:['Indiranagar','Ulsoor'],employer:'<sample>'}}});
+    rows:[{key:'weight_kg',value:62}],details:{neighbourhoods:['Indiranagar','Ulsoor'],education:'<sample>',employer:'Legacy company'}}});
   assert.match(html,/Indiranagar, Ulsoor/);
   assert.match(html,/&lt;sample>/);
+  assert.doesNotMatch(html,/employer|Legacy company/i);
   assert.match(html,/62/);
   assert.doesNotMatch(html,/<input|<textarea|<select/);
 });

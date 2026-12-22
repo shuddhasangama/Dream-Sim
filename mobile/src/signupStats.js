@@ -1,12 +1,11 @@
 import {areaChoices} from './ui/areas.js';
 import {optionLabel} from './choiceLabels.js';
 import {readHeight} from './heightUnits.js';
-import {chipGroup, bindLimits, bindFilters, bindFormKit, refreshCounts, sectionCard, progressBar, errorHtml} from './ui/limitChoice.js';   // dec3: count, gentle 4th tap, wraps
+import {bindLimits, bindFilters, bindFormKit, refreshCounts, sectionCard, progressBar} from './ui/limitChoice.js';   // dec3: count, gentle 4th tap, wraps
 import {statQuestion, NEVER_MARRIED, neverMarriedNote} from './statsFields.js';   // dec3 phone fixes D: one set of answer rules
-export const LABELS={nationality:'Nationality',education:'Education',employment_category:'Employment category',profession:'Profession',employer:'Employer / business',income_band:'Income band',marital_history:'Marital history',has_children:'Already have children?',ethnicity:'Ethnicity',religion:'Religion',languages:'Languages',height_cm:'Height (cm)',weight_kg:'Weight (kg)',waist_in:'Waist (in)',diet:'Diet',smoking:'Smoking',drinking:'Drinking',fitness_routine:'Fitness routine',cuisine:'Cuisine',budget:'Food budget per person',neighbourhoods:'Neighbourhoods',share_verification_summary:'Share check summaries and dates with matches'};
+export const LABELS={nationality:'Nationality',education:'Education',employment_category:'Employment category',income_band:'Salary band',marital_history:'Marital history',has_children:'Already have children?',ethnicity:'Ethnicity',religion:'Religion',languages:'Languages',height_cm:'Height (cm)',weight_kg:'Weight (kg)',waist_in:'Waist (in)',diet:'Diet',smoking:'Smoking',drinking:'Drinking',fitness_routine:'Fitness routine',cuisine:'Cuisine',budget:'Food budget per person',neighbourhoods:'Neighbourhoods',share_verification_summary:'Share check summaries and dates with matches'};
 const MULTI=['neighbourhoods','religion','ethnicity','languages','cuisine','budget'];
-const TEXT=['profession','employer'];
-export const GROUPS={work:['education','employment_category','profession','employer','income_band'],background:['nationality','marital_history','has_children','ethnicity','religion','languages','share_verification_summary'],lifestyle:['height_cm','weight_kg','waist_in','smoking','drinking','fitness_routine'],date:['neighbourhoods','diet','budget','cuisine']};
+export const GROUPS={work:['education','employment_category','income_band'],background:['nationality','marital_history','has_children','ethnicity','religion','languages','share_verification_summary'],lifestyle:['height_cm','weight_kg','waist_in','smoking','drinking','fitness_routine'],date:['neighbourhoods','diet','budget','cuisine']};
 // dec3 phone fixes D: a server refusal names its field first ("Religion: choose up to two."), so it shows under that field.
 export function fieldErrors(message){
  const byField={},rest=[];
@@ -28,7 +27,7 @@ const filled=v=>Array.isArray(v)?v.length>0:v!==null&&v!==undefined&&v!=='';
 export function savedStats({dashboardStats,profile,safe},personal){
  const values={...dashboardStats.details};
  for(const row of dashboardStats.rows||[]) values[row.key]=row.value;
- for(const key of ['gender','city','neighbourhoods','employer','profession']){
+ for(const key of ['gender','city','neighbourhoods']){
   values[key]??=profile?.[key]??profile?.stats?.[key];
  }
  values.ethnicity??=personal?.ethnicity;
@@ -65,7 +64,6 @@ export function render({data,safe}){
  const never=values.marital_history===NEVER_MARRIED;
  const field=key=>{
   if(key==='neighbourhoods')return `<div id="signup-meet-box" class="meet-box">${neighbourhoodFields(values.city,values.neighbourhoods,opts,safe)}</div>`;
-  if(TEXT.includes(key)&&!opts.fields?.[key])return `<label class="field-cell" data-question><span class="field-label q-label">${safe(LABELS[key])}</span><input name="s__${key}" maxlength="200" value="${safe(values[key]??'')}" placeholder="Optional" aria-describedby="q-s__${key}-err"><span class="q-error" id="q-s__${key}-err" aria-live="polite"${errors[key]?` data-error-for="${key}" role="alert"`:''}>${errorHtml(errors[key],safe)}</span></label>`;
   const options=opts.fields?.[key]||(MULTI.includes(key)?[]:null);
   const has=key==='has_children';
   const html=statQuestion({key,name:'s__'+key,value:has&&never?'No':values[key],options,range:opts.ranges?.[key],safe,labelText:LABELS[key],error:errors[key],
@@ -89,7 +87,7 @@ export function render({data,safe}){
  <div class="form-section-body"><label class="field-cell" data-question><span class="field-label q-label">Age</span>${ageField}</label><p class="hint">${data.identity_confirmed?'Age confirmed by DigiLocker.':'You must be 18 or older. DigiLocker will confirm your age during verification.'}</p>
  <label class="field-cell" data-question><span class="field-label q-label">Gender · self-declared</span><select name="gender" required><option value="">Choose for matching</option>${(opts.gender||[]).map(v=>`<option value="${safe(v)}" ${values.gender===v?'selected':''}>${safe(v)}</option>`).join('')}</select></label><label class="field-cell" data-question><span class="field-label q-label">City</span><select name="city" required><option value="">Choose your city</option>${(opts.cities||[]).map(c=>`<option value="${safe(c.name)}" ${values.city===c.name?'selected':''}>${safe(c.name)}</option>`).join('')}</select></label></div></fieldset></details>
  ${card('signup-date-preferences','Date preferences','',GROUPS.date,'<button type="button" id="date-preferences-later" class="text-button">Set up later</button>')}
- ${card('signup-work','Work &amp; education','Self-declared. Education and income are checked during verification.',GROUPS.work)}
+ ${card('signup-work','Work &amp; education','Employment category is self-declared.',GROUPS.work)}
  ${card('signup-background','Background &amp; family','Shown on your match profile. Religion and ethnicity: one or two.',GROUPS.background)}
  ${card('signup-lifestyle','Lifestyle','',GROUPS.lifestyle,sectionCard({id:'signup-health',title:'Health &amp; accessibility · optional',helper:'Self-declared; not medically verified. Shared only with your consent.',tag:'details',safe,attrs:'data-count-skip',body:`<label class="field-cell" data-question><span class="field-label q-label">Disclosure</span><select name="health_disclosure"><option value="undisclosed" ${!health.disclosure||health.disclosure==='undisclosed'?'selected':''}>Prefer not to share</option><option value="none" ${health.disclosure==='none'?'selected':''}>Nothing I wish to disclose</option><option value="shared" ${health.disclosure==='shared'?'selected':''}>I want to share details</option></select></label><div id="signup-health-details" ${health.disclosure==='shared'?'':'hidden'}>${Object.entries(opts.health||{}).map(([key,label])=>`<label class="checkbox-row"><input type="checkbox" name="health_category" value="${safe(key)}" ${(health.categories||[]).includes(key)?'checked':''}> ${safe(label)}</label>`).join('')}<label class="field-cell">Anything else a match should know?<textarea name="health_note" maxlength="500">${safe(health.note||'')}</textarea></label><label class="checkbox-row"><input type="checkbox" name="health_consent" ${health.consent?'checked':''}> I consent to storing and sharing these health/accessibility details with my matches.</label></div>`}))}
  <div class="form-savebar" data-savebar><div class="form-message-area" aria-live="polite">${data._error?`<p role="alert" class="warn form-error-summary">${safe(data._error)}</p>`:''}${data._saved?'<p class="save-note is-saved">Saved.</p>':''}</div><button class="primary" type="submit">Save and continue</button></div></form></section>`;
@@ -133,6 +131,11 @@ export function bind(root,{session,run,patch,data,safe=String,onSaved}){
    else if(key==='height_cm'){const height=readHeight({cm:input.get('s__height_cm')},...(data.options.ranges?.height_cm||[]));
     if(height.error){root.querySelector('#signup-selection-note').textContent=height.error;return;}fields[key]=height.cm;}
    else{const value=input.get('s__'+key);fields[key]=value===null||value===''?null:data.options.ranges?.[key]?Number(value):value;}
+  }
+  // Signup replaces the whole Stats record. Keep existing answers on older drafts only.
+  for(const key of ['profession','employer']){
+   const saved=data.values?.[key];
+   if(typeof saved==='string' && saved.trim())fields[key]=saved;
   }
   if(fields.marital_history===NEVER_MARRIED)fields.has_children='No';   // dec3 phone fixes D: never married = no children
   const health={disclosure:input.get('health_disclosure'),categories:input.getAll('health_category'),note:input.get('health_note')||'',consent:input.has('health_consent')};

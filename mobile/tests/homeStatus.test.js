@@ -14,7 +14,7 @@ test('every Home status has a short subject and description and keeps the server
 });
 test('Stats preview uses age and employment category, without duplicate legacy profession',()=>{
  const result=ringTiles('stats',{profile:{city:'Mumbai',stats:{city:'Bangalore'}},statsSummary:{rows:[{key:'age',value:30,check:'verified'},{key:'profession',value:'Legacy'},{key:'employment_category',value:'Salaried'}]}});
- assert.deepEqual(result.tiles.map(x=>[x.key,x.value]),[['Age','30'],['Profession','Salaried'],['City (Date)','Mumbai'],['Neighbourhood','—']]);
+ assert.deepEqual(result.tiles.map(x=>[x.key,x.value]),[['Age','30'],['Employment category','Salaried'],['City (Date)','Mumbai'],['Neighbourhood','—']]);
 });
 test('Home pairs the date city with all saved meeting areas in selection order',()=>{
  const profile={stats:{city:'Bangalore',neighbourhoods:['whitefield']}};

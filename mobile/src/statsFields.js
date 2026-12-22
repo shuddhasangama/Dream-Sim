@@ -20,7 +20,7 @@ export const STAT_LABELS = {
   employment_category:'Employment category',
   share_verification_summary:'Share Court and FIR statuses and check dates with matches (no documents or case details)',
   age: 'Age', height_cm: 'Height', weight_kg: 'Weight', waist_in: 'Waist',
-  education: 'Education', nationality: 'Nationality', profession: 'Profession',
+  education: 'Education', nationality: 'Nationality',
   diet: 'Dietary preference', smoking: 'Smoking', drinking: 'Drinking',
   fitness_routine: 'Fitness routine', marital_history: 'Marital history',
   ethnicity: 'Ethnicity', religion: 'Religion', languages: 'Languages you speak',
@@ -102,7 +102,7 @@ export function statQuestion({key, name = key, value, options, range, safe, erro
 // Home's Stats ring), chips / steppers, the error under each field and a sticky Save bar.
 export function editableFieldsForm(data, safe, formId, review=null) {
   const { rows = [], options = {}, ranges = {} } = data;
-  const open = rows.filter((r) => r.editable && !['profession','share_verification_summary'].includes(r.key));
+  const open = rows.filter((r) => r.editable && !['profession','employer','share_verification_summary'].includes(r.key));
   // round4-fixes-spec.md §4: the BGV-verified fields (the server's own
   // `group`, not a list kept here) sit together under one "Verified"
   // treatment, apart from self-declared ones, and share ONE short

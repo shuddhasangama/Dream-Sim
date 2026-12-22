@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {snapshotDraft, restoreDraft} from '../src/signup.js';
 import {editableFieldsForm, changedFields, NEVER_MARRIED} from '../src/statsFields.js';
-import {render as signupStats, fieldErrors} from '../src/signupStats.js';
+import {render as signupStats, fieldErrors, savedStats, GROUPS, LABELS} from '../src/signupStats.js';
 import {render as datePrefs} from '../src/datePreferences.js';
 import {chipGroup, stepper, sectionCard, progressBar, answeredText} from '../src/ui/limitChoice.js';
 
@@ -72,6 +72,27 @@ test('Home Stats editor: a single budget is still sent as a one-item list, and o
   assert.deepEqual(changedFields(form([['budget', 'B1'], ['religion', 'Hindu']]), data).fields, {budget: ['B1']});   // saved [B1,B2] -> [B1]
   assert.deepEqual(changedFields(form([['budget', 'B3'], ['religion', 'Hindu']]), data).fields, {budget: ['B3']});
   assert.equal(NEVER_MARRIED, 'Never married');
+});
+
+test('Work & education has the same three answers in signup, Review Stats and matched view', () => {
+  assert.deepEqual(GROUPS.work, ['education', 'employment_category', 'income_band']);
+  const fields = {education: ["Master's"], employment_category: ['Business owner'], income_band: ['under 12L']};
+  for (const income_band of [null, 'under 12L']) {
+    const values = {education: "Master's", employment_category: 'Business owner', income_band,
+      profession: 'Legacy title', employer: 'Legacy company'};
+    const rows = Object.entries(values).map(([key, value]) => ({key, value, editable: true}));
+    const dashboardStats = {rows, options: fields};
+    for (const html of [
+      signupStats({safe, data: {values, options: {fields}}}),
+      editableFieldsForm(dashboardStats, safe, 'dashboard-stats-form', {groups: GROUPS, labels: LABELS, values, health: ''}),
+      savedStats({safe, dashboardStats, profile: values}),
+    ]) {
+      const work = html.split('Work &amp; education')[1].split('</details>')[0];
+      assert.match(work, /Education.*Employment category.*Salary band/s);
+      assert.ok(work.includes(income_band ? '3 of 3 answered' : '2 of 3 answered'));
+      assert.doesNotMatch(html, /profession|employer|Legacy title|Legacy company/i);
+    }
+  }
 });
 
 test('sign-up Stats: section cards with counts, the overall bar, one Save, never married note, errors under their field', () => {

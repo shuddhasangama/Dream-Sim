@@ -50,7 +50,7 @@ export const DASHBOARD_STAT_ROWS = [
   ['age', 'Age', ''], ['height_cm', 'Height', ''], ['weight_kg', 'Weight', ' kg'],
   ['waist_in', 'Waist', ' in'], ['income_band', 'Salary band', ''], ['diet', 'Diet', ''],
   ['education', 'Education', ''], ['nationality', 'Nationality', ''],
-  ['employment_category','Profession',''],
+  ['employment_category','Employment category',''],
   ['religion', 'Religion', ''],
   ['has_children', 'Already has children', ''], ['children_count', 'Number of children', ''],
 ];
@@ -300,7 +300,7 @@ export function ringTiles(key, ctx) {
   // stats
   const rows = statsSummary?.rows || [];
   const byKey = new Map(rows.map((r) => [r.key, r]));
-  const verified = [['age','Age'],['employment_category','Profession']];
+  const verified = [['age','Age'],['employment_category',LABELS.employment_category]];
   const shown = (k) => (k === 'height_cm' && byKey.get(k)?.value != null ? heightLabel(byKey.get(k).value) : optionLabel(k, byKey.get(k)?.value));
   // icon batch fix (found in the merge run): the verified mark is drawn by the tile, outside the
   // escaped value. Building it into the value made the escaped HTML show as text.

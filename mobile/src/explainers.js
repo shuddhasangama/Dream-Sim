@@ -33,7 +33,7 @@ const PAGES = {
   ]}),
   // home.js statsCompletion, stats_edit.VERIFIED (the checked group) + REACH (filters use Stats).
   stats: () => ({title: 'How Stats work', steps: [
-    ['Checked details', 'Age, education, nationality and income band are checked during verification. Profession is self-declared.'],
+    ['Checked details', 'Age, education, nationality and income band are checked during verification. Employment category is self-declared.'],
     ['Your details', 'Everything else is self-declared. The count shows how many are answered.'],
     ['Used by REACH', 'REACH starts with your profile areas. Change them for matching without editing your profile.'],
   ]}),
