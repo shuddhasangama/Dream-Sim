@@ -1,7 +1,5 @@
-// dec3 batch (date preferences: "Where would you like to meet? (up to three)"). One helper for every
-// "choose up to N" group: the count is always shown ("2 of 3 chosen"), a 4th tap is undone with a gentle
-// line instead of an error, and the choices wrap as chips on small screens.
-//
+import {areaFilter} from './areaFilter.js';
+
 // dec3 phone fixes D (owner, 3 Dec): this is also the small form kit the Stats screens (sign-up and Home's
 // editor), date preferences and Vision share, so every answer looks and behaves the same:
 //   chipGroup   chips for small sets; a radio-style chip group for one choice (tap again to clear); a
@@ -31,7 +29,8 @@ export function chipGroup({name, legend, items = [], chosen = [], type = 'checkb
   const selected = items.filter(x => chosen.includes(x.value));
   const picked = selected.length;
   const capped = type === 'checkbox' && max > 0;
-  const search = items.length >= SEARCH_FROM;
+  const areas = extraClass === 'area-picker';
+  const search = areas ? items.length > 1 : items.length >= SEARCH_FROM;
   const describe = [helper ? `${gid}-help` : '', capped ? `${gid}-count` : '', `${gid}-err`].filter(Boolean).join(' ');
   const compact = dropdown && items.length > 0;
   const selection = choiceText(selected.map(x => x.label),name==='s__neighbourhoods');
@@ -39,10 +38,11 @@ export function chipGroup({name, legend, items = [], chosen = [], type = 'checkb
     <legend class="q-label${compact ? ' visually-hidden' : ''}">${legend}</legend>
     ${helper ? `<p class="q-help" id="${safe(gid)}-help">${helper}</p>` : ''}
     ${items.length ? `${capped ? `<p class="limit-count" id="${safe(gid)}-count" aria-live="polite">${countText(picked, max)}</p>` : ''}
-    ${search ? `<div class="chip-search"><input type="search" class="chip-filter" data-chip-filter autocomplete="off" enterkeyhint="search" placeholder="Type to filter" aria-label="Filter: ${safe(plain(legend))}" aria-controls="${safe(gid)}-list"></div>` : ''}
+    ${search ? `<div class="chip-search"><input type="search" class="chip-filter" data-chip-filter autocomplete="off" enterkeyhint="search" placeholder="${areas ? 'Areas, zones, landmarks' : 'Type to filter'}" aria-label="Filter: ${safe(plain(legend))}" aria-controls="${safe(gid)}-list"></div>` : ''}
     <div class="chip-wrap limit-chips" id="${safe(gid)}-list">${items.map((x,i) => {
       const on = chosen.includes(x.value);
-      return `${x.group && x.group!==items[i-1]?.group ? `<strong class="area-zone">${safe(x.group)}</strong>` : ''}<label class="chip-option limit-chip${on ? ' is-selected' : ''}"><input type="${type}" name="${safe(name)}" value="${safe(x.value)}" ${on ? 'checked' : ''} aria-describedby="${safe(describe)}"><span class="chip-text">${safe(x.label)}</span>${x.hint?`<small>${safe(x.hint)}</small>`:''}</label>`;
+      const meta = areas ? ` data-zone="${safe(x.zone || '')}" data-label="${safe(x.label)}" data-landmark="${safe(x.hint || '')}"` : '';
+      return `${x.group && x.group!==items[i-1]?.group ? `<strong class="area-zone">${safe(x.group)}</strong>` : ''}<label class="chip-option limit-chip${on ? ' is-selected' : ''}"${meta}><input type="${type}" name="${safe(name)}" value="${safe(x.value)}" ${on ? 'checked' : ''} aria-describedby="${safe(describe)}"><span class="chip-text">${safe(x.label)}</span>${x.hint?`<small>${safe(x.hint)}</small>`:''}</label>`;
     }).join('')}</div>
     ${search ? '<p class="chip-none hint" data-chip-none hidden>Nothing matches. Clear the filter to see every option.</p>' : ''}
     ${capped ? `<p class="limit-note" id="${safe(gid)}-note" role="status" aria-live="polite"></p>` : ''}` : `<p class="hint limit-empty">${empty}</p>`}
@@ -185,17 +185,20 @@ export function refreshCounts(form) {
   form.querySelectorAll('fieldset.limit-group').forEach((g) => g._limitSync?.());
 }
 
-// Filter box over a long list: hides chips that do not match (chosen ones always stay visible).
+// Filtering areas changes visibility only. Checked values stay in the form.
 export function bindFilters(root) {
   root.querySelectorAll('[data-chip-filter]').forEach((box) => {
     if (box.dataset.filterBound) return; box.dataset.filterBound = '1';
     const group = box.closest('.chip-group');
+    const areas = [...group.querySelectorAll('.chip-option[data-zone]')].map(chip => chip.dataset);
     const apply = () => {
       const q = box.value.trim().toLocaleLowerCase();
+      const match = areas.length ? areaFilter(q, areas) : null;
+      if (match) group.querySelector('.chip-wrap').scrollTop = 0;
       let shown = 0;
       group.querySelectorAll('.chip-option').forEach((chip) => {
         const input = chip.querySelector('input');
-        const hit = !q || chip.textContent.toLocaleLowerCase().includes(q) || input?.checked || input?.value === 'Any';
+        const hit = match ? match(chip.dataset) : !q || chip.textContent.toLocaleLowerCase().includes(q) || input?.checked || input?.value === 'Any';
         chip.hidden = !hit; if (hit) shown++;
       });
       group.querySelectorAll('.area-zone').forEach(heading => {

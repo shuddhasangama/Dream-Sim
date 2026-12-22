@@ -55,8 +55,12 @@ class DatePreferencesTests(test_week_api.WeekApiTests):
         self.assertEqual(self.request('/matches/'+mid+'/actions', method='POST', body={'action': 'interest'}).status_code, 200)
 
     def test_save_validates_and_never_changes_a_set_diet(self):
+        picks = ['indiranagar', 'koramangala', 'mg-road', 'whitefield', 'hsr-layout']
+        saved = self.request('/profile/date-preferences', method='PUT', body={'neighbourhoods': picks})
+        self.assertEqual(saved.status_code, 200, saved.json)
+        self.assertEqual(self.stats()['neighbourhoods'], picks)
         bad = [{'cuisine': ['Martian']}, {'budget': ['free']}, {'neighbourhoods': ['nowhere']}, {'diet': 'Fruitarian'},
-               {'unknown': 1}, {'neighbourhoods': ['indiranagar', 'koramangala', 'mg-road', 'whitefield']}]
+               {'unknown': 1}, {'neighbourhoods': picks + ['jayanagar']}]
         for body in bad:
             self.assertEqual(self.request('/profile/date-preferences', method='PUT', body=body).status_code, 400, body)
         r = self.request('/profile/date-preferences', method='PUT', body={'diet': 'Vegan'})   # fixture diet is set

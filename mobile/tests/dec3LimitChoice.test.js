@@ -1,5 +1,3 @@
-// dec3 batch (date preferences): "Where would you like to meet? (up to three)" — count shown, a 4th tap is
-// undone with a gentle line, and the question never silently disappears.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {limitGroup, countText, limitText} from '../src/ui/limitChoice.js';
@@ -24,7 +22,7 @@ test('the date preferences sheet always asks the question, even with no list for
   assert.match(none, /Where would you like to meet\?/);
   assert.match(none, /Choose a dating city/);
   const listed = render({...base, city: 'Bangalore', options: {...base.options, neighbourhoods: [{id: 'x', name: 'Indiranagar'}]}, values: {neighbourhoods: ['x']}}, safe);
-  assert.match(listed, /1 of 3 chosen/);
+  assert.match(listed, /1 of 5 chosen/);
   assert.match(listed, /Indiranagar/);
 });
 

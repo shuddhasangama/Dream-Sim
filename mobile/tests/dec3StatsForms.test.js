@@ -98,7 +98,7 @@ test('date preferences: multiple budgets in a dropdown; cuisine chips; meet chip
     options: {neighbourhoods: [{id: 'x', name: 'Whitefield (ITPL and Hope Farm)'}], diet: ['Vegan'], cuisine: ['Thai', 'Italian'], budget: ['B1', 'B2']}, city: 'Bangalore'}, safe);
   assert.match(html, /<input type="checkbox" name="budget" value="B2" checked/);
   assert.match(html, /name="budget" value="B1" checked/);
-  assert.match(html, /1 of 3 chosen/);
+  assert.match(html, /1 of 5 chosen/);
   assert.match(html, /class="chip-option limit-chip is-selected"><input type="checkbox" name="cuisine" value="Thai" checked/);
   assert.match(html, /data-savebar[\s\S]*Save date preferences[\s\S]*Not now/);
 });

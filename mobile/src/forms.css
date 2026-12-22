@@ -227,6 +227,8 @@ form.stats-form .form-section-body > * + details.choice-dropdown {margin-top:16p
 .reach-areas form{background:var(--brand-warm-white);padding:8px 10px}
 .reach-areas form p{margin:2px 0 10px}
 .reach-areas form label{margin:0;border-bottom:1px solid var(--p-border-strong);padding:7px 0}
+.reach-areas form .reach-zone{background:var(--brand-clay);font-weight:700;padding:7px 5px}
+.reach-areas form .reach-place{padding:7px 5px 7px 14px}
 .reach-areas form label[hidden]{display:none}
 .reach-areas form label:has(:checked){color:var(--brand-terracotta);font-weight:600}
 .reach-areas label small{margin-left:auto}

@@ -43,6 +43,14 @@ class BookingTests(RouteTestCase):
                 'neighbourhoods': places or ['indiranagar'], **extra}
         return self.request(self.base+'/neighbourhoods', uid=uid, method='PUT', body=body)
 
+    def test_date_planning_accepts_five_bookable_areas_but_not_six(self):
+        places = ['indiranagar', 'koramangala', 'mg-road', 'whitefield', 'hsr-layout']
+        self.assertEqual(self.choose(places=places).status_code, 200)
+        self.assertEqual(self.choose(places=places + ['jayanagar']).status_code, 400)
+        self.assertCountEqual(self.view()['mine'], places)
+        self.assertEqual(self.choose('partner', ['hsr-layout']).status_code, 200)
+        self.assertEqual(self.view()['shared_neighbourhoods'], ['hsr-layout'])
+
     def prepare(self):
         for who in ('owner', 'partner'):
             self.assertEqual(self.align(who).status_code, 200)

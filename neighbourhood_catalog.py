@@ -14,6 +14,7 @@ import launch_cities
 from api_contract import ApiError
 
 PREFIX = 'neighbourhoods.'
+MAX_AREAS = 5  # Profile and date planning. REACH accepts any number of bookable areas.
 CHANNELS = ('active', 'signup', 'reach', 'waitlist', 'booking')
 ZONES = ('Central', 'East', 'North', 'South', 'South East', 'West')
 DISPLAY = ('id', 'name', 'zone', 'landmark')
@@ -94,9 +95,9 @@ def labels(city):
 
 def validate(city, values, channel='signup'):
     allowed = {p['id'] for p in choices(city, channel)}
-    if (not isinstance(values, list) or len(values) > 3 or
+    if (not isinstance(values, list) or len(values) > MAX_AREAS or
             any(not isinstance(v, str) or v not in allowed for v in values) or len(set(values)) != len(values)):
-        raise ApiError('validation_error', 'Choose up to three listed neighbourhoods in your city.')
+        raise ApiError('validation_error', f'Choose up to {MAX_AREAS} listed neighbourhoods in your city.')
     return values
 
 

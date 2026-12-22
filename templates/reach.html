@@ -141,6 +141,18 @@
 
   <div id="basic-filters">
     {% for s in basic_sliders %}{{ slider(s) }}{% endfor %}
+    {% if date_areas and date_areas.places %}
+    <details class="filter" id="filter-neighbourhoods">
+      <summary>Neighbourhoods · {{ 'Any' if date_areas.ignored else date_areas.selected|length ~ ' selected' }}</summary>
+      <form id="reach-date-areas">
+        <label class="checkbox-row"><input type="checkbox" value="Any" name="area" {% if date_areas.ignored %}checked{% endif %}> Any</label>
+        {% for p in date_areas.places|sort(attribute='zone') %}
+        <label class="checkbox-row"><input type="checkbox" name="area" value="{{ p.id }}" {% if p.id in date_areas.selected %}checked{% endif %}> {{ p.name }}{% if p.zone %} · {{ p.zone }}{% endif %}</label>
+        {% endfor %}
+        <button type="submit" class="btn-secondary">Apply</button>
+      </form>
+    </details>
+    {% endif %}
     {% for f in basic_choices %}{{ choice(f) }}{% endfor %}
   </div>
 

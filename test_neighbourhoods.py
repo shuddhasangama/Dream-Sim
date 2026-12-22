@@ -239,7 +239,8 @@ class Weekly(test_week_api.WeekApiTests):
         move(self.conn,'owner',['jp-nagar'])
         move(self.conn,'partner',['bellandur'])
         before = db.fetch_one(self.conn,'User',id='owner')['stats_json']
-        areas = ['bellandur','whitefield','koramangala','mg-road']
+        areas = ['bellandur','whitefield','koramangala','mg-road','marathahalli',
+                 'indiranagar','hsr-layout','nagavara','jayanagar','electronic-city']
         result = self.request('/reach/set-choices',method='POST',body={'field':'neighbourhoods','selected_values':areas})
         self.assertEqual(result.status_code,200,result.json)
         self.assertEqual(db.fetch_one(self.conn,'User',id='owner')['stats_json'],before)

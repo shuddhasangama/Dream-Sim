@@ -7,6 +7,27 @@
 // rebuilt. Re-rendering the list would destroy the slider you are holding
 // and reset a <details> you had opened.
 
+const areaForm = document.getElementById("reach-date-areas");
+if (areaForm) {
+  const panel = areaForm.closest("details");
+  document.querySelector('[href="#filter-neighbourhoods"]')?.addEventListener("click", () => { panel.open = true; });
+  areaForm.addEventListener("change", ({target}) => {
+    if (!target.checked) return;
+    for (const box of areaForm.querySelectorAll("input")) {
+      if (box !== target && (target.value === "Any" || box.value === "Any")) box.checked = false;
+    }
+  });
+  areaForm.addEventListener("submit", async event => {
+    event.preventDefault();
+    const values = new FormData(areaForm).getAll("area");
+    if (!values.length) return showReachError(areaForm, "Choose date areas or Any.");
+    try {
+      await postReach("/reach/set-choices", {field:"neighbourhoods", selected_values:values});
+      location.reload();
+    } catch (err) { showReachError(areaForm, err.message); }
+  });
+}
+
 function renderReach(data) {
   const mutualEl = document.getElementById("mutual-open");
   if (!mutualEl) return;

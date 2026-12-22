@@ -6,6 +6,7 @@ import booking_markets
 import calendar_dating
 import date_alignment
 import db
+from neighbourhood_catalog import MAX_AREAS
 import planning_service as planning
 from api_contract import ApiError
 
@@ -81,8 +82,8 @@ def view(conn, uid, lid, *, week=None, show_offers=False):
             base['offered_neighbourhoods'] = choices[1-index]
             base['offered_slots'] = [{'day': d, 'meal_slot': m}
                                      for d, m in calendar_dating.compute_overlap(offered, offered)]
-    if any(len(c) > 3 for c in choices):
-        state, message = 'too_many_neighbourhoods', 'Each partner needs to choose at most three neighbourhoods.'
+    if any(len(c) > MAX_AREAS for c in choices):
+        state, message = 'too_many_neighbourhoods', f'Each partner needs to choose at most {MAX_AREAS} neighbourhoods.'
     elif not choices[index]:
         state, message = 'your_preferences', 'Choose neighbourhoods you are comfortable meeting in.'
     elif not choices[1-index]:
@@ -122,8 +123,8 @@ def update(conn, uid, lid, body):
             raise ApiError('state_conflict', 'Refresh the calendar before saving.', 409)
         chosen = body.get('neighbourhoods')
         valid = {p['id'] for p in current['neighbourhoods']}
-        if not isinstance(chosen, list) or not 1 <= len(chosen) <= 3 or any(not isinstance(p, str) or p not in valid for p in chosen) or len(set(chosen)) != len(chosen):
-            raise ApiError('validation_error', 'Choose one to three listed neighbourhoods.')
+        if not isinstance(chosen, list) or not 1 <= len(chosen) <= MAX_AREAS or any(not isinstance(p, str) or p not in valid for p in chosen) or len(set(chosen)) != len(chosen):
+            raise ApiError('validation_error', f'Choose 1 to {MAX_AREAS} listed neighbourhoods.')
         if sorted(chosen) == sorted(current['mine']):
             return
         planning.save(conn, 'BookingPreference', {'id': _id(current['scope'], uid), 'scope_id': current['scope'],

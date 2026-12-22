@@ -19,7 +19,7 @@ export function fieldErrors(message){
 }
 export function neighbourhoodFields(city, selected, options, safe){
  const places=options.neighbourhoods_by_city?.[city]||[];
- return areaChoices({dropdown:true,name:'s__neighbourhoods',legend:'Neighbourhoods <span class="legend-hint">(up to 3)</span>',max:3,safe,id:'signup-meet',
+ return areaChoices({dropdown:true,name:'s__neighbourhoods',legend:'Neighbourhoods <span class="legend-hint">(up to 5)</span>',safe,id:'signup-meet',
   places,chosen:Array.isArray(selected)?selected:[],
   empty:city?'No areas listed yet.':'Choose your city in Basics to see neighbourhoods.'});
 }

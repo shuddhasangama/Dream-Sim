@@ -10,7 +10,7 @@ def saved(user):
     stats = user.get('stats') or {}
     values = stats.get('neighbourhoods') or []
     prefs = user.get('preferences') or {}
-    # REACH is separate from the three profile areas. Only an explicit save overrides them.
+    # REACH is separate from the profile areas. Only an explicit save overrides them.
     override = prefs.get('date_areas')
     if override:
         return None if override == ['Any'] else override

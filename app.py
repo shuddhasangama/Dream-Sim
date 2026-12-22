@@ -1298,6 +1298,8 @@ def reach():
     choices = [f for f in filters if f["control"] == "choice"]
     return render_template(
         "reach.html", counts=counts, deltas=deltas,
+        date_areas=next((p for p in __import__('partner_preferences').view(user)
+                         if p['field'] == 'neighbourhoods'), None),
         zero_reason=zero_reason(user, pool, counts, counting_unverified, filters),   # bug-zero
         health_filter=__import__("profile_choices").reach_health(user),
         locked_levers=locked_lever_view(user),

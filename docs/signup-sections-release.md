@@ -6,7 +6,7 @@ Built 18 November 2026. No database migration or new environment variable requir
 - Basics (name, DOB, gender, city) are required. Existing adult age and identity checks remain.
 - Date preferences follows Basics; optional during signup.
 - Remaining collapsible sections: Work & education, Background & family, Lifestyle, Health & accessibility.
-- Choose up to three neighbourhoods from six in the selected city. Changing city clears the selection.
+- Choose up to five neighbourhoods in the selected city. In the app, search by name, zone or landmark and separate multiple terms with commas. REACH accepts any number of bookable areas, whole zones or Any. Changing city clears the selection.
 - After matching, Home prompts a review of date preferences. Saved choices are prefilled; the mobile calendar shows preferences before slots until reviewed for this pair/date cycle.
 - Review saves budget, diet, cuisine and neighbourhoods. The next action opens availability, subject to existing calendar eligibility.
 - Existing clients can still send the original alignment payload. This is a mobile review flow, not an additional backend admission restriction.
