@@ -52,7 +52,7 @@ class Member:
         conn.execute('INSERT INTO "LivenessSession" (id,flow_id,state,digilocker_session_id,next_fetch_at,consent_version,consent_at,created_at,updated_at,capture_until,expires_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
                      (uid, uuid.uuid4().hex, 'matched', self.sid, now, 'v1', now, now, now, now, now))
         stats = {'signup_version': 3, 'signup_submitted': True, 'identity_session_id': self.sid, 'identity_environment': 'preproduction',
-                 'employment_category': 'Salaried'}
+                 'employment_category': 'Salaried', 'age': 36, 'gender': 'female', 'city': 'Bangalore'}
         conn.execute('UPDATE "User" SET stats_json=? WHERE id=?', (json.dumps(stats), uid)); conn.commit()
 
     def execute(self, operation, values, **kwargs):

@@ -4022,6 +4022,10 @@ def _verification_statuses(user_id: str) -> dict:
 def _save_verification(user_id: str, statuses: dict) -> None:
     """Persist the field statuses, then roll them up into the User row's
     bgv_status and promote the user if verification just completed."""
+    if bgv.is_verified(statuses):
+        import self_signup
+        if self_signup.invalid_basics(self_signup.parts(get_db(), user_id)[1]):
+            return
     stamp = str(get_clock())
     for field, status in statuses.items():
         db.insert_row(

@@ -56,7 +56,10 @@ def register(api,get_db,get_clock,stats_situation,milestones,reach_locked=None):
         import verified_identity
         identity=verified_identity.owner_identity(get_db(),uid())
         # Owner-only signup fields outside the general Stats editor.
-        extras = {k:g.api_user['stats'].get(k) for k in ('gender','city','neighbourhoods','employer','profession')}
+        # from_user_row lifts these two fields out of stats. Installed clients
+        # read them from details in the editable Review Stats screen.
+        extras = {k:g.api_user['stats'].get(k) for k in ('neighbourhoods','employer','profession')}
+        extras.update(gender=g.api_user.get('gender'), city=g.api_user.get('city'))
         import neighbourhood_catalog
         return jsonify(identity=identity,details=extras,
             neighbourhood_labels=neighbourhood_catalog.labels(extras.get('city') or g.api_user.get('city')),rows=stats_edit.rows(g.api_user['stats'],stats_situation(g.api_user),verified_fields),

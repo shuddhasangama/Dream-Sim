@@ -24,6 +24,8 @@ class DigiLockerSignupTests(unittest.TestCase):
         self.conn=sqlite3.connect(':memory:'); self.conn.row_factory=sqlite3.Row
         self.conn.executescript('CREATE TABLE "User" (id TEXT PRIMARY KEY, bgv_status TEXT); INSERT INTO "User" VALUES (\'u1\',\'declared\'); INSERT INTO "User" VALUES (\'u2\',\'declared\');')
         self.conn.execute("ALTER TABLE User ADD COLUMN stats_json TEXT NOT NULL DEFAULT '{}'")
+        self.basics={'age':35,'gender':'female','city':'Bangalore'}
+        self.conn.execute("UPDATE User SET stats_json=?", (json.dumps(self.basics),))
         schema=Path('schema.sql').read_text(encoding='utf-8')
         self.conn.executescript(schema[schema.index('CREATE TABLE IF NOT EXISTS "DigiLockerSession"'):])
         # signup-pay (owner, 1 Dec; behaviour deliberately changed): a NEW DigiLocker session is
@@ -74,7 +76,6 @@ class DigiLockerSignupTests(unittest.TestCase):
             self.assertNotIn(secret,stored)
         self.assertEqual(self.conn.execute('SELECT bgv_status FROM "User" WHERE id=\'u1\'').fetchone()[0],'declared')
     def test_underage_result_does_not_replace_profile_age(self):
-        self.conn.execute("UPDATE User SET stats_json=? WHERE id='u1'",(json.dumps({'age':35}),));self.conn.commit()
         sid=self.create()
         self.provider({'result':{'name':'SYNTHETIC CHILD','dob':'01/01/2020','address':'Synthetic address'}})
         service.complete(self.conn,'u1',sid,{'consent_completed':True})
@@ -88,7 +89,7 @@ class DigiLockerSignupTests(unittest.TestCase):
         self.assertIsNone(verified_identity.owner_identity(self.conn,'u1'))
         self.assertEqual(db.fetch_one(self.conn,'User',id='u1')['bgv_status'],'unverifiable')
         saved=json.loads(self.conn.execute("SELECT stats_json FROM User WHERE id='u1'").fetchone()[0])
-        self.assertEqual(saved,{'age':35})
+        self.assertEqual(saved,self.basics)
 
     def test_v3_requests_only_aadhaar_and_records_bundle_consent_without_inline_screening(self):
         self.body['consent_version']=service.BUNDLE_VERSION
@@ -181,7 +182,7 @@ class DigiLockerSignupTests(unittest.TestCase):
         self.provider({'result':{'name':'Test','dob':'01/01/1990','address':'Test'}})
         result=client.post('/verification/digilocker/sessions/'+sid+'/complete',json={'consent_completed':True},headers=headers)
         self.assertEqual(result.json['session']['state'],'complete')
-        self.conn.execute("UPDATE User SET stats_json=? WHERE id='u1'",(json.dumps({'age':25}),));self.conn.commit()
+        self.conn.execute("UPDATE User SET stats_json=? WHERE id='u1'",(json.dumps({**self.basics,'age':25}),));self.conn.commit()
         with patch('signzy.client.Client.execute',side_effect=AssertionError('Must not call provider')):
             reread=client.get('/verification/digilocker',headers=headers)
         self.assertEqual(reread.status_code,200)

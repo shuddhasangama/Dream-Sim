@@ -25,6 +25,8 @@ class PostgresPaymentRaceTests(unittest.TestCase):
 
     def setUp(self):
         pg.PostgresAuthenticationTests.setUp(self)
+        self.conn.execute('UPDATE "User" SET stats_json=%s WHERE id=%s',
+                          ('{"age":30,"gender":"female","city":"Bangalore"}', 'owner'))
         env = mock.patch.dict(os.environ, ENV); env.start(); self.addCleanup(env.stop)
         self.fake = FakePayU()
         call = mock.patch.object(billing_payu.PayU, 'call', lambda client, command, *v: self.fake.call(command, *v))

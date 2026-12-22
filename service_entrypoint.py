@@ -55,6 +55,11 @@ def init_schema():
                 chemistry_audit.report(conn)
             except Exception as error:
                 print(f'Chemistry audit unavailable ({type(error).__name__})', flush=True)
+            try:
+                import profile_basics_audit
+                profile_basics_audit.report(conn)
+            except Exception as error:
+                print(f'Profile basics audit unavailable ({type(error).__name__})', flush=True)
     finally:
         conn.close()
     print('Schema initialised at startup; requests run no DDL.', flush=True)

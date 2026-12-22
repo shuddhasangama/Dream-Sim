@@ -79,6 +79,12 @@ class PaymentsFlowTests(_Base):
         legacy.start()
         self.addCleanup(legacy.stop)
         super().setUp()
+        for uid in self.headers:
+            user = db.fetch_one(self.conn, 'User', id=uid)
+            stats = json.loads(user['stats_json'])
+            stats['age'] = 30
+            db.insert_row(self.conn, 'User', {**user, 'stats_json': json.dumps(stats)})
+        self.conn.commit()
         env = mock.patch.dict(os.environ, ENV)
         env.start(); self.addCleanup(env.stop)
         self.fake = FakePayU()
@@ -357,6 +363,42 @@ class PaymentsFlowTests(_Base):
         text = json.dumps(receipt) + json.dumps(history)
         for secret in (SALT, 'card', 'vpa', 'hash', 'signature'):
             self.assertNotIn(secret, text)
+
+    def test_verification_checkout_rechecks_basics_including_saved_and_submitted(self):
+        user=db.fetch_one(self.conn,'User',id='owner')
+        valid={**json.loads(user['stats_json']),'signup_version':3,'signup_stats_saved':True,
+               'vision_schema_version':2,'chemistry_saved_at':123}
+        for key,value in [('city','  '),('gender',None),('age',True),('age',121)]:
+            for submitted in (False,True):
+                with self.subTest(key=key,value=value,submitted=submitted):
+                    stats={**valid,key:value,'signup_submitted':submitted}
+                    db.insert_row(self.conn,'User',{**user,'stats_json':json.dumps(stats)})
+                    self.conn.commit()
+                    r=self.api('orders',body={'product':'verification','idempotency_key':uuid.uuid4().hex})
+                    self.assertEqual(r.status_code,409,r.json)
+                    self.assertEqual(r.json['error']['code'],'signup_incomplete')
+                    self.assertFalse(db.fetch_all(self.conn,'BillingPurchase',user_id='owner'))
+
+    def test_reopened_checkout_and_captured_payment_with_missing_basics(self):
+        import profile_basics_audit
+        data=self.order()
+        user=db.fetch_one(self.conn,'User',id='owner')
+        stats=json.loads(user['stats_json'])
+        del stats['city']
+        db.insert_row(self.conn,'User',{**user,'stats_json':json.dumps(stats)})
+        self.conn.commit()
+        page=self.client.get(data['checkout_path'])
+        self.assertNotIn('https://test.payu.in/_payment',page.get_data(as_text=True))
+        self.assertIn('city',page.get_data(as_text=True))
+        # A capture from an already-open gateway must still be reconciled exactly once.
+        self.assertEqual(self.pay(data).status_code,200)
+        self.assertEqual(self.order()['state'],'already_paid')
+        self.assertEqual(len(self.grants('owner','verification')),1)
+        self.assertEqual(len(db.fetch_all(self.conn,'BillingPurchase',user_id='owner')),1)
+        before=db.fetch_one(self.conn,'User',id='owner')
+        report=profile_basics_audit.counts(self.conn)
+        self.assertEqual((report['incomplete_captured'],report['incomplete_verified'],report['city']),(1,1,1))
+        self.assertEqual(before,db.fetch_one(self.conn,'User',id='owner'))
 
     def test_hosted_checkout_token_is_bound_and_expires(self):
         data = self.order()

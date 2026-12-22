@@ -258,6 +258,58 @@ class SelfSignupTests(RouteTestCase):
         avatar_service.accept(self.conn,uid,0)
         self.assertEqual(db.fetch_one(self.conn,'User',id=uid)['bgv_status'],'verified')
 
+    def test_web_verification_cannot_promote_incomplete_basics(self):
+        import bgv
+        uid,_=self.signup()
+        with app_module.app.test_request_context('/verify'):
+            app_module._save_verification(uid,{k:bgv.VERIFIED for k in bgv.FIELD_KEYS})
+        user=db.fetch_one(self.conn,'User',id=uid)
+        self.assertEqual((user['bgv_status'],user['journey_state']),('declared','onboarding'))
+
+    def test_review_stats_returns_owner_basics_and_audits_registered_profiles(self):
+        import profile_basics_audit
+        uid,h=self.signup()
+        before=profile_basics_audit.counts(self.conn)
+        self.assertGreaterEqual(before['incomplete_drafts'],1)
+        body=self.stats('Bengaluru')
+        body.pop('name')
+        body.pop('dob')
+        body.update(age=23, fields={})
+        response=self.client.put('/api/v1/signup/stats',headers=h,json=body)
+        self.assertEqual(response.status_code,200,response.json)
+        profile=self.client.get('/api/v1/profile',headers=h).json['data']
+        stats=self.client.get('/api/v1/profile/stats',headers=h).json['data']
+        self.assertEqual(stats['details']['gender'],profile['gender'])
+        self.assertEqual(stats['details']['city'],profile['city'])
+        self.assertEqual((profile['gender'],profile['city']),('female','Bangalore'))
+        self.assertEqual(next(r['value'] for r in stats['rows'] if r['key']=='age'),23)
+        after=profile_basics_audit.counts(self.conn)
+        for k in ('age','gender','city','incomplete','incomplete_drafts'):
+            self.assertEqual(before[k]-after[k],1)
+        self.assertEqual(before['registered'],after['registered'])
+
+    def test_saved_flag_cannot_replace_basics_at_submission_or_approval(self):
+        uid,h=self._matching_evidence(False)
+        user,valid=self_signup.parts(self.conn,uid)
+        self.assertTrue(self_signup.ready_to_submit(self.conn,uid))
+        for field,bad in [('age',17),('gender',''),('city',None),('city','Chennai')]:
+            with self.subTest(field=field,bad=bad):
+                stats={**valid,field:bad}
+                db.insert_row(self.conn,'User',{**user,'stats_json':json.dumps(stats)})
+                self.conn.commit()
+                self.assertFalse(self_signup.submit_if_ready(self.conn,uid))
+                self.assertEqual(self_signup.state(self.conn,uid)['next_step'],1)
+                r=self.client.post('/api/v1/signup/complete',headers=h,json={})
+                self.assertEqual(r.status_code,409,r.json)
+                self.assertEqual(r.json['error']['code'],'signup_incomplete')
+                stats['signup_submitted']=True
+                db.insert_row(self.conn,'User',{**user,'stats_json':json.dumps(stats),'bgv_status':'pending'})
+                self_signup.reconcile(self.conn,uid)
+                self.assertEqual(db.fetch_one(self.conn,'User',id=uid)['bgv_status'],'pending')
+        db.insert_row(self.conn,'User',{**user,'stats_json':json.dumps({**valid,'signup_submitted':True}),'bgv_status':'pending'})
+        self_signup.reconcile(self.conn,uid)
+        self.assertEqual(db.fetch_one(self.conn,'User',id=uid)['bgv_status'],'verified')
+
     def test_matching_admission_requires_current_bound_evidence_not_otp_or_claims(self):
         uid,h=self._matching_evidence()
         r=self.client.get('/api/v1/signup/state',headers=h)

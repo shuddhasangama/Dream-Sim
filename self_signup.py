@@ -52,10 +52,23 @@ def chemistry_done(stats,skills):
     archive=skills.get('activity_alias_archive') or {}
     return bool(activities) and len(activities)+len(archive)>=onboarding.MIN_SORTED
 
+def invalid_basics(stats):
+    """Validate persisted Stats, never infer them from a band, a draft or a completion flag."""
+    invalid = []
+    age = stats.get('age')
+    if type(age) is not int or not 18 <= age <= 120:
+        invalid.append('age')
+    if stats.get('gender') not in onboarding.GENDERS_FOR_SIGNUP:
+        invalid.append('gender')
+    city = launch_cities.find(stats.get('city'))
+    if not city or not city['enabled']:
+        invalid.append('city')
+    return invalid
+
 def next_step(stats,skills):
     """0 Vision, 1 Stats, 2 Chemistry, 3 Verification: the first sign-up step not saved yet."""
     if stats.get('vision_schema_version')!=2:return 0
-    if not stats.get('signup_stats_saved'):return 1
+    if not stats.get('signup_stats_saved') or invalid_basics(stats):return 1
     return 3 if chemistry_done(stats,skills) else 2
 
 UNFINISHED={0:('Vision','Finish Vision — choose your plan and save it.'),
@@ -69,12 +82,18 @@ def unfinished(step):
     return {'step':step,'name':name,'message':message}
 
 def require_profile_complete(conn,uid):
-    """Verification, its payment and DigiLocker open only after Vision, Stats and Chemistry are saved.
-    Applies to a sign-up still in progress (modern, not submitted); members past sign-up are never blocked."""
+    """Recheck Basics even for older profiles and already submitted signups."""
     user,stats=parts(conn,uid)
-    if stats.get('signup_version')!=VERSION or stats.get('signup_submitted'):return
-    missing=unfinished(next_step(stats,db.load_json_field(user['skills_json'],{})))
-    if missing:raise ApiError('signup_incomplete',missing['message'],409)
+    editable = stats.get('signup_version') == VERSION and not stats.get('signup_submitted')
+    if editable:
+        missing = unfinished(next_step(stats, db.load_json_field(user['skills_json'], {})))
+        if missing:
+            raise ApiError('signup_incomplete', missing['message'], 409)
+    else:
+        invalid = invalid_basics(stats)
+        if invalid:
+            raise ApiError('signup_incomplete', 'Missing or invalid ' + ', '.join(invalid) +
+                           '. Contact support to correct your profile.', 409)
 
 def progress(conn,uid):
     """Fix 1: the sign-up step still to save (read only, no catalogue lists), for the Verification summary."""
@@ -212,6 +231,7 @@ def admit_without_checks(conn,uid):
         if verified_identity.underage_result(conn,uid):
             auth_sessions.sql(conn,'UPDATE "User" SET bgv_status=? WHERE id=?',('unverifiable',uid))
             return
+        if invalid_basics(parts(conn,uid)[1]):return
         auth_sessions.sql(conn,"UPDATE \"User\" SET bgv_status=?,journey_state=? WHERE id=? AND journey_state IN ('onboarding','dating') AND bgv_status IN ("+marks+")",
             (launch_controls.SKIPPED,'dating',uid,*launch_controls.SKIPPABLE))
 
@@ -255,6 +275,7 @@ def reconcile(conn,uid):
     with auth_sessions.transaction(conn):
         db.lock_user_rows(conn,uid)
         if verified_identity.underage_result(conn,uid) or not avatar_ready(conn, uid):return
+        if invalid_basics(parts(conn,uid)[1]):return
         # A member admitted while BGV was off ('skipped') is verified where they are in the journey.
         changed=auth_sessions.sql(conn,'''UPDATE "User" SET bgv_status=?,journey_state=CASE WHEN journey_state='onboarding' THEN 'dating' ELSE journey_state END
             WHERE id=? AND (journey_state='onboarding' OR bgv_status='skipped') AND bgv_status<>'verified' ''',('verified',uid))
@@ -337,6 +358,7 @@ def complete(conn,uid):
         if not snapshot['identity_confirmed']:raise ApiError('identity_required','Complete Aadhaar verification first.',409)
     with auth_sessions.transaction(conn):
         db.lock_user_rows(conn,uid)
+        require_profile_complete(conn,uid)
         if launch_controls.bgv_enabled() and not avatar_ready(conn, uid):
             raise ApiError('avatar_required', 'Choose and accept your avatar before finishing verification.', 409)
         user,stats=parts(conn,uid);stats['signup_submitted']=True

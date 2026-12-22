@@ -38,6 +38,8 @@ class PaymentAttackTests(_Flow):
         self.assertEqual(self.api('orders', body={'product': 'verification', 'reference': 'partner', 'idempotency_key': uuid.uuid4().hex}).status_code, 400)
 
     def test_client_flags_never_unlock_a_gate(self):
+        # Test the payment gate before Friday's unfinished first-date cutoff.
+        self.set_clock(day='Thu',hour=12)
         self.conn.execute('DELETE FROM "DatePlan"'); self.conn.commit()
         for flag in ({'paid': True}, {'payment_bypass': True}, {'state': 'paid'}):
             r = self.request('/lock-ins/lock-1/availability', uid='owner', method='PUT', body={'slots': [{'day': 'Sat', 'meal_slot': 'dinner'}], **flag})

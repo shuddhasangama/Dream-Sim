@@ -341,9 +341,6 @@ def _require_checkout():
 def create_order(conn, uid, product, reference=None, idempotency_key=None):
     launch_controls.require_checkout(product)
     _require_checkout()
-    if product == 'verification':
-        import self_signup   # Fix 1: no verification payment before Vision, Stats and Chemistry are saved
-        self_signup.require_profile_complete(conn, uid)
     if not isinstance(idempotency_key, str) or not IDEMPOTENCY.fullmatch(idempotency_key):
         raise ApiError('validation_error', 'A payment request id is required.')
     price = catalog.price(uid, product)
@@ -359,6 +356,10 @@ def create_order(conn, uid, product, reference=None, idempotency_key=None):
         current = status(conn, uid, product, reference)
         if current['state'] in ('paid', 'waiting_for_match'):
             return {**current, 'state': 'already_paid' if current['state'] == 'paid' else current['state']}
+        if product == 'verification':
+            # Check under the member lock before reserving or reusing a checkout.
+            import self_signup
+            self_signup.require_profile_complete(conn, uid)
         if product == 'guru' and current.get('guru', {}).get('state') == 'grace':
             return {**current, 'state': 'already_paid'}
         rows = [r for r in _rows(conn, uid, product, scoped) if r['provider'] == gateway.name and r['last_outcome'] != EXPIRED]
@@ -517,6 +518,9 @@ def payu_launch(conn, row, return_url):
         fresh = billing.get(conn, pid)
         if fresh['payment_status'] != 'unpaid' or fresh['status'] != 'checkout_ready':
             return 'state', {**status(conn, uid, row['product'], _reference(row)), 'purchase_id': pid}
+        if fresh['product'] == 'verification':
+            import self_signup
+            self_signup.require_profile_complete(conn, uid)
         price = json.loads(fresh['price_json'])
         price['opened_at'] = now()
         billing.update(conn, pid, price_json=json.dumps(price), last_outcome=None, last_error_code=None)
