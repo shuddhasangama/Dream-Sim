@@ -82,6 +82,7 @@ TABLES = {
     # Dating stage (docs/dating-stage-spec.md §10)
     "Match",
     "MatchBatch",
+    "WeeklyIntroduction",
     "LockIn",
     "Availability",
     "DatePlan",

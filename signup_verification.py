@@ -213,6 +213,9 @@ def matching_satisfied(account: dict[str, Any] | None) -> bool:
     """Test-only matching waiver, without claiming contact ownership verified."""
     import auth_sessions
     import async_rehearsal
+    if account and (not account.get('auth_enabled') or account.get('locked_at') is not None
+                    or account.get('deletion_due_at') is not None or account.get('reviewer')):
+        return False
     if (account and account.get('auth_enabled') and async_rehearsal.enabled()
             and auth_sessions.tester_allowed(account.get('user_id'))):
         return True

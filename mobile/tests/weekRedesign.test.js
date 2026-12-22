@@ -106,7 +106,9 @@ test('state walk: every mode / state renders its words and buttons, never a blan
   assert.match(waiting, /appear here as the week opens/); assert.match(waiting, /Match 1 in 3 h/); assert.match(waiting, /Matches arrive Monday/);
   // 3. Match 1 revealed: the header, deadline and the two decisions (card shown when the event is open)
   const open = html(data());
-  assert.match(open, /This week<\/span>/); assert.match(open, /Matches revealing/); assert.match(open, /Match 2 in 1 d/);
+  assert.match(open, /This week<\/span>/); assert.match(open, /Matches revealing/); assert.doesNotMatch(open, /Match 2 in 1 d/);
+  const two = html(data({matches:[...data().matches,{slot:2,status:'not_yet_revealed'}]}));
+  assert.match(two, /Match 2 in 1 d/);
   // 5. no match this week: a calm empty state with the reason and what happens next
   const none = html(data({matches: [], empty_message: 'Nobody fit both REACH filters.'}));
   assert.match(none, /No match this week/); assert.match(none, /Nobody fit both REACH filters/); assert.match(none, /new matches arrive Monday at 12:00/); assert.match(none, /data-week-nav="reach"/);

@@ -31,6 +31,8 @@ class ManualClockTests(RouteTestCase):
                 auth_enabled=1,verification_required=1,verified_email=1,created_at='test'))
             self.headers[uid]={'Authorization':'Bearer '+auth_sessions.issue(self.conn, uid)['access_token']}
         self.make_lockin('owner','partner')
+        self.conn.execute('UPDATE "LockIn" SET week=2')
+        self.conn.commit()
         self.base='/lock-ins/lock-1'
 
     def test_one_snapshot_per_request_and_no_device_control(self):
@@ -62,15 +64,16 @@ class ManualClockTests(RouteTestCase):
         plan=self.request(self.base+'/date-plan',method='POST',body={**slot,'cycle':1,'week':2})
         self.assertEqual(plan.status_code,200,plan.json)
         self.assertEqual(plan.json['data']['datetime'],'2026-01-17T19:30')
-        self.assertEqual([manual.advance(self.conn).strftime('%a %H') for _ in range(5)],
-                         ['Thu 18','Sat 20','Sat 21','Sun 21','Mon 10'])
+        self.assertEqual([manual.advance(self.conn).strftime('%a %H') for _ in range(4)],
+                         ['Thu 18','Fri 00','Sun 21','Mon 10'])
         self.assertEqual(manual.snapshot(self.conn).week,3)
-        self.assertEqual(db.fetch_all(self.conn,'DatePlan')[0]['status'],'pending_signatures')
-        self.assertEqual(db.fetch_all(self.conn,'LockIn')[0]['status'],'active')
+        self.assertEqual(db.fetch_all(self.conn,'DatePlan')[0]['status'],'cancelled')
+        self.assertEqual(db.fetch_all(self.conn,'LockIn')[0]['status'],'released')
         self.assertFalse(db.fetch_all(self.conn,'Signature'))
 
     def test_different_pair_times_and_no_rewind(self):
         with patch.dict(os.environ,DHASHU_MANUAL_CLOCK_START='2026-01-08T18:00'):
+            self.conn.execute('UPDATE "LockIn" SET week=1')
             self.make_plan('lock-1')
             self.make_user('a')
             self.make_user('b')
@@ -82,7 +85,7 @@ class ManualClockTests(RouteTestCase):
                 with self.assertRaises(ValueError):
                     manual.advance(self.conn,bad)
             self.assertEqual([manual.advance(self.conn).strftime('%a %H') for _ in range(4)],
-                             ['Fri 17','Fri 18','Sat 20','Sat 21'])
+                             ['Fri 00','Fri 17','Fri 18','Sun 21'])
             with self.assertRaises(ValueError):
                 manual.advance(self.conn,expected='2026-01-08T18:00')
             self.assertEqual(self.conn.execute('SELECT COUNT(*) FROM "AppSettingHistory"').fetchone()[0],4)

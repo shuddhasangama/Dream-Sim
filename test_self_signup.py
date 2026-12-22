@@ -213,7 +213,7 @@ class SelfSignupTests(RouteTestCase):
         self.assertEqual(adjustable['distance_km'],[0,30])
         self.assertEqual(adjustable['age'],[stats['age']-6,stats['age']+6])
         self.assertEqual(set(adjustable)-{'distance_km','age'},{k for k in ('height_cm','weight_kg','waist_in','religion') if stats.get(k)})
-    def test_matching_admission_requires_current_bound_evidence_not_otp_or_claims(self):
+    def _matching_evidence(self, submit=True):
         from bgv_app import Protection
         import verified_identity,auth_sessions
         uid,h=self.signup()
@@ -227,11 +227,39 @@ class SelfSignupTests(RouteTestCase):
         sid=str(uuid.uuid4());identity={'name':'CONFIRMED SYNTHETIC NAME','dob':'1990-01-01','age':36,'age_as_of':'2026-11-05'}
         db.insert_row(self.conn,'DigiLockerSession',{'id':sid,'user_id':uid,'environment':'preproduction','state':'complete','case_check_id':checks['identity_details'],'protected_result':Protection().seal(identity),'consent_version':'synthetic','created_at':'2026-11-05','updated_at':'2026-11-05','expires_at':'2099-01-01'})
         with auth_sessions.transaction(self.conn):verified_identity.apply(self.conn,uid,sid,identity,'preproduction')
-        r=self.client.post('/api/v1/signup/complete',headers=h,json={});self.assertEqual(r.status_code,200,r.json)
-        self.assertFalse(r.json['data']['admitted'])
+        if submit:
+            r=self.client.post('/api/v1/signup/complete',headers=h,json={});self.assertEqual(r.status_code,200,r.json)
+            self.assertFalse(r.json['data']['admitted'])
         db.insert_row(self.conn,'LivenessSession',{'id':uid,'flow_id':str(uuid.uuid4()),'state':'matched','digilocker_session_id':sid,'next_fetch_at':'2026-11-05','consent_version':'synthetic','consent_at':'2026-11-05','created_at':'2026-11-05','updated_at':'2026-11-05','capture_until':'2099-01-01','expires_at':'2099-01-01'})
         for operation,key in [('individual_result','criminal_court'),('fir_result','fir')]:
             db.insert_row(self.conn,'BgvRequest',{'id':str(uuid.uuid4()),'user_id':uid,'operation':operation,'environment':'preproduction','case_check_id':checks[key],'state':'verified','protected_input':Protection().seal({'synthetic':True}),'created_at':'2026-11-05','updated_at':'2026-11-05'})
+        return uid,h
+
+    @patch.dict(os.environ, {'DHASHU_AVATAR_ENABLED':'1'})
+    def test_avatar_needed_on_explicit_submit_and_after_previously_submitted(self):
+        import avatar_service
+        from bgv_app import Protection
+        uid,h=self._matching_evidence(False)
+        def blocked():
+            response=self.client.post('/api/v1/signup/complete',headers=h,json={})
+            self.assertEqual(response.status_code,409,response.json)
+            self.assertEqual(response.json['error']['code'],'avatar_required')
+            self.assertFalse(self_signup.submit_if_ready(self.conn,uid))
+        blocked()
+        db.insert_row(self.conn,'AvatarJob',dict(id=uid,state='ready',
+            protected_options=Protection().seal({'options':['sampleA','sampleB']}),
+            created_at='2026-01-01',updated_at='2026-01-01',expires_at='2099-01-01'))
+        blocked()
+        user,stats=self_signup.parts(self.conn,uid)
+        stats['signup_submitted']=True
+        db.insert_row(self.conn,'User',{**user,'stats_json':json.dumps(stats)})
+        self_signup.reconcile(self.conn,uid)
+        self.assertNotEqual(db.fetch_one(self.conn,'User',id=uid)['bgv_status'],'verified')
+        avatar_service.accept(self.conn,uid,0)
+        self.assertEqual(db.fetch_one(self.conn,'User',id=uid)['bgv_status'],'verified')
+
+    def test_matching_admission_requires_current_bound_evidence_not_otp_or_claims(self):
+        uid,h=self._matching_evidence()
         r=self.client.get('/api/v1/signup/state',headers=h)
         self.assertTrue(r.json['data']['admitted'],r.json)
         user=db.fetch_one(self.conn,'User',id=uid)

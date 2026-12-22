@@ -215,6 +215,15 @@ def admit_without_checks(conn,uid):
         auth_sessions.sql(conn,"UPDATE \"User\" SET bgv_status=?,journey_state=? WHERE id=? AND journey_state IN ('onboarding','dating') AND bgv_status IN ("+marks+")",
             (launch_controls.SKIPPED,'dating',uid,*launch_controls.SKIPPABLE))
 
+def avatar_ready(conn, uid):
+    """Share the acceptance requirement across submission and final approval."""
+    import avatar_service
+    avatar = avatar_service.row(conn, uid)
+    if avatar and avatar.get('protected_selected'):
+        return True
+    return not avatar_service.enabled() and not (avatar and avatar['state'] in AVATAR_HOLD)
+
+
 def reconcile(conn,uid):
     if launch_controls.bgv_paused():return
     user,stats=parts(conn,uid)
@@ -245,7 +254,7 @@ def reconcile(conn,uid):
     if verification_rules.blocking(rules,stats,member['states'],member['final_approved']):return
     with auth_sessions.transaction(conn):
         db.lock_user_rows(conn,uid)
-        if verified_identity.underage_result(conn,uid):return
+        if verified_identity.underage_result(conn,uid) or not avatar_ready(conn, uid):return
         # A member admitted while BGV was off ('skipped') is verified where they are in the journey.
         changed=auth_sessions.sql(conn,'''UPDATE "User" SET bgv_status=?,journey_state=CASE WHEN journey_state='onboarding' THEN 'dating' ELSE journey_state END
             WHERE id=? AND (journey_state='onboarding' OR bgv_status='skipped') AND bgv_status<>'verified' ''',('verified',uid))
@@ -269,15 +278,13 @@ def ready_to_submit(conn,uid):
     user,stats=parts(conn,uid)
     if stats.get('signup_version')!=VERSION or stats.get('signup_submitted'):return False
     if next_step(stats,db.load_json_field(user['skills_json'],{}))<3:return False
-    import verification_payment,verified_identity,liveness_secure_service,avatar_service
+    import verification_payment,verified_identity,liveness_secure_service
     if verified_identity.underage_result(conn,uid):return False
     if not verification_payment.view(conn,uid)['can_begin']:return False
     if not verified_identity.owner_identity(conn,uid):return False
     face=liveness_secure_service.row(conn,uid)
     if not face or face['state']!='matched':return False
-    avatar=avatar_service.row(conn,uid)
-    if avatar and avatar['state'] in AVATAR_HOLD and not avatar.get('protected_selected'):return False
-    if avatar_service.enabled() and not (avatar and avatar.get('protected_selected')):return False
+    if not avatar_ready(conn, uid):return False
     from verification_progress import stalled   # a stuck session is the team's, not running (as in the app)
     if any(r.get('state') in DIGILOCKER_RUNNING and not stalled(r) for r in db.fetch_all(conn,'DigiLockerSession',user_id=uid)):return False
     return True
@@ -330,6 +337,8 @@ def complete(conn,uid):
         if not snapshot['identity_confirmed']:raise ApiError('identity_required','Complete Aadhaar verification first.',409)
     with auth_sessions.transaction(conn):
         db.lock_user_rows(conn,uid)
+        if launch_controls.bgv_enabled() and not avatar_ready(conn, uid):
+            raise ApiError('avatar_required', 'Choose and accept your avatar before finishing verification.', 409)
         user,stats=parts(conn,uid);stats['signup_submitted']=True
         user.update(stats_json=json.dumps(stats),bgv_status='pending' if user['bgv_status']=='declared' else user['bgv_status']);db.insert_row(conn,'User',user)
         draft=db.fetch_one(conn,'EnrollmentDraft',id=uid)

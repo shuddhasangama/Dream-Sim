@@ -133,10 +133,12 @@ export function weekMinute(clock, nowMs = Date.now()) {
   const ist = new Date(nowMs + 330 * 60000);
   return ((ist.getUTCDay() + 6) % 7) * 1440 + ist.getUTCHours() * 60 + ist.getUTCMinutes();
 }
-export function countdownText(clock, nowMs = Date.now(), paired = false) {
+export function countdownText(clock, nowMs = Date.now(), paired = false, matches = null) {
   const now = weekMinute(clock, nowMs);
   if (now == null) return '';
-  let target = (paired ? CHECKPOINTS.slice(3) : CHECKPOINTS).map(([d, h, label]) => ({at: DAY_ORDER.indexOf(d) * 1440 + h * 60, label})).find((c) => c.at > now);
+  const points = paired ? CHECKPOINTS.slice(3) : CHECKPOINTS.filter((_, i) =>
+    i >= 3 || !matches || matches.some(m => m.slot === i + 1));
+  let target = points.map(([d, h, label]) => ({at: DAY_ORDER.indexOf(d) * 1440 + h * 60, label})).find((c) => c.at > now);
   if (!target && paired) return '';
   if (!target) target = {at: 7 * 1440 + 12 * 60, label: 'Next Match 1'};          // Monday noon, next week
   return `${target.label} in ${spanText(target.at - now)}`;
@@ -150,7 +152,7 @@ export function waitingCountdown(clock, nowMs = Date.now()) {
   const target = now < 12 * 60 ? 12 * 60 : 7 * 1440 + 12 * 60;
   return `${spanText(target - now)} to go`;   // the arrival line beside it already says "Your matches arrive …"
 }
-export const countdownFor = (data, nowMs = Date.now()) => (data?.waiting ? waitingCountdown(data.clock, nowMs) : countdownText(data?.clock, nowMs, data?.mode === 'locked_in'));
+export const countdownFor = (data, nowMs = Date.now()) => (data?.waiting ? waitingCountdown(data.clock, nowMs) : countdownText(data?.clock, nowMs, data?.mode === 'locked_in', data?.prepared ? data.matches : null));
 // The exact next arrival from the server (week/day/hour), in IST words: "Mon 7 Dec, 12:00".
 export const arrivalText = (waiting) => (waiting?.next ? weekMoment(waiting.next.week, waiting.next.day, waiting.next.hour) : '');
 // next-fixes item 9 (c): plain words for the moments members misread, each with a one-line description.
@@ -160,7 +162,7 @@ export function plainMoment(m, day) {
   switch (m?.key) {
     case 'rc_ends': return {label: 'Weekly matching closes', hint: "Last week's matching and Reality Check close before new matches arrive."};
     case 'match_1': return {label: 'Match 1 revealed', hint: 'Your first match of the week. Open it to decide.'};
-    case 'match_1_closes': return {label: `Decide on match 1 by ${day} ${close(m.hour + 1)}`, hint: 'After this, Match 1 closes and Match 2 is revealed.', time: close(m.hour + 1)};
+    case 'match_1_closes': return {label: `Decide on match 1 by ${day} ${close(m.hour + 1)}`, hint: 'After this, Match 1 closes.', time: close(m.hour + 1)};
     case 'slots': return {label: 'Choose your date times', hint: 'The calendar opens. Offer the weekend times that suit you.'};
     case 'calendar_closes': return {label: 'Choose a time and area', hint: 'Confirm a shared time or accept an offer from your match. Both of you sign the plan.'};
     default: return null;

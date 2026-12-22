@@ -58,9 +58,36 @@ def status(row, clock):
         'action': row['action']}, clock)
 
 
+def remember(conn, uid, other, week):
+    """One record per allocated pair, including cards that have yet to open."""
+    import uuid
+    a, b = sorted((uid, other))
+    sql(conn, """INSERT INTO "WeeklyIntroduction" (id,user_a,user_b,week)
+        VALUES (?,?,?,?) ON CONFLICT (user_a,user_b,week) DO NOTHING""",
+        (uuid.uuid4().hex, a, b, week))
+
+
+def recent_partners(conn, uid, week):
+    # Also consult both directions of pre-upgrade cards and historical pairs.
+    # Current-week entries prevent a re-offer after an early release.
+    since = max(1, week - 8)
+    # Independent rehearsals need the reciprocal card generated separately.
+    until = week - 1 if async_rehearsal.enabled() else week
+    recent = set()
+    for table, left, right in (('WeeklyIntroduction','user_a','user_b'),
+                               ('Match','user_id','candidate_id'), ('LockIn','user_a','user_b')):
+        rows = sql(conn, f"""SELECT {left},{right} FROM "{table}"
+            WHERE ({left}=? OR {right}=?) AND week BETWEEN ? AND ?""",
+            (uid, uid, since, until))
+        recent.update(r[right] if r[left] == uid else r[left] for r in rows)
+    return recent
+
+
 def eligible_user(conn, uid):
     row = db.fetch_one(conn, 'User', id=uid)
-    if not row or row['journey_state'] != 'dating' or not __import__('launch_controls').cleared(row['bgv_status']):
+    import account_deletion
+    if (not row or row['journey_state'] != 'dating' or not __import__('launch_controls').cleared(row['bgv_status'])
+            or uid in account_deletion.hidden_ids(conn)):
         raise ApiError('matching_unavailable', 'Matching requires verified Dating profiles.', 403)
     import match_checks
     return match_checks.attach(conn,[from_user_row(row)])[0]
@@ -74,6 +101,8 @@ def prepare(conn, uid, clock):
     if discovery.enabled():
         discovery.prepare(conn,uid,discovery.cycle_for(clock))
         return []
+    import dating_deadlines
+    dating_deadlines.expire(conn, clock)
     # Weekly generation allocates partners/slots across members: one generation at a
     # time per week (rare: once per member per week). Likes are not affected.
     with transition(conn, uid, serialize=f'week-generation:{clock.week}'):
@@ -102,13 +131,13 @@ def prepare(conn, uid, clock):
             pool=match_checks.attach(conn,pool)
             active = db.fetch_all(conn, 'LockIn', status='active')
             locked = {uid for r in active for uid in (r['user_a'], r['user_b'])}
-            recent = {r['candidate_id'] for r in db.fetch_all(conn, 'Match', user_id=uid)
-                      if max(1, clock.week - 8) <= r['week'] < clock.week}
+            recent = recent_partners(conn, uid, clock.week)
             generated = cadence.generate_week_matches(user, pool, clock.week, locked, recent)
             if not async_rehearsal.enabled():
                 # New entrants after Tuesday preview REACH, but wait until next week.
                 generated = reciprocal_offer(conn, user, pool, locked, recent, clock)
             for m in generated:
+                remember(conn, uid, m['candidate_id'], clock.week)
                 sql(conn, '''INSERT INTO "Match"
                     (id,user_id,candidate_id,week,slot,revealed_at,window_closes_at)
                     VALUES (?,?,?,?,?,?,?)''',
@@ -146,7 +175,10 @@ def reciprocal_offer(conn, user, pool, locked, recent, clock):
         # wait: no deadlock), then re-check the slot is still free for them.
         partner = None
         for candidate in sorted(candidates, key=lambda c:(meeting_area.priority(user, c), c['user_id'])):
-            if try_lock_user(conn, candidate['user_id']) and not db.fetch_one(conn,'Match',user_id=candidate['user_id'],week=clock.week,slot=slot):
+            if (try_lock_user(conn, candidate['user_id'])
+                    and signup_verification.matching_satisfied(db.fetch_one(conn,'Account',user_id=candidate['user_id']))
+                    and not active_for(conn,candidate['user_id'])
+                    and not db.fetch_one(conn,'Match',user_id=candidate['user_id'],week=clock.week,slot=slot)):
                 partner = candidate['user_id']
                 break
         if partner is None:
@@ -202,6 +234,8 @@ def decide(conn, uid, match_id, action, pass_reason, clock, area=None):
                 raise ApiError('contact_verification_required', 'Verify your email or phone first.', 403)
             import date_preferences   # client answer 3: mandatory before a match is accepted
             date_preferences.require(conn, uid, 'accept a match')
+            if not visible_matches(conn, uid, [row]):
+                raise ApiError('match_unavailable', 'This introduction is no longer available.', 409)
             candidate = eligible_user(conn, row['candidate_id'])
             choice = meeting_area.check(user, candidate, area)
             if their and their['action'] == 'pass':
@@ -229,22 +263,49 @@ def decide(conn, uid, match_id, action, pass_reason, clock, area=None):
             if async_rehearsal.enabled():
                 async_rehearsal.transfer_drafts(conn, lid, (uid, row['candidate_id']), row['week'])
             for owner, partner in ((uid, row['candidate_id']), (row['candidate_id'], uid)):
+                # Old batches may pre-date the introduction ledger.
+                for card in db.fetch_all(conn, 'Match', user_id=owner, week=clock.week):
+                    remember(conn, owner, card['candidate_id'], clock.week)
                 sql(conn, 'DELETE FROM "Match" WHERE user_id = ? AND week = ? AND candidate_id <> ?',
                     (owner, clock.week, partner))
         return {'match_id': row['id'], 'action': action, 'replayed': False}
 
 
 def visible_matches(conn, uid, rows):
+    import account_deletion
+    import launch_controls
     import member_safety
-    blocked = member_safety.blocked_ids(conn, uid)
+    import reach_access
+    import partner_preferences
     if not rows:
+        return []
+    hidden = account_deletion.hidden_ids(conn) | member_safety.blocked_ids(conn, uid)
+    if uid in hidden:
         return []
     owner = from_user_row(db.fetch_one(conn, 'User', id=uid))
     visible = []
     for row in rows:
-        if row['candidate_id'] in blocked:
+        other = row['candidate_id']
+        if other in hidden or active_for(conn, other):
             continue
-        candidate = db.fetch_one(conn, 'User', id=row['candidate_id'])
-        if candidate and meeting_area.shared(owner, from_user_row(candidate)):
+        if sql(conn, """SELECT 1 FROM "LockIn" WHERE week=? AND
+                ((user_a=? AND user_b=?) OR (user_a=? AND user_b=?))""",
+                (row['week'], uid, other, other, uid)).fetchone():
+            continue
+        # The other member can have lost their reciprocal card after locking
+        # elsewhere. Do not resurrect this stale offer on a subsequent release.
+        if not async_rehearsal.enabled():
+            allocated = sql(conn, """SELECT 1 FROM "WeeklyIntroduction"
+                WHERE user_a=? AND user_b=? AND week=?""", (*sorted((uid, other)), row['week'])).fetchone()
+            if allocated and not db.fetch_one(conn,'Match',user_id=other,candidate_id=uid,week=row['week']):
+                continue
+        candidate = db.fetch_one(conn, 'User', id=other)
+        if not candidate or candidate['journey_state'] != 'dating' or not launch_controls.cleared(candidate['bgv_status']):
+            continue
+        person = from_user_row(candidate)
+        if (reach_access.visible(owner, person) and reach_access.visible(person, owner)
+                and partner_preferences.fits(owner['preferences'], person['stats'])
+                and partner_preferences.fits(person['preferences'], owner['stats'])
+                and meeting_area.shared(owner, person)):
             visible.append(row)
     return sorted(visible, key=lambda r: r['slot'])

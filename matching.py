@@ -152,7 +152,7 @@ IGNORABLE_DEALBREAKERS = ("veg_only",
                           # Kids pillar used for future-parenting compatibility.
                           "no_existing_children", "has_existing_children")
 # City-wide travel requires its own affirmative choice. Bulk widening never changes it.
-IGNORABLE = IGNORABLE_LEVERS + IGNORABLE_DEALBREAKERS
+IGNORABLE = IGNORABLE_LEVERS + IGNORABLE_DEALBREAKERS + ("marital_history",)
 
 # Gender is absent on purpose. It is not a preference in this model, it
 # is who the person is looking for, and there is no orientation field to
@@ -237,6 +237,8 @@ def active_filter_names(user: dict[str, Any]) -> list[str]:
     names = [lever for lever in IGNORABLE_LEVERS
              if lever in prefs["adjustable"] and lever not in off]
     import partner_preferences
+    if prefs.get('partner_choices', {}).get('marital_history') and 'marital_history' not in off:
+        names.append('marital_history')
     if partner_preferences.selected_areas(user):
         names.append('neighbourhoods')
     names += [tag for tag in prefs.get("fixed", {}).get("dealbreakers", []) if tag not in off and tag not in RETIRED_DEALBREAKERS]
@@ -488,7 +490,8 @@ def eligible_candidates(
         c
         for c in _pool_excluding_self(user, pool)
         if mutual_open(user, c)
-        and reach_access.visible(user, c)
+        and launch_controls.cleared(c["bgv_status"])
+        and reach_access.visible(user, c) and reach_access.visible(c, user)
         and c["user_id"] not in locked_in_ids
         and c["user_id"] not in recent_match_ids
     ]
@@ -632,6 +635,14 @@ def unlock_levers_for(preferences: dict[str, Any],
     adjustable = dict((preferences or {}).get("adjustable") or {})
     out = {**(preferences or {}), "adjustable": adjustable}
 
+    # Older signups saved the member's faith names where a comparison tier
+    # belongs. Normalise on read. Explicit partner choices and ignored filters
+    # are separate and always take precedence.
+    legacy = adjustable.get("religion")
+    if isinstance(legacy, list) and legacy and all(
+            isinstance(v, str) and v in _RELIGION_FAMILY for v in legacy):
+        adjustable["religion"] = ["same"]
+
     for lever, stat_key in LEVER_STAT.items():
         if lever in adjustable:
             continue
@@ -648,7 +659,7 @@ def unlock_levers_for(preferences: dict[str, Any],
             # Not a range. Opens on the person's own answer, which is the
             # narrowest honest starting point — and a sensitive lever, so
             # it is never widened for them automatically.
-            adjustable[lever] = [value] if isinstance(value, str) else list(value)
+            adjustable[lever] = ["same"]
     return out
 
 
@@ -822,7 +833,7 @@ def whatif_deltas(user: dict[str, Any], pool: list[dict[str, Any]]) -> list[dict
 
 
 _FILTER_LABELS = {
-    "neighbourhoods": "Neighbourhoods",
+    "neighbourhoods": "Neighbourhoods", "marital_history": "Marital history",
     "age": "Age", "height_cm": "Height", "weight_kg": "Weight",
     "waist_in": "Waist", "distance_km": "Distance", "nationality": "Nationality",
     "religion": "Religion", "veg_only": "Diet", "education": "Education",

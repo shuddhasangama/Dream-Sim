@@ -42,7 +42,7 @@ def validate_accounts(conn, members):
         a = db.fetch_one(conn, 'Account', user_id=uid)
         if not u or not __import__('launch_controls').cleared(u['bgv_status']) or u['journey_state'] != 'dating':
             raise ValueError(f'{uid}: requires verified Dating profile')
-        if not a or not a['auth_enabled'] or not auth_sessions.tester_allowed(uid):
+        if not a or not a['auth_enabled'] or a.get('locked_at') is not None or not auth_sessions.tester_allowed(uid):
             raise ValueError(f'{uid}: requires enabled, allowlisted OTP-free tester account')
 
 

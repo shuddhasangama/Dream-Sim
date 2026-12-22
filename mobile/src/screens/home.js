@@ -10,7 +10,7 @@ import { optionLabel } from '../choiceLabels.js';   // next-fixes item 8
 import { avatarMarkup, uploadPrompt } from '../ui/avatar.js';
 import * as personal from './personal.js';
 import { minimumFor } from './chemistry.js';
-import { arrivalText, waitingCountdown, countdownText } from './week.js';
+import { arrivalText, waitingCountdown, countdownFor } from './week.js';
 import { statusChip } from '../ui/chip.js';
 import { isCleared } from '../cleared.js';
 let personalData=null, personalOwner=null;
@@ -223,7 +223,7 @@ export function resetHomeMotion() { enterUntil = 0; lastStates = null; popUntil 
 export function weekLineText(weekSummary, nowMs = Date.now()) {
   const w = weekSummary?.waiting, arrive = arrivalText(w);
   const left = w ? waitingCountdown(weekSummary.clock, nowMs).replace(/ to go$/, '') : '';
-  return arrive ? `Your matches arrive ${arrive}${left ? ` · in ${left}` : ''}` : (weekSummary?.clock ? countdownText(weekSummary.clock, nowMs) : '');
+  return arrive ? `Your matches arrive ${arrive}${left ? ` · in ${left}` : ''}` : (weekSummary?.clock ? countdownFor(weekSummary, nowMs) : '');
 }
 let latestWeek = null, weekTimer = null;
 export function stopWeekTimer() { if (weekTimer) clearTimeout(weekTimer); weekTimer = null; }

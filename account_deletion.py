@@ -87,8 +87,10 @@ def scheduled(conn, uid):
 
 def hidden_ids(conn):
     """Never shown to, counted for or matched with anyone: members who asked to be
-    deleted (from the request on), and the store reviewer account (client answer 9)."""
-    return {r['user_id'] for r in sessions.sql(conn, 'SELECT user_id FROM "Account" WHERE deletion_due_at IS NOT NULL OR reviewer = 1').fetchall()}
+    deleted, store reviewers, and locked or disabled sign-ins."""
+    return {r['user_id'] for r in sessions.sql(conn, """
+        SELECT user_id FROM "Account" WHERE deletion_due_at IS NOT NULL OR reviewer = 1
+        OR locked_at IS NOT NULL OR auth_enabled = 0""").fetchall()}
 
 
 # ── request / cancel ──────────────────────────────────────────────────────

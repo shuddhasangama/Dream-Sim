@@ -132,7 +132,7 @@ class BookingTests(RouteTestCase):
         import guru_dating
         import identity_capture
         anchor = datetime(2026, 12, 18, tzinfo=timezone.utc)
-        self.conn.execute('UPDATE "LockIn" SET week=50')
+        self.conn.execute('UPDATE "LockIn" SET week=52')
         self.conn.commit()
 
         def save(who, slot, week=52):
@@ -229,7 +229,9 @@ class BookingTests(RouteTestCase):
                     body={'decision':'continue'}).status_code,200)
             self.assertEqual(db.fetch_one(self.conn,'LockIn',id='lock-1')['status'],'active')
 
-    def test_unsigned_test_plan_can_be_retried_only_next_week(self):
+    def test_continuing_pair_unsigned_test_plan_can_be_retried_only_next_week(self):
+        self.conn.execute('UPDATE "LockIn" SET dates_completed=1')
+        self.conn.commit()
         self.prepare()
         pid = self.confirm().json['data']['id']
         path = '/date-plans/'+pid+'/retry-weekend'
@@ -248,6 +250,8 @@ class BookingTests(RouteTestCase):
             self.assertEqual(retry().status_code,409)
 
     def test_old_times_are_not_consent_for_a_new_week(self):
+        self.conn.execute('UPDATE "LockIn" SET dates_completed=1')
+        self.conn.commit()
         self.prepare()
         with mock.patch('planning_service.week_for',side_effect=lambda c: c.week):
             self.set_clock(week=52,day='Thu',hour=12)

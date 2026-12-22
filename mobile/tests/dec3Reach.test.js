@@ -7,6 +7,15 @@ import {render, VERIFIED_LINE, UNVERIFIED_LINE} from '../src/screens/reach.js';
 const safe = (v) => String(v ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;');
 const data = (over = {}) => ({counts: {mutual_open: 7, fits_user_filters: 12}, sliders: [], filters: [], choices: [], ignored_count: 0, ...over});
 
+test('marital history uses one standard multi-select chip with Any by default',()=>{
+ const field={name:'marital_history',field:'marital_history',label:'Marital history',
+   options:['Never married','Divorced','Widowed'],ignored:true,selected:[]};
+ const page=f=>render({safe,data:data({partner_choices:[f]})});
+ assert.match(page(field),/data-chip="marital_history"/);
+ assert.match(page(field),/Marital history[\s\S]*?Any/);
+ assert.match(page({...field,ignored:false,selected:['Divorced','Widowed']}),/Divorced, Widowed/);
+});
+
 test('verified REACH shows one mutual count, without duplicate copy', () => {
  const html=render({data:data({counting_unverified:false}),safe});
  assert.match(html,/data-reach-headline>7 people available</);

@@ -80,11 +80,11 @@ MOMENTS: list[dict[str, Any]] = [
     {"key": "match_1_closes", "at": _just_before(clock_module.MATCH_1_CLOSE),
      "label": "M1 closes", "full_label": "Match 1 closes",
      "tone": "match", "kind": "Matches",
-     "means": "Match 1's window closes at midday, and Match 2 is revealed."},
+     "means": "Match 1's window closes at midday."},
     {"key": "match_2_closes", "at": _just_before(clock_module.MATCH_2_CLOSE),
      "label": "M2 closes", "full_label": "Match 2 closes",
      "tone": "match", "kind": "Matches",
-     "means": "Match 2's window closes at midday, and Match 3 is revealed."},
+     "means": "Match 2's window closes at midday."},
     {"key": "match_3_closes", "at": clock_module.MATCH_3_CLOSE,
      "label": "M3 closes", "full_label": "Match 3 closes",
      "tone": "match", "kind": "Matches",
@@ -106,7 +106,7 @@ MOMENTS: list[dict[str, Any]] = [
      "means": "Choose a shared time and area, or accept an offer from your match."},
     {"key": "sign", "at": clock_module.DATES_LIVE, "label": "Sign",
      "tone": "publish", "kind": "Agreement",
-     "means": "The date agreement opens. It needs both signatures; one on its own confirms nothing."},
+     "means": "Both people must finish the first-date agreement before Friday 12 AM IST."},
     {"key": "date_fri", "at": ("Fri", 21), "label": "Dinner",
      "tone": "date", "kind": "Dates",
      "means": "A confirmed slot can fall anywhere across the weekend."},
@@ -148,7 +148,8 @@ def _band_for(hour: int) -> str:
 
 def grid(now: clock_module.SimulationClock | None = None, *,
          personal_debrief: dict[str, Any] | None = None,
-         personal_pool_return: dict[str, Any] | None = None) -> dict[str, Any]:
+         personal_pool_return: dict[str, Any] | None = None,
+         match_slots: set[int] | None = None) -> dict[str, Any]:
     """The whole grid, as the template needs it: one cell per (band, day),
     each holding however many moments land there.
 
@@ -170,6 +171,10 @@ def grid(now: clock_module.SimulationClock | None = None, *,
     cells: dict[tuple[str, str], list[dict[str, Any]]] = {}
 
     moments = list(MOMENTS)
+    if match_slots is not None:
+        # Personal schedules must never advertise a withdrawn introduction.
+        moments = [m for m in moments if m['key'] != 'rank' and
+                   (not m['key'].startswith('match_') or int(m['key'].split('_')[1]) in match_slots)]
     if personal_debrief is not None:
         moments = [m for m in moments if m["key"] != "debrief"]
         moments.append({**personal_debrief, "personal": True})

@@ -49,6 +49,12 @@ def init_schema():
     conn = db.get_connection()
     try:
         db.init_db(conn)
+        if os.getenv('RAILWAY_ENVIRONMENT_NAME') == 'simulation':
+            try:
+                import chemistry_audit
+                chemistry_audit.report(conn)
+            except Exception as error:
+                print(f'Chemistry audit unavailable ({type(error).__name__})', flush=True)
     finally:
         conn.close()
     print('Schema initialised at startup; requests run no DDL.', flush=True)

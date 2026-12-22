@@ -231,7 +231,7 @@ class TheGateTests(RouteTestCase):
             "stats_json": json.dumps({"city": "Bengaluru", "gender": "female", "age": 30}),
             "vision_json": "[]", "skills_json": "{}", "preferences_json": "{}"})
         row = app_module.onboarding.account_row("n2", "n2@x.com", None, "2026-09-10")
-        db.insert_row(self.conn, "Account", {**row, "verified_email": 1})
+        db.insert_row(self.conn, "Account", {**row, "auth_enabled": 1, "verified_email": 1})
         self.conn.commit()
         self.assertTrue(self._verified("n2"))
 

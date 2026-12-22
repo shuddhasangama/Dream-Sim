@@ -151,6 +151,16 @@
       </form>
     </details>
     {% endif %}
+    <details class="filter" id="filter-marital_history">
+      <summary>{{ marital.label }} · <span class="filter-readout">{{ 'Any' if marital.ignored else marital.selected|join(', ') }}</span></summary>
+      <form id="reach-marital-history">
+        {% for value in marital.options %}
+          <label><input type="checkbox" name="history" value="{{ value }}" {% if not marital.ignored and value in marital.selected %}checked{% endif %}> {{ value }}</label>
+        {% endfor %}
+        <button type="submit" class="btn-secondary">Apply</button>
+        <button type="submit" name="any" class="btn-secondary">Any</button>
+      </form>
+    </details>
     {% for f in basic_choices %}{{ choice(f) }}{% endfor %}
   </div>
 

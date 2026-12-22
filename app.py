@@ -528,8 +528,12 @@ def current_user() -> dict | None:
 def login_required(view):
     @wraps(view)
     def wrapped(*args, **kwargs):
-        if current_user() is None:
+        user = current_user()
+        if user is None:
             return redirect(url_for("signup"))
+        if user['journey_state'] == 'dating':
+            import dating_deadlines
+            dating_deadlines.expire(get_db(), get_clock(), user['user_id'])
         return view(*args, **kwargs)
 
     return wrapped
@@ -1144,7 +1148,7 @@ def reach_pool(user: dict) -> tuple[list[dict], bool]:
     """
     everyone = _reach_everyone(user)
     import reach_access   # client answer 5: one visibility rule (verified see only verified)
-    return [u for u in everyone if reach_access.visible(user, u)], not __import__('launch_controls').cleared(user["bgv_status"])
+    return [u for u in everyone if reach_access.visible(user, u)], user["bgv_status"] != 'verified'
 
 
 def _reach_everyone(user: dict) -> list[dict]:
@@ -1152,7 +1156,13 @@ def _reach_everyone(user: dict) -> list[dict]:
     import account_deletion   # feat-delete: a member who asked to be deleted is never shown
     import member_safety
     hidden = account_deletion.hidden_ids(get_db()) | member_safety.blocked_ids(get_db(), user['user_id'])   # always fresh: never served from the cache below
-    return [u for u in _reach_candidates(user) if u["user_id"] not in hidden]
+    # Never trust a different worker's cached clearance or availability.
+    active = db.fetch_all(get_db(), 'LockIn', status='active')
+    hidden.update(uid for pair in active for uid in (pair['user_a'], pair['user_b']))
+    statuses = {r['id']: r['bgv_status'] for r in get_db().execute(
+        '''SELECT id,bgv_status FROM "User" WHERE journey_state IN ('onboarding','dating')''')}
+    return [{**u, 'bgv_status': statuses[u['user_id']]} for u in _reach_candidates(user)
+            if u['user_id'] not in hidden and u['user_id'] in statuses]
 
 
 def _reach_candidates(user: dict) -> list[dict]:
@@ -1259,13 +1269,14 @@ def _ignored_summary(user: dict, filters: list[dict]) -> dict:
     """How many filters the person has switched to Any, and whether that
     is all of them."""
     switched = matching.ignored_set(user["preferences"])
+    marital_active = bool(user["preferences"].get("partner_choices", {}).get("marital_history")) and "marital_history" not in switched
     import match_checks
     work=match_checks.preferences(user)
     work_active=bool(work["categories"] or work["verified_only"])
     work_ignored=user["preferences"].get("work_verification_ignored",False)
     return {
         "ignored_count": len(switched)+int(work_active and work_ignored),
-        "all_ignored": bool(filters) and all(f["ignored"] for f in filters) and (not work_active or work_ignored),
+        "all_ignored": not marital_active and bool(filters) and all(f["ignored"] for f in filters) and (not work_active or work_ignored),
     }
 
 
@@ -1296,10 +1307,12 @@ def reach():
     filters = filter_view(user, pool)
     sliders = _merge_sliders(build_sliders(user, pool), filters)
     choices = [f for f in filters if f["control"] == "choice"]
+    import partner_preferences
+    fields = {p['field']: p for p in partner_preferences.view(user)}
     return render_template(
         "reach.html", counts=counts, deltas=deltas,
-        date_areas=next((p for p in __import__('partner_preferences').view(user)
-                         if p['field'] == 'neighbourhoods'), None),
+        date_areas=fields.get('neighbourhoods'),
+        marital=fields['marital_history'],
         zero_reason=zero_reason(user, pool, counts, counting_unverified, filters),   # bug-zero
         health_filter=__import__("profile_choices").reach_health(user),
         locked_levers=locked_lever_view(user),
@@ -1553,7 +1566,7 @@ def _released_this_week(user_id: str, week: int) -> bool:
         bool(db.fetch_all(get_db(), "LockIn", user_b=user_id, status="released", week=week))
 
 
-def _get_or_generate_matches(user: dict, pool: list[dict], week: int, clock: clock_module.SimulationClock) -> list[dict]:
+def _get_or_generate_matches(user: dict, clock: clock_module.SimulationClock) -> list[dict]:
     """HTML adapter for the same atomic weekly preparation used by JSON."""
     try:
         return week_service.prepare(get_db(), user['user_id'], clock)
@@ -1746,8 +1759,13 @@ def week():
         week_map.pool_return_moment(_released_this_week(user["user_id"], week_number))
         if active is None else None
     )
+    rows = [] if active else _get_or_generate_matches(user, clock)
     the_week["grid"] = week_map.grid(clock, personal_debrief=personal_debrief,
-                                      personal_pool_return=personal_pool_return)
+                                      personal_pool_return=personal_pool_return,
+                                      match_slots={row['slot'] for row in rows})
+    if clock_module.phase(clock).startswith('match_'):
+        the_week["phase_copy"] = ("You're matched." if active else
+            "Review your introductions." if rows else "No introductions are available.")
 
     if active is not None:
         partner = named_for(user["user_id"], load_user(_partner_id_in_lockin(active, user["user_id"])))
@@ -1770,8 +1788,6 @@ def week():
             clock=clock,
         )
 
-    pool = load_pool()
-    rows = _get_or_generate_matches(user, pool, week_number, clock)
     already_interested = _interested_in_me(user["user_id"], week_number)
 
     slots = []
@@ -4690,6 +4706,7 @@ def _guru_facts(user: dict) -> dict:
     active = _my_active_lockin(user["user_id"])
     if active is None:
         matches = db.fetch_all(get_db(), 'Match', user_id=user['user_id'], week=get_clock().week)
+        matches = week_service.visible_matches(get_db(), user['user_id'], matches)
         open_matches = [m for m in matches if week_service.status(m, get_clock()) == 'open' and m['action'] == 'none']
         return {"married": user["journey_state"] == "married",
                 "available_match": min((m['slot'] for m in open_matches), default=None),
@@ -5006,6 +5023,8 @@ def _api_match_view(user, row):
     if candidate is None or not __import__('launch_controls').cleared(candidate['bgv_status']):
         return result
     shown = named_for(user['user_id'], candidate)
+    if shown.get('unavailable'):
+        return result
     result['candidate'] = {
         'display_name': shown['name'], 'city': shown['city'], 'visions': shown['visions'],
         'bgv_status': shown['bgv_status'],
@@ -5052,8 +5071,8 @@ def _api_week_state(user):
     clock = get_clock()
     mode = 'post_dating' if user['journey_state'] != 'dating' else ('locked_in' if state['current_lock_in'] else 'dating')
     rows = db.fetch_all(get_db(), 'Match', user_id=user['user_id'], week=clock.week) if mode == 'dating' else []
-    rows = week_service.visible_matches(get_db(), user['user_id'], rows) if rows else []
     prepared = bool(rows or db.fetch_one(get_db(), 'MatchBatch', user_id=user['user_id'], week=clock.week))
+    rows = week_service.visible_matches(get_db(), user['user_id'], rows) if rows else []
 
     # round3-fixes-spec.md §5.2/§5.3: the same "replace in place"
     # personalization the web route applies — real debrief time for a
@@ -5086,7 +5105,8 @@ def _api_week_state(user):
             'prepare_request': {'method': 'POST', 'path': '/api/v1/week/prepare', 'body': {}}
                 if mode == 'dating' and (not prepared or (not rows and clock.day_index < 2)) and (async_rehearsal.enabled() or clock_module.phase(clock) != 'before_week_start') else None,
             'schedule': {'grid': week_map.grid(clock, personal_debrief=personal_debrief,
-                                                personal_pool_return=personal_pool_return),
+                                                personal_pool_return=personal_pool_return,
+                                                match_slots={r['slot'] for r in rows} if prepared or mode != 'dating' else None),
                          'legend': week_map.legend()},
             'lock_in': state['current_lock_in'], 'date_plan': state['current_date_plan'],
             'matches': [_api_match_view(user, row) for row in sorted(rows, key=lambda r: r['slot'])],

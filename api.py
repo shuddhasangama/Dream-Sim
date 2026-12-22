@@ -89,6 +89,9 @@ def register_api(app, *, current_user, reach_locked, reach_state, reach_actions,
         g.api_user = current_user()
         if g.api_user is None:
             return failure("authentication_required", "Sign in to continue.", 401)
+        if planning and get_clock and g.api_user.get('journey_state') == 'dating':
+            import dating_deadlines
+            dating_deadlines.expire(planning['get_db'](), get_clock(), g.api_user['user_id'])
         if request.path.startswith("/api/v1/reach") and reach_locked(g.api_user):
             return failure("reach_locked", "REACH is paused during match review and date planning/debrief. It reopens when no candidates remain or you return to the pool.", 403)
 

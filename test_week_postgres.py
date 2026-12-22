@@ -24,7 +24,7 @@ class PostgresWeekTests(unittest.TestCase):
         import json
         from test_segment_efg_routes import DATE_PREFS
         for uid in ('owner','partner','stranger'):
-            self.conn.execute('UPDATE "User" SET stats_json=%s WHERE id=%s',(json.dumps({'diet':'Vegetarian',**DATE_PREFS}),uid))
+            self.conn.execute('UPDATE "User" SET stats_json=%s WHERE id=%s',(json.dumps({'city':'Bengaluru','diet':'Vegetarian',**DATE_PREFS}),uid))
         self.clock = SimulationClock.at(1,'Mon',12)
 
     def match(self, uid, other, slot=1):
@@ -44,6 +44,25 @@ class PostgresWeekTests(unittest.TestCase):
                 return exc.code
         finally:
             conn.close()
+
+    def test_deadline_race_releases_once_and_preserves_introductions(self):
+        import dating_deadlines
+        self.match('owner','partner')
+        self.match('partner','owner')
+        self.match('partner','stranger',2)
+        self.decide(('owner','owner:1:1'))
+        self.decide(('partner','partner:1:1'))
+        def expire(uid):
+            conn = self.connect()
+            try:
+                return dating_deadlines.expire(conn,SimulationClock.at(1,'Fri',0),uid)
+            finally:
+                conn.close()
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as ex:
+            self.assertEqual(sum(ex.map(expire,['owner','partner'])),1)
+        self.assertIsNone(week_service.active_for(self.conn,'owner'))
+        self.assertEqual(week_service.recent_partners(self.conn,'partner',9),{'owner','stranger'})
+        self.assertFalse(week_service.recent_partners(self.conn,'partner',10))
 
     def test_simultaneous_reciprocal_decisions_create_one_pair(self):
         a=self.match('owner','partner')
@@ -128,7 +147,7 @@ class PostgresWeekTests(unittest.TestCase):
         import json
         from unittest.mock import patch
         for uid,gender in [('owner','male'),('partner','female'),('stranger','male')]:
-            self.conn.execute('UPDATE "User" SET journey_state=%s,stats_json=%s WHERE id=%s',('dating',json.dumps({'city':'Bengaluru','gender':gender}),uid))
+            self.conn.execute('UPDATE "User" SET journey_state=%s,stats_json=%s WHERE id=%s',('dating',json.dumps({'city':'Bengaluru','gender':gender,'neighbourhoods':['indiranagar']}),uid))
             if uid!='owner':
                 self.conn.execute('INSERT INTO "Account" (id,user_id,created_at,auth_enabled,verified_phone) VALUES (%s,%s,0,1,1)',(uid,uid))
         self.conn.execute('UPDATE "Account" SET verified_phone=1')

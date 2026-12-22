@@ -5,7 +5,8 @@ import neighbourhood_catalog as areas
 import meeting_area
 
 FIELDS = {'religion':'Religion', 'nationality':'Nationality', 'education':'Education',
-          'diet':'Diet', 'smoking':'Smoking', 'drinking':'Drinking'}
+          'diet':'Diet', 'smoking':'Smoking', 'drinking':'Drinking',
+          'marital_history':'Marital history'}
 ALIASES = {'diet':'veg_only', 'smoking':'non_smoker', 'drinking':'non_drinker'}
 
 def key(field):

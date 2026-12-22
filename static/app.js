@@ -22,7 +22,25 @@ if (areaForm) {
   });
 }
 
+const maritalForm = document.getElementById("reach-marital-history");
+maritalForm?.addEventListener("submit", async event => {
+  event.preventDefault();
+  const values = event.submitter?.name === "any" ? [] : new FormData(maritalForm).getAll("history");
+  try {
+    await postReach("/reach/set-choices", {field:"marital_history", selected_values:values});
+    maritalForm.closest("details").open = false;
+  } catch (err) { showReachError(maritalForm, err.message); }
+});
+
 function renderReach(data) {
+  const history = data.partner_choices?.find(choice => choice.field === "marital_history");
+  if (maritalForm && history) {
+    maritalForm.closest("details").querySelector(".filter-readout").textContent =
+      history.ignored ? "Any" : history.selected.join(", ");
+    for (const input of maritalForm.querySelectorAll("input")) {
+      input.checked = !history.ignored && history.selected.includes(input.value);
+    }
+  }
   const mutualEl = document.getElementById("mutual-open");
   if (!mutualEl) return;
   const fitsEl = document.getElementById("fits-filters");

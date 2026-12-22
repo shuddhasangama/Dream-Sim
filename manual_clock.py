@@ -54,7 +54,7 @@ def checkpoints(conn, now):
 
     for day, hour, name in [(0,10,'REACH'), (0,11,'Reality Check closes'), (0,12,'Match 1'),
                             (1,12,'Match 2'), (2,12,'Match 3'), (2,18,'Availability'),
-                            (3,12,'Overlap and planning'), (3,18,'Agreement'),
+                            (3,12,'Overlap and planning'), (3,18,'Agreement'), (4,0,'Agreement deadline'),
                             (6,21,'Reality Check'), (7,10,'Next week')]:
         mark(monday + timedelta(days=day,hours=hour), name)
     # Every pair gets its own date and debrief checkpoint, including earlier dates.
@@ -91,6 +91,8 @@ def advance(conn, target=None, expected=None):
         sql(conn, """INSERT INTO "AppSettingHistory"
             (id,key,value,previous,reason,changed_by,changed_at) VALUES (?,?,?,?,?,?,?)""",
             (uuid.uuid4().hex,name,value,now.strftime(FORMAT),'set' if target else 'next','manual-clock',stamp))
+    import dating_deadlines
+    dating_deadlines.expire(conn, clock.real_time_clock(dest))
     return dest
 
 

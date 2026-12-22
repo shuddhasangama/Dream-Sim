@@ -143,6 +143,9 @@ test('Week line: "Your matches arrive …" with a live countdown from the clock 
   const line = weekLineText(week);
   assert.match(line, /^Your matches arrive .+ · in \d+ d( \d+ h)?$/);
   assert.equal(weekLineText(null), '');
+  const monday = {day:'Mon',hour:12,mode:'simulation'};
+  assert.doesNotMatch(weekLineText({clock:monday,mode:'locked_in'}),/Match 2/);
+  assert.doesNotMatch(weekLineText({clock:monday,mode:'dating',prepared:true,matches:[{slot:1}]}),/Match 2/);
   const src = readFileSync(new URL('../src/screens/home.js', import.meta.url), 'utf8');
   assert.match(src, /weekTimer = setTimeout\(tick, 60000/);
   assert.match(src, /if \(!el\) \{ weekTimer = null; return; \}/);   // ends when Home is left

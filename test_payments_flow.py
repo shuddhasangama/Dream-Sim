@@ -262,6 +262,7 @@ class PaymentsFlowTests(_Base):
 
     # ── both members must pay ────────────────────────────────────────────────────
     def test_date_planning_opens_only_when_both_members_have_paid(self):
+        self.set_clock(day='Thu',hour=12)  # first-date planning must precede the agreement cutoff
         self.conn.execute('DELETE FROM "DatePlan"'); self.conn.commit()
         first = self.order('date_mechanics', reference='lock-1')
         self.assertEqual(self.pay(first).json['data']['state'], 'waiting_for_match')

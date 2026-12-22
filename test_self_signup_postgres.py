@@ -17,6 +17,8 @@ class FreshSignupPostgresTests(unittest.TestCase):
     cleanup=PgBase.cleanup
     signup=Flows.signup
     stats=Flows.stats
+    _matching_evidence=Flows._matching_evidence
+    test_avatar_needed_on_explicit_submit_and_after_previously_submitted=Flows.test_avatar_needed_on_explicit_submit_and_after_previously_submitted
     test_paused_signup_stays_pending_after_resume=Flows.test_paused_signup_stays_pending_after_resume
     test_no_account_until_approved_otp_and_contact_resume_not_duplicate=Flows.test_no_account_until_approved_otp_and_contact_resume_not_duplicate
     test_three_cities_only_auto_plan_and_saved_resume=Flows.test_three_cities_only_auto_plan_and_saved_resume

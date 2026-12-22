@@ -19,6 +19,16 @@ class ChoiceMatchingTests(TestCase):
         a['preferences']['partner_choices']['religion']=['Hindu','Jain']
         b['stats']['religion']=['Jain'];self.assertTrue(matching.fits_filters(a,b))
         b['stats']['religion']=['Christian'];self.assertFalse(matching.fits_filters(a,b))
+    def test_marital_filter_excludes_missing_status_and_respects_bulk_any(self):
+        me={'gender':'female','user_id':'me','visions':[],'stats':{},'preferences':{'fixed':{},'adjustable':{}}}
+        other={**me,'gender':'male','user_id':'other'}
+        selected=pp.update(me,'marital_history',['Widowed'])
+        self.assertFalse(matching.fits_filters(selected,other))
+        wide=matching.set_ignored_all(selected,True)
+        self.assertTrue(matching.fits_filters(wide,other))
+        self.assertFalse(matching.fits_filters(matching.set_ignored_all(wide,False),other))
+        self.assertTrue(matching.fits_filters(selected,{**other,'stats':{'marital_history':'Widowed'}}))
+
     def test_update_does_not_change_own_stats_and_empty_means_any(self):
         a={'stats':{'diet':'Vegan'},'preferences':{'fixed':{},'adjustable':{}}}
         updated=pp.update(a,'diet',['Everything'])

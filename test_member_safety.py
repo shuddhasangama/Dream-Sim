@@ -81,7 +81,7 @@ class MemberSafetyTests(_Base):
         import week_service
         from test_segment_efg_routes import app_module
         self.send('block',reason='',details='')
-        rows=[{'candidate_id':'partner','slot':1},{'candidate_id':'stranger','slot':2}]
+        rows=[{'candidate_id':'partner','slot':1,'week':1},{'candidate_id':'stranger','slot':2,'week':1}]
         self.assertEqual([r['candidate_id'] for r in week_service.visible_matches(self.conn,'owner',rows)],['stranger'])
         with app_module.app.test_request_context():
             user=app_module.load_user('owner')

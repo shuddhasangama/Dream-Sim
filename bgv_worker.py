@@ -89,6 +89,16 @@ def bgv_step(once=False):
             kinds=set(provider_jobs.HANDLERS)-{'digilocker_create', agreement_face_match.KIND}
             if kinds:processed=provider_jobs.work_one(conn,kinds=kinds) or processed
         _exit_deadlines(conn)
+        # Only production guarantees a shared wall clock. On simulations the
+        # web service owns dating time and may be held at a manual checkpoint.
+        import prod_guard
+        if prod_guard.production():
+            try:
+                import clock, dating_deadlines
+                dating_deadlines.expire(conn, clock.real_time_clock())
+            except Exception as error:
+                import logging
+                logging.error('Agreement deadline sweep failed: %s', type(error).__name__)
         _guru_reminders(conn)
         return (checks and bgv_app.work_one(conn)) or processed
     finally:db.release(conn)

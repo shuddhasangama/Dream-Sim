@@ -279,6 +279,18 @@ CREATE TABLE IF NOT EXISTS "Match" (
 );
 CREATE INDEX IF NOT EXISTS idx_match_candidate_week ON "Match" (candidate_id, week);
 
+-- Retain allocations after other weekly cards disappear on mutual interest.
+CREATE TABLE IF NOT EXISTS "WeeklyIntroduction" (
+    id TEXT PRIMARY KEY,
+    user_a TEXT NOT NULL REFERENCES "User"(id) ON DELETE CASCADE,
+    user_b TEXT NOT NULL REFERENCES "User"(id) ON DELETE CASCADE,
+    week INTEGER NOT NULL,
+    UNIQUE (user_a, user_b, week),
+    CHECK (user_a <> user_b)
+);
+CREATE INDEX IF NOT EXISTS idx_intro_b_week ON "WeeklyIntroduction" (user_b, week);
+CREATE INDEX IF NOT EXISTS idx_intro_a_week ON "WeeklyIntroduction" (user_a, week);
+
 -- { id, user_a, user_b, week, created_at, status }
 -- release_reason isn't in the spec's own 10 column list but 4 explicitly
 -- asks for "the reason recorded" when a lock-in returns its pair to the

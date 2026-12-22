@@ -149,7 +149,7 @@ def complete(user):
         return False
     return bool(user.get('gender') and user.get('city') and stats.get('age') and user.get('visions') and
         (stats.get('signup_version') != 3 or (stats.get('signup_stats_saved') and
-         len(user.get('skills', {}).get('activities', {})) >= onboarding.MIN_SORTED)))
+         __import__('self_signup').chemistry_done(stats, user.get('skills', {})))))
 
 
 def decision(conn, uid, candidate):
@@ -224,7 +224,8 @@ def compatible(conn, a, b, cycle, batch=None):
     if a['user_id']==b['user_id'] or not complete(a) or not complete(b):
         return False
     import account_deletion   # feat-delete: never offered once deletion is requested
-    if b['user_id'] in (batch.hidden if batch else account_deletion.hidden_ids(conn)):
+    hidden = batch.hidden if batch else account_deletion.hidden_ids(conn)
+    if a['user_id'] in hidden or b['user_id'] in hidden:
         return False
     city_market = batch.market if batch else (lambda city: market(conn, city))
     if not city_market(a['city'])['discovery'] or not city_market(b['city'])['discovery']:
