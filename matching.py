@@ -219,11 +219,22 @@ def set_ignored(user: dict[str, Any], name: str, ignore: bool) -> dict[str, Any]
     }}
 
 
-def set_ignored_all(user: dict[str, Any], ignore: bool) -> dict[str, Any]:
+def set_ignored_all(user: dict[str, Any], ignore: bool, *, include_neighbourhoods=True) -> dict[str, Any]:
     """Show everyone, or put every filter back. The bulk action behind
     "Show all" — and the reason ignoring never deletes anything."""
+    import meeting_area
+    prefs = dict(user["preferences"])
+    if ignore and include_neighbourhoods and meeting_area.scoped(user):
+        prefs.setdefault("previous_date_areas", prefs.get("date_areas"))
+        prefs["date_areas"] = ["Any"]
+    elif not ignore and "previous_date_areas" in prefs:
+        prior = prefs.pop("previous_date_areas")
+        if prior:
+            prefs["date_areas"] = prior
+        else:
+            prefs.pop("date_areas", None)
     return {**user, "preferences": {
-        **user["preferences"],
+        **prefs,
         "ignored": _saved_ignored(user["preferences"], IGNORABLE if ignore else []),
         "health_filter_ignored": bool(ignore),
         "work_verification_ignored": bool(ignore),

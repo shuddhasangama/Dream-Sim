@@ -1265,9 +1265,10 @@ def _zero_reason(user: dict, pool: list[dict], counts: dict, counting_unverified
             "fixes": [{"action": "open_filters", "label": "Review your filters"}, widen] + fixes_tail}
 
 
-def _ignored_summary(user: dict, filters: list[dict]) -> dict:
+def _ignored_summary(user: dict, filters: list[dict], *, include_neighbourhoods=True) -> dict:
     """How many filters the person has switched to Any, and whether that
     is all of them."""
+    import meeting_area
     switched = matching.ignored_set(user["preferences"])
     marital_active = bool(user["preferences"].get("partner_choices", {}).get("marital_history")) and "marital_history" not in switched
     import match_checks
@@ -1276,7 +1277,7 @@ def _ignored_summary(user: dict, filters: list[dict]) -> dict:
     work_ignored=user["preferences"].get("work_verification_ignored",False)
     return {
         "ignored_count": len(switched)+int(work_active and work_ignored),
-        "all_ignored": not marital_active and bool(filters) and all(f["ignored"] for f in filters) and (not work_active or work_ignored),
+        "all_ignored": (not include_neighbourhoods or not meeting_area.scoped(user) or meeting_area.saved(user) is None) and not marital_active and bool(filters) and all(f["ignored"] for f in filters) and (not work_active or work_ignored),
     }
 
 
@@ -1357,7 +1358,9 @@ def reach_show_all():
         return jsonify({"error": "REACH is locked once you're past Dating"}), 403
 
     payload = request.get_json(silent=True) or {}
-    updated = matching.set_ignored_all(user, bool(payload.get("ignore")))
+    # Older installed apps explicitly promise "Any for other filters".
+    updated = matching.set_ignored_all(user, bool(payload.get("ignore")),
+                                       include_neighbourhoods=payload.get("include_neighbourhoods") is True)
     save_preferences(user["user_id"], updated["preferences"])
     return jsonify(_reach_state(user["user_id"]))
 
@@ -1418,7 +1421,10 @@ def _reach_state(user_id: str) -> dict:
         # religion) simply had no representation at all here and quietly
         # vanished from the mobile screen instead of explaining itself.
         "locked_levers": locked_lever_view(fresh),
-        **_ignored_summary(fresh, filters),
+        # Older clients treat all_ignored as the state of non-area filters only.
+        **_ignored_summary(fresh, filters, include_neighbourhoods=(
+            (request.get_json(silent=True) or {}).get('include_neighbourhoods') is True
+            if request.path.endswith('/reach/show-all') else not request.path.startswith('/api/v1/'))),
     }
 
 
@@ -1855,6 +1861,8 @@ def calendar_view():
 
     return render_template(
         "calendar.html",
+        proposal=planning_service.proposal_for(active, user['user_id'], week or max(active['week'], get_clock().week),
+                                              len(db.fetch_all(get_db(), 'DatePlan', lockin_id=active['id']))+1),
         booking=booking_coordination.view(get_db(), user['user_id'], active['id'], week=week, show_offers=choose),
         planning_week=get_clock().week, can_choose=choose or week is None,
         cycle=len(db.fetch_all(get_db(), "DatePlan", lockin_id=active["id"]))+1,
@@ -1948,11 +1956,14 @@ def calendar_confirm():
     if active is None:
         return redirect(url_for('week'))
     try:
-        planning_service.confirm(get_db(), user['user_id'], active['id'],
+        plan = planning_service.confirm(get_db(), user['user_id'], active['id'],
                                  request.form.get('day'), request.form.get('meal_slot'), slot_datetime,
                                  int(request.form['cycle']) if request.form.get('cycle','').isdigit() else None,
                                  clock=get_clock(), supplied_week=request.form.get('week', type=int),
-                                 area=request.form.get('neighbourhood'), accept_offer=request.form.get('accept_offer') == 'yes')
+                                 area=request.form.get('neighbourhood'), accept_offer=request.form.get('accept_offer') == 'yes',
+                                 proposal_id=request.form.get('proposal_id'))
+        if not plan:
+            return redirect(url_for('calendar_view'))
     except ApiError as exc:
         if exc.code == 'alignment_required':
             return redirect(url_for('align_view'))
@@ -2004,11 +2015,9 @@ def plan_view():
     my_signature = next((s for s in signatures if s["user_id"] == user["user_id"]), None)
     confirmed = dateplan.is_confirmed(signatures, active["user_a"], active["user_b"])
 
-    # 2026-09-04: the greeting lives in ChemistryEntry, set on /boundaries,
-    # and nowhere else. It used to ALSO be a DatePlan selection — two
-    # fields for one thing, with the agreement reading only one of them.
-    my_boundary = _boundary_of(user["user_id"])
-    briefing = guru_dating.pre_date_briefing(_boundary_of(partner_id))
+    greetings = planning_service.boundaries(get_db(), active, plan, user['user_id'])
+    my_boundary = greetings['mine']
+    briefing = guru_dating.pre_date_briefing(greetings['partner'])
 
     return render_template(
         "plan.html",
@@ -4545,7 +4554,7 @@ def _mirror_stage_gate() -> None:
 
 
 # ── Segment F: the post-date debrief ───────────────────────────────────
-# The rules already existed — guru_dating enforces two green flags and at
+# The rules already existed — guru_dating enforces one green flag and at
 # most two red, outcomes.apply_resolution() runs the three-way branch, and
 # plan_feedback_flags()/plan_feedback() persist both. What was missing was
 # a screen of its own; this one posts to those same two routes rather than
@@ -5137,16 +5146,17 @@ def _api_journey_state(user):
     active = _my_active_lockin(user['user_id'])
     plan = _dateplan_for_lockin(active['id']) if active else None
     couple = find_couple_for_user(user['user_id']) if user['journey_state'] in disclosure.RELATIONSHIP_STATES else None
-    # round3-fixes-spec.md §6.1: the partner's stated greeting preference,
-    # same source _plan_view() reads (_boundary_of), so Guru's date-prep
-    # shows it too, not just the plan-review screen right before signing.
-    partner_greeting = _boundary_of(_partner_id_in_lockin(active, user['user_id'])) if active else None
+    greetings = planning_service.boundaries(get_db(), active, plan, user['user_id']) if plan else None
+    partner_greeting = greetings['partner'] if greetings else (
+        _boundary_of(_partner_id_in_lockin(active, user['user_id'])) if active else None)
     result = journey_api.snapshot(
         user, active=active, plan=plan, couple=couple,
         reached=_milestones_for(user), contact=verification_status(user['user_id']),
         clock=get_clock(), reach_is_locked=reach_locked(user), facts=_guru_facts(user),
         display_name=own_display_name(user['user_id'], user['gender']), simulated=clock_module.simulated() and not manual_clock.enabled(),
         partner_greeting=partner_greeting)
+    if greetings and result.get('current_date_plan') and (greetings['partner'] or greetings['mine']):
+        result['current_date_plan']['greetings'] = {k:greetings[k] for k in ('mine','partner')}
     if manual_clock.enabled():
         result['clock']['held'] = True
     elif not clock_module.simulated():
@@ -5173,6 +5183,7 @@ def _api_journey_state(user):
             rows = planning_service.slot_rows(get_db(), lid, _partner_id_in_lockin(active, user['user_id']), week)
             prefs = db.fetch_all(get_db(), 'BookingPreference', lockin_id=lid)
             changes = sorted(r['id'] for r in rows) + sorted(f"{r['id']}:{r['revision']}" for r in prefs)
+            changes.append(active.get('time_proposal_json') or '')
             result['current_lock_in']['calendar_revision'] = hashlib.sha256('|'.join(changes).encode()).hexdigest()[:16]
         result['current_lock_in']['partner_name']=(partner or {}).get('name',MASKED_NAME)
         result['current_lock_in']['partner_summary']={k:(partner or {}).get('stats',{}).get(k) for k in ('city','age','profession')}

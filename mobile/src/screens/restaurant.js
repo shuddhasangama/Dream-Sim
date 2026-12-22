@@ -1,4 +1,5 @@
 // Manual inventory, self-booked suggestions and the separate simulator.
+import {scheduleTime} from '../dates.js';
 import {suggestionsPanel, bindSuggestions} from './suggestions.js';
 import {expectExternal} from '../appLock.js';
 import {dietLabel} from '../choiceLabels.js';   // next-fixes item 8
@@ -16,14 +17,14 @@ export function restaurantPanel(r, safe) {
     ${searchable ? action('search','Find options') : ''}
     ${r.state === 'shortlist' ? r.options.slice(0,3).map(q => `<article class="card"><h3>${safe(q.name)}</h3>
       ${q.provider_label ? `<p>Via ${safe(q.provider_label)}</p>` : ''}
-      <p>${safe(q.neighbourhood)} · ${safe(q.distance_km)} km · ${safe(q.date_time)}</p>
+      <p>${safe(q.neighbourhood)} · ${safe(q.distance_km)} km · ${safe(scheduleTime(q.date_time))}</p>
       <p>${q.cuisines.map(safe).join(', ')} · ${q.diets.map((d) => safe(dietLabel(d))).join(', ')}</p>
       <p>Estimated food: ${money(q.estimate_per_person_minor,q.currency,q.currency_exponent)} per person.</p>
       ${Number.isInteger(q.estimated_total_minor) ? `<p>Estimated total for two: ${money(q.estimated_total_minor,q.currency,q.currency_exponent)} · Pay upfront: ${money(q.upfront_minor,q.currency,q.currency_exponent)}.</p>` : ''}
       <p>Table deposit: ${money(q.deposit_minor,q.currency,q.currency_exponent)} total; ${money(q.food_credit_minor,q.currency,q.currency_exponent)} redeemable against food. Booking fee: ${money(q.booking_fee_minor,q.currency,q.currency_exponent)}.</p>
       <p class="hint">DhaShu stage fees are separate. ${safe(q.cancellation)}</p>
       <p>${r.my_approval === q.quote_id ? '<i class="icon-slot" data-icon="check" aria-hidden="true"></i> You approved. ' : ''}${r.partner_approval === q.quote_id ? 'Your match approved this option.' : ''}</p>
-      <button type="button" class="secondary restaurant-action" data-action="approve" data-quote="${safe(q.quote_id)}" ${r.my_approval === q.quote_id || !r.date_open ? 'disabled' : ''}>Approve this option</button></article>`).join('') : ''}
+      <button type="button" class="secondary restaurant-action" data-action="approve" data-quote="${safe(q.quote_id)}" ${r.my_approval === q.quote_id || !r.date_open ? 'disabled' : ''}>${r.partner_approval===q.quote_id?'Accept and confirm':'Choose'}</button></article>`).join('') : ''}
     ${r.selected && ['ready_to_pay','payment_failed'].includes(r.state) ? `<p>${safe(r.selected.name)} · Deposit ${money(r.selected.deposit_minor,r.selected.currency,r.selected.currency_exponent)} for the table. One partner pays the full deposit; no split payment is collected here.</p>` : ''}
     ${['ready_to_pay','payment_failed'].includes(r.state) && r.can_pay ? action('pay','Simulate deposit and reserve') : ''}
     ${r.state === 'ready_to_pay' && !r.can_pay && r.date_open ? '<p>Both partners need to sign the date playbook before the deposit step.</p>' : ''}
@@ -78,20 +79,20 @@ function manualPanel(r, safe) {
   const card = (o, selected) => `<article class="card manual-restaurant">
     <h3>${safe(o.name)}</h3>
     <p>${safe(o.neighbourhood_label)} · ${money(o.estimate_minor)}/person est.</p>
-    <div class="chips" aria-label="Preference fit">${Object.entries(o.matches || {}).map(([k,v]) => `<span class="chip preference-${safe(v)}">${safe(({neighbourhood:'Area',budget:'Budget',cuisine:'Cuisine'})[k] || k)} ${safe(({match:'matches',different:'differs',not_checked:'not checked'})[v] || v)}</span>`).join('')}</div>
     <details><summary>Info & location</summary>
+    <div class="chips" aria-label="Preference fit">${Object.entries(o.matches || {}).map(([k,v]) => `<span class="chip preference-${safe(v)}">${safe(({neighbourhood:'Area',budget:'Budget',cuisine:'Cuisine'})[k] || k)} ${safe(({match:'matches',different:'differs',not_checked:'not checked'})[v] || v)}</span>`).join('')}</div>
       <p>${safe(o.cuisines.map(c => c.replaceAll('_',' ')).join(', '))}</p>
-      <p>${safe(o.date_time.replace('T',' · '))} IST · Table for two</p>
+      <p>${safe(scheduleTime(o.date_time))} IST · Table for two</p>
       <p>${safe(o.address)}</p>
       <p class="hint">Compared with both your preferences. Food estimate includes applicable charges; DhaShu fees are separate. No restaurant payment is taken here.</p>
       ${o.notes ? `<p>${safe(o.notes)}</p>` : ''}
       ${googleMapsUrl(o.maps_url) ? `<button type="button" class="secondary" data-restaurant-map="${safe(o.maps_url)}">Open Google Maps</button>` : ''}
     </details>
-    ${!selected && r.date_open ? `<button type="button" class="primary restaurant-action" data-action="select" data-quote="${safe(o.quote_id)}">Select for both</button>` : ''}
+    ${!selected && r.date_open ? `<button type="button" class="primary restaurant-action" data-action="select" data-quote="${safe(o.quote_id)}" ${r.my_approval===o.quote_id?'disabled':''}>${r.my_approval===o.quote_id?'Your choice':r.partner_approval===o.quote_id?'Accept and confirm':'Choose'}</button>` : ''}
   </article>`;
   return `<section class="card"><h2>Your restaurant</h2><p role="status">${safe(r.message)}</p>
     ${r.selected ? card(r.selected, true) : r.options.slice(0,3).map(o => card(o, false)).join('')}
     ${r.reference ? `<p>Booking reference: ${safe(r.reference)}</p>` : ''}
-    ${!r.selected && r.options.length ? '<p class="hint">First selection secures the option. Restaurant confirmation follows.</p>' : ''}
+    ${!r.selected && r.options.length ? '<p class="hint">The team confirms the table after you both agree.</p>' : ''}
   </section>`;
 }

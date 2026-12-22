@@ -288,19 +288,32 @@ def view(conn, uid, pid):
     selected = json.loads(row['payload_json']) if row else None
     state = row['state'] if row else 'options'
     choices = options(conn, snap['preferences'], plan['datetime'], plan['meal']) if compatible and date_open and not row else []
-    return {'mode': 'manual', 'revision': row['revision'] if row else 0, 'state': state, 'selected': selected,
-        'options': [{k: v for k, v in o.items() if k not in ('rule', 'capacity', 'priority', 'revision')} for o in choices],
+    role = 'a' if active['user_a'] == uid else 'b'
+    votes = db.load_json_field(plan.get('manual_votes_json'), {})
+    available = {o['quote_id'] for o in choices[:3]}
+    mine = votes.get(role)
+    partner = votes.get('b' if role == 'a' else 'a')
+    if mine not in available:
+        mine = None
+    if partner not in available:
+        partner = None
+    if mine or partner:
+        state = 'different' if mine and partner else 'waiting'
+    return {'my_approval':mine, 'partner_approval':partner, 'mode': 'manual', 'revision': row['revision'] if row else 0, 'state': state, 'selected': selected,
+        'options': [{k: v for k, v in o.items() if k not in ('rule', 'capacity', 'priority', 'revision')} for o in choices[:3]],
         'date_open': bool(date_open and compatible), 'reference': row['reference'] if row else '',
         'message': ('This date needs team assistance.' if not compatible else
             'Restaurant confirmed.' if state == 'confirmed' else 'Selected. Team confirmation pending.' if row else
-            'Either of you can choose for both.' if choices else 'We’re arranging options. Check back soon.')}
+            'Different choices. Accept your match’s choice or pick again.' if state == 'different' else
+            'Waiting for your match.' if mine else 'Your match has chosen. Review their choice.' if partner else
+            'Choose one restaurant together.' if choices else 'We’re arranging options. Check back soon.')}
 
 
 def select(conn, uid, pid, body):
     if body.get('action') != 'select':
         fail('Choose a restaurant option.')
     with planning.transition(conn, uid, pid=pid):
-        _, plan = planning.owned_plan(conn, uid, pid)
+        active, plan = planning.owned_plan(conn, uid, pid)
         if db.fetch_one(conn, 'DateResolution', dateplan_id=pid):
             fail('This date has ended.', True)
         existing = db.fetch_one(conn, 'ManualRestaurantAllocation', id=pid)
@@ -317,9 +330,16 @@ def select(conn, uid, pid, body):
         snap = json.loads(saved['payload_json']) if saved else {}
         if snap.get('mode') != 'manual':
             fail('This date needs team assistance.', True)
-        chosen = next((o for o in options(conn, snap['preferences'], plan['datetime'], plan['meal']) if o['quote_id'] == body.get('quote_id')), None)
+        chosen = next((o for o in options(conn, snap['preferences'], plan['datetime'], plan['meal'])[:3] if o['quote_id'] == body.get('quote_id')), None)
         if not chosen:
             fail('Option changed or taken. Refresh for available choices.', True)
+        role = 'a' if uid == active['user_a'] else 'b'
+        votes = db.load_json_field(plan.get('manual_votes_json'), {})
+        votes[role] = chosen['quote_id']
+        if votes.get('a') != votes.get('b'):
+            auth_sessions.sql(conn, 'UPDATE "DatePlan" SET manual_votes_json=? WHERE id=?', (json.dumps(votes), pid))
+            return view(conn, uid, pid)
+        auth_sessions.sql(conn, 'UPDATE "DatePlan" SET manual_votes_json=NULL WHERE id=?', (pid,))
         # Conditional write, not a read-then-decrement: safe across different pairs.
         updated = auth_sessions.sql(conn, 'UPDATE "ManualRestaurantSlot" SET allocated=allocated+1 WHERE id=? AND revision=? AND allocated<capacity',
                                     (chosen['slot_id'], chosen['revision']))

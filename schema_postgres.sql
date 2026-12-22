@@ -305,6 +305,7 @@ CREATE TABLE IF NOT EXISTS "LockIn" (
     status            TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'released', 'completed')),
     release_reason    TEXT,
     meeting_area      TEXT,
+    time_proposal_json TEXT,
     dates_completed   INTEGER NOT NULL DEFAULT 0,
     CHECK (user_a <> user_b)
 );
@@ -350,6 +351,9 @@ CREATE TABLE IF NOT EXISTS "DatePlan" (
                             status IN ('pending_signatures', 'confirmed', 'cancelled', 'completed')
                         ),
     selections_a_json   TEXT NOT NULL DEFAULT '{}',
+    manual_votes_json   TEXT,
+    boundary_a          TEXT,
+    boundary_b          TEXT,
     selections_b_json   TEXT NOT NULL DEFAULT '{}'
 );
 CREATE INDEX IF NOT EXISTS idx_dateplan_lockin ON "DatePlan" (lockin_id);

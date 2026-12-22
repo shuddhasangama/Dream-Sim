@@ -45,7 +45,7 @@ CARDS = [
     ("CL", "Weekend calendar",       "Offer the slots that suit you",            "calendar_view",    "calendar",    d.MATCHED,      d.DATE_SET),
     ("AG", "Agreement of understanding", "The terms for this date",              "plan_view",        "plan",        d.DATE_SET,     d.RELATIONSHIP),
     ("BD", "Boundaries",             "How you would like to be greeted",         "boundaries_view",  "boundaries",  d.DATE_SET,     d.RELATIONSHIP),
-    ("DB", "Post-date debrief",      "Two green flags, and what happens next",   "debrief_view",     "debrief",     d.DATE_SET,     d.RELATIONSHIP),
+    ("DB", "Post-date debrief",      "Green flags and what happens next",   "debrief_view",     "debrief",     d.DATE_SET,     d.RELATIONSHIP),
     # 2026-09-04: Expectations, Sharing and Next level were three tiles
     # asking the same question — "which of these am I meant to open?".
     # They are one screen now, so they are one card.
@@ -227,7 +227,7 @@ def next_action(milestones: set[str], *, facts: dict[str, Any] | None = None) ->
     if not f.get("flags_given"):
         return action(
             "Date Debrief",
-            "Share two green flags and any concerns.",
+            "Share at least one green flag to continue, or pass.",
             "debrief_view", "Open the debrief")
 
     if not f.get("decision_made"):

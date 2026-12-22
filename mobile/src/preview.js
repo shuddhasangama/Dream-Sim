@@ -198,6 +198,8 @@ export function previewTransport() {
 
   let calendar = null; // built once locked in, see ensureLockedInState()
   let plan = null;
+  let boundary = '';
+  const greetingOptions = ['namaste','bow','handshake','side-hug','hug','cheek-kiss'];
   let agreement = null;
   let debrief = null;
 
@@ -379,7 +381,7 @@ export function previewTransport() {
     if (globalThis.__previewAvatarAccepted && !avatarPreview._seeded) {
       const pic=(c)=>'data:image/svg+xml,'+encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"><rect width="200" height="200" fill="${c}"/></svg>`);
       avatarPreview={...avatarPreview,_seeded:true,_pics:[pic('#d9b87c'),pic('#9E4F35')],state:'accepted',can_capture:false,can_generate:false,options:[],selected:0,
-        avatar:{photo:pic('#F3DFD5'),avatar:true,avatar_status:'Verification pending'},regenerating:false,can_manage_avatar:true,avatar_revision:'preview-1',can_regenerate:globalThis.__previewAvatarAccepted!=='limited',
+        avatar:{photo:pic('#F3DFD5'),avatar:true,avatar_status:'AI avatar'},regenerating:false,can_manage_avatar:true,avatar_revision:'preview-1',can_regenerate:globalThis.__previewAvatarAccepted!=='limited',
         regenerations_used:1,regenerations_left:4,regenerations_max:5,can_request_support:globalThis.__previewAvatarAccepted==='limited',support_email:'hello@dhashu.com',
         regenerate_after:globalThis.__previewAvatarAccepted==='limited'?'2026-12-04T09:30:00+00:00':null,regenerate_consent_version:'avatar-regenerate-v2',
         regenerate_consent_text:'Preview only: your current avatar is used for two new options. No real provider call in local preview.'};
@@ -630,7 +632,7 @@ export function previewTransport() {
       return ok({ activities: chemistryPicks, custom_activities:chemistryCustom,partner_any:chemistryPartnerAny,max_custom_activities:4, activity_options: chemistryActivities, buckets: chemistryBuckets });
     }
 
-    if (path.endsWith('/profile/stats') && method === 'GET') return ok({ rows: statsRows(), options: STAT_OPTIONS, ranges: STAT_RANGES, changes: statChanges });
+    if (path.endsWith('/profile/stats') && method === 'GET') return ok({ boundary, boundary_options:greetingOptions, rows: statsRows(), options: STAT_OPTIONS, ranges: STAT_RANGES, changes: statChanges });
     if (path.endsWith('/profile/stats') && method === 'PATCH') {
       const reopened = [];
       // Mirror evolution_service.save_stats' strict typing: a numeric stat
@@ -657,6 +659,13 @@ export function previewTransport() {
         statsData[key] = after;
       }
       if (statsData.marital_history === 'Never married') { statsData.has_children = 'No'; delete statsData.children_count; }   // dec3: as the server
+      if ('boundary' in body) {
+        boundary = body.boundary;
+        if (plan?.boundaries) {
+          plan.boundaries.default = boundary;
+          plan.boundaries.mine = plan.boundaries.override ?? boundary;
+        }
+      }
       if(body.health)personalProfile.health={categories:body.health.categories,note:body.health.note,consent:body.health.share_health};
       return ok({ saved: Object.keys(body.fields || {}), reopened });
     }
@@ -749,18 +758,12 @@ export function previewTransport() {
     if (path.endsWith('/date-plan') && method === 'POST') {
       const id = 'plan-preview';
       calendar.current_plan_id = id;
-      // The real hour for whichever day/meal was actually confirmed —
-      // looked up in the SAME WM_MOMENTS table the week grid itself draws
-      // from, rather than a second, hardcoded guess that can drift out of
-      // sync with it (a design-review finding: Friday's own Dinner slot is
-      // 21:00, not the 19:00 every day used to get regardless of which
-      // was picked).
-      const mealLabel = { breakfast: 'Bkfst', lunch: 'Lunch', coffee: 'Coffee', dinner: 'Dinner' }[body.meal_slot] || 'Dinner';
-      const slotMoment = WM_MOMENTS.find((m) => m.at[0] === body.day && m.label === mealLabel && m.tone === 'date');
-      const hour = String(slotMoment ? slotMoment.at[1] : 19).padStart(2, '0');
-      const dateNum = ['Fri', 'Sat', 'Sun'].indexOf(body.day) + 9;
-      week.date_plan = { id, status: 'pending_signatures', datetime: `2026-01-0${dateNum}T${hour}:00` };
+      // Match the server's dateplan.slot_start, including half-hour slots.
+      const time = {breakfast:'09:00', lunch:'13:00', coffee:'17:00', dinner:'19:30'}[body.meal_slot];
+      const day = String(['Fri', 'Sat', 'Sun'].indexOf(body.day) + 9).padStart(2,'0');
+      week.date_plan = { id, status: 'pending_signatures', datetime: `2026-01-${day}T${time}` };
       plan = {
+        boundaries:{mine:boundary,partner:'namaste',default:boundary,override:null,options:greetingOptions},
         id, lockin_id: week.lock_in.id, datetime: week.date_plan.datetime, meal: body.meal_slot, venue: 'Cafe Noir', cuisine: (calendar.alignment.mine.cuisine || [])[0] || null,
         budget_estimate: (calendar.alignment.mine.budget || [])[0] || null, bill_split: 'pay-your-own', status: 'pending_signatures',
         cancel_notice_hrs: 24, cancel_fee: 0, my_selections: { greeting: null, dietary: null, dress: null }, my_signed: false, partner_signed: false,
@@ -789,6 +792,11 @@ export function previewTransport() {
       return ok(plan);
     }
 
+    if (plan && path.endsWith('/date-plans/'+plan.id+'/boundary') && method === 'PUT') {
+      plan.boundaries.override = body.value;
+      plan.boundaries.mine = body.value ?? boundary;
+      return ok(plan);
+    }
     if (path.endsWith('/selections')) { plan.my_selections = { ...plan.my_selections, dietary: body.dietary, dress: body.dress }; return ok(plan); }
     if (plan && path.endsWith('/date-plans/' + encodeURIComponent(plan.id)) && method === 'GET') return ok(plan);
     if (path.includes('/date-plans/') && path.endsWith('/agreement') && method === 'GET') return ok(agreement);

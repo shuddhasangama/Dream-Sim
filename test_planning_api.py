@@ -61,10 +61,60 @@ class PlanningApiTests(RouteTestCase):
             self.assertEqual(r.status_code, 200, r.json)
         r = self.request(self.base+'/date-plan', method='POST', body=self.slot)
         self.assertEqual(r.status_code, 200, r.json)
+        proposal = r.json['data']['time_proposal']
+        self.assertTrue(proposal['mine'])
+        self.assertIsNone(r.json['data']['current_plan_id'])
+        r = self.request(self.base+'/date-plan',uid='partner',method='POST',body={**self.slot,'proposal_id':proposal['id']})
+        self.assertEqual(r.status_code, 200, r.json)
         return '/date-plans/'+r.json['data']['id']
 
     def step(self, path, who, step, **body):
         return self.request(path+'/agreement/steps', uid=who, method='POST', body={'step': step, **body})
+
+    def test_greeting_is_optional_private_and_changeable_after_signing(self):
+        def profile(value):
+            return self.request('/profile/stats',method='PATCH',body={'fields':{},'boundary':value})
+        self.assertEqual(profile('unknown').status_code,400)
+        self.assertEqual(profile('namaste').status_code,200)
+        self.assertEqual(self.request('/profile/stats').json['data']['boundary'],'namaste')
+        path = self.prepare()
+        self.assertEqual(self.request(path,uid='partner').json['data']['boundaries']['partner'],'namaste')
+        self.conn.execute("UPDATE DatePlan SET status='confirmed'")
+        self.conn.commit()
+        def change(value,who='owner'):
+            return self.request(path+'/boundary',uid=who,method='PUT',body={'value':value})
+        self.assertEqual(change('hug','stranger').status_code,404)
+        self.assertEqual(change('arbitrary').status_code,400)
+        self.assertEqual(change('bow').json['data']['boundaries']['mine'],'bow')
+        self.assertEqual(self.request(path,uid='partner').json['data']['boundaries']['partner'],'bow')
+        self.assertEqual(change('').json['data']['boundaries']['mine'],'')
+        self.assertEqual(change(None).json['data']['boundaries']['mine'],'namaste')
+        self.assertEqual(profile('').status_code,200)
+        self.assertEqual(self.request(path).json['data']['boundaries']['mine'],'')
+        self.assertEqual(self.request(path).json['data']['status'],'confirmed')
+
+    def test_proposal_requires_partner_and_current_availability(self):
+        self.set_clock(day='Thu',hour=12)
+        second = {'day':'Sun','meal_slot':'lunch'}
+        for who in ('owner','partner'):
+            self.align(who)
+            self.request(self.base+'/availability',uid=who,method='PUT',body={'slots':[self.slot,second],'share_offer':True,'share_dining':who=='owner'})
+        def post(who, **extra):
+            return self.request(self.base+'/date-plan',uid=who,method='POST',body={**self.slot,**extra})
+        pending = post('owner').json['data']
+        self.assertIsNone(pending['partner_preferences'])
+        self.assertEqual(set(self.request(self.base+'/calendar',uid='partner').json['data']['partner_preferences']),
+                         {'slots','diet','budget','cuisine'})
+        token = pending['time_proposal']['id']
+        self.assertEqual(post('owner',proposal_id=token).status_code,409)
+        self.assertEqual(post('partner',proposal_id=token,**second).status_code,409)
+        self.assertEqual(post('partner').status_code,409)
+        self.request(self.base+'/availability',uid='partner',method='PUT',body={'slots':[self.slot]})
+        self.assertEqual(post('partner',proposal_id=token).status_code,409)
+        self.assertEqual(db.fetch_all(self.conn,'DatePlan'),[])
+        pending = post('partner').json['data']
+        self.assertEqual(post('owner',proposal_id=pending['time_proposal']['id']).status_code,200)
+        self.assertEqual(len(db.fetch_all(self.conn,'DatePlan')),1)
 
     def test_existing_mobile_build_gets_readable_clauses_and_server_face_flag(self):
         path = self.prepare()

@@ -68,12 +68,12 @@
 
 {% elif phase == "feedback_open" %}
 {% set my_green = outcome[my_role + "_green_flags"] if outcome else [] %}
-{% if my_green|length < 2 %}
+{% if my_green|length < 1 %}
 <div class="card">
-  <div class="micro">How was the date? Pick at least 2 green flags — this comes first, whatever you end up deciding.</div>
+  <div class="micro">How was the date? Pick at least one green flag to continue.</div>
   <form method="post" action="{{ url_for('plan_feedback_flags') }}">
 <input type="hidden" name="plan_id" value="{{ plan.id }}">
-    <div class="micro section-label" style="margin-top:10px;color:var(--mint);">Green flags — pick at least 2</div>
+    <div class="micro section-label" style="margin-top:10px;color:var(--mint);">Green flags — pick at least 1</div>
     <div class="day-picker">
       {% for f in green_flags %}
       <label class="day-check"><input type="checkbox" name="green_flags" value="{{ f }}">{{ f }}</label>
@@ -88,9 +88,13 @@
     <div class="micro section-label" style="margin-top:10px;">Proof of date — optional</div>
     <label class="checkbox-row"><input type="checkbox" name="together_photo"> We took a selfie together</label>
     <label class="checkbox-row"><input type="checkbox" name="bill_photo"> We photographed the bill</label>
-    <p><strong>Guru will show your match all selected green and red flags.</strong> Sharing is required to finish this debrief. Safety reports stay private.</p>
+    <p><strong>Guru will show your match all selected green and red flags.</strong> You can pass without sharing. Safety reports stay private.</p>
     <input type="hidden" name="share_feedback" value="yes">
     <button type="submit" class="btn-primary">Share flags and continue</button>
+  </form>
+  <form method="post" action="{{ url_for('plan_feedback') }}">
+    <input type="hidden" name="plan_id" value="{{ plan.id }}">
+    <button type="submit" class="btn-secondary" name="decision" value="pass">Pass without sharing and end pairing</button>
   </form>
 </div>
 

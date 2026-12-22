@@ -227,10 +227,13 @@ def _clear_sides(conn, uid):
     p = _p(conn)
     sides = []
     for lock in conn.execute(f'SELECT id, user_a, user_b FROM "LockIn" WHERE user_a = {p} OR user_b = {p}', (uid, uid)).fetchall():
+        sessions.sql(conn, 'UPDATE "LockIn" SET time_proposal_json=NULL WHERE id=?', (lock['id'],))
         sides.append(('pair', lock['id'], 'a' if lock['user_a'] == uid else 'b'))
         conn.execute(f'DELETE FROM "GuruExchange" WHERE pair_id = {p}', (lock['id'],))
         for plan in conn.execute(f'SELECT id FROM "DatePlan" WHERE lockin_id = {p}', (lock['id'],)).fetchall():
             sides.append(('dateplan', plan['id'], 'a' if lock['user_a'] == uid else 'b'))
+            side = 'a' if lock['user_a'] == uid else 'b'
+            sessions.sql(conn, f'UPDATE "DatePlan" SET boundary_{side}=NULL, manual_votes_json=NULL WHERE id=?', (plan['id'],))
             # Manual booking snapshots contain each member's dated preferences.
             # Remove the departing side; keep operational table allocation counts.
             import json

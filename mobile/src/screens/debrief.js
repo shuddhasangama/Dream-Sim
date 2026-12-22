@@ -1,12 +1,13 @@
 import {skeleton} from '../ui/skeleton.js';   // dec3 item 4: skeletons, never a bare "Loading…"
+import {scheduleTime} from '../dates.js';
 import {confirmAction} from '../ui/confirmSheet.js';
 // Date feedback (§2.5). Flag/decision options come from DateDebrief's own
 // green_flag_options/red_flag_options/decision_options — never a hardcoded
 // list. flagsValid() is the one bit of this screen worth unit-testing on
-// its own (at least two green flags, up to two red).
+// its own (at least one green flag, up to two red).
 
 export function flagsValid(green, red) {
-  return Array.isArray(green) && green.length >= 2 && green.length <= 20 && Array.isArray(red) && red.length <= 2;
+  return Array.isArray(green) && green.length >= 1 && green.length <= 20 && Array.isArray(red) && red.length <= 2;
 }
 
 const DECISION_COPY = {
@@ -31,18 +32,19 @@ export function render(ctx) {
   const needsFlags = !flagsValid(f.green_flags, f.red_flags);
 
   if (!data.feedback_open && !f.decision) {
-    return `<section class="intro"><span class="eyebrow">DEBRIEF</span><h1>Not open yet</h1></section><section class="card"><p>Feedback opens ${safe(data.opens_at)}.</p></section>`;
+    return `<section class="intro"><span class="eyebrow">DEBRIEF</span><h1>Not open yet</h1></section><section class="card"><p>Feedback opens ${safe(scheduleTime(data.opens_at))}.</p></section>`;
   }
-  if (needsFlags) {
+  if (needsFlags && !f.decision) {
     return `<section class="intro"><span class="eyebrow">DEBRIEF</span><h1>How did it go?</h1><p>Guru · Save what you noticed, then choose your next step.</p></section>
       <section class="card"><form id="flags-form">
-        <div class="field"><label>Pick at least 2 green flags</label><div class="flag-grid" data-max="20">${(data.green_flag_options || []).map((g) => `<button type="button" class="flag" data-group="green" data-value="${safe(g)}">${safe(g)}</button>`).join('')}</div></div>
+        <div class="field"><label>Pick at least 1 green flag</label><div class="flag-grid" data-max="20">${(data.green_flag_options || []).map((g) => `<button type="button" class="flag" data-group="green" data-value="${safe(g)}">${safe(g)}</button>`).join('')}</div></div>
         <div class="field"><label>Up to 2 red flags — optional</label><div class="flag-grid red" data-max="2">${(data.red_flag_options || []).map((r) => `<button type="button" class="flag" data-group="red" data-value="${safe(r)}">${safe(r)}</button>`).join('')}</div></div>
-        <p class="form-info"><strong>Your match will see all the green and red flags you select through Guru.</strong> Sharing is required to finish this debrief. Safety reports stay private.</p>
+        <p class="form-info"><strong>Your match will see all the green and red flags you select through Guru.</strong> You can pass without sharing. Safety reports stay private.</p>
         <label class="checkbox-row"><input type="checkbox" name="together_photo"> We took a selfie together</label>
         <label class="checkbox-row"><input type="checkbox" name="bill_photo"> We photographed the bill</label>
         <button class="primary" type="submit" disabled>Share flags and continue</button>
-      </form></section>`;
+      </form>
+      ${data.decision_options?.includes('pass') ? '<form id="decision-form"><button class="secondary" type="submit" value="pass">Pass without sharing</button></form>' : ''}</section>`;
   }
   if (!f.decision) {
     return `<section class="intro"><span class="eyebrow">DEBRIEF</span><h1>What's next?</h1></section>
@@ -103,10 +105,11 @@ export function bind(root, ctx) {
     });
   });
 
-  root.querySelector('#decision-form')?.addEventListener('submit', (e) => {
+  root.querySelector('#decision-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const decision = e.submitter?.value;
     if (!decision) return;
+    if (decision === 'pass' && !(await confirmAction({title:'End this pairing?',body:DECISION_COPY.pass.warn,confirm:'Pass',cancel:'Go back',danger:true}))) return;
     run(async () => {
       patch(await session.post(`/api/v1/date-plans/${planId}/feedback/decision`, { decision }));
       // A mutual "relationship" decision moves journey_state and creates a

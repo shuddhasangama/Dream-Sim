@@ -3,11 +3,9 @@ import assert from 'node:assert/strict';
 import { flagsValid } from '../src/screens/debrief.js';
 import { legalAction } from '../src/screens/ceremony.js';
 
-// §2.5: "Exactly two green flags and up to two red flags required before
-// submitting."
-test('flagsValid requires at least two green flags', () => {
+test('flagsValid requires at least one green flag', () => {
   assert.equal(flagsValid([], []), false);
-  assert.equal(flagsValid(['a'], []), false);
+  assert.equal(flagsValid(['a'], []), true);
   assert.equal(flagsValid(['a', 'b'], []), true);
   assert.equal(flagsValid(['a', 'b', 'c'], []), true);
 });

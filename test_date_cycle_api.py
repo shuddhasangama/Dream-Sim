@@ -34,6 +34,13 @@ class DateCycleFixture(RouteTestCase):
 
 
 class DateCycleApiTests(DateCycleFixture):
+    def test_one_green_to_continue_or_pass_without_feedback(self):
+        self.assertEqual(self.decision('owner').status_code,409)
+        self.assertEqual(self.flags('owner',green_flags=guru_dating.GREEN_FLAGS[:1]).status_code,200)
+        self.assertEqual(self.decision('owner').status_code,200)
+        self.assertEqual(self.decision('partner','pass').status_code,200)
+        self.assertEqual(db.fetch_one(self.conn,'LockIn',id='lock-1')['status'],'released')
+
     def test_flags_are_shared_with_guru_only_after_explicit_consent(self):
         import dating_guidance
         pair=db.fetch_one(self.conn,'LockIn',id='lock-1')
@@ -150,6 +157,7 @@ class DateCycleApiTests(DateCycleFixture):
         self.assertEqual(self.request(base+'/date-plan',method='POST',body=slot).status_code,409)
         response=self.request(base+'/date-plan',method='POST',body={**slot,'cycle':2})
         self.assertEqual(response.status_code,200,response.json)
+        response=self.request(base+'/date-plan',uid='partner',method='POST',body={**slot,'cycle':2,'proposal_id':response.json['data']['time_proposal']['id']})
         next_path='/date-plans/'+response.json['data']['id']
         # Sign both via the implemented agreement API (explicit local simulation).
         import ceremony

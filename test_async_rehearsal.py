@@ -98,6 +98,7 @@ class AsyncRehearsalTests(RouteTestCase):
             self.request(self.base+'/availability',uid=who,method='PUT',body={'slots':[self.slot]})
         next_plan=self.request(self.base+'/date-plan',method='POST',body={**self.slot,'cycle':2})
         self.assertEqual(next_plan.status_code,200,next_plan.json)
+        next_plan=self.request(self.base+'/date-plan',uid='partner',method='POST',body={**self.slot,'cycle':2,'proposal_id':next_plan.json['data']['time_proposal']['id']})
         next_path='/date-plans/'+next_plan.json['data']['id']
         with mock.patch.object(app_module.dateplan,'verify_face',return_value=True):
             for who in ('partner','owner'):

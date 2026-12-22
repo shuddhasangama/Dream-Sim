@@ -1,13 +1,14 @@
+import {greetingLabel} from '../ui/greeting.js';
 import {safetyActions} from '../memberSafety.js';
 import {pageExplainer} from '../explainers.js';   // dec3 item 1a
 import {videoPlayer, bindVideoPlayers} from '../ui/videoPlayer.js';
 import {hydrateIcons} from '../icons.js';
-import {dateTime, formatWeek, weekMoment} from '../dates.js';  // bgv-results: one date format everywhere (en-IN, IST)
+import {clockTime, scheduleTime, dateTime, formatWeek, weekMoment} from '../dates.js';  // bgv-results: one date format everywhere (en-IN, IST)
 import { avatarMarkup } from '../ui/avatar.js';
 import { heightLabel } from '../heightUnits.js';
 import { optionLabel } from '../choiceLabels.js';   // next-fixes item 8: diet Everything reads Non-vegetarian
 import {render as matchChecks} from '../matchChecks.js';
-import { pairContext } from './pairContext.js';
+import { pairContext, visionAnswers } from './pairContext.js';
 import * as payCard from '../ui/payCard.js';
 // Week & Match (§2.2) and Lock-in (§2.3) — presentation redesigned per
 // design_handoff_app_ui_pulse/README.md ("Pulse", option 1a): a day strip
@@ -159,13 +160,13 @@ export const arrivalText = (waiting) => (waiting?.next ? weekMoment(waiting.next
 // next-fixes item 9 (c): plain words for the moments members misread, each with a one-line description.
 // The web grid keeps its short cell labels (week_map.MOMENTS); only the app's event list reads these.
 export function plainMoment(m, day) {
-  const close = (h) => `${String(h).padStart(2, '0')}:00`;
+  const close = h => clockTime(h);
   switch (m?.key) {
     case 'rc_ends': return {label: 'Weekly matching closes', hint: "Last week's matching and Reality Check close before new matches arrive."};
     case 'match_1': return {label: 'Match 1 revealed', hint: 'Your first match of the week. Open it to decide.'};
     case 'match_1_closes': return {label: `Decide on match 1 by ${day} ${close(m.hour + 1)}`, hint: 'After this, Match 1 closes.', time: close(m.hour + 1)};
     case 'slots': return {label: 'Choose your date times', hint: 'The calendar opens. Offer the weekend times that suit you.'};
-    case 'calendar_closes': return {label: 'Choose a time and area', hint: 'Confirm a shared time or accept an offer from your match. Both of you sign the plan.'};
+    case 'calendar_closes': return {label: 'Choose a time and area', hint: 'Propose a time or confirm your match’s choice. You’ll sign separately.'};
     default: return null;
   }
 }
@@ -196,7 +197,7 @@ export function markRevealed(matchId, store = globalThis.localStorage) {
   seen.add(matchId);
   try { store?.setItem(REVEAL_KEY, JSON.stringify([...seen].slice(-60))); } catch { /* private mode: plays again */ }
 }
-const deadlineText = (closes) => { const [d, h] = String(closes || '').split(':'); return DAY_ORDER.includes(d) ? `Decide by ${d} ${String(h || '0').padStart(2, '0')}:00` : ''; };
+const deadlineText = (closes) => { const [d, h] = String(closes || '').split(':'); return DAY_ORDER.includes(d) ? `Decide by ${d} ${clockTime(h || 0)}` : ''; };
 const rangeOnly = (week, current) => String(formatWeek(week, {current}) || '').replace(/^(This|Next|Last) week · /, '');
 
 export function weekSkeleton() {
@@ -227,8 +228,8 @@ function dating(ctx) {
 // next-fixes item 9 (b): the server's own reason (week_waiting.py); the REACH button only when filters are the reason.
 function emptyBody(ctx) {
   const {data, safe} = ctx, w = data.waiting, when = arrivalText(w);
-  if (!w) return `<p>${safe(data.empty_message || 'Nobody fit both your REACH and theirs this week.')}</p><p class="hint">What happens next: REACH refreshes on Sunday night and new matches arrive Monday at 12:00.</p><button type="button" class="secondary" data-week-nav="reach">Review REACH filters</button>`;
-  return `<p data-waiting-reason="${safe(w.code)}">${safe(w.message)}</p>${when ? `<p class="hint">What happens next: your matches arrive ${safe(when)}.</p>` : ''}${w.review_reach ? '<button type="button" class="secondary" data-week-nav="reach">Review REACH filters</button>' : ''}`;
+  if (!w) return `<p>${safe(data.empty_message || 'Nobody fit both your REACH and theirs this week.')}</p><p class="hint">What happens next: REACH refreshes on Sunday night and new matches arrive Monday at 12:00 PM.</p><button type="button" class="secondary" data-week-nav="reach">Review REACH filters</button>`;
+  return `<p data-waiting-reason="${safe(w.code)}">${safe(scheduleTime(w.message))}</p>${when ? `<p class="hint">What happens next: your matches arrive ${safe(when)}.</p>` : ''}${w.review_reach ? '<button type="button" class="secondary" data-week-nav="reach">Review REACH filters</button>' : ''}`;
 }
 
 // ── day math ─────────────────────────────────────────────────────────────
@@ -355,7 +356,7 @@ function weekHeader(ctx) {
   const real=confirmedDateMoment(data.date_plan);
   if(real && byDay[real.day]) {
     byDay[real.day]=byDay[real.day].filter(m=>m.tone!=='date');
-    byDay[real.day].push({key:'actual_date',label:data.date_plan.readiness?.label || (data.date_plan.display_status==='completed_awaiting_agreement'?'Date completed':data.date_plan.status==='confirmed'?'Your confirmed date':'Date awaiting signatures'),tone:'date',hour:real.hour,time:data.date_plan.datetime.split('T')[1].slice(0,5),personal:true,means:`${data.date_plan.datetime} — ${data.date_plan.status?.replaceAll('_',' ')||'Saved plan'}`});
+    byDay[real.day].push({key:'actual_date',label:data.date_plan.readiness?.label || (data.date_plan.display_status==='completed_awaiting_agreement'?'Date completed':data.date_plan.status==='confirmed'?'Your confirmed date':'Date awaiting signatures'),tone:'date',hour:real.hour,time:data.date_plan.datetime.split('T')[1].slice(0,5),personal:true,means:`${scheduleTime(data.date_plan.datetime)} — ${data.date_plan.status?.replaceAll('_',' ')||'Saved plan'}`});
     byDay[real.day].sort((a,b)=>a.hour-b.hour);
   }
   const todayIdx = grid.days.findIndex((d) => d.is_today);
@@ -377,7 +378,7 @@ function weekHeader(ctx) {
 
   const simClock = journey?.simulated_clock && simulatedClockBuild && !journey?.accelerated_test?.enabled && !journey?.async_rehearsal?.enabled ? `<div class="demo-bar">
       <span class="demo-tag">SIMULATION</span>
-      <span class="demo-clock">${safe(data.clock?.day)} ${String(data.clock?.hour ?? 0).padStart(2, '0')}:${String(journey?.clock?.minute ?? 0).padStart(2, '0')} IST · ${safe(formatWeek(data.clock?.week,{current:data.clock?.week}))}</span>
+      <span class="demo-clock">${safe(data.clock?.day)} ${clockTime(data.clock?.hour ?? 0,journey?.clock?.minute ?? 0)} IST · ${safe(formatWeek(data.clock?.week,{current:data.clock?.week}))}</span>
       <div class="demo-steps">
         <button class="demo-step" type="button" data-advance="1">+1 hour</button>
         <button class="demo-step" type="button" data-advance="24">+1 day</button>
@@ -385,7 +386,7 @@ function weekHeader(ctx) {
       </div>
     </div>` : '';
   const rehearsalCopy = journey?.async_rehearsal?.enabled
-    ? '<p class="hint wk-rehearsal">Test clock: 3-minute steps until Wednesday 18:00, then partner actions. Revealed matches stay open.</p>' : '';
+    ? '<p class="hint wk-rehearsal">Test clock: 3-minute steps until Wednesday 6:00 PM, then partner actions. Revealed matches stay open.</p>' : '';
   const states = dayStates(grid);
   const stage = data.mode==='locked_in' && journey?.next_action?.date_context?.phase==='debrief' ? 'Date Debrief' : stageLabel(data);
 
@@ -402,14 +403,14 @@ function weekHeader(ctx) {
       + '<button id="to-calendar" class="secondary" data-target="calendar" type="button">Review date preferences</button>'
     : data.mode==='locked_in' ? `<section class="card guidance">
     <h2>${safe(action?.headline || 'Next step')}</h2>
-    <p>${safe(action?.body || 'Plan your weekend together.')}</p>
+    <p>${safe(scheduleTime(action?.body || 'Plan your weekend together.'))}</p>
     ${planning ? `<button id="to-calendar" data-target="${prefs?'align':'calendar'}" class="primary" type="button">${safe(planningLabel || (showTimes ? 'Choose times' : 'Review preferences'))}</button>` : secondaryAction ? `<button class="primary" data-week-nav="${safe(action.destination.key)}">${safe(action.cta||'Continue')}</button>` : ''}
     </section>` : `<section class="card"><h2>Next step</h2><p>${safe(nextStepText(ctx))}</p>${data.fixed_test_pair?'<p><strong>Test mode:</strong> you have an assigned partner.</p>':''}</section>`;
   return `
     <div class="p-week-header wk-head">
       <span class="p-week-title">This week</span>
       <span class="wk-range">${safe(rangeOnly(data.clock?.week, data.clock?.week))}</span>
-      <span class="p-now-pill">NOW · ${safe(String(data.clock?.day || '').toUpperCase())} ${String(data.clock?.hour ?? 0).padStart(2, '0')}:${String(journey?.clock?.minute ?? 0).padStart(2, '0')} IST</span>
+      <span class="p-now-pill">NOW · ${safe(String(data.clock?.day || '').toUpperCase())} ${clockTime(data.clock?.hour ?? 0,journey?.clock?.minute ?? 0)} IST</span>
     </div>
     <div class="wk-stage-row">
       <span class="wk-stage" role="status" aria-live="polite">${safe(stage)}</span>
@@ -451,7 +452,7 @@ function dateHero(ctx) {
   const {data, safe} = ctx;
   const plan = data.date_plan;
   if (!plan?.datetime) return '';
-  const when = dateTime(plan.datetime.length <= 16 ? plan.datetime + ':00+05:30' : plan.datetime);
+  const when = scheduleTime(plan.datetime);
   const signed = plan.status === 'confirmed';
   const action = ctx.journey?.next_action;
   const debrief = ['debrief','next_step_agreement','post_debrief'].includes(action?.date_context?.phase);
@@ -461,6 +462,7 @@ function dateHero(ctx) {
   const planOk = ctx.journey?.surfaces?.find((s) => s.key === 'plan')?.eligible;
   return `<section class="p-card wk-hero" aria-labelledby="wk-hero-title"><span class="wk-hero-eyebrow">YOUR DATE</span>
     <h2 id="wk-hero-title">${safe(when || 'This weekend')}</h2><p>${safe(label)}</p>
+    ${!debrief && plan.greetings ? `<p>Greeting · You: ${safe(greetingLabel(plan.greetings.mine))} · Match: ${safe(greetingLabel(plan.greetings.partner))}</p>` : ''}
     ${planOk ? `<div class="wk-hero-actions"><button type="button" class="primary" data-week-nav="plan">${action?.destination?.key==='plan' ? safe(action.cta || 'Open date plan') : 'Open date plan'} <i class="icon-slot" data-icon="forward" aria-hidden="true"></i></button>${signed&&!debrief?'<button type="button" class="secondary" data-week-nav="plan">Directions and calendar</button>':''}</div>` : ''}</section>`;
 }
 
@@ -481,10 +483,10 @@ function eventCard(m, day, matchBySlot, ctx) {
       <span class="p-event-dot tone-${safe(CATEGORY_COLOR[m.tone] ? m.tone : 'muted')}"></span>
       <span class="p-event-text"><span class="p-event-title">${safe(plain?.label || m.full_label || m.label)}</span>${plain?.hint ? `<span class="p-event-hint">${safe(plain.hint)}</span>` : ''}</span>
       ${ctx.data.activity_status?.[m.key] ? `<span class="activity-complete"><i class="icon-slot" data-icon="check" aria-hidden="true"></i> ${safe(ctx.data.activity_status[m.key])}</span>` : ''}
-      <span class="p-event-time">${safe(plain?.time || m.time || String(m.hour).padStart(2, '0')+':00')}</span>
+      <span class="p-event-time">${safe(scheduleTime(plain?.time || m.time || clockTime(m.hour)))}</span>
     </div>`;
   const detail = open ? `<div class="p-event-detail">
-      ${m.means ? `<p class="hint wk-means">${safe(m.means)}</p>` : ''}
+      ${m.means ? `<p class="hint wk-means">${safe(scheduleTime(m.means))}</p>` : ''}
       ${match && match.status !== 'not_yet_revealed' ? matchSlot(match, safe, ctx.journey?.async_rehearsal?.enabled, ctx.folds?.chemistry?.data?.activities) : ''}
       ${navEligible ? `<button type="button" class="p-outline-cta" data-week-nav="${safe(navHere.surface)}">${safe(navHere.label)} <i class="icon-slot" data-icon="forward" aria-hidden="true"></i></button>` : ''}
     </div>` : '';
@@ -502,17 +504,17 @@ function matchSlot(m, safe, rehearsal = false, myActivities = {}) {
   return `<div class="candidate-card wk-reveal${shouldReveal(m.id) ? ' is-new' : ''}" data-match="${safe(m.id)}" data-reveal-id="${safe(m.id)}">
     <div class="wk-card-top"><span class="muted">${rehearsal ? 'Stays open during this test journey' : `Window closes ${safe(m.window_closes_at)}`}</span>${!rehearsal && deadlineText(m.window_closes_at) ? `<span class="wk-deadline"><i class="icon-slot" data-icon="calendar" aria-hidden="true"></i> ${safe(deadlineText(m.window_closes_at))}</span>` : ''}</div>
     ${c ? `<div class="candidate-name">${safe(c.display_name)}</div><div class="muted">${safe(c.city)}</div>
-    ${c.photo ? `<img class="profile-portrait" src="${safe(c.photo)}" alt="Profile portrait">${c.avatar?'<p class="hint">AI avatar · Verification pending</p>':''}` : avatarMarkup({name: c.display_name, size: 'lg', alt: 'Profile picture'}, safe)}
+    ${c.photo ? `<img class="profile-portrait" src="${safe(c.photo)}" alt="Profile portrait">${c.avatar?'<p class="hint">AI avatar</p>':''}` : avatarMarkup({name: c.display_name, size: 'lg', alt: 'Profile picture'}, safe)}
     ${matchChecks(c.verification_summary,safe)}
     ${c.employment_category?`<p>Employment category: ${safe(c.employment_category)} <small>Self-declared</small></p>`:''}
     <div class="match-panels">
-    <details><summary>Vision</summary>${c.avatar&&c.photo?`${m.viewer_avatar?.photo?`<img class="avatar-mini" src="${safe(m.viewer_avatar.photo)}" alt="Your avatar">`: ''}<img class="avatar-mini" src="${safe(c.photo)}" alt="Match avatar"><p class="hint">AI avatar · Verification pending</p>`:''}<p>${safe(c.vision_template||'Individual Vision')}</p>
-    <div class="chips">${(c.visions || []).map(v=>`<span>${safe(v.key)} · ${safe(Array.isArray(v.stance)?v.stance.join(', '):v.stance||'')}</span>`).join('')}</div>
+    <details><summary>Vision</summary>${c.avatar&&c.photo?`${m.viewer_avatar?.photo?`<img class="avatar-mini" src="${safe(m.viewer_avatar.photo)}" alt="Your avatar">`: ''}<img class="avatar-mini" src="${safe(c.photo)}" alt="Match avatar"><p class="hint">AI avatar</p>`:''}<p>${safe(c.vision_template||'Individual Vision')}</p>
+    <div class="chips">${visionAnswers(c.visions).map(v=>`<span>${safe(v.key)} · ${safe(v.value)}</span>`).join('')}</div>
     <p>Future children: ${safe(({want:'Want children',no:'Do not want additional children',open:'Open to children',undecided:'Undecided'})[c.kids_intent]||'Undecided')}</p></details>
-    <details><summary>Stats</summary>${c.avatar&&c.photo?`${m.viewer_avatar?.photo?`<img class="avatar-mini" src="${safe(m.viewer_avatar.photo)}" alt="Your avatar">`: ''}<img class="avatar-mini" src="${safe(c.photo)}" alt="Match avatar"><p class="hint">AI avatar · Verification pending</p>`:''}<div class="stat-grid">${Object.entries(c.stats || {}).filter(([k,v])=>v!=null && !['health_shared','health_openness'].includes(k)).map(([k,v])=>`<div>${k==='height_cm'?'Height':safe(k.replaceAll('_',' '))}: ${safe(k==='height_cm'?heightLabel(v):optionLabel(k,v))} <small>${c.verified_fields?.includes(k)?'<i class="icon-slot" data-icon="check" aria-hidden="true"></i> Verified':'Self-declared'}</small></div>`).join('')}</div>
+    <details><summary>Stats</summary>${c.avatar&&c.photo?`${m.viewer_avatar?.photo?`<img class="avatar-mini" src="${safe(m.viewer_avatar.photo)}" alt="Your avatar">`: ''}<img class="avatar-mini" src="${safe(c.photo)}" alt="Match avatar"><p class="hint">AI avatar</p>`:''}<div class="stat-grid">${Object.entries(c.stats || {}).filter(([k,v])=>v!=null && !['health_shared','health_openness'].includes(k)).map(([k,v])=>`<div>${k==='height_cm'?'Height':safe(k.replaceAll('_',' '))}: ${safe(k==='height_cm'?heightLabel(v):optionLabel(k,v))} <small>${c.verified_fields?.includes(k)?'<i class="icon-slot" data-icon="check" aria-hidden="true"></i> Verified':'Self-declared'}</small></div>`).join('')}</div>
     <p>Ethnicity: ${safe((c.ethnicity||[]).join(', ')||'Not shared')} · self-declared</p>
     </details><details><summary>Bio</summary>${c.health?.consent ? `<h3>Shared health &amp; accessibility</h3><p>${safe((c.health.categories||[]).map(k=>c.health_labels?.[k]||k).join(', '))}</p><p>${safe(c.health.note||'')}</p><p class="hint">Self-declared; not medically verified.</p>` : '<p class="hint">Health/accessibility not shared. This does not indicate absence of a condition.</p>'}</details>
-    <details><summary>Chemistry</summary>${c.avatar&&c.photo?`${m.viewer_avatar?.photo?`<img class="avatar-mini" src="${safe(m.viewer_avatar.photo)}" alt="Your avatar">`: ''}<img class="avatar-mini" src="${safe(c.photo)}" alt="Match avatar"><p class="hint">AI avatar · Verification pending</p>`:''}<p>Shared interests: ${safe(Object.entries(c.activities||{}).filter(([k,v])=>['good','improve'].includes(v)&&['good','improve'].includes(myActivities[k])).map(([k])=>k).join(', ')||'None recorded yet')}</p>${Object.entries(c.activities||{}).filter(([,v])=>v!=='no').map(([k,v])=>`<p>${safe(k)} · ${safe(({good:'Enjoys / skilled',improve:'Developing',maybe:'Open to trying'})[v]||v)}</p>`).join('')||'<p>Interests not shared yet.</p>'}
+    <details><summary>Chemistry</summary>${c.avatar&&c.photo?`${m.viewer_avatar?.photo?`<img class="avatar-mini" src="${safe(m.viewer_avatar.photo)}" alt="Your avatar">`: ''}<img class="avatar-mini" src="${safe(c.photo)}" alt="Match avatar"><p class="hint">AI avatar</p>`:''}<p>Shared interests: ${safe(Object.entries(c.activities||{}).filter(([k,v])=>['good','improve'].includes(v)&&['good','improve'].includes(myActivities[k])).map(([k])=>k).join(', ')||'None recorded yet')}</p>${Object.entries(c.activities||{}).filter(([,v])=>v!=='no').map(([k,v])=>`<p>${safe(k)} · ${safe(({good:'Enjoys / skilled',improve:'Developing',maybe:'Open to trying'})[v]||v)}</p>`).join('')||'<p>Interests not shared yet.</p>'}
     ${c.partner_any?.length?`<p class="hint">Your answer doesn’t matter to this match for: ${safe(c.partner_any.join(', '))}.</p>`:''}<details><summary>Not for me</summary>${Object.entries(c.activities||{}).filter(([,v])=>v==='no').map(([k])=>`<p>${safe(k)}</p>`).join('')||'<p>None shared.</p>'}</details></details></div>` : ''}
     ${dateArea(m.date_area,safe)}${meetingArea(m.meeting_area,safe)}
     ${m.their_interest && !m.meeting_area ? '<p class="hint">They are already interested in you — saying Interested will match you.</p>' : ''}

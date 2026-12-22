@@ -18,7 +18,7 @@ from bgv_app import Protection
 from api_contract import ApiError, json_object
 
 VERSION='selfie-avatar-v2'
-CONSENT='I consent to sending only my latest captured selfie to OpenAI to generate two fictional avatar options. My Aadhaar/PAN images and identity details will not be sent. I understand there is one generation run at signup, including failed or uncertain requests. Verified members can make two new options in Settings every 30 days. When I accept an avatar it can appear on my profile, to my matches and in comparisons, marked Verification pending. This does not prove liveness, identity or anonymity.'
+CONSENT='I consent to sending only my latest captured selfie to OpenAI to generate two fictional avatar options. My Aadhaar/PAN images and identity details will not be sent. I understand there is one generation run at signup, including failed or uncertain requests. Verified members can make two new options in Settings every 30 days. When I accept an avatar it can appear on my profile, to my matches and in comparisons, marked AI avatar. This does not prove liveness, identity or anonymity.'
 PROMPT=(
     'Create one lightly stylised adult profile portrait of the same consenting person in the supplied selfie. '
     'Use the selfie as the source of truth for their visible appearance and preserve a recognisable likeness. '
@@ -65,7 +65,7 @@ def normalize(raw):
 def data_url(raw):return 'data:image/jpeg;base64,'+base64.b64encode(raw).decode()
 def public(conn,uid):
     r=row(conn,uid)
-    return {'photo':Protection().open(r['protected_selected'])['photo'],'avatar':True,'avatar_status':'Verification pending'} if r and r.get('protected_selected') else {}
+    return {'photo':Protection().open(r['protected_selected'])['photo'],'avatar':True,'avatar_status':'AI avatar'} if r and r.get('protected_selected') else {}
 def view(conn,uid):
     r=row(conn,uid) or {};options=[]
     if r.get('state')=='ready' and r.get('protected_options') and r.get('expires_at','')>stamp():

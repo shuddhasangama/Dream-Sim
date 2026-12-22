@@ -24,6 +24,8 @@ export function neighbourhoodFields(city, selected, options, safe){
 }
 const filled=v=>Array.isArray(v)?v.length>0:v!==null&&v!==undefined&&v!=='';
 // Use signup's own categories and field names for the member's saved Stats.
+import {greetingSelect} from './ui/greeting.js';
+
 export function savedStats({dashboardStats,profile,safe},personal){
  const values={...dashboardStats.details};
  for(const row of dashboardStats.rows||[]) values[row.key]=row.value;
@@ -49,10 +51,13 @@ export function savedStats({dashboardStats,profile,safe},personal){
   answered:keys.filter(k=>filled(values[k])).length,total:keys.length,
   body:`<div class="p-fact-grid">${keys.map(tile).join('')}</div>`+extra});
  return `<section class="card signup-stats-modern form-card saved-stats">
-  <header class="section-banner"><h1>About you</h1><p class="hint">View only while matched.</p></header>
+  <header class="section-banner"><h1>About you</h1><p class="hint">Only your greeting can change while matched.</p></header>
   <div class="stats-form" data-multi-open>
    ${card('Basics',['age','gender','city'])}
-   ${card('Date preferences',GROUPS.date)}
+   ${card('Date preferences',GROUPS.date,dashboardStats.boundary_options ? `<form id="profile-boundary">
+     ${greetingSelect(dashboardStats.boundary_options,dashboardStats.boundary,safe)}
+     <button type="submit" class="secondary">Save greeting</button></form>` : '')}
+   ${dashboardStats._boundarySaved ? '<p role="status">Greeting saved.</p>' : ''}
    ${card('Work &amp; education',GROUPS.work)}
    ${card('Background &amp; family',GROUPS.background.concat(filled(values.children_count)?['children_count']:[]))}
    ${card('Lifestyle',GROUPS.lifestyle,health?card('Health &amp; accessibility',['disclosure','categories','note'].filter(k=>k==='disclosure'||filled(values[k]))):'')}

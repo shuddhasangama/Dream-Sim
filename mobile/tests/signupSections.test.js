@@ -30,7 +30,7 @@ test('Calendar asks review before slots and exposes next step after save',()=>{
  const journey={clock:{day:'Wed',hour:18}};
  for(const clock of [undefined,{day:'Mon',hour:12},{day:'Tue',hour:22},{day:'Wed',hour:17}]){
   const html=calendar({safe:String,journey:{clock},data:{...data,preferences_reviewed:true,overlap:[{day:'Fri',meal_slot:'dinner'}]}});
-  assert.match(html,/Weekend slots open Wednesday at 18:00/);
+  assert.match(html,/Weekend slots open Wednesday at 6:00 PM/);
   assert.match(html,/id="alignment-form"/);
   assert.doesNotMatch(html,/availability-form|choose-availability|confirm-slot|Your weekend availability/);
  }

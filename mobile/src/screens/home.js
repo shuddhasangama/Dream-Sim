@@ -1,4 +1,6 @@
 import * as plans from '../signupVision.js';
+import {clockTime,scheduleTime} from '../dates.js';
+import {greetingSelect} from '../ui/greeting.js';
 import {savedStats,GROUPS,LABELS} from '../signupStats.js';
 import {compactStatus} from '../homeStatus.js';
 import {skeleton} from '../ui/skeleton.js';   // dec3 item 4: skeletons, never a bare "Loading…"
@@ -366,7 +368,9 @@ export function render(ctx) {
   const readOnly = datingPair(journey) && ['stats','vision'].includes(selectedRing);
   const detail = ringTiles(selectedRing, ctx);
   const ringDef = RING_DEFS.find((r) => r.key === selectedRing);
-  const editorOpen = selectedRing === 'stats' ? !!dashboardStats : !!folds[selectedRing]?.open;
+  const canReview = selectedRing !== 'vision' || (!readOnly && folds.vision.data?.rc_open === true &&
+    journey.surfaces?.find(s=>s.key==='reach')?.eligible !== false);
+  const editorOpen = canReview && (selectedRing === 'stats' ? !!dashboardStats : !!folds[selectedRing]?.open);
 
   const inline = ['vision','stats'].includes(selectedRing);
   const parts = PARTS.map((p) => ({ part: p, c: partCompletion(p.key, ctx) }));
@@ -387,7 +391,7 @@ export function render(ctx) {
       <div class="h-greet-copy">
         <p class="h-eyebrow">${greeting()}</p>
         <h1 class="h-title">${safe(title.name || 'Welcome')}</h1>
-        ${journey.clock?.day ? `<p class="home-time">${safe(journey.clock.day)} · ${String(journey.clock.hour ?? 0).padStart(2,'0')}:${String(journey.clock.minute ?? 0).padStart(2,'0')} IST</p>` : ''}
+        ${journey.clock?.day ? `<p class="home-time">${safe(journey.clock.day)} · ${clockTime(journey.clock.hour??0,journey.clock.minute??0)} IST</p>` : ''}
       </div>
       <div class="h-avatar-stack"><button type="button" id="p-avatar" class="p-avatar" aria-label="${journey.own_avatar?.photo ? 'View' : 'Choose'} your avatar" ${busy ? 'disabled' : ''}>${avatarMarkup({photo: journey.own_avatar?.photo, name: user.display_name, size: 'sm', alt: 'Your avatar'}, safe)}</button>${journey.clock ? `<p class="h-week-label">${safe(weekRange(journey.clock.week))}</p>` : ''}</div>
     </section>
@@ -400,7 +404,7 @@ export function render(ctx) {
       </div>`).join('')}
     </div>` : ''}
 
-    ${loading && !milestoneFirst(journey) ? '<div class="home-status" aria-busy="true"><strong>Loading your profile</strong><span>Please wait a moment.</span></div>' : step ? `<button type="button" class="home-status" id="home-next-step" data-step="${safe(step.key)}"><strong>${safe(step.key==='verify'?'Verification needed':`Complete ${PARTS.find(p=>p.key===step.key)?.label || 'your profile'}`)}</strong><span>${safe(step.key==='verify'?'Complete your identity checks.':'Review and save your choices.')}</span></button>` : `<${nextUp?.actionable?`button type="button" id="p-next-up" data-destination="${safe(nextUp.destinationKey || '')}"`:'div'} class="home-status"><strong>${safe(nextUp?.title || 'You’re up to date')}</strong><span>${safe(nextUp?.body || 'Your next step will appear here.')}</span></${nextUp?.actionable?'button':'div'}>`}
+    ${loading && !milestoneFirst(journey) ? '<div class="home-status" aria-busy="true"><strong>Loading your profile</strong><span>Please wait a moment.</span></div>' : step ? `<button type="button" class="home-status" id="home-next-step" data-step="${safe(step.key)}"><strong>${safe(step.key==='verify'?'Verification needed':`Complete ${PARTS.find(p=>p.key===step.key)?.label || 'your profile'}`)}</strong><span>${safe(step.key==='verify'?'Complete your identity checks.':'Review and save your choices.')}</span></button>` : `<${nextUp?.actionable?`button type="button" id="p-next-up" data-destination="${safe(nextUp.destinationKey || '')}"`:'div'} class="home-status"><strong>${safe(nextUp?.title || 'You’re up to date')}</strong><span>${safe(scheduleTime(nextUp?.body || 'Your next step will appear here.'))}</span></${nextUp?.actionable?'button':'div'}>`}
 
     <section class="h-rings${enter(2)}" aria-label="Your profile" ${loading ? 'data-skeleton="rings" aria-busy="true"' : ''}>
       ${parts.map(({part, c}) => ringColumn(part, c, selectedRing === part.key, {animate, turn: step?.key === part.key, pop: pops.has(part.key)}, safe)).join('')}
@@ -416,7 +420,7 @@ export function render(ctx) {
       </div>
 
       ${detail.blocked ? `<p class="hint">${safe(detail.blocked)}</p>` : `<div class="p-fact-grid">${(detail.tiles || []).map((t) => `<div class="p-fact-tile"><div class="p-fact-key">${safe(t.key)}</div><div class="p-fact-value">${t.verified ? '<i class="icon-slot" data-icon="verified" aria-hidden="true"></i> ' : ''}${safe(t.value)}</div></div>`).join('')}</div>`}
-      ${!detail.blocked ? (editorOpen ? '' : `<button type="button" class="p-outline-cta${inline?' profile-review-toggle':''}" ${inline?'aria-expanded="false"':''} data-open-editor="${selectedRing}">${readOnly ? 'View full ' + ringDef.label : ringDef.cta} ${inline?'':'<i class="icon-slot" data-icon="forward" aria-hidden="true"></i>'}</button>`) : ''}`}
+      ${canReview && !detail.blocked ? (editorOpen ? '' : `<button type="button" class="p-outline-cta${inline?' profile-review-toggle':''}" ${inline?'aria-expanded="false"':''} data-open-editor="${selectedRing}">${readOnly ? 'View full ' + ringDef.label : ringDef.cta} ${inline?'':'<i class="icon-slot" data-icon="forward" aria-hidden="true"></i>'}</button>`) : ''}`}
     </div>
 
     ${uploadPrompt(!!journey.own_avatar?.photo, safe, 'home-avatar-prompt')}
@@ -452,6 +456,7 @@ function renderStatsEditor(ctx) {
   const health=details?personal.render({data:details,safe,healthOnly:true,expanded:!!dashboardStats._health}):'';
   return editableFieldsForm(dashboardStats,safe,'dashboard-stats-form',{
     groups:GROUPS, labels:LABELS, health,
+    greeting:greetingSelect(dashboardStats.boundary_options,dashboardStats._draftBoundary??dashboardStats.boundary,safe),
     values:{...ctx.profile?.stats,...dashboardStats.details}
   });
 }
@@ -567,7 +572,18 @@ export function bind(root, ctx) {
   });
 
   const editorBody = root.querySelector(`[data-editor-body="${selectedRing}"]`);
-  if (editorBody && datingPair(ctx.journey) && ['stats','vision'].includes(selectedRing)) return;
+  if (editorBody && datingPair(ctx.journey) && ['stats','vision'].includes(selectedRing)) {
+    editorBody.querySelector('#profile-boundary')?.addEventListener('submit', e=>{
+      e.preventDefault();
+      const boundary = new FormData(e.target).get('boundary');
+      run(async ()=>{
+        await session.patch('/api/v1/profile/stats',{fields:{},boundary});
+        ctx.setDashboardStats({...await loadStatsReview(session),_boundarySaved:true});
+        await ctx.refreshJourney?.();
+      });
+    });
+    return;
+  }
   if (editorBody) {
     if (selectedRing === 'stats' && dashboardStats) bindStatsEditor(editorBody, ctx);
     else if (folds[selectedRing]?.data) ctx.screens[selectedRing].bind?.(editorBody, { ...ctx, homeReview:selectedRing==='vision', data: folds[selectedRing].data, patch: (next) => { folds[selectedRing].data = next; } });
@@ -589,9 +605,12 @@ function bindStatsEditor(root, ctx) {
       const current = {...ctx.getDashboardStats(),_health:healthChanged?{...health,consent:health.share_health}:null};
       const { fields, errors, entered } = changedFields(e.target, current);
       if (errors) { ctx.setDashboardStats({ ...withSubmittedValues(current, entered), _saved: false, _error: null, _fieldErrors: errors }); return; }
-      if (!healthChanged && !Object.keys(fields).length) { ctx.setDashboardStats({ ...current, _saved: false, _error: 'Nothing changed yet — edit a field, then save.', _fieldErrors: null }); return; }
+      const boundary = form.get('boundary');
+      const boundaryChanged = boundary !== null && boundary !== current.boundary;
+      if (boundaryChanged) current._draftBoundary = boundary;
+      if (!boundaryChanged && !healthChanged && !Object.keys(fields).length) { ctx.setDashboardStats({ ...current, _saved: false, _error: 'Nothing changed yet — edit a field, then save.', _fieldErrors: null }); return; }
       console.info('[home] PATCH /api/v1/profile/stats request', { fields: Object.keys(fields) });  // sec-logs: names only
-      try { await session.patch('/api/v1/profile/stats', { fields, ...(healthChanged?{health}:{}) }); }
+      try { await session.patch('/api/v1/profile/stats', { fields, ...(healthChanged?{health}:{}), ...(boundaryChanged?{boundary}:{}) }); }
       catch (err) {
         console.error('[home] PATCH failed', err?.message);
         const parsed = fieldErrorsFromServer(err.message, current);
@@ -601,6 +620,7 @@ function bindStatsEditor(root, ctx) {
       let confirmed;
       try {
         confirmed = await loadStatsReview(session);
+        if (boundaryChanged && confirmed.boundary !== boundary) throw Error('Could not confirm your greeting.');
         const saved = personalData?.health;
         if (healthChanged && (!saved || !!saved.consent!==health.share_health ||
           !fieldsEqual(saved.categories,health.categories) || (saved.note||'')!==health.note)) {

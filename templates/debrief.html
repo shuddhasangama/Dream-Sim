@@ -4,8 +4,7 @@
 <div class="eyebrow">After the date</div>
 <h1>How was it?</h1>
 <div class="lede">
-  Flags first, decision after. A decision made before you write the flags colours them, so this
-  screen asks in that order and the routes behind it refuse the other way round.
+  Share at least one green flag to continue, or pass without sharing.
 </div>
 
 <div class="card">
@@ -47,12 +46,12 @@
 {# Posts to the existing plan_feedback_flags route — same validation, same
    storage, no second copy of the rules. #}
 <div class="card">
-  <div class="section-label">Pick exactly {{ min_green }} green flags</div>
-  <div class="hint">Whatever you end up deciding, this part comes first.</div>
+  <div class="section-label">Your green flags · Pick at least {{ min_green }}</div>
+  <div class="hint">Red flags are optional.</div>
   <form method="post" action="{{ url_for('plan_feedback_flags') }}">
 <input type="hidden" name="plan_id" value="{{ plan.id }}">
     <input type="hidden" name="back" value="debrief_view">
-    <div class="micro section-label" style="margin-top:12px;color:var(--mint);">Green — pick {{ min_green }}</div>
+    <div class="micro section-label" style="margin-top:12px;color:var(--mint);">Green — pick at least {{ min_green }}</div>
     <div class="day-picker">
       {% for f in green_flags %}
       {# 2026-09-09: a rejected submit used to drop every flag silently. #}
@@ -72,18 +71,20 @@
            {% if remembered.fields.get('together_photo') %}checked{% endif %}> We took a selfie together</label>
     <label class="checkbox-row"><input type="checkbox" name="bill_photo"
            {% if remembered.fields.get('bill_photo') %}checked{% endif %}> We photographed the bill</label>
-    <p><strong>Guru will show your match all selected green and red flags.</strong> Sharing is required to finish this debrief. Safety reports stay private.</p>
+    <p><strong>Guru will show your match all selected green and red flags.</strong> You can pass without sharing. Safety reports stay private.</p>
     <input type="hidden" name="share_feedback" value="yes">
     <button type="submit" class="btn-primary">Share flags and continue</button>
+  </form>
+  <form method="post" action="{{ url_for('plan_feedback') }}">
+    <input type="hidden" name="plan_id" value="{{ plan.id }}">
+    <input type="hidden" name="back" value="debrief_view">
+    <button type="submit" class="btn-secondary" name="decision" value="pass">Pass without sharing and end pairing</button>
   </form>
 </div>
 
 <div class="card">
   <div class="section-label">Or they never turned up</div>
-  <div class="hint">
-    Separate on purpose. Two green flags are mandatory before any decision, and asking that of
-    someone who was left sitting there is absurd — this path skips them entirely.
-  </div>
+  <div class="hint">No flags are needed to report a no-show.</div>
   <form method="post" action="{{ url_for('debrief_no_show') }}">
 <input type="hidden" name="plan_id" value="{{ plan.id }}">
     <button type="submit" class="btn-secondary">Report a no-show</button>

@@ -38,8 +38,7 @@ class SuggestionPostgresTests(unittest.TestCase):
         self.assertEqual(db.fetch_all(self.f.conn, 'PlacesDailyUsage')[0]['attempts'], 1)
 
     def test_two_simultaneous_votes_agree(self):
-        pid = planning_service.confirm(self.f.conn, 'owner', 'pair', 'Sat', 'dinner',
-                                       lambda *args: '2099-01-03T19:30')['id']
+        pid = test_booking_postgres.confirm_pair(self.f.conn,'owner','2099-01-03T19:30')['id']
         with patch.object(places, 'search_text', return_value=[
                 {'id': 'example', 'businessStatus': 'OPERATIONAL', 'displayName': {'text': 'Cafe'},
                  'location': {'latitude':12.9784, 'longitude':77.6408}}]):

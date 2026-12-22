@@ -19,7 +19,7 @@ class RestaurantPostgresTests(unittest.TestCase):
         flag.start()
         self.addCleanup(flag.stop)
         self.conn=self.fixture.conn
-        self.pid=planning_service.confirm(self.conn,'owner','pair','Sat','dinner',lambda *a:'2026-10-24T19:30')['id']
+        self.pid=test_booking_postgres.confirm_pair(self.conn,'owner','2026-10-24T19:30')['id']
         self.conn.execute('UPDATE "DatePlan" SET status=%s WHERE id=%s',('confirmed',self.pid))
 
     def test_concurrent_payment_and_refund_have_one_winner(self):

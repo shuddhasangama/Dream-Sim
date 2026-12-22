@@ -152,7 +152,8 @@ class SuggestionTests(unittest.TestCase):
         self.assertIsNone(self.get('partner').json['data']['my_choice'])
         other = self.post('choose', 'partner', 1, place_id=SECOND['id']).json['data']
         self.assertEqual(other['state'], 'different')
-        self.assertIsNone(self.get().json['data']['my_choice'])
+        self.assertEqual(self.get().json['data']['my_choice'], SAMPLE['id'])
+        self.assertEqual(self.get().json['data']['partner_choice'], SECOND['id'])
         self.assertEqual(self.post('choose', revision=1, place_id=SAMPLE['id']).status_code, 409)
         self.post('choose', 'partner', 2, place_id=SECOND['id'])
         chosen = self.post('choose', 'owner', 2, place_id=SECOND['id']).json['data']

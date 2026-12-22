@@ -151,7 +151,7 @@ export function editableFieldsForm(data, safe, formId, review=null) {
     return `<form id="${formId}" class="stats-form signup-stats-modern" data-multi-open novalidate>
       ${reverifyNote?`<p class="hint">${safe(reverifyNote)}</p>`:''}
       ${group('basics','Basics',['age','gender','city'])}
-      ${group('date','Date preferences',groups.date)}
+      ${group('date','Date preferences',groups.date,review.greeting || '')}
       ${group('work','Work & education',groups.work)}
       ${group('background','Background & family',groups.background.flatMap(k=>k==='has_children'?[k,'children_count']:[k]))}
       ${group('lifestyle','Lifestyle',groups.lifestyle,health)}

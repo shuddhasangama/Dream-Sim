@@ -19,7 +19,7 @@ class AvatarDisclosureTests(MatchCheckRouteTests):
    avatars.accept(self.conn,'owner',0);avatars.accept(self.conn,'partner',1)
    personal=self.request('/profile/personal').json['data'];self.assertEqual(personal['photo'],photo)
    match=self.request('/matches/'+mid).json['data'];self.assertEqual(match['candidate']['photo'],photo);self.assertTrue(match['candidate']['avatar'])
-   self.assertEqual(match['viewer_avatar']['photo'],photo);self.assertEqual(match['candidate']['avatar_status'],'Verification pending')
+   self.assertEqual(match['viewer_avatar']['photo'],photo);self.assertEqual(match['candidate']['avatar_status'],'AI avatar')
    self.assertNotIn('PRIVATE-ORIGINAL',str(match));self.assertEqual(self.request('/matches/'+mid,uid='stranger').status_code,404)
    with self.assertRaises(avatars.ApiError):avatars.clear(self.conn,'partner')
    self.assertTrue(self.request('/matches/'+mid).json['data']['candidate'].get('avatar'))

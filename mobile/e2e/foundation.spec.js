@@ -154,9 +154,12 @@ async function openWeekendSlots(page) {
     await expect(page.locator('.demo-clock')).toContainText(day+' 12:00');
   }
   await page.locator('#to-calendar').click();
+  await page.locator('input[name=budget]').first().check();
+  await page.locator('input[name=cuisine]').first().check();
+  await page.getByRole('button',{name:'Save preferences'}).click();
 }
 
-test('full date pipeline: calendar overlap, plan, order-enforced ceremony, and two-green-flag debrief',async({page})=>{
+test('full date pipeline: calendar overlap, plan, order-enforced ceremony, and one-green-flag debrief',async({page})=>{
   await signIn(page);
 
   await tabbar(page).getByRole('button',{name:'Week'}).click();
@@ -176,7 +179,7 @@ test('full date pipeline: calendar overlap, plan, order-enforced ceremony, and t
   await page.getByText('Edit saved times').click();
   await expect(page.getByLabel('Fri Dinner')).toBeChecked();
   await page.getByText('Edit saved times').click();
-  await page.getByRole('button',{name:'Confirm'}).first().click();
+  await page.getByRole('button',{name:'Propose'}).first().click();
   await expect(page.getByRole('button',{name:'View date plan'})).toBeVisible();
 
   await page.getByRole('button',{name:'View date plan'}).click();
@@ -208,13 +211,10 @@ test('full date pipeline: calendar overlap, plan, order-enforced ceremony, and t
   await page.getByRole('button',{name:'Open debrief'}).click();
   await expect(page.getByRole('heading',{name:'How did it go?'})).toBeVisible();
 
-  // flagsValid requires exactly two green flags (§2.5) — the submit button
-  // must stay disabled until exactly two are picked.
+  // One green flag enables sharing.
   const submit = page.getByRole('button',{name:'Share flags and continue'});
   await expect(submit).toBeDisabled();
   await page.getByRole('button',{name:'Actually listened'}).click();
-  await expect(submit).toBeDisabled();
-  await page.getByRole('button',{name:'On time'}).click();
   await expect(submit).toBeEnabled();
   await submit.click();
 
@@ -247,7 +247,7 @@ test('Week: the fixed weekend meal-slot template never reads as real bookings �
   await page.getByText('Edit saved times').click();
   await expect(page.getByLabel('Fri Dinner')).toBeChecked();
   await page.getByText('Edit saved times').click();
-  await page.getByRole('button',{name:'Confirm'}).first().click();
+  await page.getByRole('button',{name:'Propose'}).first().click();
 
   await tabbar(page).getByRole('button',{name:'Week'}).click();
   let confirmedDays = 0, dayWithDate = -1;
@@ -317,17 +317,10 @@ test('Home: compact Vision/Stats/Chemistry sections retain edit and persistence 
   // plus any ONE more already satisfies every rule), so a smaller valid
   // choice must never read as an unfinished profile.
   await expect(page.locator('[data-ring="vision"] .h-ring-icon svg.icon-vision')).toHaveCount(1);
-  await expect(page.locator('.p-detail-summary')).toHaveCount(0);
+  await expect(page.locator('.p-detail-summary')).toBeVisible();
   await expect(page.locator('.p-detail-title')).toHaveText('Vision');
   await expect(page.locator('.p-fact-tile',{hasText:'Intimacy'})).toContainText('Emotional');
-  await page.locator('[data-open-editor]').click();
-  await expect(page.locator('[data-editor-body=vision] .plan-row')).toHaveCount(4);
-  // dec3 (owner, 3 Dec: no dead buttons; behaviour replaced): outside Reality Check, with nothing left to add,
-  // neither panel is shown; one line says when a change can be declared.
-  await expect(page.locator('.vision-editor')).toHaveCount(0);
-  await expect(page.locator('#vision-change-later')).toBeVisible();
-  await page.locator('#p-close-editor').click();
-  await expect(page.locator('.vision-editor')).toHaveCount(0);
+  await expect(page.locator('[data-open-editor="vision"]')).toHaveCount(0);
 
   // Stats ring: the same inline stats editor as before, just reached here.
   await page.locator('[data-ring="stats"]').click();
@@ -337,10 +330,13 @@ test('Home: compact Vision/Stats/Chemistry sections retain edit and persistence 
   await expect(page.locator('.p-fact-tile',{hasText:'Age'}).locator('svg.icon-verified')).toHaveCount(1);
   await page.locator('[data-open-editor]').click(); // "Edit stats →"
   await expect(page.locator('#dashboard-stats-form')).toBeVisible();
+  await page.locator('#dashboard-stats-form-date > summary').click();
+  await page.locator('select[name="boundary"]').selectOption('namaste');
   await page.locator('#dashboard-stats-form-lifestyle > summary').click();
   await page.locator('input[name="waist_in"]').fill('30');
   await page.locator('#dashboard-stats-form').getByRole('button',{name:'Save changes'}).click();
   await expect(page.getByText('Saved.')).toBeVisible();
+  await expect(page.locator('select[name="boundary"]')).toHaveValue('namaste');
   await page.locator('#p-close-editor').click();
   await expect(page.locator('.p-fact-tile',{hasText:'Age'})).toBeVisible(); // back to tiles, not the form
 
@@ -565,7 +561,7 @@ test('ROAD: reachable at Relationship entry (now behind the avatar sheet), routi
   await page.getByText('Edit saved times').click();
   await expect(page.getByLabel('Fri Dinner')).toBeChecked();
   await page.getByText('Edit saved times').click();
-  await page.getByRole('button',{name:'Confirm'}).first().click();
+  await page.getByRole('button',{name:'Propose'}).first().click();
   await page.getByRole('button',{name:'View date plan'}).click();
   await page.getByRole('button',{name:'Read and sign'}).click();
   await page.getByRole('button',{name:"I've read this"}).click();
@@ -686,7 +682,7 @@ test('Week: explainer video sits beside the day view, never autoplays, and never
   // The rest of the screen stays fully usable with it open: the clock
   // still steps, the day strip still switches days.
   await page.locator('.demo-step',{hasText:'+1 hour'}).click();
-  await expect(page.locator('.p-now-pill')).toContainText('MON 13:00');
+  await expect(page.locator('.p-now-pill')).toContainText('MON 1:00 PM');
   await expect(video).toHaveAttribute('open','');
   await page.locator('.p-day-btn').nth(1).click();
   await expect(page.locator('.p-day-label')).toContainText('Tuesday');
@@ -729,10 +725,10 @@ test('simulated clock: labelled stepping controls on Week, gated on the server-r
   await expect(page.getByText('SIMULATION')).toBeVisible();
 
   await page.locator('.demo-step',{hasText:'+1 hour'}).click();
-  await expect(page.locator('.demo-clock')).toContainText('Mon 13:00');
+  await expect(page.locator('.demo-clock')).toContainText('Mon 1:00 PM');
 
   await page.locator('.demo-step',{hasText:'+1 day'}).click();
-  await expect(page.locator('.demo-clock')).toContainText('Tue 13:00');
+  await expect(page.locator('.demo-clock')).toContainText('Tue 1:00 PM');
 
   await page.locator('.demo-step',{hasText:'+1 week'}).click();
   // quick-fixes item 11 (owner, 2 Dec; deliberately changed, same intent): members see real dates, not "Week 2".
@@ -742,30 +738,17 @@ test('simulated clock: labelled stepping controls on Week, gated on the server-r
 test('Vision: four pillars only, additive Add Detail, and Declare a Change gated on Reality Check (round3-fixes-spec.md §7)',async({page})=>{
   await signIn(page);
   await page.locator('[data-ring="vision"]').click();
-  await page.locator('[data-open-editor]').click();
-
-  await expect(page.locator('[data-vision-plan]')).toHaveCount(4);
-  await expect(page.locator('[data-vision-plan=grow]')).toBeDisabled();
-  await expect(page.getByText(/Relocation|Career/)).toHaveCount(0);
-
-  // Owner decision (2026-11-25): Add detail / Declare a change only for items that
-  // have detail (pillar_options; today Intimacy). Kids, Cohabitate and Travel
-  // together get neither, even though they are part of this Vision.
-  // dec3 (behaviour replaced): Intimacy already holds both of its details, so there is nothing to add and the
-  // Add detail panel is not shown at all; outside Reality Check there is no locked change form or disabled button.
-  const choice = page.locator('#detail-choice');
-  await expect(page.locator('[data-vision-panel=add]')).toHaveCount(0);
-  await expect(page.locator('[data-vision-panel=change]')).toHaveCount(0);
-  await expect(page.getByRole('button',{name:'Declare change'})).toHaveCount(0);
-  await expect(page.locator('#vision-change-later')).toContainText('Sunday 9pm to Monday 11am');
+  await expect(page.locator('[data-open-editor="vision"]')).toHaveCount(0);
+  await expect(page.locator('#home-part')).toContainText('Vision');
 
   // Step the simulated clock to Sunday 22:00 (RC open) and declare one.
   await tabbar(page).getByRole('button',{name:'Week'}).click();
   for (let i = 0; i < 6; i++) await page.locator('.demo-step',{hasText:'+1 day'}).click();
   for (let i = 0; i < 10; i++) await page.locator('.demo-step',{hasText:'+1 hour'}).click();
-  await expect(page.locator('.demo-clock')).toContainText('Sun 22:00');
+  await expect(page.locator('.demo-clock')).toContainText('Sun 10:00 PM');
   await tabbar(page).getByRole('button',{name:'Home'}).click();
-  // Vision stays selected and its editor stays open across the round trip.
+  await page.locator('[data-open-editor="vision"]').click();
+  await expect(page.locator('[data-vision-plan]')).toHaveCount(4);
   await expect(page.getByText(/Locked right now/)).toHaveCount(0);
   await expect(page.locator('#vision-change-later')).toHaveCount(0);
 
@@ -854,7 +837,7 @@ for (const timing of ['before', 'after']) test('agreement photo arrives '+timing
   await page.getByText('Edit saved times').click();
   await expect(page.getByLabel('Fri Dinner')).toBeChecked();
   await page.getByText('Edit saved times').click();
-  await page.getByRole('button',{name:'Confirm'}).first().click();
+  await page.getByRole('button',{name:'Propose'}).first().click();
   await page.getByRole('button',{name:'View date plan'}).click();
   await page.getByRole('button',{name:'Read and sign'}).click();
   await page.locator('#do-playbook').click();

@@ -117,6 +117,8 @@ def view(data, snap, role, cards=()):
                 'place_id': pid, 'number': data['ids'].index(pid) + 1,
                 'maps_url': places.maps_url('restaurant in ' + snap['city'], pid), **fresh.get(pid, {})}
     return {'mode': 'suggest', 'state': state, 'revision': data['revision'],
+            'partner_choice': data['votes'].get('b' if role == 'a' else 'a'),
+            'areas': [p['name'] for p in places.shared_areas(snap)],
             'my_choice': data['votes'].get(role), 'selected': option(selected) if selected else None,
             'options': [] if selected else [option(pid) for pid in data['ids']],
             'note': member_crypto.open_quiet(data.get('note', ''), ''), 'tier': data.get('tier', places.tier()),
@@ -199,6 +201,8 @@ def decide(conn, uid, pid, body, action):
                 manual.fail('Choose a restaurant from this list.')
             # A revision denotes a round. Both screens may submit the same revision.
             votes = data['votes']
+            if votes.get(role) == place:
+                return view(data, snap, role)
             votes[role] = place
             if len(votes) == 1:
                 data['state'] = 'waiting'
@@ -207,7 +211,7 @@ def decide(conn, uid, pid, body, action):
                 if votes['a'] == votes['b']:
                     data.update(state='chosen', selected=place)
                 else:
-                    data.update(state='different', votes={})
+                    data.update(state='different')
         else:
             if data['state'] != 'chosen':
                 manual.fail('Both of you must choose the same restaurant first.', True)

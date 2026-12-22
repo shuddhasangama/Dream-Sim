@@ -39,14 +39,14 @@ FIELD_TYPES = {
     # free text
     **{name: Text for name in (
         'text', 'note', 'answer_text', 'custom_question', 'reason', 'pass_reason', 'signed_name', 'contact_value',
-        'employer', 'title', 'label', 'idea', 'name')},
+        'boundary', 'employer', 'title', 'label', 'idea', 'name')},
     # images
     'image': Image, 'photo': Image,
     # strict booleans
     **{name: StrictBool for name in (
         'consent', 'share_health', 'disclosed_to_partner', 'together_photo', 'bill_photo', 'share_feedback',
         'declined', 'consent_completed', 'acknowledged', 'accept_recurring', 'include_undisclosed', 'enabled',
-        'shared', 'compliant')},
+        'shared', 'compliant', 'share_dining', 'share_offer')},
     # integers
     **{name: Count for name in ('revision', 'index', 'advance_hours', 'max_per_person_minor', 'cycle')},
     # lists

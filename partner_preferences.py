@@ -55,11 +55,7 @@ def selected_areas(user):
 
 def area_fit(user, candidate):
     # Legacy simulations without any location data still use the city-distance model.
-    def scoped(u):
-        stats = u.get('stats') or {}
-        return bool((u.get('preferences') or {}).get('date_areas')) or 'neighbourhoods' in stats or 'signup_version' in stats or bool(
-            (u.get('preferences') or {}).get('partner_choices', {}).get('neighbourhoods'))
-    if not scoped(user) and not scoped(candidate):
+    if not meeting_area.scoped(user) and not meeting_area.scoped(candidate):
         return True
     return bool(meeting_area.shared(user, candidate))
 

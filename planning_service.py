@@ -77,6 +77,30 @@ def owned_plan(conn, uid, pid):
     return active, row
 
 
+def boundaries(conn, active, plan, uid):
+    import chemistry
+    from evolution_service import profile_boundary
+    role = 'a' if uid == active['user_a'] else 'b'
+    other = 'b' if role == 'a' else 'a'
+    default = profile_boundary(conn, uid)
+    override = plan.get('boundary_'+role)
+    partner = plan.get('boundary_'+other)
+    return {'mine': default if override is None else override,
+            'partner': profile_boundary(conn, active['user_'+other]) if partner is None else partner,
+            'override': override, 'default': default, 'options': chemistry.PHYSICAL_BOUNDARY_OPTIONS}
+
+
+def set_boundary(conn, uid, pid, value):
+    import chemistry
+    # NULL follows the profile. Empty explicitly withdraws for this date.
+    if value not in (None, '', *chemistry.PHYSICAL_BOUNDARY_OPTIONS):
+        raise ApiError('validation_error', 'Choose a listed greeting.')
+    with transition(conn, uid, pid=pid):
+        active, _ = owned_plan(conn, uid, pid)
+        role = 'a' if active['user_a'] == uid else 'b'
+        sql(conn, f'UPDATE "DatePlan" SET boundary_{role}=? WHERE id=?', (value, pid))
+
+
 def paid(conn, uid, purpose, scope):
     import billing_service
     return billing_service.fee_satisfied(conn, uid, purpose, scope)
@@ -204,6 +228,7 @@ def alignment(conn, uid, lid, body):
                 save(conn,'BookingPreference',{'id':booking_coordination._id(current['scope'],uid),
                     'scope_id':current['scope'],'lockin_id':lid,'user_id':uid,'market_id':current['market']['id'],
                     'places_json':json.dumps(sorted(places)),'revision':current['revision']+1})
+        clear_proposal(conn, lid)
         stats['date_preferences_reviewed_scope']=availability_scope(conn,lid)
         sql(conn, 'UPDATE "User" SET stats_json=? WHERE id=?', (json.dumps(stats, ensure_ascii=False), uid))
 
@@ -223,7 +248,7 @@ def validate_slots(chosen):
     return parsed
 
 
-def availability(conn, uid, lid, chosen, *, week=None, share=False):
+def availability(conn, uid, lid, chosen, *, week=None, share=False, share_dining=False):
     parsed = validate_slots(chosen)
     import date_preferences   # client answer 3: mandatory before a date is planned
     date_preferences.require(conn, uid, 'plan a date')
@@ -241,9 +266,13 @@ def availability(conn, uid, lid, chosen, *, week=None, share=False):
         if not parsed:
             raise ApiError('validation_error', 'Choose at least one weekend time. Your saved times have not changed.')
         before = set(slots(conn, lid, uid, week))
-        if before == set(parsed) and bool(offered_slots(conn, lid, uid, week)) == share:
+        # Legacy offers disclosed times and areas only, never infer dining consent.
+        prefix = (f'week:{week}:' if week is not None else '') + ('offer-dining-' if share_dining else 'offer-' if share else '')
+        previous = slot_rows(conn, lid, uid, week)
+        if (before == set(parsed) and bool(offered_slots(conn, lid, uid, week)) == share
+                and all(r['id'].split(':')[-1].startswith('offer-dining-') == share_dining for r in previous)):
             return
-        prefix = (f'week:{week}:' if week is not None else '') + ('offer-' if share else '')
+        clear_proposal(conn, lid)
         sql(conn, 'DELETE FROM "Availability" WHERE lockin_id=? AND user_id=?', (lid, uid))
         for day, meal in parsed:
             save(conn, 'Availability', {'id': prefix + uuid.uuid4().hex, 'lockin_id': lid, 'user_id': uid, 'day': day, 'meal_slot': meal})
@@ -255,8 +284,19 @@ def availability(conn, uid, lid, chosen, *, week=None, share=False):
                 push_service.notify(conn, who, 'shared_time', f'{availability_scope(conn,lid)}:{week}')
 
 
+def clear_proposal(conn, lid):
+    sql(conn, 'UPDATE "LockIn" SET time_proposal_json=NULL WHERE id=?', (lid,))
+
+
+def proposal_for(active, uid, target, cycle):
+    p = db.load_json_field(active.get('time_proposal_json'), {})
+    if not p or p.get('week') != target or p.get('cycle') != cycle:
+        return None
+    return {k:p[k] for k in ('day', 'meal_slot', 'neighbourhood', 'id')} | {'mine':p['by']==uid}
+
+
 def confirm(conn, uid, lid, day, meal, slot_datetime, cycle=None, *,
-            clock=None, accept_offer=False, area=None, supplied_week=None):
+            clock=None, accept_offer=False, area=None, supplied_week=None, proposal_id=None):
     if not isinstance(day, str) or not isinstance(meal, str) or (day, meal) not in calendar_dating.valid_slots():
         raise ApiError('validation_error', 'Select a valid weekend slot.')
     with transition(conn, uid, lid=lid):
@@ -284,13 +324,21 @@ def confirm(conn, uid, lid, day, meal, slot_datetime, cycle=None, *,
             city = db.load_json_field(db.fetch_one(conn,'User',id=uid)['stats_json'], {}).get('city')
             if (area and area != agreed) or agreed not in {p['id'] for p in neighbourhood_catalog.choices(city, 'booking', conn)}:
                 raise ApiError('state_conflict', 'Your agreed meeting area is unavailable. Contact support before planning.', 409)
+        proposal = proposal_for(active, uid, target, expected)
+        proposer = uid
+        if proposal_id is not None:
+            if (not proposal or proposal['id'] != proposal_id or proposal['mine'] or
+                    (day, meal, area) != (proposal['day'], proposal['meal_slot'], proposal['neighbourhood'])):
+                raise ApiError('state_conflict', 'Review the latest time from your match.', 409)
+            proposer = active['user_b'] if uid == active['user_a'] else active['user_a']
+            accept_offer = json.loads(active['time_proposal_json'])['offer']
         if accept_offer and (not clock or not offer_open(clock) or supplied_week is None or not area):
             raise ApiError('state_conflict', 'Refresh the Thursday offers before accepting.', 409)
         a, b = [db.load_json_field(db.fetch_one(conn, 'User', id=who)['stats_json'], {}) for who in (active['user_a'], active['user_b'])]
         if not date_alignment.ready_for_pair(a, b):
             raise ApiError('alignment_required', 'Both partners must complete date alignment.', 409)
-        other = active['user_b'] if uid == active['user_a'] else active['user_a']
-        mine = slots(conn, lid, uid, week)
+        other = active['user_b'] if proposer == active['user_a'] else active['user_a']
+        mine = slots(conn, lid, proposer, week)
         if accept_offer:
             if not mine or (day, meal) not in offered_slots(conn, lid, other, week):
                 raise ApiError('state_conflict', 'This offer changed. Refresh the calendar.', 409)
@@ -299,6 +347,17 @@ def confirm(conn, uid, lid, day, meal, slot_datetime, cycle=None, *,
         for who in (active['user_a'], active['user_b']):
             async_rehearsal.require_intro_complete(conn, who)
             require_paid(conn, who, payments.AVAILABILITY, availability_scope(conn,lid))
+        if proposal_id is None:
+            booking_coordination.validate_choice(conn, proposer, lid, week, area, accept_offer)
+            if proposal:
+                if proposal['mine'] and (day, meal, area) == (proposal['day'], proposal['meal_slot'], proposal['neighbourhood']):
+                    return None
+                raise ApiError('state_conflict', 'Review the proposed time or update your availability first.', 409)
+            pending = {'by':uid, 'week':target, 'cycle':expected, 'day':day, 'meal_slot':meal,
+                       'neighbourhood':area, 'offer':accept_offer, 'id':uuid.uuid4().hex}
+            sql(conn, 'UPDATE "LockIn" SET time_proposal_json=? WHERE id=?', (json.dumps(pending), lid))
+            return None
+        clear_proposal(conn, lid)
         venue = calendar_dating.suggest_venue(day, meal, a.get('diet'), b.get('diet'))
         shared = date_alignment.shared_cuisines(a.get('cuisine'), b.get('cuisine'))
         plan = dateplan.generate_plan(lid, {'day': day, 'meal_slot': meal},
@@ -312,7 +371,7 @@ def confirm(conn, uid, lid, day, meal, slot_datetime, cycle=None, *,
                 raise ApiError('state_conflict', 'The previous date cycle must be resolved first.', 409)
             pid += ':'+uuid.uuid4().hex
         plan = {'id': pid, **plan}
-        snapshot = booking_coordination.freeze(conn, uid, lid, pid, day, meal,
+        snapshot = booking_coordination.freeze(conn, proposer, lid, pid, day, meal,
                                                week=week, area=area, accept_offer=accept_offer)
         if snapshot:
             # Phase 3 agrees preferences, never fabricates a restaurant booking.
@@ -416,6 +475,11 @@ def venue_step(conn, uid, plan):
             return 'You chose different venues. Choose the same option to sign.'
         pair_row = db.fetch_one(conn, 'LockIn', id=plan['lockin_id'])
         choices = votes.get('votes', {})
+        if not choices and plan.get('manual_votes_json') and manual_restaurants.enabled():
+            visible = manual_restaurants.view(conn, uid, pid)
+            my_role = 'a' if pair_row['user_a'] == uid else 'b'
+            their_role = 'b' if my_role == 'a' else 'a'
+            choices = {role:visible[key] for role,key in ((my_role,'my_approval'),(their_role,'partner_approval')) if visible[key]}
         mine = choices.get('a' if pair_row['user_a']==uid else 'b')
     elif restaurant_service.enabled():
         booking = restaurant_service.load(conn, pid)

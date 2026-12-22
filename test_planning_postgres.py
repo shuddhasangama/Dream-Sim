@@ -11,6 +11,18 @@ import test_auth_postgres as pg
 from api_contract import ApiError
 
 
+def confirm_pair(conn, who, stamp):
+    args = ('pair', 'Sat', 'dinner', lambda *args:stamp)
+    first = service.confirm(conn,'owner',*args)
+    if first:
+        return first
+    row = db.fetch_one(conn,'LockIn',id='pair')
+    if not row['time_proposal_json']:
+        return service.confirm(conn,who,*args)
+    token = json.loads(row['time_proposal_json'])['id']
+    return service.confirm(conn,'partner',*args,proposal_id=token)
+
+
 @unittest.skipUnless(os.environ.get('AUTH_TEST_POSTGRES_DSN_FILE'), 'No isolated PostgreSQL configured')
 class PostgresPlanningTests(unittest.TestCase):
     connect = pg.PostgresAuthenticationTests.connect
@@ -40,7 +52,7 @@ class PostgresPlanningTests(unittest.TestCase):
             return list(executor.map(worker, ['owner','partner']))
 
     def confirm(self, conn, who):
-        return service.confirm(conn,who,'pair','Sat','dinner',lambda *args:'2026-09-19T19:30')
+        return confirm_pair(conn, who, '2026-09-19T19:30')
 
     def test_simultaneous_confirmation_creates_exactly_one_plan(self):
         result=self.run_pair(self.confirm)
@@ -83,4 +95,4 @@ class PostgresPlanningTests(unittest.TestCase):
             self.assertEqual(results,['confirmed','state_conflict'])
             self.assertTrue(service.slots(self.conn,'pair','partner'))
         else:
-            self.assertEqual(results,['overlap_required','changed'])
+            self.assertIn(results, (['overlap_required','changed'],['state_conflict','changed']))

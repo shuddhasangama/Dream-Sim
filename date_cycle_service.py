@@ -108,9 +108,9 @@ def finish(conn, pair, plan, kind, uid, clock, *, count=False):
 
 def flags(conn, uid, pid, body, clock, epoch):
     green, red = body.get('green_flags'), body.get('red_flags')
-    for values, options, lower, upper in ((green,guru_dating.GREEN_FLAGS,2,guru_dating.MAX_GREEN_FLAGS),(red,guru_dating.RED_FLAGS,0,2)):
+    for values, options, lower, upper in ((green,guru_dating.GREEN_FLAGS,guru_dating.MIN_GREEN_FLAGS,guru_dating.MAX_GREEN_FLAGS),(red,guru_dating.RED_FLAGS,0,2)):
         if not isinstance(values,list) or any(not isinstance(v,str) for v in values) or len(values)!=len(set(values)) or not lower<=len(values)<=upper or any(v not in options for v in values):
-            raise ApiError('validation_error', 'Select at least two green flags and up to two red flags. Choose from the listed options.')
+            raise ApiError('validation_error', 'Select at least one green flag and up to two red flags. Choose from the listed options.')
     if any(type(body.get(key,False)) is not bool for key in ('together_photo','bill_photo','share_feedback')):
         raise ApiError('validation_error', 'Photo consent values must be booleans.')
     if body.get('share_feedback') is not True:
@@ -158,7 +158,7 @@ def decide(conn,uid,pid,body,clock,epoch):
             raise ApiError('state_conflict','Your decision has already been recorded.',409)
         row=outcome(conn,pid)
         role='a' if pair['user_a']==uid else 'b'
-        if len(row.get(role+'_green_flags',[]))<guru_dating.MIN_GREEN_FLAGS:
+        if choice != 'pass' and len(row.get(role+'_green_flags',[]))<guru_dating.MIN_GREEN_FLAGS:
             raise ApiError('flags_required','Submit flag feedback first.',409)
         mine.update(decision=choice,reason=reason)
         save_submission(conn,uid,pid,mine)

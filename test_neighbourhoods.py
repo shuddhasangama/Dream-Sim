@@ -77,7 +77,7 @@ class Reach(unittest.TestCase):
         b=dict(a,user_id='b',gender='male',stats={'neighbourhoods':['whitefield','kr-puram']})
         choice=lambda user,values: preferences.update(user,'neighbourhoods',values)
         self.assertFalse(matching.mutual_open(a,b))
-        self.assertFalse(matching.mutual_open(matching.set_ignored_all(a,True),b))
+        self.assertTrue(matching.mutual_open(matching.set_ignored_all(a,True),b))
         self.assertEqual(matching.reciprocity_counts(a,[b])['mutual_open'],0)
         for selected in (['whitefield'], ['Any']):
             flexible = choice(a,selected)
@@ -116,7 +116,14 @@ class Reach(unittest.TestCase):
         self.assertTrue(preferences.view(user)[-1]['unavailable'])
         user['preferences']['ignored']=['neighbourhoods']
         self.assertEqual(meeting_area.saved(user),['whitefield'])
-        self.assertEqual(meeting_area.saved(matching.set_ignored_all(user,True)),['whitefield'])
+        self.assertIsNone(meeting_area.saved(matching.set_ignored_all(user,True)))
+        saved = preferences.update(user,'neighbourhoods',['bellandur'])
+        wide = matching.set_ignored_all(matching.set_ignored_all(saved,True),True)
+        self.assertIsNone(meeting_area.saved(wide))
+        self.assertEqual(meeting_area.saved(matching.set_ignored_all(wide,False)),['bellandur'])
+        self.assertEqual(saved['stats']['neighbourhoods'], ['whitefield'])
+        changed = preferences.update(wide,'neighbourhoods',['indiranagar'])
+        self.assertEqual(meeting_area.saved(matching.set_ignored_all(changed,False)),['indiranagar'])
 
 
 def move(conn,uid,ids):
@@ -154,6 +161,14 @@ class Weekly(test_week_api.WeekApiTests):
             row['vision_json'] = json.dumps([{'key':'Intimacy','stance':['Emotional']}])
             db.insert_row(self.conn,'User',row)
         self.assertEqual(self.request('/reach').json['data']['counts']['mutual_open'],0)
+        old = self.request('/reach/show-all',method='POST',body={'ignore':True}).json['data']
+        self.assertEqual(old['counts']['mutual_open'],0)
+        wide = self.request('/reach/show-all',method='POST',body={'ignore':True,'include_neighbourhoods':True}).json['data']
+        self.assertTrue(wide['all_ignored'])
+        self.assertTrue(next(p for p in wide['partner_choices'] if p['field']=='neighbourhoods')['ignored'])
+        self.assertEqual(wide['counts']['mutual_open'],1)
+        restored = self.request('/reach/show-all',method='POST',body={'ignore':False,'include_neighbourhoods':True}).json['data']
+        self.assertEqual(restored['counts']['mutual_open'],0)
         payload = {'selected_values':['Any']}
         preview = self.request('/reach/preview-areas',method='POST',body=payload)
         self.assertEqual(preview.json['data']['counts']['mutual_open'],1)
@@ -185,7 +200,8 @@ class Weekly(test_week_api.WeekApiTests):
             self.assertEqual(update.status_code,200,update.json)
             available = self.request(base+'/availability',uid=uid,method='PUT',body={'slots':[slot]})
             self.assertEqual(available.status_code,200,available.json)
-        plan = self.request(base+'/date-plan',method='POST',body=slot)
+        offer = self.request(base+'/date-plan',method='POST',body=slot).json['data']['time_proposal']
+        plan = self.request(base+'/date-plan',uid='partner',method='POST',body={**slot,'proposal_id':offer['id']})
         self.assertEqual(plan.status_code,200,plan.json)
         self.assertEqual(len(db.fetch_all(self.conn,'DatePlan')),1)
         self.assertEqual(json.loads(db.fetch_one(self.conn,'User',id='owner')['stats_json'])['neighbourhoods'],['whitefield'])

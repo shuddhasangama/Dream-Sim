@@ -5,6 +5,13 @@ import neighbourhood_catalog as catalogue
 from api_contract import ApiError
 
 
+def scoped(user):
+    stats = user.get('stats') or {}
+    prefs = user.get('preferences') or {}
+    return bool(prefs.get('date_areas') or 'neighbourhoods' in stats or 'signup_version' in stats
+                or prefs.get('partner_choices', {}).get('neighbourhoods'))
+
+
 def saved(user):
     """None means city-wide consent. Never infer that consent from missing legacy filters."""
     stats = user.get('stats') or {}
@@ -22,6 +29,7 @@ def saved(user):
 
 
 def clear_filter(prefs):
+    prefs.pop('previous_date_areas', None)
     prefs.pop('date_areas', None)
     (prefs.get('partner_choices') or {}).pop('neighbourhoods', None)
     if 'neighbourhoods' in (prefs.get('ignored') or []):

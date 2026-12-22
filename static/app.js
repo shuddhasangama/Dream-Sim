@@ -145,7 +145,7 @@ document.addEventListener("click", (event) => {
   const original = btn.textContent;
   btn.disabled = true;
   btn.textContent = "Working\u2026";
-  postReach("/reach/show-all", { ignore: wanted })
+  postReach("/reach/show-all", { ignore: wanted, include_neighbourhoods: true })
     .then(() => clearReachError(btn))
     .catch((err) => { btn.textContent = original; showReachError(btn, err.message); })
     .finally(() => { btn.disabled = false; });

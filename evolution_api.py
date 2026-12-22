@@ -62,13 +62,14 @@ def register(api,get_db,get_clock,stats_situation,milestones,reach_locked=None):
         extras.update(gender=g.api_user.get('gender'), city=g.api_user.get('city'))
         import neighbourhood_catalog
         return jsonify(identity=identity,details=extras,
+            boundary=service.profile_boundary(get_db(),uid()), boundary_options=chemistry.PHYSICAL_BOUNDARY_OPTIONS,
             neighbourhood_labels=neighbourhood_catalog.labels(extras.get('city') or g.api_user.get('city')),rows=stats_edit.rows(g.api_user['stats'],stats_situation(g.api_user),verified_fields),
             options=onboarding.STAT_OPTIONS,ranges=onboarding.STAT_RANGES,
             changes=db.fetch_all(get_db(),'StatChange',user_id=uid()))
 
     @api.patch('/profile/stats')
     def stats_update():
-        body=json_object(required={'fields'},optional={'health'})
+        body=json_object(required={'fields'},optional={'health','boundary'})
         health=None
         if 'health' in body:
             value=body['health']
@@ -76,7 +77,8 @@ def register(api,get_db,get_clock,stats_situation,milestones,reach_locked=None):
                 raise ApiError('validation_error','Provide the health choices, note and consent.')
             health,_=profile_choices.validate({**value,'openness':'any','open_categories':[], 'include_undisclosed':True})
             health['disclosure']='shared' if health['consent'] else 'undisclosed'
-        return jsonify(service.save_stats(get_db(),uid(),body['fields'],lambda:stats_situation(g.api_user),get_clock(),strict=True,health=health))
+        return jsonify(service.save_stats(get_db(),uid(),body['fields'],lambda:stats_situation(g.api_user),get_clock(),strict=True,health=health,
+            boundary=body.get('boundary',service.UNCHANGED)))
 
     @api.post('/profile/stats/reverification')
     def reverification():

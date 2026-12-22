@@ -119,7 +119,9 @@ let shownCount = null;
 export function render(ctx) {
   const { data, safe } = ctx;
   if (!data) return skeleton('reach');   // vis-reachov: the REACH skeleton, never a bare "Loading…"
-  const { counts, ignored_count = 0, all_ignored } = data;
+  const { counts, ignored_count = 0 } = data;
+  const area = data.partner_choices?.find(f => f.field === 'neighbourhoods');
+  const all_ignored = data.all_ignored && (!area || area.ignored);
   const mutual = counts?.mutual_open ?? 0;
   const units = chipUnits(data);
   const lockedLevers=(data.locked_levers||[]).filter(l=>!(data.partner_choices||[]).some(f=>f.field===l.stat));
@@ -133,7 +135,7 @@ export function render(ctx) {
 
     ${visionLine(data.vision_summary,safe)}
     <div class="p-reach-hint"><span>Preferences</span>
-      <button type="button" class="p-text-link" id="show-all" data-ignore="${all_ignored ? 'false' : 'true'}">${all_ignored ? 'Put them back' : units.some(u=>u.kind==='area')?'Any for other filters':'Any for everything'}</button>
+      <button type="button" class="p-text-link" id="show-all" data-ignore="${all_ignored ? 'false' : 'true'}">${all_ignored ? 'Put them back' : 'Any for everything'}</button>
     </div>
 
     <div class="p-chip-row">${units.map(u => u.kind==='area' ? areaDropdown(u.raw, data, safe) : chip(u, safe)).join('')}</div>
@@ -320,7 +322,7 @@ export function bind(root, ctx) {
   })));
 
   root.querySelector('#show-all')?.addEventListener('click', (e) => run(async () => {
-    patch(await session.post('/api/v1/reach/show-all', { ignore: e.target.dataset.ignore === 'true' }));
+    patch(await session.post('/api/v1/reach/show-all', { include_neighbourhoods:true, ignore: e.target.dataset.ignore === 'true' }));
   }));
 
   root.querySelector('#edit-stats-toggle')?.addEventListener('click', () => run(async () => {

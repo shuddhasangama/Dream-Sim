@@ -1243,7 +1243,12 @@
                 "type": "object",
                 "$ref": "#/components/schemas/PlanningAvailabilityInput",
                 "properties": {
-                  "share_offer": {},
+                  "share_dining": {
+                    "type": "boolean"
+                  },
+                  "share_offer": {
+                    "type": "boolean"
+                  },
                   "slots": {
                     "items": {},
                     "maxItems": 500,
@@ -1279,7 +1284,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PlanningDateResponse"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/PlanningCalendarResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PlanningDateResponse"
+                    }
+                  ]
                 }
               }
             }
@@ -1386,6 +1398,11 @@
                     "type": "string"
                   },
                   "neighbourhood": {},
+                  "proposal_id": {
+                    "maxLength": 256,
+                    "minLength": 1,
+                    "type": "string"
+                  },
                   "week": {}
                 },
                 "additionalProperties": false,
@@ -1397,7 +1414,7 @@
             }
           }
         },
-        "description": "Actor comes from authentication. Calendar time and face checks remain simulations. GET is read-only. Payment prerequisites are reported, never granted. Cookie mutations require a matching Origin. Face simulation requires BETA_DATE_SIMULATION_ENABLED=1 and an approved account. Identical confirmation/step retries do not duplicate writes; changed signatures or slots conflict. Availability and alignment freeze after plan creation; selections freeze once either party signs. Supply the calendar cycle number for every repeat date; omitted/stale cycle conflicts after the first date."
+        "description": "Propose one time and area. Only the other member may accept the current proposal_id with the same choices. Availability freezes on acceptance. Signing follows separately."
       }
     },
     "/date-plans/{pid}": {
@@ -2759,6 +2776,10 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "boundary": {
+                    "maxLength": 10000,
+                    "type": "string"
+                  },
                   "fields": {
                     "type": "object",
                     "minProperties": 1,
@@ -8996,6 +9017,7 @@
       "post": {
         "operationId": "reachShowall",
         "summary": "Update own REACH filters.",
+        "description": "Send include_neighbourhoods=true to apply Any citywide. Omit it to preserve legacy area choices.",
         "security": [
           {
             "bearerAuth": []
@@ -9108,6 +9130,9 @@
                 "type": "object",
                 "properties": {
                   "ignore": {
+                    "type": "boolean"
+                  },
+                  "include_neighbourhoods": {
                     "type": "boolean"
                   }
                 },
@@ -20505,6 +20530,129 @@
           }
         }
       }
+    },
+    "/date-plans/{pid}/boundary": {
+      "put": {
+        "operationId": "setDateBoundary",
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "webSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful date-planning operation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanningDateResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Ineligible actor, missing payment entitlement or disabled beta face simulation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource missing or not owned.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Missing alignment/overlap, frozen or closed date, out-of-order step or conflicting retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "JSON body required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error; diagnostic reference returned.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "description": "Set only your greeting on this active date. An empty string withdraws it and null restores your profile default. Signatures are unchanged.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "value": {}
+                },
+                "additionalProperties": false,
+                "required": [
+                  "value"
+                ]
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -21797,6 +21945,20 @@
           "cycle": {
             "type": "integer",
             "minimum": 1
+          },
+          "time_proposal": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Current proposal, scoped to this pair, week and date cycle."
+          },
+          "partner_preferences": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Offered times and dining preferences only."
           }
         },
         "required": [
@@ -21927,6 +22089,10 @@
           },
           "face_simulation_available": {
             "type": "boolean"
+          },
+          "boundaries": {
+            "type": "object",
+            "description": "Greetings only. Includes mine, partner, default, override and options."
           }
         },
         "required": [

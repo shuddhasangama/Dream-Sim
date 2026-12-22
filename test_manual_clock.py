@@ -63,6 +63,8 @@ class ManualClockTests(RouteTestCase):
         self.assertEqual(manual.advance(self.conn).hour,12)
         plan=self.request(self.base+'/date-plan',method='POST',body={**slot,'cycle':1,'week':2})
         self.assertEqual(plan.status_code,200,plan.json)
+        proposal = plan.json['data']['time_proposal']
+        plan=self.request(self.base+'/date-plan',uid='partner',method='POST',body={**slot,'cycle':1,'week':2,'proposal_id':proposal['id']})
         self.assertEqual(plan.json['data']['datetime'],'2026-01-17T19:30')
         self.assertEqual([manual.advance(self.conn).strftime('%a %H') for _ in range(4)],
                          ['Thu 18','Fri 00','Sun 21','Mon 10'])

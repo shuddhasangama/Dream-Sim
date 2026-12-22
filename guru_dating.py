@@ -116,7 +116,7 @@ RED_FLAGS = [
     "Rewrote their own stats mid-date",
 ]
 
-MIN_GREEN_FLAGS = 2
+MIN_GREEN_FLAGS = 1
 MAX_GREEN_FLAGS = 20
 CUSTOM_FLAG_LIMIT = 16
 MAX_RED_FLAGS = 2

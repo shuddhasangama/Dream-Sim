@@ -5,6 +5,7 @@ import os
 import unittest
 from unittest import mock
 
+from test_planning_postgres import confirm_pair
 import booking_coordination as booking
 import db
 import planning_service as planning
@@ -44,7 +45,7 @@ class BookingPostgresTests(unittest.TestCase):
             return list(pool.map(worker,['owner','partner']))
 
     def test_both_confirm_creates_one_snapshot_and_plan(self):
-        result=self.parallel(lambda c,u: planning.confirm(c,u,'pair','Sat','dinner',lambda *a:'2026-10-24T19:30'))
+        result=self.parallel(lambda c,u: confirm_pair(c,u,'2026-10-24T19:30'))
         self.assertEqual(result[0]['id'],result[1]['id'])
         self.assertEqual(len(db.fetch_all(self.conn,'DatePlan')),1)
         self.assertEqual(len(db.fetch_all(self.conn,'BookingSnapshot')),1)

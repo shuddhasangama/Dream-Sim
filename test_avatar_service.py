@@ -28,7 +28,7 @@ class AvatarTests(RouteTestCase):
   def provider(key,selfie):calls.append(selfie);return [self.image,self.image]
   self.assertTrue(service.work_one(self.conn,provider));self.assertEqual(len(calls),1)
   self.assertFalse(service.work_one(self.conn,provider));self.assertEqual(service.public(self.conn,'owner'),{})
-  service.accept(self.conn,'owner',1);self.assertEqual(service.public(self.conn,'owner')['avatar_status'],'Verification pending')
+  service.accept(self.conn,'owner',1);self.assertEqual(service.public(self.conn,'owner')['avatar_status'],'AI avatar')
   self.assertEqual(service.public(self.conn,'other'),{})
   with self.assertRaises(ApiError):service.capture(self.conn,'owner',self.image)
   with self.assertRaises(ApiError):service.clear(self.conn,'owner')

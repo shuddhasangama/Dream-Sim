@@ -117,7 +117,7 @@ test('state walk: every mode / state renders its words and buttons, never a blan
   assert.match(mutual, /Your match/); assert.doesNotMatch(mutual, /Confirm Date|Pick your times/);
   // 8. date set: the hero card with the plan's actions
   const set = html({...data(), mode: 'locked_in', phase: 'dates_live', lock_in: {status: 'active', week: 48, dates_completed: 0}, date_plan: {id: 'p', status: 'pending_signatures', datetime: '2026-12-05T19:00'}});
-  assert.match(set, /YOUR DATE/); assert.match(set, /5 Dec 2026, 7:00 pm/); assert.match(set, /Open date plan/); assert.match(set, /Planning your date/);
+  assert.match(set, /YOUR DATE/); assert.match(set, /5 Dec 2026, 7:00 PM/); assert.match(set, /Open date plan/); assert.match(set, /Planning your date/);
   assert.doesNotMatch(set, /It's mutual/);
   const confirmed = html({...data(), mode: 'locked_in', phase: 'dates_live', lock_in: {status: 'active', week: 48, dates_completed: 0}, date_plan: {id: 'p', status: 'confirmed', datetime: '2026-12-05T19:00'}});
   assert.match(confirmed, /Signed by both of you/); assert.match(confirmed, /Open date plan/);

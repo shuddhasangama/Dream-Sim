@@ -58,7 +58,12 @@ class BookingTests(RouteTestCase):
             self.assertEqual(self.request(self.base+'/availability', uid=who, method='PUT', body={'slots': [self.slot]}).status_code, 200)
 
     def confirm(self):
-        return self.request(self.base+'/date-plan', method='POST', body=self.slot)
+        response = self.request(self.base+'/date-plan', method='POST', body=self.slot)
+        if response.status_code != 200 or not response.json['data'].get('time_proposal'):
+            return response
+        proposal = response.json['data']['time_proposal']
+        return self.request(self.base+'/date-plan', uid='partner', method='POST',
+                            body={**self.slot, 'proposal_id':proposal['id']})
 
     def test_shared_choices_and_frozen_snapshot_are_private_and_stable(self):
         self.prepare()
@@ -178,6 +183,9 @@ class BookingTests(RouteTestCase):
             self.assertEqual(db.fetch_all(self.conn,'DatePlan'), [])
             response = accept()
             self.assertEqual(response.status_code,200,response.json)
+            proposal = response.json['data']['time_proposal']
+            response = self.request(self.base+'/date-plan', uid='partner', method='POST',
+                body={**self.slot, 'cycle':1, 'week':52, 'neighbourhood':'jayanagar', 'proposal_id':proposal['id']})
             plan = response.json['data']
             self.assertEqual(plan['status'],'pending_signatures')
             self.assertEqual(plan['datetime'],app_module.slot_datetime(52,'Sat','dinner'))
@@ -285,9 +293,14 @@ class BookingTests(RouteTestCase):
             if table == 'DatePlan':
                 raise RuntimeError('write failed')
             return original(conn, table, row)
+        self.assertEqual(self.request(self.base+'/date-plan', method='POST', body=self.slot).status_code, 200)
+        pending = db.fetch_one(self.conn, 'LockIn', id='lock-1')['time_proposal_json']
         with mock.patch('planning_service.save', side_effect=fail_plan):
-            with self.assertRaises(RuntimeError):
-                __import__('planning_service').confirm(self.conn, 'owner', 'lock-1', 'Sat', 'dinner', lambda *a: 'test')
+            result = self.request(self.base+'/date-plan', uid='partner', method='POST',
+                                  body={**self.slot, 'proposal_id':json.loads(pending)['id']})
+            self.assertEqual(result.status_code, 500)
+        self.assertEqual(db.fetch_all(self.conn, 'DatePlan'), [])
+        self.assertEqual(db.fetch_one(self.conn, 'LockIn', id='lock-1')['time_proposal_json'], pending)
         self.assertEqual(db.fetch_all(self.conn, 'BookingSnapshot'), [])
         self.assertEqual(self.confirm().status_code, 200)
         self.conn.execute("UPDATE DatePlan SET status='completed'")

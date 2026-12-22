@@ -41,8 +41,12 @@ class ManualRestaurantTests(unittest.TestCase):
         quote = quote or manual.view(conn, uid, pid)['options'][0]['quote_id']
         return manual.select(conn, uid, pid, {'action': 'select', 'revision': 0, 'quote_id': quote})
 
-    def test_first_member_selects_for_both_and_retry_does_not_consume_twice(self):
-        result = self.choose('partner')
+    def test_both_members_agree_and_retry_does_not_consume_twice(self):
+        proposal = self.choose('partner')
+        self.assertEqual(proposal['state'], 'waiting')
+        self.assertEqual(db.fetch_one(self.conn, 'ManualRestaurantSlot', id=self.sid)['allocated'], 0)
+        self.assertEqual(manual.view(self.conn, 'owner', self.pid)['partner_approval'], proposal['my_approval'])
+        result = self.choose('owner')
         self.assertEqual(result['state'], 'selected')
         self.assertEqual(manual.view(self.conn, 'owner', self.pid)['selected']['name'], 'Test Kitchen')
         self.choose('owner', result['selected']['quote_id'])
@@ -79,6 +83,7 @@ class ManualRestaurantTests(unittest.TestCase):
 
     def test_foreign_member_and_sold_option_edits_rejected(self):
         with self.assertRaises(ApiError): manual.view(self.conn, 'stranger', self.pid)
+        self.choose('partner')
         self.choose()
         with self.assertRaises(ApiError):
             manual.save_slot(self.conn, 'admin', {**self.body, 'id': self.sid, 'revision': 1, 'name': 'Different restaurant'})
@@ -98,6 +103,8 @@ class ManualRestaurantTests(unittest.TestCase):
         planning_service.save(self.conn, 'BookingSnapshot', {**snap, 'id': 'plan:second', 'dateplan_id': 'plan:second', 'lockin_id': 'lock-2'})
         self.conn.commit()
         quote = manual.view(self.conn, 'owner', self.pid)['options'][0]['quote_id']
+        self.choose('partner', quote)
+        self.choose('fourth', quote, 'plan:second')
         def attempt(args):
             conn = db.get_connection(self.f.db_path)
             try:
@@ -121,7 +128,7 @@ class ManualRestaurantTests(unittest.TestCase):
         for url in ('javascript:alert(1)', 'https://evil.com/maps', 'https://google.com.evil.com/maps', 'https://google.com:bad/maps'):
             with self.subTest(url=url), self.assertRaises(ApiError): manual.map_url(url)
 
-    def test_available_slots_rank_first_and_api_select_has_no_second_approval(self):
+    def test_available_slots_rank_first_and_api_requires_both_choices(self):
         active = db.fetch_one(self.conn, 'LockIn', id='lock-1')
         from test_segment_efg_routes import app_module
         ranked = manual.rank_slots(self.conn, active, [{'day': 'Sat', 'meal_slot': 'lunch'}, {'day': 'Sat', 'meal_slot': 'dinner'}], app_module.slot_datetime)
@@ -130,7 +137,8 @@ class ManualRestaurantTests(unittest.TestCase):
         state = self.f.request(path).json['data']
         response = self.f.request(path + '/actions', uid='partner', method='POST', body={'action': 'select', 'revision': 0, 'quote_id': state['options'][0]['quote_id']})
         self.assertEqual(response.status_code, 200, response.json)
-        self.assertEqual(response.json['data']['state'], 'selected')
+        self.assertEqual(response.json['data']['state'], 'waiting')
+        self.assertEqual(self.choose()['state'], 'selected')
 
     def test_older_app_cannot_mistake_manual_booking_for_simulation(self):
         self.f.headers['owner'].pop('X-DhaShu-Booking-Version')
@@ -140,6 +148,7 @@ class ManualRestaurantTests(unittest.TestCase):
 
     def test_deletion_clears_private_preferences_without_releasing_table(self):
         import account_deletion
+        self.choose('partner')
         self.choose()
         account_deletion.purge(self.conn, 'owner')
         snapshot = json.loads(db.fetch_one(self.conn, 'BookingSnapshot', dateplan_id=self.pid)['payload_json'])

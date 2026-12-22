@@ -127,20 +127,17 @@ def update(conn, uid, lid, body):
             raise ApiError('validation_error', f'Choose 1 to {MAX_AREAS} listed neighbourhoods.')
         if sorted(chosen) == sorted(current['mine']):
             return
+        planning.clear_proposal(conn, lid)
         planning.save(conn, 'BookingPreference', {'id': _id(current['scope'], uid), 'scope_id': current['scope'],
             'lockin_id': lid, 'user_id': uid, 'market_id': current['market']['id'],
             'places_json': json.dumps(sorted(chosen)), 'revision': current['revision'] + 1})
 
 
-def freeze(conn, uid, lid, pid, day, meal, *, week=None, area=None, accept_offer=False):
-    """Called inside the date-confirmation transaction, BEFORE saving DatePlan."""
-    import manual_restaurants
+def validate_choice(conn, uid, lid, week, area, accept_offer):
     current = view(conn, uid, lid, week=week, show_offers=accept_offer)
     if current is None:
         if area or accept_offer:
             raise ApiError('state_conflict', 'Refresh your calendar before choosing an area.', 409)
-        if manual_restaurants.modes():
-            return manual_restaurants.snapshot(conn, uid, lid, pid, day, meal)
         return None
     if accept_offer:
         if (area not in current.get('offered_neighbourhoods', []) or
@@ -148,6 +145,17 @@ def freeze(conn, uid, lid, pid, day, meal, *, week=None, area=None, accept_offer
             raise ApiError('state_conflict', 'This area is no longer offered. Refresh the calendar.', 409)
     elif not current['ready'] or (area and area not in current['shared_neighbourhoods']):
         raise ApiError('booking_preferences_required', current['message'], 409)
+    return current
+
+
+def freeze(conn, uid, lid, pid, day, meal, *, week=None, area=None, accept_offer=False):
+    """Called inside the date-confirmation transaction, before saving DatePlan."""
+    import manual_restaurants
+    current = validate_choice(conn, uid, lid, week, area, accept_offer)
+    if current is None:
+        if manual_restaurants.modes():
+            return manual_restaurants.snapshot(conn, uid, lid, pid, day, meal)
+        return None
     places = [area] if area else current['shared_neighbourhoods']
     bands = current['shared_budgets'] or [current['suggested_budget']]
     market = next(m for m in booking_markets.markets() if m['id'] == current['market']['id'])

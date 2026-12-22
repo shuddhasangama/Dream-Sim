@@ -26,6 +26,23 @@ function ist(value) {
   return {y: s.getUTCFullYear(), m: s.getUTCMonth(), d: s.getUTCDate(), h: s.getUTCHours(), min: s.getUTCMinutes()};
 }
 
+export function clockTime(hour, minute=0) {
+  const h = Number(hour);
+  return `${h%12 || 12}:${String(Number(minute)).padStart(2,'0')} ${h<12?'AM':'PM'}`;
+}
+
+// Wall-clock strings in a plan are already IST. Never parse them in device time.
+export function scheduleTime(value) {
+  const raw = String(value ?? '');
+  if (/^\d{4}-\d\d-\d\d[T ]\d\d:\d\d/.test(raw)) {
+    const local = /(?:Z|[+-]\d\d:\d\d)$/.test(raw) ? raw : raw.replace(' ','T') + '+05:30';
+    const p = ist(local);
+    if (p) return `${date(local)}, ${clockTime(p.h,p.min)}`;
+  }
+  return raw.replace(/\b([01]?\d|2[0-3]):([0-5]\d)(?:\s*([ap]m))?\b/gi,
+    (_, h, m, suffix) => suffix ? `${Number(h)}:${m} ${suffix.toUpperCase()}` : clockTime(h,m));
+}
+
 export function time(value) {
   const p = ist(value);
   if (!p) return '';
@@ -86,5 +103,5 @@ export function weekMoment(week, day, hour = 0) {
   const i = DAY_KEYS.indexOf(day);
   if (i < 0 || week === null || week === undefined || week === '' || !Number.isInteger(Number(week))) return '';
   const d = new Date(weekOneUtc() + ((Number(week) - 1) * 7 + i) * DAY_MS);
-  return `${day} ${d.getUTCDate()} ${SHORT[d.getUTCMonth()]}, ${String(Number(hour) || 0).padStart(2, '0')}:00`;
+  return `${day} ${d.getUTCDate()} ${SHORT[d.getUTCMonth()]}, ${clockTime(hour)}`;
 }

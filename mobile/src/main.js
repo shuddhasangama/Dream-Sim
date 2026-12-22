@@ -323,7 +323,7 @@ function buildCtx() {
     run, navigateTo, goBack, payments: paymentHelpers,
     // The live check runs inside run(). Wait for its busy guard to clear before navigating.
     returnToPlan() { pendingLink = {kind:'date-verified'}; },
-    patch(next) { screenData = next; if(['verify','calendar','align','ceremony','identity'].includes(nav.current.key))screenDirty=false; },
+    patch(next) { screenData = next; if(['verify','plan','calendar','align','ceremony','identity'].includes(nav.current.key))screenDirty=false; },
     // For a mutation that can change eligibility/tabs (e.g. mutual interest
     // creating a lock-in, which closes REACH) — refetches journey/status
     // without touching this screen's own already-patched data.

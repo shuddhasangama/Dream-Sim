@@ -76,6 +76,7 @@ class ApiOnlyJourneyTests(RouteTestCase):
                 self.call(base+'/alignment',values,uid,'PUT')
                 self.call(base+'/availability',{'slots':[{'day':'Sat','meal_slot':'dinner'}]},uid,'PUT')
             plan=self.post(base+'/date-plan',{'day':'Sat','meal_slot':'dinner','cycle':cycle})
+            plan=self.post(base+'/date-plan',{'day':'Sat','meal_slot':'dinner','cycle':cycle,'proposal_id':plan['time_proposal']['id']},'partner')
             path='/date-plans/'+plan['id'];plans.append(plan['id'])
             for uid in ('owner','partner'):self.sign(path+'/agreement/steps',ceremony.DATE_AGREEMENT,uid)
             self.call(path+'/feedback/flags',{'green_flags':guru_dating.GREEN_FLAGS[:2],'red_flags':[],'share_feedback':True},method='PUT',expected=409)

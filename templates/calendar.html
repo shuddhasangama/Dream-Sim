@@ -29,8 +29,21 @@
 
 {% if not can_choose %}
 <p>Choose a time and area from Thursday at noon.</p>
+{% elif proposal %}
+<p>{{ 'Waiting for your match' if proposal.mine else 'Your match suggests' }} · {{ proposal.day }} {{ proposal.meal_slot }} {{ proposal.neighbourhood or '' }}</p>
+{% if not proposal.mine %}
+<form method="post" action="{{ url_for('calendar_confirm') }}">
+  <input type="hidden" name="cycle" value="{{ cycle }}">
+  <input type="hidden" name="week" value="{{ planning_week }}">
+  <input type="hidden" name="proposal_id" value="{{ proposal.id }}">
+  <input type="hidden" name="day" value="{{ proposal.day }}">
+  <input type="hidden" name="meal_slot" value="{{ proposal.meal_slot }}">
+  {% if proposal.neighbourhood %}<input type="hidden" name="neighbourhood" value="{{ proposal.neighbourhood }}">{% endif %}
+  <button type="submit" class="btn-primary">Accept and confirm</button>
+</form>
+{% endif %}
 {% elif overlap %}
-<div class="micro section-label">Overlap with {{ partner.name }} — pick one</div>
+<div class="micro section-label">Overlap with {{ partner.name }} — propose one</div>
 <div class="meal-grid">
   {% for day, meal in overlap %}
   <form method="post" action="{{ url_for('calendar_confirm') }}">
@@ -54,10 +67,10 @@
 {% elif my_slots %}
 <p>Your times are saved. Waiting for your match to share theirs.</p>
 {% endif %}
-{% if can_choose and booking and booking.offered_slots and not booking.ready %}
+{% if not proposal and can_choose and booking and booking.offered_slots and not booking.ready %}
 <section class="card">
   <h2>Could one of these work?</h2>
-  <p>Accept one of your match's offers to save a plan for both of you to review and sign.</p>
+  <p>Propose one option for your match to confirm.</p>
   {% for slot in booking.offered_slots %}
   <form method="post" action="{{ url_for('calendar_confirm') }}">
     <input type="hidden" name="cycle" value="{{ cycle }}">
@@ -66,7 +79,7 @@
     <input type="hidden" name="meal_slot" value="{{ slot.meal_slot }}">
     <input type="hidden" name="accept_offer" value="yes">
     {% for place in booking.neighbourhoods if place.id in booking.offered_neighbourhoods %}
-    <button type="submit" name="neighbourhood" value="{{ place.id }}" class="btn-primary">Accept {{ slot.day }} {{ slot.meal_slot }} in {{ place.name }}</button>
+    <button type="submit" name="neighbourhood" value="{{ place.id }}" class="btn-primary">Propose {{ slot.day }} {{ slot.meal_slot }} in {{ place.name }}</button>
     {% endfor %}
   </form>
   {% endfor %}

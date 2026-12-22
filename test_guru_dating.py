@@ -84,9 +84,9 @@ class CaptureFlagsTests(unittest.TestCase):
         self.assertEqual(result["green"], [GREEN_FLAGS[0], GREEN_FLAGS[1]])
         self.assertTrue(result["meets_minimum"])
 
-    def test_one_green_flag_does_not_meet_minimum(self) -> None:
+    def test_one_green_flag_meets_minimum(self) -> None:
         result = capture_flags([GREEN_FLAGS[0]], [])
-        self.assertFalse(result["meets_minimum"])
+        self.assertTrue(result["meets_minimum"])
 
     def test_zero_green_flags_does_not_meet_minimum(self) -> None:
         result = capture_flags([], [])

@@ -82,7 +82,7 @@ test('personal intro starts once and reaches minute twelve without offering slot
   await expect(page.locator('.rehearsal-banner')).toContainText('Next checkpoint');
   await expect(page.locator('#rehearsal-slots')).toHaveCount(0);
   await page.clock.fastForward(720000);
-  await expect(page.locator('.rehearsal-banner')).toContainText('Wed 18:00');
+  await expect(page.locator('.rehearsal-banner')).toContainText('Wed 6:00 PM');
   await expect(page.locator('#rehearsal-slots')).toHaveCount(0);
   expect(await page.evaluate(()=>window.__starts)).toBe(1);
   expect(await page.evaluate(()=>window.__slots)).toBeUndefined();

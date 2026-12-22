@@ -238,7 +238,9 @@ def register_api(app, *, current_user, reach_locked, reach_state, reach_actions,
                 "set-choices": {"field", "selected_values"},
                 "preview-range": {"lever", "min", "max"},   # quick-fixes item 16: counts only, nothing saved
             }[action]
-            payload = json_object(required=fields)
+            payload = json_object(required=fields, optional={'include_neighbourhoods'} if action == 'show-all' else set())
+            if 'include_neighbourhoods' in payload and type(payload['include_neighbourhoods']) is not bool:
+                return failure("validation_error", "include_neighbourhoods must be a boolean.", 400)
             for key in fields & {"filter", "lever"}:
                 if not isinstance(payload[key], str):
                     return failure("validation_error", key + " must be a string.", 400)

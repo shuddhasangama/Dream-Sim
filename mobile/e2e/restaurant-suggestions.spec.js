@@ -1,6 +1,32 @@
 import {test, expect} from '@playwright/test';
 
 test.use({viewport: {width: 360, height: 800}});
+test('reopening a restaurant list resolves three names once and shows the partner pick', async ({page})=>{
+  await page.goto('/');
+  await page.evaluate(async ()=>{
+    const screen=await import('/src/screens/plan.js');
+    const root=document.createElement('div');
+    root.id='restaurant-reopen';
+    document.body.prepend(root);
+    window.lookups=[];
+    const options=['a','b','c'].map(place_id=>({place_id,can_load:true}));
+    const restaurant={mode:'suggest',state:'waiting',partner_choice:'b',options,revision:3};
+    const ctx={data:{id:'plan',restaurant},safe:v=>String(v??''),run:fn=>fn(),
+      session:{post:async (path,body)=>{
+        if (!path.endsWith('/details')) throw Error(path);
+        window.lookups.push(body.place_id);
+        return {...restaurant,options:options.map(o=>o.place_id===body.place_id?{...o,name:'Cafe '+o.place_id}:o)};
+      }},
+      patch:data=>{ctx.data=data;root.innerHTML=screen.render(ctx);screen.bind(root,ctx);}
+    };
+    ctx.patch(ctx.data);
+  });
+  const root=page.locator('#restaurant-reopen');
+  await expect(root.locator('.place-option h3')).toHaveText(['Cafe a','Cafe b','Cafe c']);
+  await expect(root.locator('.place-option').nth(1)).toContainText('Accept and confirm');
+  expect(await page.evaluate(()=>window.lookups)).toEqual(['a','b','c']);
+});
+
 test('self-booking on a date plan keeps choices, Maps and booking separate from payments', async ({page}) => {
   await page.goto('/');
   await page.evaluate(async () => {
@@ -40,7 +66,7 @@ test('self-booking on a date plan keeps choices, Maps and booking separate from 
   await expect(root).toContainText('Price approx.');
   await root.getByRole('button', {name:'Google Maps'}).click();
   expect(await page.evaluate(() => window.testMap)).toContain('query_place_id=demo');
-  await root.getByText('Choose option 1').click();
+  await root.getByRole('button',{name:'Choose', exact:true}).click();
   await expect(root).toContainText('Waiting for your match');
   await expect(root.getByText('Mark as booked')).toHaveCount(0);
   await expect(root.getByText('Refresh status')).toHaveCount(0);
