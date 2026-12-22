@@ -934,4 +934,9 @@ button.chevron-btn:focus-visible{outline:3px solid var(--brand-coral,#ed7658);ou
 /* New avatar: what is left, and asking support inside the 30 days. */
 .avatar-regen-left{margin:0 0 12px;font-weight:600}
 .avatar-backup{margin-top:16px}
+.places-results .place-option{border-top:1px solid var(--line,#e7dcd4);padding:10px 0}
+.places-results .place-option :is(h3,p,details){margin:0 0 5px}
+.places-results .place-option summary{cursor:pointer;font-size:14px}
+.places-results .place-actions{display:flex;gap:8px;margin-top:6px}
+.places-results .place-actions button{flex:1;min-width:0;padding:8px 5px;margin:0;min-height:44px;font-size:14px}
 a.primary.avatar-support{display:flex;align-items:center;justify-content:center;min-height:48px;text-decoration:none}

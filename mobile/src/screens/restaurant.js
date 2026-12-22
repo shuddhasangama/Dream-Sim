@@ -1,5 +1,5 @@
 // Manual inventory, self-booked suggestions and the separate simulator.
-import {suggestionsPanel, bindSuggestions, updateRestaurant} from './suggestions.js';
+import {suggestionsPanel, bindSuggestions} from './suggestions.js';
 import {expectExternal} from '../appLock.js';
 import {dietLabel} from '../choiceLabels.js';   // next-fixes item 8
 export function restaurantPanel(r, safe) {
@@ -14,7 +14,7 @@ export function restaurantPanel(r, safe) {
     ${r.provider_failures && Object.keys(r.provider_failures).length ? '<p class="hint">Some providers were unavailable. Showing results from those that responded.</p>' : ''}
     ${searchable && r.needs_budget_cap ? `<label>Maximum food spend per person (${safe(r.currency)})<input id="restaurant-budget-cap" type="number" min="1" step="1"></label><p class="hint">Both partners will review the resulting quote before approval.</p>` : ''}
     ${searchable ? action('search','Find options') : ''}
-    ${r.state === 'shortlist' ? r.options.map(q => `<article class="card"><h3>${safe(q.name)}</h3>
+    ${r.state === 'shortlist' ? r.options.slice(0,3).map(q => `<article class="card"><h3>${safe(q.name)}</h3>
       ${q.provider_label ? `<p>Via ${safe(q.provider_label)}</p>` : ''}
       <p>${safe(q.neighbourhood)} · ${safe(q.distance_km)} km · ${safe(q.date_time)}</p>
       <p>${q.cuisines.map(safe).join(', ')} · ${q.diets.map((d) => safe(dietLabel(d))).join(', ')}</p>
@@ -29,10 +29,8 @@ export function restaurantPanel(r, safe) {
     ${r.state === 'ready_to_pay' && !r.can_pay && r.date_open ? '<p>Both partners need to sign the date playbook before the deposit step.</p>' : ''}
     ${r.state === 'unknown' ? action('reconcile','Check reservation status') : ''}
     ${r.reference ? `<p>Reference: ${safe(r.reference)}</p>` : ''}
-    ${['confirmed','ready_to_pay','payment_failed','shortlist'].includes(r.state) ? action('cancel','Cancel restaurant selection / reservation') : ''}
     ${r.refund !== 'none' ? `<p>Simulated refund: ${safe(r.refund)}</p>` : ''}
     ${r.refund === 'failed' ? action('retry_refund','Retry simulated refund') : ''}
-    <button type="button" class="secondary" id="restaurant-refresh">Refresh restaurant status</button>
   </section>`;
 }
 
@@ -45,11 +43,6 @@ export function bindRestaurant(root, ctx) {
     if (ctx.payments?.browser?.open) await ctx.payments.browser.open({url});
     else window.open(url, '_blank', 'noopener,noreferrer');
   })));
-  root.querySelector('#restaurant-refresh')?.addEventListener('click', () => ctx.run(async () => {
-    const restaurant = await ctx.session.get(`/api/v1/date-plans/${encodeURIComponent(ctx.data.id)}/restaurant`);
-    await ctx.refreshJourney?.().catch(()=>{});
-    updateRestaurant(ctx, restaurant);
-  }));
   root.querySelectorAll('.restaurant-action').forEach(button => button.addEventListener('click', () => ctx.run(async () => {
     const path = `/api/v1/date-plans/${encodeURIComponent(ctx.data.id)}/restaurant`;
     const body = {action:button.dataset.action, revision:ctx.data.restaurant.revision};
@@ -97,9 +90,8 @@ function manualPanel(r, safe) {
     ${!selected && r.date_open ? `<button type="button" class="primary restaurant-action" data-action="select" data-quote="${safe(o.quote_id)}">Select for both</button>` : ''}
   </article>`;
   return `<section class="card"><h2>Your restaurant</h2><p role="status">${safe(r.message)}</p>
-    ${r.selected ? card(r.selected, true) : r.options.map(o => card(o, false)).join('')}
+    ${r.selected ? card(r.selected, true) : r.options.slice(0,3).map(o => card(o, false)).join('')}
     ${r.reference ? `<p>Booking reference: ${safe(r.reference)}</p>` : ''}
     ${!r.selected && r.options.length ? '<p class="hint">First selection secures the option. Restaurant confirmation follows.</p>' : ''}
-    <button type="button" class="secondary" id="restaurant-refresh">Refresh options</button>
   </section>`;
 }

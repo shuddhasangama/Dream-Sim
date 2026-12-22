@@ -4723,7 +4723,7 @@ def _guru_facts(user: dict) -> dict:
         week = planning_service.week_for(get_clock())
         mine = set(planning_service.slots(get_db(), active['id'], user['user_id'], week))
         theirs = set(planning_service.slots(get_db(), active['id'], _partner_id_in_lockin(active, user['user_id']), week))
-        return {"aligned": aligned, "date_preferences_reviewed": planning_service.preferences_reviewed(get_db(),user["user_id"],active["id"]), "married": married, "has_current_plan": False,
+        return {"aligned": aligned, "date_preferences_reviewed": planning_service.date_preferences_ready(get_db(),user["user_id"],active), "married": married, "has_current_plan": False,
                 "my_slots_saved": bool(mine), "partner_slots_saved": bool(theirs),
                 "overlap": bool(mine & theirs), "planning_day": get_clock().day,
                 "planning_hour": get_clock().hour,
@@ -5085,12 +5085,18 @@ def _api_week_state(user):
     # and drops `meal`, so the raw plan is re-read here rather than
     # widening that allowlist for an internal computation.
     personal_debrief = None
+    date_payment = None
     if mode == 'locked_in':
         active = _my_active_lockin(user['user_id'])
         agreed = meeting_area.first_date(active)
         if agreed:
             state['current_lock_in']['date_area'] = neighbourhood_catalog.labels(user['city']).get(agreed)
         raw_plan = _dateplan_for_lockin(state['current_lock_in']['id'])
+        if (not raw_plan and active and clock.day in ('Mon', 'Tue', 'Wed', 'Thu')
+                and any(s['key'] == 'calendar' and s['eligible'] and s.get('request') for s in state['surfaces'])
+                and planning_service.date_preferences_ready(get_db(), user['user_id'], active)):
+            import pay_service
+            date_payment = pay_service.status(get_db(), user['user_id'], 'date_mechanics', active['id'])
         if raw_plan is not None and raw_plan.get('status') == 'confirmed':
             personal_debrief = week_map.personal_debrief_moment(raw_plan)
     personal_pool_return = (
@@ -5113,6 +5119,7 @@ def _api_week_state(user):
                                                 match_slots={r['slot'] for r in rows} if prepared or mode != 'dating' else None),
                          'legend': week_map.legend()},
             'lock_in': state['current_lock_in'], 'date_plan': state['current_date_plan'],
+            'date_payment': date_payment,
             'matches': [_api_match_view(user, row) for row in sorted(rows, key=lambda r: r['slot'])],
             # next-fixes item 9: a dating member with no match this week gets the real reason and the exact
             # next arrival (week/day/hour; the app formats it in IST), instead of one generic REACH line.

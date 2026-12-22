@@ -23,7 +23,7 @@ If a member is not eligible for a screen yet (for example REACH during a date cy
 
 - **Android:** an `intent-filter` on `MainActivity` (`android/app/src/main/AndroidManifest.xml`) with `<data android:scheme="dhashu" />`. `launchMode="singleTask"` keeps a single app instance.
 - **App code:** `src/ui/deepLinks.js` parses links (`parse`) and decides what to do (`decide`). `main.js` listens for `App.addListener('appUrlOpen')` and checks `App.getLaunchUrl()` at start-up. A link that arrives during start-up waits until the saved session has been checked.
-- **iOS:** there is no `ios/` folder yet. When it is added, register the URL scheme in `Info.plist` under `CFBundleURLTypes` (`CFBundleURLSchemes = ["dhashu"]`). The app code needs no change.
+- **iOS:** Codemagic runs `mobile/scripts/configure-ios-scenes.py` after generating the native project. It registers `dhashu` in `CFBundleURLTypes` and forwards both cold and warm launches through Capacitor.
 - **Browser preview (tests only):** `window.dispatchEvent(new CustomEvent('dhashu:link', {detail: 'dhashu://week'}))`.
 
 Try it on an emulator:

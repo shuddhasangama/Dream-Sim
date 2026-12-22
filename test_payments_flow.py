@@ -267,6 +267,20 @@ class PaymentsFlowTests(_Base):
             self.assertEqual(self.order()['provider'], 'payu')
 
     # ── both members must pay ────────────────────────────────────────────────────
+    def test_monday_payment_is_scoped_to_the_pair_and_survives_reopening_week(self):
+        self.set_clock(day='Mon', hour=12)
+        self.conn.execute('DELETE FROM "DatePlan"')
+        self.conn.commit()
+        def week(uid='owner'):
+            return self.request('/week', uid=uid).json['data']['date_payment']
+        self.assertEqual(week()['state'], 'not_paid')
+        self.pay(self.order('date_mechanics', reference='lock-1'))
+        self.assertEqual(week()['state'], 'waiting_for_match')
+        self.assertTrue(week('partner')['partner_paid'])
+        self.pay(self.order('date_mechanics', 'partner', 'lock-1'), 'partner')
+        self.assertEqual(week()['state'], 'paid')
+        self.assertEqual(week('partner')['state'], 'paid')
+
     def test_date_planning_opens_only_when_both_members_have_paid(self):
         self.set_clock(day='Thu',hour=12)  # first-date planning must precede the agreement cutoff
         self.conn.execute('DELETE FROM "DatePlan"'); self.conn.commit()

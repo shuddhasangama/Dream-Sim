@@ -6,8 +6,8 @@ export function suggestionsPanel(r, safe, validMap) {
     ? `<button type="button" class="secondary" data-restaurant-map="${safe(url)}">${label}</button>` : '';
   const messages = {
     ready: r.can_search ? 'Find a place you both like.' : 'Explore restaurants on Google Maps.',
-    searching: 'Looking for restaurants. Refresh in a moment.',
-    options: 'Each of you picks one. Choose the same place to agree.',
+    searching: 'Looking for restaurants…',
+    options: 'Pick the same place to agree.',
     waiting: r.my_choice ? 'Waiting for your match to choose.' : 'Your match has picked. Choose your favourite.',
     different: 'You picked different places. Please both choose again.',
     chosen: 'You both chose this place. Contact the restaurant to book.',
@@ -23,22 +23,22 @@ export function suggestionsPanel(r, safe, validMap) {
       return url?.protocol === 'https:' && !url.username && !url.password
         ? `<a href="${safe(url.href)}" target="_blank" rel="noopener noreferrer">${safe(a.provider)}</a>` : safe(a.provider);
     });
-    return `<article class="card">
-      <h3>Option ${safe(o.number)}${o.name ? ' · ' + safe(o.name) : ''}</h3>
-      ${o.address ? `<p>${safe(o.address)}</p>` : ''}
-      ${o.rating ? `<p>${safe(o.rating)} ${icon('star', {filled:true, size:16})} · ${safe(o.reviews)} reviews · ${o.approximate ? 'Price approx. · confirm with venue' : 'Price range overlaps your budget'}</p>` : ''}
+    return `<article class="place-option">
+      <h3>${o.name ? safe(o.name) : 'Option ' + safe(o.number)}</h3>
+      ${o.rating ? `<p class="hint">${safe(o.rating)} ${icon('star', {filled:true, size:16})} · ${safe(o.reviews)} reviews · ${o.approximate ? 'Price approx.' : 'Budget overlap'}</p>` : ''}
+      ${o.address ? `<details><summary>Address</summary><p>${safe(o.address)}</p></details>` : ''}
       ${providers.length ? `<p class="hint">${providers.join(' · ')}</p>` : ''}
-      ${!o.name && o.can_load ? `<button type="button" class="secondary" data-suggest="details" data-place="${safe(o.place_id)}">Show name and address</button>` : ''}
-      ${maps(o.maps_url, o.name ? 'Open Google Maps' : 'View restaurant on Google Maps')}
-      ${selected ? '' : `<button class="primary" type="button" data-suggest="choose" data-place="${safe(o.place_id)}" ${picked ? 'disabled' : ''}>${picked ? 'Your pick' : 'Choose option ' + safe(o.number)}</button>`}
+      ${!o.name && o.can_load ? `<button type="button" class="text-button" data-suggest="details" data-place="${safe(o.place_id)}">Show name and address</button>` : ''}
+      <div class="place-actions">${maps(o.maps_url, 'Google Maps')}
+      ${selected ? '' : `<button class="primary" type="button" data-suggest="choose" data-place="${safe(o.place_id)}" ${picked ? 'disabled' : ''}>${picked ? 'Your pick' : 'Choose option ' + safe(o.number)}</button>`}</div>
     </article>`;
   }
-  const options = r.selected ? [r.selected] : r.options;
-  return `<section class="card">
+  const options = r.selected ? [r.selected] : r.options.slice(0, 3);
+  return `<section class="card" data-suggestions>
     <h2>${r.state === 'booked' ? 'Marked as booked' : r.selected ? 'Your choice' : 'Choose a restaurant'}</h2>
     <p role="status">${safe(messages[r.state])}</p>
-    <p class="hint">You book this yourself. DhaShu has not reserved a table.</p>
-    ${options.length ? `<p class="hint">${r.tier === 'enterprise' ? 'Regular hours only. Confirm special hours, prices and diet with the restaurant.' : 'Check opening hours, reviews, prices and diet with the restaurant.'}</p>
+    ${!r.selected ? '<p class="hint">Book directly. Confirm hours, prices and diet with the restaurant.</p>' : ''}
+    ${options.length ? `
       <div class="places-results"><strong translate="no">Google Maps</strong>
       ${options.map(o => card(o, Boolean(r.selected))).join('')}</div>` : ''}
     ${r.details_unavailable ? '<p role="status">Details unavailable. Open the restaurant in Google Maps.</p>' : ''}
@@ -47,7 +47,6 @@ export function suggestionsPanel(r, safe, validMap) {
       <button type="button" class="primary" data-suggest="booked">Mark as booked</button>` : ''}
     ${r.can_search ? `<button type="button" class="primary" data-suggest="search">${options.length ? 'Find new options' : 'Find restaurants'}</button>` : ''}
     ${!options.length && (['empty', 'unavailable'].includes(r.state) || (!r.can_search && r.state !== 'searching')) ? maps(r.maps_url, 'Search on Google Maps') : ''}
-    ${r.state !== 'booked' ? '<button type="button" class="secondary" id="restaurant-refresh">Refresh status</button>' : ''}
   </section>`;
 }
 
@@ -65,6 +64,29 @@ export function updateRestaurant(ctx, next) {
 
 export function bindSuggestions(root, ctx) {
   const path = `/api/v1/date-plans/${encodeURIComponent(ctx.data.id)}/restaurant`;
+  const panel = root.querySelector('[data-suggestions]');
+  const current = ctx.data.restaurant;
+  // Only read our shared list. Polling never calls Google or starts another search.
+  if (panel && !ctx.busy && ['ready','options','searching','waiting','different'].includes(current.state)) {
+    const active = () => panel.isConnected && (!ctx.isCurrent || ctx.isCurrent());
+    const poll = async () => {
+      if (!active()) return;
+      if (!document.hidden) {
+        try {
+          const next = await ctx.session.get(path);
+          if (!active()) return;
+          if (next && (next.revision !== current.revision || next.state !== current.state || next.can_search !== current.can_search)) {
+            await ctx.run(async () => {
+              await ctx.refreshJourney?.().catch(()=>{});
+              if (!ctx.isCurrent || ctx.isCurrent()) updateRestaurant(ctx, next);
+            });
+          }
+        } catch { /* Keep the current list during a temporary outage. */ }
+      }
+      if (active()) setTimeout(poll, 10000);
+    };
+    setTimeout(poll, current.state === 'searching' ? 3000 : 10000);
+  }
   for (const button of root.querySelectorAll('[data-suggest]')) {
     button.addEventListener('click', () => {
       // ctx.run redraws the form immediately, so read the note before calling it.

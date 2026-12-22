@@ -17,6 +17,12 @@ def configure(app_dir):
     path = app_dir / 'Info.plist'
     with path.open('rb') as stream:
         settings = plistlib.load(stream)
+    # Regeneration also resets URL types. SceneDelegate can only receive
+    # the Signzy and payment handoffs when iOS knows which app to open.
+    types = settings.setdefault('CFBundleURLTypes', [])
+    if not any('dhashu' in item.get('CFBundleURLSchemes', []) for item in types):
+        types.append({'CFBundleURLName': 'com.dhashu.app',
+                      'CFBundleURLSchemes': ['dhashu'], 'CFBundleTypeRole': 'Editor'})
     storyboard = settings.pop('UIMainStoryboardFile', 'Main')
     settings.pop('UIMainStoryboardFile~ipad', None)
     settings['UIApplicationSceneManifest'] = {

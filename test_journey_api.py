@@ -49,21 +49,16 @@ class JourneyApiTests(RouteTestCase):
         # Alignment completed as it would be after a previous date.
         user=db.fetch_one(self.conn,'User',id='owner')
         stats=db.load_json_field(user['stats_json'],{})
-        import date_alignment
-        import planning_service
-        with mock.patch.object(date_alignment,'is_complete',return_value=True):
-            self.set_clock(day='Wed',hour=18)
-            # Since f0623e1 (2026-11-18) each new date first asks for this date's
-            # preferences to be reviewed: still planning, never the previous debrief.
-            action=self.get().json['data']['next_action']
-            self.assertEqual(action['headline'],'Date preferences')
-            self.assertEqual(action['destination']['key'],'align')
-            self.assertTrue(action['destination']['eligible'])
-            self.assertIsNotNone(action['destination']['request'])
-            # Once this date's preferences are reviewed, Home offers confirming the date.
-            stats['date_preferences_reviewed_scope']=planning_service.availability_scope(self.conn,'lock-1')
-            db.insert_row(self.conn,'User',{**user,'stats_json':json.dumps(stats)})
-            action=self.get().json['data']['next_action']
+        self.set_clock(day='Wed',hour=18)
+        db.insert_row(self.conn,'User',{**user,'stats_json':json.dumps({**stats,'budget':[]})})
+        action=self.get().json['data']['next_action']
+        self.assertEqual(action['headline'],'Date preferences')
+        self.assertEqual(action['destination']['key'],'align')
+        self.assertTrue(action['destination']['eligible'])
+        self.assertIsNotNone(action['destination']['request'])
+        # Existing profile answers are sufficient without a fresh per-date save.
+        db.insert_row(self.conn,'User',user)
+        action=self.get().json['data']['next_action']
         self.assertEqual(action['headline'],'Confirm weekend availability')
         self.assertEqual(action['destination']['key'],'calendar')
         self.assertTrue(action['destination']['eligible'])

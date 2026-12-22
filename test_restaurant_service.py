@@ -108,14 +108,28 @@ class RestaurantTests(unittest.TestCase):
         self.assertEqual(self.action('search').status_code,409)
         self.assertEqual(self.action('cancel').json['data']['state'],'cancelled')
 
-    def test_two_area_limit(self):
+    def test_existing_simulation_plan_uses_its_saved_area_when_suggestions_enabled(self):
+        import manual_restaurants, planning_service
+        from datetime import datetime
+        self.fixture.headers['owner']['X-DhaShu-Booking-Version']='2'
+        self.conn.execute("UPDATE DatePlan SET status='pending_signatures'")
+        self.conn.commit()
+        with mock.patch.dict(os.environ, DHASHU_RESTAURANT_MODE='suggest'), \
+             mock.patch.object(manual_restaurants, 'now', return_value=datetime(2026,1,5,tzinfo=manual_restaurants.TZ)):
+            prior = db.fetch_one(self.conn,'BookingSnapshot',dateplan_id=self.pid)
+            view = self.view()
+            self.assertEqual(view['mode'],'suggest')
+            self.assertIn('Indiranagar',view['maps_url'])
+            self.assertTrue(planning_service.venue_step(self.conn,'owner',db.fetch_one(self.conn,'DatePlan',id=self.pid)))
+            self.assertEqual(prior,db.fetch_one(self.conn,'BookingSnapshot',dateplan_id=self.pid))
+
+    def test_five_area_limit(self):
         # New pair cycle, with no frozen plan.
         self.conn.execute('DELETE FROM DatePlan')
         self.conn.commit()
-        # The area limit was raised from two to three in f0623e1 (2026-11-18):
-        # four areas are rejected, three are accepted.
-        self.assertEqual(self.fixture.choose(places=['indiranagar','jayanagar','koramangala','hsr-layout']).status_code,400)
-        self.assertEqual(self.fixture.choose(places=['indiranagar','jayanagar','koramangala']).status_code,200)
+        areas=['indiranagar','jayanagar','koramangala','hsr-layout','whitefield']
+        self.assertEqual(self.fixture.choose(places=areas+['mg-road']).status_code,400)
+        self.assertEqual(self.fixture.choose(places=areas).status_code,200)
 
     def test_browser_csrf_and_render(self):
         from test_segment_efg_routes import app_module

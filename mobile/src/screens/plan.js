@@ -27,8 +27,6 @@ export function render(ctx) {
     ? 'You chose different venues. Choose the same option to sign.'
     : voted ? 'Your choice is saved. Both of you need to choose the same venue.' : 'Choose a venue above to unlock the agreement.';
   return `<section class="intro"><span class="eyebrow">DATE PLAN</span><h1>${safe((ctx.journey?.current_date_plan?.id === data.id && ctx.journey.current_date_plan.display_status === 'completed_awaiting_agreement') || data.status === 'completed' ? 'Date completed' : data.status === 'cancelled' ? 'Date cancelled' : data.readiness?.label || (data.status === 'confirmed' ? 'Confirmed' : 'Pending signatures'))}</h1></section>
-    ${pairContext(ctx)}
-    ${debrief ? '' : restaurantPanel(data.restaurant, safe)}
     ${!debrief && data.booking && !manual && !suggestions ? `<section class="card"><h2>Date preferences</h2><p>${data.booking.neighbourhoods.map(p => safe(p.name)).join(', ')}</p><p>${data.booking.cuisines.map(safe).join(', ')} · ${data.booking.budget_bands.map(safe).join(', ')} per person</p><p class="hint">Cuisine and budget are suggestions. No table has been reserved.</p></section>` : ''}
     <section class="card">
       <div class="stat-row"><span>When</span><strong>${safe(data.datetime)}</strong></div>
@@ -40,13 +38,15 @@ export function render(ctx) {
       ${data.status === 'confirmed' ? `<div class="date-actions"><button type="button" class="secondary" id="date-add-calendar">Add to calendar</button>${data.venue && !manual && !suggestions ? '<button type="button" class="secondary" id="date-directions">Directions</button>' : ''}</div>
       <p class="hint" id="date-action-note" role="status"></p>` : ''}
     </section>
+    ${debrief ? '' : restaurantPanel(data.restaurant, safe)}
     <section class="card guidance">
       <div class="stat-row"><span>You signed</span><strong>${data.my_signed ? 'Yes' : 'Not yet'}</strong></div>
       <div class="stat-row"><span>Your match signed</span><strong>${data.partner_signed ? 'Yes' : 'Not yet'}</strong></div>
       ${data.face_simulation_available ? `<p class="hint">Face verification runs as a beta simulation — never a live biometric check.</p>` : ''}
-      ${venueNeeded ? `<p role="status">${safe(venueHint)}</p>` : ''}
+      ${venueNeeded && !suggestions ? `<p role="status">${safe(venueHint)}</p>` : ''}
       <button id="to-ceremony" class="primary" type="button" ${venueNeeded?'disabled':''}>${data.my_signed ? 'Review signed playbook' : 'Read and sign'} <i class="icon-slot" data-icon="forward" aria-hidden="true"></i></button>
-    </section>`;
+    </section>
+    ${pairContext(ctx)}`;
 }
 
 export function bind(root, ctx) {

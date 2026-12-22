@@ -88,6 +88,7 @@ def register(api, get_db, get_clock, slot_datetime, agreement_context):
                 'overlap': overlap, 'planning_week': clock.week,
                 'selection_open': can_choose if week else True,
                 'preferences_reviewed': service.preferences_reviewed(get_db(),uid(),lid),
+                'preferences_ready': service.date_preferences_ready(get_db(), uid(), active),
                 'date_neighbourhoods': {'options':areas, 'agreed':agreed, 'mine':[agreed] if agreed else mine_areas},
                 'alignment': {'mine': {k: stats.get(k) for k in date_alignment.FIELDS},
                     'my_missing': date_alignment.missing(stats), 'partner_missing': date_alignment.missing(partner_stats),

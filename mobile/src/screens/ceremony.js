@@ -88,8 +88,13 @@ export async function checkLive(ctx, retrieve=false) {
   if (fresh.step==='face' && fresh.identity?.live_check?.state==='matched') {
     fresh = await ctx.session.post(base+'/steps', {step:'face'});
     await ctx.refreshJourney();
+  } else if (ctx.params.planId && (fresh.complete || fresh.step==='done')) {
+    await ctx.refreshJourney();
   }
+  if (ctx.isCurrent && !ctx.isCurrent()) return;
   ctx.patch(fresh);
+  if (ctx.params.planId && (fresh.complete || fresh.step==='done')) ctx.returnToPlan?.();
+  return fresh;
 }
 
 export function bind(root, ctx) {

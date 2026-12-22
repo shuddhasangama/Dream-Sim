@@ -56,19 +56,20 @@ export function render(ctx) {
   const clock = ctx.journey?.clock;
   const waitingForSlots = !data.current_plan_id && !(clock?.day === 'Wed' && clock.hour >= 18
     || ['Thu','Fri','Sat','Sun'].includes(clock?.day));
-  const needsPreferences = alignment?.my_missing?.length > 0 || booking?.state === 'your_preferences';
-  const preferencesOnly = ctx.preferencesOnly || (data.preferences_reviewed === false && (needsPreferences || !valid_slots.length));
+  const needsPreferences = data.preferences_ready === false || !!alignment?.my_missing?.length || booking?.state === 'your_preferences';
+  const preferencesOnly = ctx.preferencesOnly || needsPreferences || (data.preferences_reviewed === false && !valid_slots.length);
   if (data.current_plan_id) return `<section class="card guidance"><h1>Date plan saved</h1>
     <p>Review the time, place and bill. Each of you signs separately.</p>
     <button id="view-plan" class="primary" type="button">View date plan</button></section>`;
   // payments-verify: date planning opens only when BOTH members have paid their date share.
   const offer = payment?.offer;
-  const payLocked = !!offer && !['paid', 'not_required'].includes(offer.state);
+  const payLocked = !!offer && !['paid', 'already_paid', 'not_required'].includes(offer.state);
   const neighbourhoods = data.date_neighbourhoods;
   return `<section class="intro"><span class="eyebrow">CALENDAR</span><h1>${preferencesOnly?"Date preferences":waitingForSlots?"Plan your date":my_slots.length?"Your saved times":"Choose your times"}</h1><p>${waitingForSlots?"Weekend slots open Wednesday at 18:00. You can save date preferences now.":preferencesOnly?"Review your neighbourhoods, budget, diet and cuisines before choosing availability.":"Save your times. From Thursday at noon, choose one plan together."}</p></section>
 
+    ${!needsPreferences && payLocked ? payCard.render(offer, safe, {id:'date-pay', title:'Date payment', busy:ctx.busy}) : ''}
     ${!waitingForSlots && !preferencesOnly ? choices(data, safe, payLocked) : ''}
-    <details class="card" ${preferencesOnly || alignment.my_missing.length || booking?.state === 'your_preferences' ? 'open' : ''}><summary><strong>${alignment.my_missing.length || booking?.state === 'your_preferences' ? 'Date preferences' : '<i class="icon-slot" data-icon="check" aria-hidden="true"></i> Date preferences saved'}</strong></summary>
+    <details class="card" ${needsPreferences || (preferencesOnly && !payLocked) ? 'open' : ''}><summary><strong>${needsPreferences ? 'Date preferences' : '<i class="icon-slot" data-icon="check" aria-hidden="true"></i> Date preferences saved'}</strong></summary>
       ${alignment.my_missing.length ? `<p class="warn">Still needed: ${alignment.my_missing.map(safe).join(', ')}</p>` : ''}
       ${alignment.partner_missing.length ? `<p class="hint">Waiting on your match for: ${alignment.partner_missing.map(safe).join(', ')}</p>` : ''}
       <form id="alignment-form"><fieldset ${!data.editable ? 'disabled' : ''}>
@@ -90,13 +91,11 @@ export function render(ctx) {
       ${booking.mine?.length && !booking.shared_neighbourhoods?.length ? `<p>Your areas: ${booking.neighbourhoods.filter(p => booking.mine.includes(p.id)).map(p => safe(p.name)).join(', ')}</p>` : ''}
       <p class="hint">This saves your date preferences. It does not reserve a table or collect a restaurant deposit.</p></section>` : ''}
 
-    ${!waitingForSlots && payLocked ? payCard.render(offer, safe, {id: 'date-pay', title: 'Plan your date'}) : ''}
-    ${waitingForSlots ? '' : preferencesOnly ? `<p class="hint">Preferences saved here carry into your date calendar. You can edit them until the date is confirmed.</p>${data.preferences_reviewed ? '<button id="choose-availability" class="primary" type="button">Next: choose availability <i class="icon-slot" data-icon="forward" aria-hidden="true"></i></button>' : ''}` : `<section class="card">
+    ${waitingForSlots || payLocked || needsPreferences ? '' : preferencesOnly ? `${data.preferences_ready || data.preferences_reviewed ? '<button id="choose-availability" class="primary" type="button">Next: choose availability <i class="icon-slot" data-icon="forward" aria-hidden="true"></i></button>' : ''}` : `<section class="card">
       <h2>${my_slots.length ? '<i class="icon-slot" data-icon="check" aria-hidden="true"></i> Your availability saved' : 'Your weekend availability'}</h2>
       <p role="status">${!my_slots.length ? 'Select at least one time and save. Either of you can start.' : data.partner_submitted ? 'Both of you have saved times.' : 'Waiting for your match to submit availability. You can still edit yours.'}</p>
       ${my_slots.length ? '<details class="saved-availability"><summary>Edit saved times</summary>' : ''}
       <form id="availability-form">
-        ${payLocked ? `<p class="hint" role="status">${offer.state === 'waiting_for_match' ? 'You have paid. Choosing times opens as soon as your match pays their share.' : 'Choosing times opens once you have both paid for this date.'}</p>` : ''}
         ${slotPicker(valid_slots, my_slots, safe, !data.editable || payLocked)}
         ${booking?.market ? '<p class="hint">Saving shares your times and date areas with your match from Thursday noon, even when your choices differ.</p>' : ''}
         <button class="primary" type="submit" ${!data.editable || payLocked || !my_slots.length ? 'disabled' : ''}>Save availability</button>
@@ -120,16 +119,16 @@ export function bind(root, ctx) {
     form.addEventListener('change', event => {
       if(event.target.matches('[data-chip-filter]'))return;
       refreshCounts(form);
-      root.querySelectorAll('.confirm-slot, #availability-form button, #availability-form input').forEach(el => {el.disabled = true;});
+      root.querySelectorAll('.pay-open, .confirm-slot, #availability-form button, #availability-form input').forEach(el => {el.disabled = true;});
     });
   }
   const dateAreas=root.querySelectorAll('[name="date_neighbourhood"]');
-  const limitDateAreas=()=>{const count=[...dateAreas].filter(i=>i.checked).length;dateAreas.forEach(i=>{i.disabled=!ctx.data.editable||!i.checked&&count>=3;});};
+  const limitDateAreas=()=>{const count=[...dateAreas].filter(i=>i.checked).length;dateAreas.forEach(i=>{i.disabled=!ctx.data.editable||!i.checked&&count>=5;});};
   dateAreas.forEach(i=>i.addEventListener('change',limitDateAreas));limitDateAreas();
   const areas = root.querySelectorAll('input[name="neighbourhood"]');
   const limitAreas = () => {
     const selected = [...areas].filter(input => input.checked).length;
-    areas.forEach(input => { input.disabled = !input.checked && selected >= 3; });
+    areas.forEach(input => { input.disabled = !input.checked && selected >= 5; });
   };
   areas.forEach(input => input.addEventListener('change', limitAreas));
   limitAreas();

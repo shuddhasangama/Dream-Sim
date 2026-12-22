@@ -26,8 +26,7 @@ def intent_link(app_link, fallback):
     installed. Fixed values only: nothing from the request is placed in the link."""
     from urllib.parse import quote
     path = app_link.split('://', 1)[1]
-    package = PACKAGE + '.simulation' if app_link == AGREEMENT_LINK else PACKAGE
-    return f'intent://{path}#Intent;scheme=dhashu;package={package};S.browser_fallback_url={quote(fallback, safe="")};end'
+    return f'intent://{path}#Intent;scheme=dhashu;package={PACKAGE};S.browser_fallback_url={quote(fallback, safe="")};end'
 
 
 def android_browser():

@@ -211,7 +211,9 @@ class AgreementMatchTests(RouteTestCase):
         self.assertEqual(db.fetch_one(self.conn,'DatePlan',id=self.pid)['status'],'confirmed')
         link = self.client.get('/public/signzy/agreement/return/'+'a'*32,headers={'User-Agent':'Android'})
         self.assertIn('intent://agreement/face',link.location)
-        self.assertIn('package=com.dhashu.app.simulation;',link.location)
+        self.assertIn('package=com.dhashu.app;',link.location)
+        ios = self.client.get('/public/signzy/agreement/return/'+'a'*32,headers={'User-Agent':'iPhone'})
+        self.assertIn(b'dhashu://agreement/face', ios.data)
 
     def test_live_retry_fresh_consent_and_wrong_provider_session(self):
         client = self.hosted()
@@ -281,7 +283,10 @@ class AgreementMatchTests(RouteTestCase):
         self.assertEqual(self.submit().status_code,409)
 
     def test_real_clock_live_requires_explicit_configuration_and_own_live_reference(self):
-        with patch.dict(os.environ,DHASHU_SIMULATED_CLOCK='false', RAILWAY_ENVIRONMENT='production'):
+        # Keep the real-clock adapter in the fixture's signing window, before Friday expiry.
+        from clock import SimulationClock
+        with patch('clock.real_time_clock',return_value=SimulationClock.at(1,'Thu',19)), \
+                patch.dict(os.environ,DHASHU_SIMULATED_CLOCK='false', RAILWAY_ENVIRONMENT='production'):
             self.assertIsNone(match.environment())
             with patch.dict(os.environ,SIGNZY_ENV='production',SIGNZY_PRODUCTION_ENABLED='1',SIGNZY_PRODUCTION_API_KEY='synthetic'):
                 self.assertIsNone(match.environment())

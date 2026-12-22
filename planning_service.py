@@ -153,6 +153,25 @@ def preferences_reviewed(conn, uid, lid):
     return date_alignment.is_complete(stats) and stats.get('date_preferences_reviewed_scope')==availability_scope(conn,lid)
 
 
+def date_preferences_ready(conn, uid, active):
+    """Use the same saved answers as availability, including a REACH meeting area."""
+    import date_preferences
+    import meeting_area
+    import neighbourhood_catalog
+    row = db.fetch_one(conn, 'User', id=uid)
+    stats = db.load_json_field(row['stats_json'], {})
+    prefs = db.load_json_field(row.get('preferences_json'), {})
+    if date_preferences.missing(stats, prefs):
+        return False
+    agreed = meeting_area.first_date(active)
+    available = neighbourhood_catalog.date_ids(stats.get('city'))
+    if agreed:
+        return agreed in available
+    if not available:
+        return not neighbourhood_catalog.choices(stats.get('city'))
+    return bool(available.intersection(date_areas_for_plan(conn, active['id'], stats) or []))
+
+
 def alignment(conn, uid, lid, body):
     with transition(conn, uid, lid=lid):
         active = pair(conn, uid, lid)
@@ -384,7 +403,8 @@ def venue_step(conn, uid, plan):
     saved = db.fetch_one(conn, 'BookingSnapshot', dateplan_id=pid)
     if not saved:  # Older fixed-venue plans have no picker.
         return None
-    if db.load_json_field(saved['payload_json'], {}).get('mode') == 'manual':
+    snapshot = db.load_json_field(saved['payload_json'], {})
+    if snapshot.get('mode') == 'manual' or (suggest_restaurants.enabled() and suggest_restaurants.suggestion_snapshot(snapshot)):
         if db.fetch_one(conn, 'ManualRestaurantAllocation', id=pid):
             return None
         if not manual_restaurants.modes():

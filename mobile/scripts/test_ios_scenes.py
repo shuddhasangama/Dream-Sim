@@ -25,6 +25,8 @@ class SceneMigrationTests(unittest.TestCase):
             scenes.configure(app)
             self.assertEqual(first, {name: (app / name).read_bytes() for name in first})
             settings = plistlib.loads(first['Info.plist'])
+            self.assertEqual(sum('dhashu' in t['CFBundleURLSchemes']
+                                 for t in settings['CFBundleURLTypes']), 1)
             self.assertNotIn('UIMainStoryboardFile', settings)
             self.assertEqual(settings['UILaunchStoryboardName'], original['UILaunchStoryboardName'])
             manifest = settings['UIApplicationSceneManifest']

@@ -8,6 +8,7 @@ import { heightLabel } from '../heightUnits.js';
 import { optionLabel } from '../choiceLabels.js';   // next-fixes item 8: diet Everything reads Non-vegetarian
 import {render as matchChecks} from '../matchChecks.js';
 import { pairContext } from './pairContext.js';
+import * as payCard from '../ui/payCard.js';
 // Week & Match (§2.2) and Lock-in (§2.3) — presentation redesigned per
 // design_handoff_app_ui_pulse/README.md ("Pulse", option 1a): a day strip
 // plus one day's events at a time, instead of the full 7×4 grid. The DATA
@@ -395,7 +396,11 @@ function weekHeader(ctx) {
   const planningLabel = prefs || action?.destination?.key==='calendar' ? action.cta : null;
   const dest = action?.destination;
   const secondaryAction = dest?.eligible && dest.request && !['week','plan','align','calendar'].includes(dest.key);
-  const next = data.mode==='locked_in' ? `<section class="card guidance">
+  const payment = planning && data.lock_in?.id && data.date_payment;
+  const next = payment && !['paid','already_paid','not_required'].includes(payment.state)
+    ? payCard.render(payment, safe, {id:'week-date-pay', title:'Date payment', busy:ctx.busy})
+      + '<button id="to-calendar" class="secondary" data-target="calendar" type="button">Review date preferences</button>'
+    : data.mode==='locked_in' ? `<section class="card guidance">
     <h2>${safe(action?.headline || 'Next step')}</h2>
     <p>${safe(action?.body || 'Plan your weekend together.')}</p>
     ${planning ? `<button id="to-calendar" data-target="${prefs?'align':'calendar'}" class="primary" type="button">${safe(planningLabel || (showTimes ? 'Choose times' : 'Review preferences'))}</button>` : secondaryAction ? `<button class="primary" data-week-nav="${safe(action.destination.key)}">${safe(action.cta||'Continue')}</button>` : ''}
@@ -610,6 +615,12 @@ export function bind(root, ctx) {
   });
 
   root.querySelector('#to-calendar')?.addEventListener('click', e => navigateTo(e.currentTarget.dataset.target));
+  if (ctx.data?.mode === 'locked_in' && ctx.data.lock_in?.id) {
+    payCard.bind(root, {
+      open: () => navigateTo('pay', {product:'date_mechanics', reference:ctx.data.lock_in.id, returnTo:'week'}),
+      openPolicy: () => ctx.payments?.openPolicy?.()
+    });
+  }
   root.querySelectorAll('.demo-step').forEach((btn) => btn.addEventListener('click', () => run(async () => {
     await session.post('/api/v1/simulated-clock', { advance_hours: Number(btn.dataset.advance) });
     // The clock moving can change everything about this screen — reveal

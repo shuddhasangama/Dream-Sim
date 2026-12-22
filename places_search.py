@@ -12,7 +12,7 @@ import neighbourhood_catalog
 from restaurant_preferences import DIETS, identifiers, preferred_cuisines
 from date_alignment import accepts_budget
 
-PRO_MASK = 'places.id,places.displayName,places.formattedAddress,places.businessStatus,places.attributions'
+PRO_MASK = 'places.id,places.displayName,places.formattedAddress,places.businessStatus,places.attributions,places.location'
 DETAILS_MASK = 'id,displayName,formattedAddress,businessStatus,attributions'
 ENTERPRISE_MASK = PRO_MASK + ',places.rating,places.userRatingCount,places.regularOpeningHours,places.priceRange'
 BANDS = locale_defaults.budget_bands_for('Bangalore')
@@ -35,17 +35,36 @@ def maps_url(query, place_id=None):
     return 'https://www.google.com/maps/search/?' + urlencode(params)
 
 
+def shared_areas(snap):
+    def accepted(member):
+        selected = member.get('neighbourhoods') or []
+        if isinstance(selected, str):
+            selected = [selected]
+        return neighbourhood_catalog.date_ids(snap['city_code']) if selected == ['Any'] else set(selected)
+    a, b = snap['preferences']
+    shared = accepted(a) & accepted(b)
+    return [p for p in neighbourhood_catalog.choices(snap['city_code'], 'booking') if p['id'] in shared]
+
+
+def near_area(place, areas):
+    """Use the existing 3 km booking radius even if text search returns a distant venue."""
+    from restaurant_provider import distance_km
+    loc = place.get('location') if isinstance(place, dict) else None
+    if not isinstance(loc, dict) or any(type(loc.get(k)) not in (int, float) for k in ('latitude','longitude')):
+        return False
+    if not (-90 <= loc['latitude'] <= 90 and -180 <= loc['longitude'] <= 180):
+        return False
+    point = {'lat': loc['latitude'], 'lon': loc['longitude']}
+    return any(distance_km(p, point) <= 3 for p in areas)
+
+
 def preferences(snap):
     def values(s, field):
         v = s.get(field)
         return v if isinstance(v, list) else [v] if v else []
 
     a, b = snap['preferences']
-    def accepted(member):
-        selected = values(member, 'neighbourhoods')
-        return neighbourhood_catalog.date_ids(snap['city_code']) if selected == ['Any'] else set(selected)
-    areas = accepted(a) & accepted(b)
-    local = [p['name'] for p in neighbourhood_catalog.choices(snap['city_code'], 'booking') if p['id'] in areas]
+    local = [p['name'] for p in shared_areas(snap)]
     budgets = [i for i, band in enumerate(BANDS) if all(accepts_budget(values(p, 'budget'), band) for p in (a, b))]
     food = [values(p, 'cuisine') for p in (a, b) if values(p, 'cuisine') != ['Any']]
     cuisines = set.intersection(*(preferred_cuisines(v) for v in food)) if food else set()
@@ -60,7 +79,8 @@ def queries(snap):
         words = ' '.join(diets + food + ['restaurants']).replace('_', ' ')
         where = ', '.join([' or '.join(neighbourhoods), snap['city'], 'India']).lstrip(', ')
         return f'{words} in {where}' + (f', INR {price} per person' if price else '')
-    return list(dict.fromkeys([build(cuisines, areas), build([], areas), build([], [])])), budgets
+    # Relax cuisine, never the couple's meeting area.
+    return list(dict.fromkeys([build(cuisines, areas), build([], areas)])), budgets
 
 
 def search_text(query, level, charge, deadline, size=20):
@@ -193,4 +213,4 @@ def shortlist(places, level, when, budgets):
     cards = list(result.values())
     if level == 'enterprise':
         cards.sort(key=lambda c: (c['approximate'], -c['rating'], -c['reviews']))
-    return cards[:5]
+    return cards[:3]

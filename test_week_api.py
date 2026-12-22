@@ -41,6 +41,25 @@ class WeekApiTests(RouteTestCase):
     def action(self, uid, mid, action, **extra):
         return self.request('/matches/'+mid+'/actions',uid=uid,method='POST',body={'action':action,**extra})
 
+    def test_date_payment_on_reopening_week_uses_saved_answers_and_current_lock_only(self):
+        self.make_lockin('owner','partner')
+        self.set_clock(day='Mon',hour=12)
+        with mock.patch('pay_service.status',return_value={'state':'not_paid'}) as status:
+            for _ in range(2):
+                week = self.request('/week').json['data']
+                self.assertEqual(week['date_payment']['state'], 'not_paid')
+                self.assertEqual(status.call_args.args[1:], ('owner','date_mechanics','lock-1'))
+            status.return_value={'state':'waiting_for_match'}
+            self.assertEqual(self.request('/week').json['data']['date_payment']['state'], 'waiting_for_match')
+            row=db.fetch_one(self.conn,'User',id='owner')
+            stats=json.loads(row['stats_json'])
+            stats.pop('cuisine')
+            db.insert_row(self.conn,'User',{**row,'stats_json':json.dumps(stats)})
+            self.assertIsNone(self.request('/week').json['data']['date_payment'])
+            db.insert_row(self.conn,'User',row)
+            self.make_plan('lock-1',status='confirmed')
+            self.assertIsNone(self.request('/week').json['data']['date_payment'])
+
     def test_week_ticks_only_saved_actions_and_does_not_count_a_no_show_as_a_date(self):
         import week_activity
         mid=self.match('owner','partner')

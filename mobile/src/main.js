@@ -321,6 +321,8 @@ function buildCtx() {
     params: nav.current.params, simulatedClockBuild, navDepth: nav.depth, platform: native ? Capacitor.getPlatform() : 'web', realLife,
     celebrate(key) { if (success.MOMENTS[key]) { successKey = key; haptics[success.MOMENTS[key].haptic]?.(); } },
     run, navigateTo, goBack, payments: paymentHelpers,
+    // The live check runs inside run(). Wait for its busy guard to clear before navigating.
+    returnToPlan() { pendingLink = {kind:'date-verified'}; },
     patch(next) { screenData = next; if(['verify','calendar','align','ceremony','identity'].includes(nav.current.key))screenDirty=false; },
     // For a mutation that can change eligibility/tabs (e.g. mutual interest
     // creating a lock-in, which closes REACH) — refetches journey/status
@@ -1432,7 +1434,19 @@ function openLink(url) {
     if (!signupActive && nav.current.key==='ceremony' && (nav.current.params?.planId || nav.current.params?.kind==='contact_share')) {
       const ctx=buildCtx();
       run(()=>ceremonyScreen.checkLive(ctx,true));
-    } else if (!signupActive) navigateTo('plan');
+    } else if (!signupActive) {
+      // Cold launch. Only the signed-in member's current plan and the server's
+      // existing live session can be resumed. The return URL carries no proof.
+      const plan = journey.current_date_plan;
+      if (plan?.id && plan.status==='pending_signatures' && !plan.venue_step) {
+        const ctx=buildCtx(), params={planId:plan.id};
+        run(async () => {
+          const fresh=await ceremonyScreen.checkLive({...ctx, params, patch() {}},true);
+          if (fresh && !pendingLink) pendingLink=fresh.step==='face'
+            ? {kind:'screen',key:'ceremony',params} : {kind:'screen',key:'plan'};
+        });
+      } else navigateTo(plan?.id ? 'plan' : 'week');
+    }
     return;
   }
   // payments-verify: back from the hosted checkout or from DigiLocker. Close the in-app
@@ -1466,6 +1480,14 @@ function openLink(url) {
 function openPendingLink() {
   if (!pendingLink || busy || booting || bootSlow) return;
   const route = pendingLink;
+  if (route.kind==='date-verified') {
+    pendingLink=null;
+    if (journey && !signupActive) {
+      if (nav.current.key==='ceremony' && nav.depth>1 && nav.peekBelow()?.key==='plan') goBack();
+      else navigateTo('plan');
+    }
+    return;
+  }
   if (route.kind==='agreement-return' && journey && !signupActive) {
     pendingLink=null;
     openLink('dhashu://agreement/face');

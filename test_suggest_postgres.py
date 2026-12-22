@@ -1,4 +1,5 @@
 """Run in the same disposable localhost schema as the existing pair tests."""
+import json
 import os
 import unittest
 from unittest.mock import patch
@@ -16,6 +17,11 @@ class SuggestionPostgresTests(unittest.TestCase):
         self.f = test_booking_postgres.BookingPostgresTests()
         self.addCleanup(self.f.doCleanups)
         self.f.setUp()
+        for uid in ('owner', 'partner'):
+            stats = json.loads(db.fetch_one(self.f.conn, 'User', id=uid)['stats_json'])
+            stats['neighbourhoods'] = ['indiranagar']
+            self.f.conn.execute('UPDATE "User" SET stats_json=%s WHERE id=%s', (json.dumps(stats), uid))
+        self.f.conn.commit()
         config = patch.dict(os.environ, {'DHASHU_RESTAURANT_MODE': 'manual,suggest',
                                          'DHASHU_PLACES_TIER': 'pro', 'DHASHU_PLACES_DAILY_LIMIT': '1'})
         config.start()
@@ -35,7 +41,8 @@ class SuggestionPostgresTests(unittest.TestCase):
         pid = planning_service.confirm(self.f.conn, 'owner', 'pair', 'Sat', 'dinner',
                                        lambda *args: '2099-01-03T19:30')['id']
         with patch.object(places, 'search_text', return_value=[
-                {'id': 'example', 'businessStatus': 'OPERATIONAL', 'displayName': {'text': 'Cafe'}}]):
+                {'id': 'example', 'businessStatus': 'OPERATIONAL', 'displayName': {'text': 'Cafe'},
+                 'location': {'latitude':12.9784, 'longitude':77.6408}}]):
             service.search(self.f.conn, 'owner', pid, {'revision': 0})
 
         def vote(conn, who):

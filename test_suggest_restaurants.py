@@ -18,6 +18,7 @@ import test_booking_coordination as fixtures
 SAMPLE = {
     'id': 'ChIJ_sample_1', 'businessStatus': 'OPERATIONAL',
     'displayName': {'text': 'Sample Kitchen'}, 'formattedAddress': 'Sample Lane',
+    'location': {'latitude':12.9784, 'longitude':77.6408},
     'rating': 4.2, 'userRatingCount': 50,
     'regularOpeningHours': {'periods': [{'open': {'day': 6, 'hour': 18},
                                          'close': {'day': 0, 'hour': 2}}]},
@@ -55,11 +56,11 @@ class FilteringTests(unittest.TestCase):
         self.assertEqual([c['place_id'] for c in cards], [SECOND['id'], SAMPLE['id'], 'approx'])
         self.assertTrue(cards[-1]['approximate'])
         self.assertEqual(len(places.shortlist([{**SAMPLE, 'id': str(i)} for i in range(8)],
-                                              'enterprise', SATURDAY, [0])), 5)
+                                              'enterprise', SATURDAY, [0])), 3)
 
     def test_pro_mask_is_an_exact_allowlist_and_does_not_claim_extra_checks(self):
         self.assertEqual(set(places.PRO_MASK.split(',')), {'places.id', 'places.businessStatus',
-            'places.displayName', 'places.formattedAddress', 'places.attributions'})
+            'places.displayName', 'places.formattedAddress', 'places.attributions', 'places.location'})
         self.assertNotIn('rating', places.shortlist([SAMPLE], 'pro', SATURDAY, [0])[0])
         self.assertFalse(places.shortlist([{**SAMPLE, 'businessStatus': 'CLOSED_PERMANENTLY'}],
                                           'pro', SATURDAY, [0]))
@@ -77,11 +78,10 @@ class FilteringTests(unittest.TestCase):
              'neighbourhoods': ['indiranagar']}
         queries, budgets = places.queries({'city_code': 'BLR', 'city': 'Bangalore', 'preferences': [a, b]})
         self.assertEqual(budgets, [0])
-        self.assertEqual(len(queries), 3)
+        self.assertEqual(len(queries), 2)
         self.assertIn('thai', queries[0])
         self.assertNotIn('thai', queries[1])
         self.assertIn('Indiranagar', queries[1])
-        self.assertNotIn('Indiranagar', queries[2])
         for q in queries:
             self.assertIn('jain vegetarian', q)
             self.assertIn('under 800', q)
@@ -124,6 +124,18 @@ class SuggestionTests(unittest.TestCase):
         return self.f.request(self.path + '/suggestions/' + action, uid=who, method='POST',
                               body={'revision': revision, **values})
 
+    def test_only_three_nearby_distinct_choices_with_matching_map_ids(self):
+        os.environ['DHASHU_RESTAURANT_MODE'] = 'suggest'
+        os.environ['DHASHU_PLACES_DETAILS'] = 'pro'
+        distant = {**SAMPLE, 'id':'far', 'rating':5, 'location':{'latitude':13.10,'longitude':77.60}}
+        nearby = [{**SAMPLE,'id':str(i),'rating':4+i/10} for i in range(5)]
+        self.client.getresponse.return_value = response([distant,*nearby,nearby[4]])
+        result = self.post().json['data']
+        self.assertEqual([o['place_id'] for o in result['options']], ['4','3','2'])
+        for option in self.get('partner').json['data']['options']:
+            self.assertTrue(option['can_load'])
+            self.assertIn('query_place_id='+option['place_id'], option['maps_url'])
+
     def test_pair_agreement_mismatch_booking_and_only_ids_persist(self):
         resp = self.post()
         self.assertEqual(resp.status_code, 200, resp.json)
@@ -162,9 +174,9 @@ class SuggestionTests(unittest.TestCase):
         first = self.post().json['data']
         self.assertEqual(first['state'], 'empty')
         self.assertIn('google.com/maps/search/', first['maps_url'])
-        self.assertEqual(self.http.call_count, 3)
+        self.assertEqual(self.http.call_count, 2)
         self.assertEqual(self.post(who='partner', revision=1).status_code, 429)
-        self.assertEqual(self.http.call_count, 3)
+        self.assertEqual(self.http.call_count, 2)
         with patch.object(time, 'time', return_value=time.time()+601):
             self.assertTrue(self.get().json['data']['can_search'])
 

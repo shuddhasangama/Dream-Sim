@@ -69,11 +69,26 @@ def committed(conn, pid):
     return has_choice(load(conn, pid))
 
 
+def suggestion_snapshot(snap):
+    """Read existing simulator plans without rewriting their agreed preferences."""
+    if snap.get('mode') == 'manual':
+        return snap
+    if not (snap.get('schema_version') == 1 and snap.get('neighbourhoods') and snap.get('budget_bands')):
+        return None
+    import launch_cities
+    common = {'neighbourhoods':[p['id'] for p in snap['neighbourhoods']],
+              'budget':snap['budget_bands'], 'cuisine':snap.get('cuisines') or ['Any']}
+    diets = list(snap.get('dietary_requirements') or ['Everything'])
+    return {**snap, 'mode':'manual', 'city_code':launch_cities.code(snap['city']),
+            'preferences':[{**common, 'diet':diet} for diet in (diets + diets)[:2]]}
+
+
 def context(conn, uid, pid):
     pair, plan = planning.owned_plan(conn, uid, pid)
     saved = db.fetch_one(conn, 'BookingSnapshot', dateplan_id=pid)
-    snap = json.loads(saved['payload_json']) if saved else {}
-    if snap.get('mode') != 'manual' or db.fetch_one(conn, 'DateResolution', dateplan_id=pid):
+    snap = suggestion_snapshot(json.loads(saved['payload_json'])) if saved else None
+    if (not snap or pair['status'] != 'active' or plan['status'] not in ('pending_signatures', 'confirmed')
+            or db.fetch_one(conn, 'DateResolution', dateplan_id=pid)):
         manual.fail('Suggestions are unavailable for this date.', True)
     when = places.local_time(plan['datetime'], snap['timezone'])
     if when <= manual.now() or db.fetch_one(conn, 'ManualRestaurantAllocation', id=pid):
@@ -113,8 +128,8 @@ def view(data, snap, role, cards=()):
 def for_client(conn, uid, pid):
     """Preserve allocated tables, then prefer admin stock until the first vote."""
     prior = manual.view(conn, uid, pid)
-    if prior['selected'] or not prior['date_open']:
-        return prior if manual.enabled() or prior['selected'] else None
+    if prior['selected']:
+        return prior
     if manual.enabled() and prior['options'] and not committed(conn, pid):
         return prior
     try:
@@ -148,13 +163,16 @@ def search(conn, uid, pid, body):
         save(conn, pid, data)
     cards = []
     try:
+        areas = places.shared_areas(snap)
+        if not areas:
+            raise places.Unavailable('no_shared_area')
         queries, budgets = places.queries(snap)
         if not budgets:
             raise places.Unavailable('no_common_budget')
         deadline = time.monotonic() + 12
         for query in queries:
             raw = places.search_text(query, level, lambda: charge(conn), deadline)
-            cards = places.shortlist(raw, level, when, budgets)
+            cards = places.shortlist((p for p in raw if places.near_area(p, areas)), level, when, budgets)
             if cards:
                 break
         state = 'options' if cards else 'empty'
