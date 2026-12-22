@@ -186,9 +186,12 @@ def save_slot(conn, actor, body):
 def pair_preferences(conn, active):
     stats = [db.load_json_field(db.fetch_one(conn, 'User', id=u)['stats_json'], {}) for u in (active['user_a'], active['user_b'])]
     agreed = __import__('meeting_area').first_date(active)
-    if agreed:
-        for member in stats:
+    for member in stats:
+        if agreed:
             member.update(neighbourhoods=[agreed], meeting_area=agreed)
+        elif member.get('neighbourhoods') == ['Any']:
+            member['neighbourhoods'] = (planning.date_areas_for_plan(conn, active['id'], member)
+                                        or sorted(neighbourhood_catalog.date_ids(member.get('city'))))
     return stats
 
 

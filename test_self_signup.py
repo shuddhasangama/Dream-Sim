@@ -99,7 +99,12 @@ class SelfSignupTests(RouteTestCase):
         response=self.client.put('/api/v1/signup/stats',headers=h,json=body)
         self.assertEqual(response.status_code,200,response.json)
         self.assertEqual(response.json['data']['values']['neighbourhoods'],body['fields']['neighbourhoods'])
-        for picks in [['Any'],['saket'],['indiranagar']*2,body['fields']['neighbourhoods']+['jayanagar']]:
+        six = body['fields']['neighbourhoods'] + ['jayanagar']
+        body['fields']['neighbourhoods'] = ['Any']
+        response = self.client.put('/api/v1/signup/stats', headers=h, json=body)
+        self.assertEqual(response.status_code, 200, response.json)
+        self.assertEqual(response.json['data']['values']['neighbourhoods'], ['Any'])
+        for picks in [['Any','indiranagar'],['saket'],['indiranagar']*2,six]:
             body['fields']['neighbourhoods']=picks
             self.assertEqual(self.client.put('/api/v1/signup/stats',headers=h,json=body).status_code,400)
         for key in ['dob','gender','city']:

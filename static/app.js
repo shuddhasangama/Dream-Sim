@@ -11,12 +11,6 @@ const areaForm = document.getElementById("reach-date-areas");
 if (areaForm) {
   const panel = areaForm.closest("details");
   document.querySelector('[href="#filter-neighbourhoods"]')?.addEventListener("click", () => { panel.open = true; });
-  areaForm.addEventListener("change", ({target}) => {
-    if (!target.checked) return;
-    for (const box of areaForm.querySelectorAll("input")) {
-      if (box !== target && (target.value === "Any" || box.value === "Any")) box.checked = false;
-    }
-  });
   areaForm.addEventListener("submit", async event => {
     event.preventDefault();
     const values = new FormData(areaForm).getAll("area");

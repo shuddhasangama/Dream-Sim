@@ -138,6 +138,16 @@ def check_window(clock, supplied, *, confirm=False):
         raise ApiError('state_conflict', 'Save times from Wednesday at 18:00 through Thursday.', 409)
 
 
+def date_areas_for_plan(conn, lid, stats):
+    areas = stats.get('neighbourhoods', [])
+    if areas != ['Any']:
+        return areas
+    selection = stats.get('date_area_selection') or {}
+    if selection.get('scope') == availability_scope(conn, lid):
+        return selection['places']
+    return []
+
+
 def preferences_reviewed(conn, uid, lid):
     stats=db.load_json_field(db.fetch_one(conn,'User',id=uid)['stats_json'],{})
     return date_alignment.is_complete(stats) and stats.get('date_preferences_reviewed_scope')==availability_scope(conn,lid)
@@ -160,7 +170,10 @@ def alignment(conn, uid, lid, body):
             places=neighbourhood_catalog.validate(stats.get('city'),body['neighbourhoods'], 'booking')
             meeting_area.check_plan(active, places)
             if not meeting_area.first_date(active):
-                stats['neighbourhoods']=places
+                if stats.get('neighbourhoods') == ['Any']:
+                    stats['date_area_selection'] = {'scope': availability_scope(conn, lid), 'places': places}
+                else:
+                    stats['neighbourhoods']=places
             if not places:
                 raise ApiError('validation_error','Choose at least one neighbourhood for this date.')
             import booking_coordination

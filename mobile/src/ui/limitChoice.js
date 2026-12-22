@@ -30,19 +30,29 @@ export function chipGroup({name, legend, items = [], chosen = [], type = 'checkb
   const picked = selected.length;
   const capped = type === 'checkbox' && max > 0;
   const areas = extraClass === 'area-picker';
-  const search = areas ? items.length > 1 : items.length >= SEARCH_FROM;
+  const anyArea = areas && items[0]?.value === 'Any';
+  const choices = anyArea ? items.slice(1) : items;
+  const search = areas ? choices.length > 1 : items.length >= SEARCH_FROM;
+  const zoneSizes = new Map();
+  if (anyArea) for (const item of choices) zoneSizes.set(item.zone, (zoneSizes.get(item.zone) || 0) + 1);
+  function heading(zone) {
+    if (!anyArea) return `<strong class="area-zone">${safe(zone)}</strong>`;
+    return `<button type="button" class="area-zone" data-zone-all="${safe(zone)}" aria-pressed="false">
+      <span>${safe(zone)}</span><span data-zone-count>All ${zoneSizes.get(zone)}</span></button>`;
+  }
   const describe = [helper ? `${gid}-help` : '', capped ? `${gid}-count` : '', `${gid}-err`].filter(Boolean).join(' ');
   const compact = dropdown && items.length > 0;
-  const selection = choiceText(selected.map(x => x.label),name==='s__neighbourhoods');
+  const selection = choiceText(selected.map(x => x.label),anyArea);
   const group = `<fieldset class="chip-group${capped ? ' limit-group' : ''}${type === 'radio' ? ' is-single' : ''}${extraClass ? ' ' + extraClass : ''}" id="${safe(gid)}" data-question data-chip-kind="${type}"${capped ? ` data-limit="${max}" data-limit-name="${safe(name)}"` : ''} ${attrs}>
     <legend class="q-label${compact ? ' visually-hidden' : ''}">${legend}</legend>
     ${helper ? `<p class="q-help" id="${safe(gid)}-help">${helper}</p>` : ''}
-    ${items.length ? `${capped ? `<p class="limit-count" id="${safe(gid)}-count" aria-live="polite">${countText(picked, max)}</p>` : ''}
+    ${items.length ? `${capped ? `<p class="limit-count" id="${safe(gid)}-count" aria-live="polite">${anyArea && chosen.includes('Any') ? 'Citywide' : countText(picked, max)}</p>` : ''}
+    ${anyArea ? `<label class="area-any"><input type="checkbox" name="${safe(name)}" value="Any" data-area-any ${chosen.includes('Any')?'checked':''}><span class="chip-text">Any</span></label>` : ''}
     ${search ? `<div class="chip-search"><input type="search" class="chip-filter" data-chip-filter autocomplete="off" enterkeyhint="search" placeholder="${areas ? 'Areas, zones, landmarks' : 'Type to filter'}" aria-label="Filter: ${safe(plain(legend))}" aria-controls="${safe(gid)}-list"></div>` : ''}
-    <div class="chip-wrap limit-chips" id="${safe(gid)}-list">${items.map((x,i) => {
+    <div class="chip-wrap limit-chips" id="${safe(gid)}-list">${choices.map((x,i) => {
       const on = chosen.includes(x.value);
       const meta = areas ? ` data-zone="${safe(x.zone || '')}" data-label="${safe(x.label)}" data-landmark="${safe(x.hint || '')}"` : '';
-      return `${x.group && x.group!==items[i-1]?.group ? `<strong class="area-zone">${safe(x.group)}</strong>` : ''}<label class="chip-option limit-chip${on ? ' is-selected' : ''}"${meta}><input type="${type}" name="${safe(name)}" value="${safe(x.value)}" ${on ? 'checked' : ''} aria-describedby="${safe(describe)}"><span class="chip-text">${safe(x.label)}</span>${x.hint?`<small>${safe(x.hint)}</small>`:''}</label>`;
+      return `${x.group && x.group!==choices[i-1]?.group ? heading(x.group) : ''}<label class="chip-option limit-chip${on ? ' is-selected' : ''}"${meta}><input type="${type}" name="${safe(name)}" value="${safe(x.value)}" ${on ? 'checked' : ''} aria-describedby="${safe(describe)}"><span class="chip-text">${safe(x.label)}</span>${x.hint?`<small>${safe(x.hint)}</small>`:''}</label>`;
     }).join('')}</div>
     ${search ? '<p class="chip-none hint" data-chip-none hidden>Nothing matches. Clear the filter to see every option.</p>' : ''}
     ${capped ? `<p class="limit-note" id="${safe(gid)}-note" role="status" aria-live="polite"></p>` : ''}` : `<p class="hint limit-empty">${empty}</p>`}
@@ -68,7 +78,7 @@ export function foodDropdown({name, legend, options, value, ...rest}) {
 // Run before a form records its draft. One explicit choice replaces Any and vice versa.
 export function exclusiveAny(event) {
   const box = event.target;
-  if (!box?.checked || !/^(s__)?(budget|cuisine)$/.test(box.name)) return;
+  if (!box?.checked || !/^(s__)?(budget|cuisine|neighbourhoods)$/.test(box.name)) return;
   for (const peer of box.form.querySelectorAll(`input[name="${box.name}"]:checked`)) {
     if (peer !== box && (box.value === 'Any' || peer.value === 'Any')) {
       peer.checked = false;
@@ -132,7 +142,33 @@ export function bindLimits(root) {
     const max = Number(group.dataset.limit), name = group.dataset.limitName;
     const boxes = () => [...group.querySelectorAll(`input[name="${name}"]`)];
     const count = group.querySelector('.limit-count'), note = group.querySelector('.limit-note');
-    const sync = () => { const n = boxes().filter((b) => b.checked).length; if (count) count.textContent = countText(n, max); group.classList.toggle('is-full', n >= max); };
+    const any = group.querySelector('[data-area-any]');
+    const zones = new Map();
+    if (any) group.querySelectorAll('[data-zone-all]').forEach(toggle => {
+      const members = boxes().filter(b => b.closest('label').dataset.zone === toggle.dataset.zoneAll);
+      zones.set(toggle, members);
+      toggle.addEventListener('click', () => {
+        const add = !members.every(b => b.checked);
+        const outside = boxes().filter(b => b !== any && b.checked && !members.includes(b)).length;
+        if (add && outside + members.length > max) {
+          note.textContent = 'Up to ' + max + ' areas. Pick individual areas or clear a selection.';
+          return;
+        }
+        any.checked = false;
+        for (const box of members) box.checked = add;
+        members[0].dispatchEvent(new Event('change', {bubbles:true}));
+      });
+    });
+    const sync = () => {
+      const n = boxes().filter(b => b.checked).length;
+      if (count) count.textContent = any?.checked ? 'Citywide' : countText(n, max);
+      group.classList.toggle('is-full', n >= max);
+      for (const [toggle, members] of zones) {
+        const picked = members.filter(b => b.checked).length;
+        toggle.setAttribute('aria-pressed', picked === members.length ? 'true' : picked ? 'mixed' : 'false');
+        toggle.querySelector('[data-zone-count]').textContent = picked ? picked + '/' + members.length : 'All ' + members.length;
+      }
+    };
     group.addEventListener('change', (e) => {
       if (e.target.name !== name) return;
       if (e.target.checked && boxes().filter((b) => b.checked).length > max) {
@@ -163,7 +199,7 @@ export function refreshCounts(form) {
   form.querySelectorAll('details.choice-dropdown').forEach(dropdown => {
     const labels = [...dropdown.querySelectorAll('input:checked')].map(box => (box.closest('label').querySelector('.chip-text') || box.closest('label')).textContent.trim());
     const summary = dropdown.querySelector('[data-choice-value]');
-    const value = choiceText(labels,dropdown.querySelector('input[name=s__neighbourhoods]')) || 'Choose…';
+    const value = choiceText(labels,dropdown.querySelector('[data-area-any]')) || 'Choose…';
     if (summary.textContent !== value) summary.textContent = value;
   });
   let all = 0, done = 0;
@@ -205,6 +241,10 @@ export function bindFilters(root) {
         let item=heading.nextElementSibling;
         while (item?.hidden && !item.classList.contains('area-zone')) item=item.nextElementSibling;
         heading.hidden=!item || item.classList.contains('area-zone');
+        if (heading.hasAttribute('data-zone-all')) {
+          const members = areas.filter(p => p.zone === heading.dataset.zoneAll);
+          heading.hidden = !members.every(match);
+        }
       });
       const none = group.querySelector('[data-chip-none]'); if (none) none.hidden = shown > 0;
     };

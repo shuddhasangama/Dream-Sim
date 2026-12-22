@@ -95,6 +95,8 @@ def labels(city):
 
 def validate(city, values, channel='signup'):
     allowed = {p['id'] for p in choices(city, channel)}
+    if channel == 'signup' and values == ['Any'] and allowed:
+        return values
     if (not isinstance(values, list) or len(values) > MAX_AREAS or
             any(not isinstance(v, str) or v not in allowed for v in values) or len(set(values)) != len(values)):
         raise ApiError('validation_error', f'Choose up to {MAX_AREAS} listed neighbourhoods in your city.')

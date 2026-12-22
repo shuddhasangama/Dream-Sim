@@ -74,6 +74,7 @@ def register(api, get_db, get_clock, slot_datetime, agreement_context):
         areas = neighbourhood_catalog.choices(stats.get('city'), 'booking')
         if agreed:
             areas = [p for p in areas if p['id']==agreed]
+        mine_areas = (booking or {}).get('mine') or service.date_areas_for_plan(get_db(), lid, stats)
         partner_stats = db.load_json_field(db.fetch_one(get_db(), 'User', id=other)['stats_json'], {})
         plan = service.current_plan(get_db(), lid)
         valid = slot_view(calendar_dating.valid_slots())
@@ -87,7 +88,7 @@ def register(api, get_db, get_clock, slot_datetime, agreement_context):
                 'overlap': overlap, 'planning_week': clock.week,
                 'selection_open': can_choose if week else True,
                 'preferences_reviewed': service.preferences_reviewed(get_db(),uid(),lid),
-                'date_neighbourhoods': {'options':areas, 'agreed':agreed, 'mine':[agreed] if agreed else (booking.get('mine') if booking and booking.get('mine') else stats.get('neighbourhoods',[]))},
+                'date_neighbourhoods': {'options':areas, 'agreed':agreed, 'mine':[agreed] if agreed else mine_areas},
                 'alignment': {'mine': {k: stats.get(k) for k in date_alignment.FIELDS},
                     'my_missing': date_alignment.missing(stats), 'partner_missing': date_alignment.missing(partner_stats),
                     'options': {k: date_alignment.member_options(k, stats.get('city')) for k in date_alignment.FIELDS}},

@@ -9,9 +9,8 @@
 <form method="post" action="{{ url_for('date_preferences_view') }}" class="card">
   {% if state.options.neighbourhoods %}
   <fieldset><legend>Neighbourhood · up to five{% if 'neighbourhoods' in state.missing %} · needed{% endif %}</legend>
-    {% for place in state.options.neighbourhoods %}
-    <label class="checkbox-row"><input type="checkbox" name="neighbourhoods" value="{{ place.id }}" {% if place.id in (state['values'].neighbourhoods or []) %}checked{% endif %}> {{ place.name }}</label>
-    {% endfor %}
+    {% from '_area_choices.html' import area_choices %}
+    {{ area_choices(state.options.neighbourhoods, state['values'].neighbourhoods or [], 'neighbourhoods', 5) }}
   </fieldset>
   {% endif %}
   <label>Diet{% if 'diet' in state.missing %} · needed{% endif %}

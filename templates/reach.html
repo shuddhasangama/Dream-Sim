@@ -145,10 +145,8 @@
     <details class="filter" id="filter-neighbourhoods">
       <summary>Neighbourhoods · {{ 'Any' if date_areas.ignored else date_areas.selected|length ~ ' selected' }}</summary>
       <form id="reach-date-areas">
-        <label class="checkbox-row"><input type="checkbox" value="Any" name="area" {% if date_areas.ignored %}checked{% endif %}> Any</label>
-        {% for p in date_areas.places|sort(attribute='zone') %}
-        <label class="checkbox-row"><input type="checkbox" name="area" value="{{ p.id }}" {% if p.id in date_areas.selected %}checked{% endif %}> {{ p.name }}{% if p.zone %} · {{ p.zone }}{% endif %}</label>
-        {% endfor %}
+        {% from '_area_choices.html' import area_choices %}
+        {{ area_choices(date_areas.places, ['Any'] if date_areas.ignored else date_areas.selected, 'area') }}
         <button type="submit" class="btn-secondary">Apply</button>
       </form>
     </details>

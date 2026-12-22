@@ -67,6 +67,12 @@ class DatePreferencesTests(test_week_api.WeekApiTests):
         self.assertEqual(r.status_code, 400)
         self.assertIn('Stats', r.json['error']['message'])
 
+    def test_profile_accepts_explicit_any_only_by_itself(self):
+        for places, status in [(['Any'], 200), (['Any', 'whitefield'], 400)]:
+            r = self.request('/profile/date-preferences', method='PUT', body={'neighbourhoods': places})
+            self.assertEqual(r.status_code, status, r.json)
+            self.assertEqual(self.stats()['neighbourhoods'], ['Any'])
+
     def test_planning_a_date_needs_them(self):
         self.make_lockin('owner', 'partner')
         self.clear('owner', 'budget')
@@ -88,6 +94,9 @@ class DatePreferencesTests(test_week_api.WeekApiTests):
             self.assertEqual(r.headers['Location'], '/date-preferences')
             page = self.client.get('/date-preferences').get_data(as_text=True)
             self.assertIn('Before you accept a match, complete your date preferences: Cuisine.', page)
+            self.assertIn('data-areas data-max="5"', page)
+            self.assertIn('value="Any" name="neighbourhoods"', page)
+            self.assertIn('data-zone="South East"', page)
             current = self.stats()   # the browser submits every ticked box on the page
             r = self.client.post('/date-preferences', data={'cuisine': ['Thai'], 'neighbourhoods': current['neighbourhoods'],
                                                              'budget': current['budget']})

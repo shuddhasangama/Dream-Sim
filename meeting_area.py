@@ -17,8 +17,8 @@ def saved(user):
     legacy = (prefs.get('partner_choices') or {}).get('neighbourhoods')
     # An old partner filter was never permission to travel outside the user's own areas.
     if legacy and 'neighbourhoods' not in (prefs.get('ignored') or []):
-        return [v for v in values if v in legacy]
-    return values
+        return legacy if values == ['Any'] else [v for v in values if v in legacy]
+    return None if values == ['Any'] else values
 
 
 def clear_filter(prefs):

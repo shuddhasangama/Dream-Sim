@@ -96,6 +96,19 @@ class Reach(unittest.TestCase):
         for wrong in [[],['saket'],['mg-road']*2,['Any','whitefield'],['jp-nagar']]:
             with self.assertRaises(ApiError):choice(a,wrong)
 
+    def test_any_profile_is_explicit_city_wide_consent_until_reach_is_set(self):
+        a = dict(user_id='a', city='Bangalore', stats={'neighbourhoods':['Any']}, preferences={})
+        b = dict(a, user_id='b', stats={'neighbourhoods':['whitefield', 'jp-nagar']})
+        self.assertEqual(meeting_area.shared(a, b), {'whitefield'})
+        self.assertEqual(meeting_area.shared(a, dict(b, stats=a['stats'])), areas.date_ids('BLR'))
+        self.assertFalse(meeting_area.shared(a, dict(b, city='Delhi')))
+        self.assertFalse(meeting_area.shared(a, dict(b, stats={})))
+        limited = preferences.update(a, 'neighbourhoods', ['bellandur'])
+        self.assertFalse(meeting_area.shared(limited, b))
+        self.assertEqual(limited['stats']['neighbourhoods'], ['Any'])
+        with self.assertRaises(ApiError):
+            areas.validate('Bangalore', ['Any'], 'booking')
+
     def test_legacy_partner_choice_never_silently_expands_travel(self):
         user=dict(stats={'neighbourhoods':['whitefield']},city='Bangalore',
                   preferences={'partner_choices':{'neighbourhoods':['bellandur']}})
@@ -215,6 +228,31 @@ class Weekly(test_week_api.WeekApiTests):
         self.assertEqual(self.request(base+'/alignment',method='PUT',body=dict(body,neighbourhoods=['whitefield'])).status_code,409)
         self.assertEqual(self.request(base+'/alignment',method='PUT',body=dict(body,neighbourhoods=['bellandur'])).status_code,200)
         self.assertEqual(json.loads(db.fetch_one(self.conn,'User',id='owner')['stats_json'])['neighbourhoods'],['whitefield','bellandur'])
+
+    def test_profile_any_gives_a_real_area_for_lock_without_changing_profile(self):
+        move(self.conn,'owner',['Any'])
+        move(self.conn,'partner',['bellandur','jp-nagar'])
+        a = self.match('owner','partner')
+        b = self.match('partner','owner')
+        self.assertEqual(self.action('owner',a,'interest').status_code,200)
+        self.assertEqual(self.action('partner',b,'interest').status_code,200)
+        self.assertEqual(db.fetch_all(self.conn,'LockIn')[0]['meeting_area'],'bellandur')
+        self.assertEqual(json.loads(db.fetch_one(self.conn,'User',id='owner')['stats_json'])['neighbourhoods'],['Any'])
+
+    def test_unrestricted_profile_can_offer_specific_areas_for_a_single_date(self):
+        import manual_restaurants
+        move(self.conn, 'owner', ['Any'])
+        self.make_lockin('owner','partner')
+        base = '/lock-ins/lock-1'
+        calendar = self.request(base+'/calendar').json['data']
+        self.assertEqual(calendar['date_neighbourhoods']['mine'], [])
+        body = {k:v[0] if k=='diet' else [v[0]] for k,v in calendar['alignment']['options'].items()}
+        response = self.request(base+'/alignment', method='PUT', body=dict(body, neighbourhoods=['bellandur']))
+        self.assertEqual(response.status_code, 200, response.json)
+        self.assertEqual(self.request(base+'/calendar').json['data']['date_neighbourhoods']['mine'], ['bellandur'])
+        active = db.fetch_all(self.conn,'LockIn')[0]
+        self.assertEqual(manual_restaurants.pair_preferences(self.conn, active)[0]['neighbourhoods'], ['bellandur'])
+        self.assertEqual(json.loads(db.fetch_one(self.conn,'User',id='owner')['stats_json'])['neighbourhoods'],['Any'])
 
     def test_any_and_multiple_areas_are_symmetric_and_immediate(self):
         self.request('/reach/set-choices',method='POST',body={'field':'neighbourhoods','selected_values':['Any']})

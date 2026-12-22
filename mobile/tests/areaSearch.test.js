@@ -29,7 +29,17 @@ test('signup keeps zone metadata for saved areas and caps individual choices at 
   const html = neighbourhoodFields('Bangalore', ['h','i','w','j','s'], {neighbourhoods_by_city:{Bangalore:places}}, String);
   assert.match(html, /5 of 5 chosen/);
   assert.match(html, /data-zone="South East" data-label="HSR Layout"/);
-  assert.doesNotMatch(html, /data-area-any|data-zone-all/);
+  assert.match(html, /data-area-any/);
+  assert.equal(html.match(/data-zone-all=/g).length, 4);
+  assert.match(html, /data-zone-all="South East"/);
+});
+
+test('explicit Any is restored on the profile, never offered as a venue', async () => {
+  const {areaChoices} = await import('../src/ui/areas.js');
+  const html = areaChoices({name:'neighbourhoods', chosen:['Any'], places, safe:String});
+  assert.match(html, /value="Any" data-area-any checked/);
+  assert.match(html, /Citywide/);
+  assert.doesNotMatch(areaChoices({name:'date_neighbourhood', places, safe:String}), /data-area-any/);
 });
 
 test('REACH renders one bulk control per zone and keeps explicit selections over five', () => {

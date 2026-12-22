@@ -41,7 +41,10 @@ def preferences(snap):
         return v if isinstance(v, list) else [v] if v else []
 
     a, b = snap['preferences']
-    areas = set(values(a, 'neighbourhoods')) & set(values(b, 'neighbourhoods'))
+    def accepted(member):
+        selected = values(member, 'neighbourhoods')
+        return neighbourhood_catalog.date_ids(snap['city_code']) if selected == ['Any'] else set(selected)
+    areas = accepted(a) & accepted(b)
     local = [p['name'] for p in neighbourhood_catalog.choices(snap['city_code'], 'booking') if p['id'] in areas]
     budgets = [i for i, band in enumerate(BANDS) if all(accepts_budget(values(p, 'budget'), band) for p in (a, b))]
     food = [values(p, 'cuisine') for p in (a, b) if values(p, 'cuisine') != ['Any']]

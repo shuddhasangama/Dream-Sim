@@ -1,0 +1,13 @@
+{% macro area_choices(places, selected, name, limit=0) %}
+<div data-areas data-max="{{ limit }}">
+  <label class="checkbox-row"><input type="checkbox" value="Any" name="{{ name }}" {% if selected == ['Any'] %}checked{% endif %}> Any</label>
+  {% for zone, items in places|groupby('zone', default='') %}
+    {% if zone %}<button type="button" class="btn-secondary" data-zone="{{ zone }}">{{ zone }} <span></span></button>{% endif %}
+    {% for p in items %}
+    <label class="checkbox-row"><input type="checkbox" name="{{ name }}" data-area-zone="{{ zone }}" value="{{ p.id }}" {% if p.id in selected %}checked{% endif %}> {{ p.name }}</label>
+    {% endfor %}
+  {% endfor %}
+  <div role="status" class="hint"></div>
+</div>
+<script src="{{ url_for('static', filename='area-choices.js') }}" defer></script>
+{% endmacro %}
