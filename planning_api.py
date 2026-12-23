@@ -66,6 +66,8 @@ def register(api, get_db, get_clock, slot_datetime, agreement_context):
         week = service.week_for(clock)
         mine, theirs = service.slots(get_db(), lid, uid(), week), service.slots(get_db(), lid, other, week)
         can_choose = service.offer_open(clock)
+        scheduled = week is not None or (suggest_restaurants.coordinated() and not async_rehearsal.enabled())
+        selection_open = can_choose or not scheduled
         booking = booking_coordination.view(get_db(), uid(), lid, week=week, show_offers=can_choose)
         if booking and week and not can_choose and booking.get('ready') and not booking.get('snapshot'):
             booking.update(ready=False, message='Your times overlap. Choose a time on Thursday from noon.')
@@ -90,16 +92,32 @@ def register(api, get_db, get_clock, slot_datetime, agreement_context):
             offers = service.offered_slots(get_db(), lid, other, week)
             shared = any(r['id'].split(':')[-1].startswith('offer-dining-')
                          for r in service.slot_rows(get_db(), lid, other, week))
-            if shared and offers and all(service.paid(get_db(), who, payments.AVAILABILITY, service.availability_scope(get_db(),lid))
-                              for who in (uid(), other)):
-                partner_preferences = {k:partner_stats.get(k) for k in ('budget','cuisine','diet')}
-                partner_preferences['slots'] = slot_view(calendar_dating.compute_overlap(offers, offers))
-        return {'time_proposal': proposal if not plan and (can_choose or not week) else None,
+            scope = service.availability_scope(get_db(), lid)
+            both_paid = all(service.paid(get_db(), who, payments.AVAILABILITY, scope) for who in (uid(), other))
+            if suggest_restaurants.coordinated() and not both_paid:
+                proposal = None
+                overlap = []
+                selection_open = False
+            if offers and both_paid:
+                offered = slot_view(calendar_dating.compute_overlap(offers, offers))
+                if shared:
+                    partner_preferences = {k: partner_stats.get(k) for k in ('budget', 'cuisine', 'diet')}
+                    partner_preferences['slots'] = offered
+                # The app uses booking for alternate-time buttons even without
+                # inventory. Reveal only offers, never the partner's private slots.
+                if suggest_restaurants.coordinated() and date_alignment.ready_for_pair(stats, partner_stats):
+                    common = manual_restaurants.suggestion_areas(get_db(), active)
+                    ids = [p['id'] for p in common]
+                    booking = {'ready': bool(overlap and ids), 'editable': False,
+                               'state': ('ready' if overlap else 'no_slot_overlap') if ids else 'no_neighbourhood_overlap',
+                               'neighbourhoods': common, 'shared_neighbourhoods': ids,
+                               'offered_neighbourhoods': ids, 'offered_slots': offered}
+        return {'time_proposal': proposal if not plan and selection_open else None,
                 'partner_preferences': partner_preferences,
                 'lock_in_id': lid, 'clock_mode': 'simulation', 'valid_slots': valid, 'manual_restaurants': manual_restaurants.enabled(),
                 'my_slots': slot_view(calendar_dating.compute_overlap(mine, mine)), 'partner_submitted': bool(theirs),
                 'overlap': overlap, 'planning_week': clock.week,
-                'selection_open': can_choose if week else True,
+                'selection_open': selection_open,
                 'preferences_reviewed': service.preferences_reviewed(get_db(),uid(),lid),
                 'preferences_ready': service.date_preferences_ready(get_db(), uid(), active),
                 'date_neighbourhoods': {'options':areas, 'agreed':agreed, 'mine':[agreed] if agreed else mine_areas},
@@ -230,7 +248,20 @@ def register(api, get_db, get_clock, slot_datetime, agreement_context):
         plan = service.confirm(get_db(), uid(), lid, body['day'], body['meal_slot'], slot_datetime, body.get('cycle'),
                                clock=get_clock(), supplied_week=body.get('week'), area=area, accept_offer=accept,
                                proposal_id=body.get('proposal_id'))
-        return jsonify(plan_view(plan['id']) if plan else calendar(lid))
+        if not plan:
+            return jsonify(calendar(lid))
+        result = plan_view(plan['id'])
+        restaurant = result.get('restaurant') or {}
+        # Only after confirmation commits. Never start a search from a plan
+        # read, poll, retry of a vote or an unconfirmed time proposal.
+        if (body.get('proposal_id') and suggest_restaurants.coordinated()
+                and restaurant.get('mode') == 'suggest' and restaurant['revision'] == 0
+                and restaurant['can_search']):
+            result['restaurant'] = suggest_restaurants.search(
+                get_db(), uid(), plan['id'], {'revision': 0}, automatic=True)
+        response = jsonify(result)
+        response.headers['Cache-Control'] = 'private, no-store'
+        return response
 
     @api.put('/date-plans/<pid>/boundary')
     def change_boundary(pid):

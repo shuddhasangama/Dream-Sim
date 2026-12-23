@@ -136,6 +136,12 @@ def update(conn, uid, lid, body):
 def validate_choice(conn, uid, lid, week, area, accept_offer):
     current = view(conn, uid, lid, week=week, show_offers=accept_offer)
     if current is None:
+        import manual_restaurants
+        if manual_restaurants.modes() == ('suggest',):
+            areas = manual_restaurants.suggestion_areas(conn, planning.pair(conn, uid, lid))
+            if not areas or (area and area not in {p['id'] for p in areas}):
+                raise ApiError('state_conflict', 'Choose a shared date area before confirming.', 409)
+            return None
         if area or accept_offer:
             raise ApiError('state_conflict', 'Refresh your calendar before choosing an area.', 409)
         return None
@@ -154,7 +160,7 @@ def freeze(conn, uid, lid, pid, day, meal, *, week=None, area=None, accept_offer
     current = validate_choice(conn, uid, lid, week, area, accept_offer)
     if current is None:
         if manual_restaurants.modes():
-            return manual_restaurants.snapshot(conn, uid, lid, pid, day, meal)
+            return manual_restaurants.snapshot(conn, uid, lid, pid, day, meal, area=area)
         return None
     places = [area] if area else current['shared_neighbourhoods']
     bands = current['shared_budgets'] or [current['suggested_budget']]

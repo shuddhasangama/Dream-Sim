@@ -14,6 +14,11 @@ import planning_service as planning
 from api_contract import ApiError, json_object
 
 COOLDOWN = 600
+DETAIL_LEASE = 20  # longer than one Places detail request including its retry
+
+
+def coordinated():
+    return manual.modes() == ('suggest',)
 
 
 def enabled():
@@ -113,7 +118,7 @@ def view(data, snap, role, cards=()):
     fresh = {c['place_id']: c for c in cards}
     def option(pid):
         last = data.get('lookups', {}).get(role, {}).get(pid, 0)
-        return {'can_load': details_enabled() and last + COOLDOWN <= int(time.time()),
+        return {'can_load': details_enabled() and (coordinated() or last + COOLDOWN <= int(time.time())),
                 'place_id': pid, 'number': data['ids'].index(pid) + 1,
                 'maps_url': places.maps_url('restaurant in ' + snap['city'], pid), **fresh.get(pid, {})}
     return {'mode': 'suggest', 'state': state, 'revision': data['revision'],
@@ -123,6 +128,7 @@ def view(data, snap, role, cards=()):
             'options': [] if selected else [option(pid) for pid in data['ids']],
             'note': member_crypto.open_quiet(data.get('note', ''), ''), 'tier': data.get('tier', places.tier()),
             'maps_url': places.maps_url(query), 'retry_after': remaining,
+            'details_unavailable': bool(coordinated() and data['ids'] and not fresh and not details_enabled()),
             'can_search': bool(not remaining and not has_choice(data) and places.tier()
                                and os.getenv('GOOGLE_PLACES_API_KEY', '').strip() and daily_limit())}
 
@@ -148,10 +154,15 @@ def check_revision(data, body):
         manual.fail('Your options changed. Refresh the date plan.', True)
 
 
-def search(conn, uid, pid, body):
+def search(conn, uid, pid, body, *, automatic=False):
     # Claim before I/O. Network calls never hold the couple or quota locks.
     with planning.transition(conn, uid, pid=pid):
-        data, snap, when, _ = context(conn, uid, pid)
+        data, snap, when, role = context(conn, uid, pid)
+        # The second phone may request the same search while the first
+        # is in flight. Return the pair's current list, including any votes.
+        if (coordinated() and type(body['revision']) is int and 0 <= body['revision'] < data['revision']
+                and (data['state'] == 'searching' or data['ids'] or body['revision'] == 0)):
+            return view(data, snap, role)
         check_revision(data, body)
         if has_choice(data):
             manual.fail('Finish choosing from your shared list.', True)
@@ -185,6 +196,11 @@ def search(conn, uid, pid, body):
         if data['revision'] != version or data['state'] != 'searching':
             manual.fail('Refresh your shared list.', True)
         data.update(state=state, ids=[c['place_id'] for c in cards])
+        if coordinated():
+            data['list_revision'] = version
+            # The mobile calendar navigates away after confirmation. Only
+            # explicit in-plan searches render the search response directly.
+            data['displayed'] = {} if automatic else {role: data['ids'][:]}
         save(conn, pid, data)
         return view(data, snap, role, cards)
 
@@ -203,6 +219,8 @@ def decide(conn, uid, pid, body, action):
             votes = data['votes']
             if votes.get(role) == place:
                 return view(data, snap, role)
+            if coordinated() and place not in data.get('displayed', {}).get(role, []):
+                manual.fail('Load the restaurant name and address before choosing it.', True)
             votes[role] = place
             if len(votes) == 1:
                 data['state'] = 'waiting'
@@ -224,18 +242,32 @@ def decide(conn, uid, pid, body, action):
         return view(data, snap, role)
 
 
+def current_place(data, body):
+    # Votes change the revision without replacing the list. A read for a
+    # still-visible place remains safe. Writes always require an exact revision.
+    rev = body['revision']
+    if not (coordinated() and type(rev) is int
+            and data.get('list_revision', 1) <= rev <= data['revision']):
+        check_revision(data, body)
+    place = body['place_id']
+    if place not in data['ids'] or (data.get('selected') and place != data['selected']):
+        manual.fail('Choose a restaurant from this list.')
+
+
 def lookup(conn, uid, pid, body):
     if not details_enabled():
         raise ApiError('not_found', 'Restaurant details are off.', 404)
     place = body['place_id']
     with planning.transition(conn, uid, pid=pid):
         data, _, _, role = context(conn, uid, pid)
-        check_revision(data, body)
-        if place not in data['ids'] or (data.get('selected') and place != data['selected']):
-            manual.fail('Choose a restaurant from this list.')
-        times = data.setdefault('lookups', {}).setdefault(role, {})
-        now = int(time.time())
-        if now < times.get(place, 0) + COOLDOWN:
+        current_place(data, body)
+        # A full screen reload discards display data. Deduplicate concurrent
+        # lookups only, so returning from signing can fetch the name again.
+        live = coordinated()
+        key = 'loading' if live else 'lookups'
+        times = data.setdefault(key, {}).setdefault(role, {})
+        now = time.time()
+        if now < times.get(place, 0) + (DETAIL_LEASE if live else COOLDOWN):
             raise ApiError('rate_limited', 'Open Google Maps to see this restaurant.', 429)
         times[place] = now
         save(conn, pid, data)
@@ -243,11 +275,28 @@ def lookup(conn, uid, pid, body):
         cards = [places.details(place, lambda: charge(conn))]
     except places.Unavailable:
         cards = []
-    data, snap, _, role = context(conn, uid, pid)
-    check_revision(data, body)
-    result = view(data, snap, role, cards)
-    result['details_unavailable'] = not cards
-    return result
+    with planning.transition(conn, uid, pid=pid):
+        data, snap, _, role = context(conn, uid, pid)
+        if live:
+            times = data.get(key, {}).get(role, {})
+            if times.get(place) != now:
+                return view(data, snap, role)
+            del times[place]
+            # A vote may have locked a different place during the network call.
+            # Return the current selection without attaching the obsolete card.
+            if data.get('selected') and data['selected'] != place:
+                cards = []
+            shown = data.setdefault('displayed', {}).setdefault(role, [])
+            if cards and place not in shown:
+                shown.append(place)
+            elif not cards and place in shown:
+                shown.remove(place)
+            save(conn, pid, data)
+        else:
+            check_revision(data, body)
+        result = view(data, snap, role, cards)
+        result['details_unavailable'] = not cards
+        return result
 
 
 def register(api, get_db):
@@ -270,7 +319,9 @@ def register(api, get_db):
     def suggestion_details(pid):
         uid = member()
         body = json_object(required={'revision', 'place_id'})
-        return jsonify(lookup(get_db(), uid, pid, body))
+        response = jsonify(lookup(get_db(), uid, pid, body))
+        response.headers['Cache-Control'] = 'private, no-store'
+        return response
 
     @api.post('/date-plans/<pid>/restaurant/suggestions/choose')
     def suggestion_choose(pid):

@@ -316,8 +316,11 @@ def confirm(conn, uid, lid, day, meal, slot_datetime, cycle=None, *,
                     (not area or (summary and area in [p['id'] for p in summary['neighbourhoods']]))):
                 return existing
             raise ApiError('state_conflict', 'A different date has already been selected.', 409)
+        import suggest_restaurants
         if clock:
             check_window(clock, supplied_week, confirm=True)
+            if suggest_restaurants.coordinated() and not offer_open(clock) and not async_rehearsal.enabled():
+                raise ApiError('state_conflict', 'Choose your date on Thursday from noon.', 409)
         agreed = __import__('meeting_area').first_date(active)
         if agreed:
             import neighbourhood_catalog
@@ -348,6 +351,11 @@ def confirm(conn, uid, lid, day, meal, slot_datetime, cycle=None, *,
             async_rehearsal.require_intro_complete(conn, who)
             require_paid(conn, who, payments.AVAILABILITY, availability_scope(conn,lid))
         if proposal_id is None:
+            # A second phone can still be showing Propose when the other
+            # member has already proposed. Return the pending review, never
+            # interpret a second proposal as consent.
+            if proposal and not proposal['mine'] and suggest_restaurants.coordinated():
+                return None
             booking_coordination.validate_choice(conn, proposer, lid, week, area, accept_offer)
             if proposal:
                 if proposal['mine'] and (day, meal, area) == (proposal['day'], proposal['meal_slot'], proposal['neighbourhood']):
@@ -373,6 +381,13 @@ def confirm(conn, uid, lid, day, meal, slot_datetime, cycle=None, *,
         plan = {'id': pid, **plan}
         snapshot = booking_coordination.freeze(conn, proposer, lid, pid, day, meal,
                                                week=week, area=area, accept_offer=accept_offer)
+        if accept_offer and (day, meal) not in mine and suggest_restaurants.coordinated():
+            # Commit only the mutually agreed time alongside the frozen plan.
+            # Keep all original choices and don't grant new sharing permissions.
+            prefix = f'week:{week}:' if week is not None else ''
+            save(conn, 'Availability', {'id': prefix + 'agreed-' + uuid.uuid4().hex,
+                                        'lockin_id': lid, 'user_id': proposer,
+                                        'day': day, 'meal_slot': meal})
         if snapshot:
             # Phase 3 agrees preferences, never fabricates a restaurant booking.
             plan['venue'] = 'Restaurant booking pending'

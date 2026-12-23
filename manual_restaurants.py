@@ -195,7 +195,18 @@ def pair_preferences(conn, active):
     return stats
 
 
-def snapshot(conn, uid, lid, pid, day, meal):
+def suggestion_areas(conn, active):
+    """Only shared bookable areas, respecting a locked first date and scoped Any."""
+    import places_search
+    prefs = pair_preferences(conn, active)
+    city = launch_cities.code(prefs[0].get('city'))
+    if not city or city != launch_cities.code(prefs[1].get('city')):
+        return []
+    areas = places_search.shared_areas({'preferences': prefs, 'city_code': city})
+    return [{'id': p['id'], 'name': p['name']} for p in areas]
+
+
+def snapshot(conn, uid, lid, pid, day, meal, *, area=None):
     active = planning.pair(conn, uid, lid)
     stats = pair_preferences(conn, active)
     cities = [launch_cities.code(s.get('city')) for s in stats]
@@ -203,13 +214,20 @@ def snapshot(conn, uid, lid, pid, day, meal):
         fail('Choose a shared city before arranging your date.', True)
     scope(cities[0])
     city = launch_cities.display(cities[0])
+    chosen = []
+    if area:
+        chosen = [p for p in suggestion_areas(conn, active) if p['id'] == area]
+        if not chosen:
+            fail('Review your shared meeting area.', True)
+        for member in stats:
+            member.update(neighbourhoods=[area], meeting_area=area)
     # Keep each original answer for filtering. Display concrete preferences first.
     def combined(key):
         union = set(array(stats[0].get(key)) + array(stats[1].get(key)))
         return sorted(union - {'Any'}) or sorted(union)
     shared = date_alignment.shared_budgets(stats[0].get('budget'), stats[1].get('budget'), city)
     payload = {'mode': 'manual', 'city': city, 'city_code': cities[0], 'currency': 'INR', 'timezone': 'Asia/Kolkata',
-        'preferences': stats, 'neighbourhoods': [], 'cuisines': combined('cuisine'),
+        'preferences': stats, 'neighbourhoods': chosen, 'cuisines': combined('cuisine'),
         'budget_bands': shared or combined('budget'),
         'budget_basis': 'per_person', 'reservation_status': 'not_requested', 'slot': {'day': day, 'meal_slot': meal}}
     # Do not retain unrelated profile fields in the booking snapshot.
