@@ -948,6 +948,6 @@ a.primary.avatar-support{display:flex;align-items:center;justify-content:center;
 .playbook-place code{display:block;user-select:text;-webkit-user-select:text;font-size:13px}
 .playbook-place [data-name-result]:not(:empty){margin-top:10px;padding:10px;background:var(--brand-warm-white,#FCFBF9);border-left:3px solid var(--brand-terracotta,#9E4F35)}
 .playbook-place .playbook-links{display:flex;align-items:center;flex-wrap:wrap;gap:0 16px}
-.playbook-place .playbook-links a,.playbook-place button.text-button{display:inline-flex;align-items:center;gap:4px;min-height:44px;font-size:14px;color:var(--brand-terracotta,#9E4F35);text-decoration:underline;text-underline-offset:3px}
-.playbook-place button.text-button{width:auto;margin:0;padding:0}
+.playbook-place .playbook-links a{display:inline-flex;align-items:center;gap:4px;min-height:44px;font-size:14px;color:var(--brand-terracotta,#9E4F35);text-decoration:underline;text-underline-offset:3px}
+.playbook-place button[data-place-refresh][hidden]{display:none}
 button[data-playbook-download]{margin-top:12px}

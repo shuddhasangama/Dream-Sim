@@ -48,7 +48,10 @@ for (const signed of [false,true]) test(`${signed?'signed':'unsigned'} playbook 
   await expect(page.getByRole('alertdialog')).toContainText('restaurant branch');
   await page.getByRole('button',{name:'Got it'}).click();
   expect(await page.evaluate(()=>window.calls)).toEqual([]);
-  await root.getByText('Refresh restaurant name').click();
+  const refresh = root.getByRole('button',{name:'Refresh restaurant name'});
+  await expect(root.locator('.place-ref [data-place-help] + [data-place-refresh] svg.icon-refresh')).toBeVisible();
+  await refresh.click();
+  await expect(refresh).toBeHidden();
   await expect(root).toContainText('Demo Garden Café');
   await expect(root).toContainText('Level 2');
   expect(await root.evaluate(r=>r.scrollWidth<=r.clientWidth)).toBe(true);
@@ -77,7 +80,7 @@ for (const signed of [false,true]) test(`${signed?'signed':'unsigned'} playbook 
 
 test('a changed branch or failed request cannot replace the agreed branch',async ({page})=>{
   const root = await show(page,true);
-  const button = root.getByText('Refresh restaurant name');
+  const button = root.getByRole('button',{name:'Refresh restaurant name'});
   await page.evaluate(()=>window.stale=true);
   await button.click();
   expect(await page.evaluate(()=>window.calls.length)).toBe(1);
@@ -89,5 +92,10 @@ test('a changed branch or failed request cannot replace the agreed branch',async
   await button.click();
   await expect(root).toContainText('Could not refresh');
   await expect(button).toBeEnabled();
+  await expect(button.locator('svg.icon-refresh')).toBeVisible();
+  await page.evaluate(()=>{window.offline=false;window.changed=false;});
+  await button.click();
+  await expect(root).toContainText('Demo Garden Café');
+  await expect(button).toBeHidden();
   await expect(root.getByRole('link',{name:'Get directions'})).toHaveAttribute('href',new RegExp('destination_place_id='+id));
 });

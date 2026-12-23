@@ -32,11 +32,11 @@ function clauseMarkup(c, file) {
     <strong>2. Time and place</strong>
     <div>${escape(place.meeting)}</div>
     <div class="place-ref"><strong>Google Place ID</strong>
-      ${file ? '' : `<button class="chevron-btn" type="button" data-place-help aria-haspopup="dialog" aria-label="About Google Place ID">${icon('info')}</button>`}
+      ${file ? '' : `<button class="chevron-btn" type="button" data-place-help aria-haspopup="dialog" aria-label="About Google Place ID">${icon('info')}</button>
+      <button class="chevron-btn" type="button" data-place-refresh aria-label="Refresh restaurant name" title="Refresh restaurant name">${icon('refresh')}</button>`}
     </div>
     <code translate="no">${escape(place.id)}</code>
-    ${file ? `<p>${reason}</p>` : `<div data-name-result aria-live="polite"></div>
-      <button type="button" class="text-button" data-place-refresh>Refresh restaurant name</button>`}
+    ${file ? `<p>${reason}</p>` : `<div data-name-result aria-live="polite"></div>`}
     <div class="playbook-links">${link(place.maps,'Google Maps')}${link(place.directions,'Get directions')}</div>
     ${file ? '' : '<div role="status" data-map-error></div>'}
   </div>`;
@@ -128,7 +128,7 @@ export function bindDatePlaybook(root, ctx) {
   const place = agreedPlace(ctx.data.clauses.find(c => String(c.n) === '2'));
   if (!place) return;
   root.querySelector('[data-place-help]').addEventListener('click', () => confirmAction({
-    title:'Why a Google Place ID?', body:reason + ' Refresh to check the current name. This leaves your agreement unchanged.',
+    title:'Why a Google Place ID?', body:reason + ' If only the ID appears, tap the circular arrows beside this info button to see the restaurant name and address. Your agreement stays the same.',
     confirm:'Got it', cancel:false,
   }));
   const error = root.querySelector('[data-map-error]');
@@ -149,7 +149,13 @@ export function bindDatePlaybook(root, ctx) {
     result.textContent = 'Checking Google Maps…';
     try {
       const fresh = await lookup(ctx, place.id, active);
-      if (active()) result.innerHTML = fresh ? liveDetails(fresh) : 'Name unavailable. Open Google Maps to check the branch.';
+      if (!active()) return;
+      if (fresh) {
+        result.innerHTML = liveDetails(fresh);
+        refresh.hidden = true;
+      } else {
+        result.textContent = 'Name unavailable. Open Google Maps to check the branch.';
+      }
     } catch {
       if (active()) result.textContent = 'Could not refresh. Try again or open Google Maps.';
     } finally { refresh.disabled = false; }

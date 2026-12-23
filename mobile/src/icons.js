@@ -36,6 +36,7 @@ const P = {
   back: '<path d="M19 12H5.5"/><path d="M11 6.5L5.5 12l5.5 5.5"/>',
   forward: '<path d="M5 12h13.5"/><path d="M13 6.5l5.5 5.5-5.5 5.5"/>',
   chevron: '<path d="M9.5 6l6 6-6 6"/>',
+  refresh: '<path d="M20 4v5h-5M4 20v-5h5"/><path d="M20 9a8.5 8.5 0 0 0-15.7-.6M4 15a8.5 8.5 0 0 0 15.7.6"/>',
   external: '<path d="M10 5H6.5A1.5 1.5 0 0 0 5 6.5v11A1.5 1.5 0 0 0 6.5 19h11a1.5 1.5 0 0 0 1.5-1.5V14"/><path d="M13.5 5H19v5.5"/><path d="M19 5l-8 8"/>',
   close: '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
   // places and topics (Dec: the tab bar's and Guru's own drawings joined this one set)
