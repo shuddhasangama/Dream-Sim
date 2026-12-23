@@ -139,6 +139,7 @@ def _main():
     if role=='web':
         init_schema()
         prepare_pilot()
+        argv.extend(['--config', 'python:weekly_schedule'])
     if role=='admin':
         import db
         from admin_dashboard.manage import initialize

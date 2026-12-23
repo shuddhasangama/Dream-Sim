@@ -165,3 +165,27 @@ class PostgresWeekTests(unittest.TestCase):
             self.assertEqual(len(reciprocal),1)
             competing=[r for r in rows if r['candidate_id']==row['candidate_id'] and r['slot']==row['slot']]
             self.assertEqual(len(competing),1)
+
+    def test_schedule_and_app_open_race_share_one_allocation(self):
+        import json
+        from unittest.mock import patch
+        for uid,gender in [('owner','male'),('partner','female'),('stranger','male')]:
+            self.conn.execute('UPDATE "User" SET stats_json=%s WHERE id=%s',
+                              (json.dumps({'city':'Bengaluru','gender':gender,
+                                           'neighbourhoods':['indiranagar']}),uid))
+        self.conn.execute('UPDATE "Account" SET verified_phone=1')
+
+        def allocate(uid):
+            with self.connect() as conn:
+                if uid is None:
+                    week_service.scheduled_round(conn,self.clock)
+                else:
+                    week_service.prepare(conn,uid,self.clock)
+
+        with patch('push_service.notify') as notify, concurrent.futures.ThreadPoolExecutor(max_workers=5) as pool:
+            list(pool.map(allocate,[None,'owner','partner',None,'stranger']))
+        self.assertEqual(len(db.fetch_all(self.conn,'WeeklyIntroduction')),2)
+        self.assertEqual(len(db.fetch_all(self.conn,'Match')),4)
+        self.assertEqual(len(db.fetch_all(self.conn,'MatchBatch')),3)
+        self.assertEqual(notify.call_count,2)
+        self.assertEqual(db.fetch_one(self.conn,'AppSetting',key='weekly.allocation.last')['value'],'1:Mon:12')

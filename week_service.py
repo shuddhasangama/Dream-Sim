@@ -23,13 +23,6 @@ def lock_users(conn, *uids):
     db.lock_user_rows(conn, *uids)
 
 
-def try_lock_user(conn, uid):
-    """Lock one member's row only if no other transaction holds it (never waits)."""
-    if not db._is_postgres_connection(conn):
-        return True
-    return sql(conn, 'SELECT id FROM "User" WHERE id = ? FOR UPDATE SKIP LOCKED', (uid,)).fetchone() is not None
-
-
 @contextmanager
 def transition(conn, *uids, serialize=None):
     # Serialises only the members involved (row locks), shared by the HTML and
@@ -103,8 +96,9 @@ def prepare(conn, uid, clock):
         return []
     import dating_deadlines
     dating_deadlines.expire(conn, clock)
-    # Weekly generation allocates partners/slots across members: one generation at a
-    # time per week (rare: once per member per week). Likes are not affected.
+    if not async_rehearsal.enabled():
+        return prepare_pool(conn, clock, uid)
+    # Independent asynchronous rehearsals retain the single-member generator.
     with transition(conn, uid, serialize=f'week-generation:{clock.week}'):
         user = eligible_user(conn, uid)
         if active_for(conn, uid):
@@ -119,8 +113,6 @@ def prepare(conn, uid, clock):
         batch = db.fetch_one(conn, 'MatchBatch', user_id=uid, week=clock.week)
         if batch and (existing or clock.day_index >= 2):
             return visible_matches(conn, uid, existing)
-        if clock_module.phase(clock) == 'before_week_start' and not async_rehearsal.enabled():
-            raise ApiError('week_not_started', 'The matching week has not opened.', 409)
         if not existing:
             reserved = fixed_test_pairs.configured()
             import account_deletion   # feat-delete: never matched once deletion is requested
@@ -133,9 +125,6 @@ def prepare(conn, uid, clock):
             locked = {uid for r in active for uid in (r['user_a'], r['user_b'])}
             recent = recent_partners(conn, uid, clock.week)
             generated = cadence.generate_week_matches(user, pool, clock.week, locked, recent)
-            if not async_rehearsal.enabled():
-                # New entrants after Tuesday preview REACH, but wait until next week.
-                generated = reciprocal_offer(conn, user, pool, locked, recent, clock)
             for m in generated:
                 remember(conn, uid, m['candidate_id'], clock.week)
                 sql(conn, '''INSERT INTO "Match"
@@ -151,46 +140,149 @@ def prepare(conn, uid, clock):
         return visible_matches(conn, uid, db.fetch_all(conn, 'Match', user_id=uid, week=clock.week))
 
 
-def reciprocal_offer(conn, user, pool, locked, recent, clock):
-    import matching
-    if clock.day_index >= 2:
-        return []
-    rows = db.fetch_all(conn, 'Match', week=clock.week)
-    # One reciprocal opportunity per slot, at most three sequential opportunities.
-    offers = []
-    chosen = set()
-    for slot in (1,2,3):
-        close = clock_module.checkpoint(clock.week, clock_module.MATCH_CLOSE_BY_SLOT[slot])
-        if clock >= close: continue
-        occupied = {value for row in rows if row['slot']==slot
-                    for value in (row['user_id'], row['candidate_id'])}
-        if user['user_id'] in occupied: continue
-        candidates = matching.eligible_candidates(user, pool, locked | occupied, recent | chosen)
-        candidates = [c for c in candidates if signup_verification.matching_satisfied(
-            db.fetch_one(conn, 'Account', user_id=c['user_id']))
-            and not db.fetch_one(conn,'Match',user_id=c['user_id'],candidate_id=user['user_id'],week=clock.week)]
-        if not candidates or not signup_verification.matching_satisfied(db.fetch_one(conn,'Account',user_id=user['user_id'])):
-            continue
-        # Row lock on the partner (skip anyone another transaction is using, never
-        # wait: no deadlock), then re-check the slot is still free for them.
-        partner = None
-        for candidate in sorted(candidates, key=lambda c:(meeting_area.priority(user, c), c['user_id'])):
-            if (try_lock_user(conn, candidate['user_id'])
-                    and signup_verification.matching_satisfied(db.fetch_one(conn,'Account',user_id=candidate['user_id']))
-                    and not active_for(conn,candidate['user_id'])
-                    and not db.fetch_one(conn,'Match',user_id=candidate['user_id'],week=clock.week,slot=slot)):
-                partner = candidate['user_id']
-                break
-        if partner is None:
+def _pool(conn):
+    import launch_controls
+    accounts = {r['user_id']: dict(r) for r in sql(conn, """
+        SELECT user_id, auth_enabled, locked_at, deletion_due_at, reviewer, verification_required,
+               verified_email, verified_phone FROM "Account"
+    """, ())}
+    locked = {r[k] for r in sql(conn, """SELECT user_a,user_b FROM "LockIn"
+              WHERE status='active'""", ()) for k in ('user_a','user_b')}
+    people, skills = {}, {}
+    for row in db.fetch_all(conn, 'User', journey_state='dating'):
+        uid = row['id']
+        if (uid not in locked and launch_controls.cleared(row['bgv_status'])
+                and signup_verification.matching_satisfied(accounts.get(uid))):
+            people[uid] = from_user_row(row)
+            skills[uid] = db.load_json_field(row['skills_json'], {}) or {}
+    return people, skills
+
+
+def _history(conn, week):
+    from collections import Counter, defaultdict
+    excluded, exposure = defaultdict(set), Counter()
+    # Both cards, the ledger and a possible lock all describe ONE introduction.
+    seen = set()
+    for table, left, right in (('WeeklyIntroduction','user_a','user_b'),
+                               ('Match','user_id','candidate_id'), ('LockIn','user_a','user_b')):
+        for row in sql(conn, f"""SELECT {left},{right},week FROM "{table}"
+                     WHERE week BETWEEN ? AND ?""", (max(1, week - 8), week)):
+            a, b = sorted((row[left], row[right]))
+            excluded[a].add(b)
+            excluded[b].add(a)
+            if row['week'] < week and (a,b,row['week']) not in seen:
+                seen.add((a,b,row['week']))
+                exposure.update((a,b))
+    for block in sql(conn, 'SELECT user_id,candidate_id FROM "DiscoveryBlock"', ()):
+        a, b = block['user_id'], block['candidate_id']
+        excluded[a].add(b)
+        excluded[b].add(a)
+    return excluded, exposure
+
+
+def _batch(conn, uid, clock):
+    sql(conn, """INSERT INTO "MatchBatch" (id,user_id,week,generated_at)
+                 VALUES (?,?,?,?) ON CONFLICT(user_id,week) DO NOTHING""",
+        (f'{uid}:{clock.week}', uid, clock.week, str(clock)))
+
+
+def _allocate(conn, clock):
+    import weekly_allocation
+    import push_service
+    people, skills = _pool(conn)
+    excluded, exposure = _history(conn, clock.week)
+    cards = db.fetch_all(conn, 'Match', week=clock.week)
+    pairs = weekly_allocation.allocate(people, skills, excluded, exposure, cards, clock)
+    if not pairs:
+        return 0
+    # Optimise outside member locks, then revalidate the selected members in
+    # one sorted lock order, shared with concurrent interest and profile edits.
+    selected = {u for _, a, b in pairs for u in (a, b)}
+    lock_users(conn, *selected)
+    fresh, answers = _pool(conn)
+    blocked = {frozenset((r['user_id'], r['candidate_id'])) for r in
+               sql(conn, 'SELECT user_id,candidate_id FROM "DiscoveryBlock"', ())}
+    saved = set()
+    count = 0
+    for slot, a, b in pairs:
+        if (frozenset((a,b)) in blocked or any(fresh.get(u) != people[u]
+                or answers.get(u) != skills[u] for u in (a,b))):
             continue
         reveal = max(clock, clock_module.checkpoint(clock.week, clock_module.MATCH_REVEAL_BY_SLOT[slot]))
-        sql(conn, 'INSERT INTO "Match" (id,user_id,candidate_id,week,slot,revealed_at,window_closes_at) VALUES (?,?,?,?,?,?,?)',
-            (f'{partner}:{clock.week}:{slot}',partner,user['user_id'],clock.week,slot,str(reveal),str(close)))
-        import push_service   # push batch: the other member is not in the app; tell them (no names)
-        push_service.notify(conn, partner, 'new_match', f'{partner}:{clock.week}:{slot}')
-        offers.append(dict(candidate_id=partner,slot=slot,revealed_at=reveal,window_closes_at=close))
-        chosen.add(partner)
-    return offers
+        close = clock_module.checkpoint(clock.week, clock_module.MATCH_CLOSE_BY_SLOT[slot])
+        remember(conn, a, b, clock.week)
+        for owner, other in ((a,b), (b,a)):
+            mid = f'{owner}:{clock.week}:{slot}'
+            sql(conn, """INSERT INTO "Match"
+                (id,user_id,candidate_id,week,slot,revealed_at,window_closes_at)
+                VALUES (?,?,?,?,?,?,?)""",
+                (mid,owner,other,clock.week,slot,str(reveal),str(close)))
+            if owner not in saved:
+                _batch(conn, owner, clock)
+                saved.add(owner)
+            if reveal == clock:
+                push_service.notify(conn, owner, 'new_match', mid)
+        count += 1
+    return count
+
+
+def scheduled_round(conn, clock):
+    """Initial allocation at Monday noon, hourly catch-up through Tuesday.
+
+    The same transaction records the completed hour and its jobs. Multiple
+    web workers and restarts therefore cannot reshuffle or double-notify.
+    """
+    import dating_deadlines
+    import discovery
+    import push_service
+    import time
+    if discovery.enabled() or async_rehearsal.enabled():
+        return
+    phase = clock_module.phase(clock)
+    if phase not in ('match_1_open', 'match_2_open', 'match_3_open'):
+        return
+    name = 'weekly.allocation.last'
+    stamp = f'{clock.week}:{clock}'
+    def previous():
+        row = sql(conn, 'SELECT value FROM "AppSetting" WHERE key=?', (name,)).fetchone()
+        return row['value'] if row else None
+    if previous() == stamp:
+        return
+    dating_deadlines.expire(conn, clock)
+    with transition(conn, serialize=f'week-generation:{clock.week}'):
+        last = previous()
+        if last == stamp:
+            return
+        # A future introduction gets its push only once it opens.
+        slot = {'match_1_open':1, 'match_2_open':2, 'match_3_open':3}[phase]
+        if slot > 1 and not (last and last.startswith(f'{clock.week}:{clock.day}:')
+                             and last >= f'{clock.week}:{clock.day}:12'):
+            for row in db.fetch_all(conn, 'Match', week=clock.week, slot=slot, action='none'):
+                if status(row, clock) == 'open':
+                    push_service.notify(conn, row['user_id'], 'new_match', row['id'])
+        count = _allocate(conn, clock) if clock.day_index < 2 else 0
+        sql(conn, """INSERT INTO "AppSetting" (key,value,updated_at,updated_by)
+                 VALUES (?,?,?,?) ON CONFLICT(key) DO UPDATE SET
+                 value=excluded.value,updated_at=excluded.updated_at,updated_by=excluded.updated_by""",
+            (name,stamp,int(time.time()),'weekly-matching'))
+    print(f'Weekly matching round complete week={clock.week} phase={phase} pairs_added={count}', flush=True)
+
+
+def prepare_pool(conn, clock, uid):
+    """Same week lock and pool for the scheduled run and a member's catch-up."""
+    with transition(conn, serialize=f'week-generation:{clock.week}'):
+        eligible_user(conn, uid)
+        if active_for(conn, uid):
+            raise ApiError('reach_locked', 'You are already locked in.', 409)
+        existing = db.fetch_all(conn, 'Match', user_id=uid, week=clock.week)
+        if existing or clock.day_index >= 2:
+            _batch(conn, uid, clock)
+            return visible_matches(conn, uid, existing)
+        if clock_module.phase(clock) == 'before_week_start':
+            raise ApiError('week_not_started', 'The matching week has not opened.', 409)
+        _allocate(conn, clock)
+        _batch(conn, uid, clock)
+        return visible_matches(conn, uid, db.fetch_all(conn, 'Match', user_id=uid, week=clock.week))
 
 
 def decide(conn, uid, match_id, action, pass_reason, clock, area=None):
