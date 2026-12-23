@@ -170,7 +170,10 @@ class ManualAdminTests(unittest.TestCase):
         client = self.f.client
         self.assertEqual(client.get('/api/reports/restaurants').status_code, 401)
         self.f.login()
-        self.assertEqual(client.get('/api/reports/restaurants').status_code, 200)
+        report = client.get('/api/reports/restaurants')
+        self.assertEqual(report.status_code, 200)
+        self.assertEqual(report.json['places_usage']['search']['limit'], 6000)
+        self.assertEqual(report.json['places_usage']['details']['limit'], 30000)
         body = {'city': 'BLR', 'revision': 0, 'rules': manual.DEFAULTS}
         self.assertEqual(client.post('/api/restaurants/rules', json=body, headers={'Origin': 'http://localhost'}).status_code, 403)
         headers = {'Origin': 'http://localhost', 'X-CSRF-Token': self.f.csrf()}

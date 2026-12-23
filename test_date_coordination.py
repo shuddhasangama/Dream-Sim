@@ -173,6 +173,13 @@ class CoordinationTests(unittest.TestCase):
     def test_votes_booking_and_signed_plan_can_reopen_immediately(self):
         plan = self.confirm(self.propose())
         self.assertEqual(self.act('choose', 'owner', place_id='0').status_code, 409)
+        with patch.object(suggestions.time, 'time', return_value=suggestions.time.time()+601):
+            again = self.act('search', 'partner').json['data']
+            self.assertFalse(again['can_search'])
+            self.assertEqual([o['place_id'] for o in again['options']],
+                             [o['place_id'] for o in plan['restaurant']['options']])
+            self.assertFalse(any('name' in o for o in again['options']))
+            self.assertEqual(self.http.call_count, 1)
         for pid in ('0', '1', '2'):
             self.detail('owner', pid)
         self.detail('partner', '2')
@@ -198,6 +205,12 @@ class CoordinationTests(unittest.TestCase):
         for who in ('owner', 'partner', 'owner'):
             calls = self.http.call_count
             full = self.f.request(self.path, uid=who).json['data']
+            agreement = self.f.request(self.path+'/agreement', uid=who).json['data']
+            text = agreement['clauses'][1]['body']
+            for value in ('MG Road','2027','IST','Google Place ID 2','query_place_id=2'):
+                self.assertIn(value, text)
+            self.assertNotIn('Cafe 2', text)
+            self.assertNotIn('Address 2', text)
             self.assertTrue(full['my_signed'] and full['partner_signed'])
             self.assertEqual(full['restaurant']['state'], 'booked')
             self.assertTrue(full['restaurant']['selected']['can_load'])
@@ -279,6 +292,10 @@ class CoordinationTests(unittest.TestCase):
         self.confirm(self.propose())
         result = self.detail('owner', '1')
         self.assertTrue(result['details_unavailable'])
+        self.assertEqual(result['details_reason'], 'daily_limit')
+        usage = manual.report(self.conn)['places_usage']
+        self.assertEqual(usage['days']['2027-06-10']['blocked'], 1)
+        self.assertEqual(usage['details']['used'], 0)
         self.assertIn('query_place_id=1', result['options'][1]['maps_url'])
         self.assertEqual(self.act('choose', place_id='1').status_code, 409)
         self.assertEqual(self.http.call_count, 1)

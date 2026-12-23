@@ -57,7 +57,7 @@ PURPOSE = {
     'OPENAI_API_KEY': 'OpenAI: Guru replies and avatar images only.',
     'GOOGLE_PLACES_API_KEY': 'Restricted server key for Places API (New). Set on the web service only.',
     'DHASHU_PLACES_TIER': 'Text Search field set and billing tier. Choose pro or enterprise. Unset disables searches.',
-    'DHASHU_PLACES_DAILY_LIMIT': 'Maximum Places attempts per IST day across the database, including retries. Default 180, maximum 499, zero pauses calls.',
+    'DHASHU_PLACES_DAILY_LIMIT': 'Maximum Places attempts per IST day across the database, including retries. Default 180, maximum 750, zero pauses calls. Separate calendar month limits of 6,000 searches and 30,000 details apply in IST. Set the same daily limit on Admin for reporting.',
     'DHASHU_PLACES_DETAILS': 'Set to pro for on-demand Place Details lookups. Off by default.',
     'DHASHU_GURU_ENABLED': 'Guru conversations on/off.',
     'DHASHU_GURU_AI_ENABLED': 'Guru AI replies (off = guided answers).',
@@ -101,6 +101,8 @@ GROUPS = [  # (prefix, purpose) for names not listed above
 
 def service_of(path: Path) -> str:
     rel = path.relative_to(ROOT).as_posix()
+    if rel == 'places_usage.py':
+        return 'admin, web'
     if rel == 'launch_controls.py':
         return 'admin, web + worker'
     if rel.startswith('admin_dashboard/'):

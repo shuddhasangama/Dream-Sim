@@ -12,6 +12,7 @@ from unittest.mock import Mock, patch
 import db
 import manual_restaurants as manual
 import places_search as places
+import places_usage
 import suggest_restaurants as suggestions
 import test_booking_coordination as fixtures
 
@@ -146,6 +147,67 @@ class SuggestionTests(unittest.TestCase):
         return self.f.request(self.path + '/suggestions/' + action, uid=who, method='POST',
                               body={'revision': revision, **values})
 
+    def test_day_and_month_caps_are_atomic_across_midnight(self):
+        os.environ['DHASHU_PLACES_DAILY_LIMIT'] = '999'
+        self.assertEqual(suggestions.daily_limit(), 750)
+        for key, used in [('2026-01:search',5999), ('2026-01:details',29999), ('2026-01-05',748)]:
+            db.insert_row(self.conn, 'PlacesDailyUsage', dict(id=key, attempts=used))
+        self.conn.commit()
+        suggestions.charge(self.conn)
+        with self.assertRaisesRegex(places.Unavailable, 'monthly_limit'):
+            suggestions.charge(self.conn)
+        self.assertEqual(places_usage.report(self.conn, manual.now())['daily']['remaining'], 1)
+        suggestions.charge(self.conn, 'details')
+        with self.assertRaisesRegex(places.Unavailable, 'daily_limit'):
+            suggestions.charge(self.conn, 'details')
+        manual.now.return_value = datetime(2026,1,6,tzinfo=manual.TZ)
+        with self.assertRaisesRegex(places.Unavailable, 'monthly_limit'):
+            suggestions.charge(self.conn, 'details')
+        self.assertEqual(places_usage.report(self.conn,manual.now())['daily']['used'], 0)
+        manual.now.return_value = datetime(2026,2,1,tzinfo=manual.TZ)
+        suggestions.charge(self.conn, 'details')
+        report = places_usage.report(self.conn, manual.now())
+        self.assertEqual(report['details']['remaining'], 29999)
+        self.assertEqual(report['search']['remaining'], 6000)
+        self.assertEqual(report['months']['2026-01']['unknown'], 748)
+        self.assertEqual(report['months']['2026-01']['total'], 750)
+
+    def test_archives_keep_older_daily_totals_and_roll_week_across_year(self):
+        def record(year, month, day, hour, kind):
+            places_usage.charge(self.conn,datetime(year,month,day,hour,tzinfo=manual.TZ),kind)
+        record(2025, 9, 1, 11, 'search')
+        record(2025, 12, 28, 23, 'details')
+        record(2025, 12, 31, 23, 'search')
+        record(2026, 1, 1, 0, 'details')
+        record(2026, 1, 1, 0, 'search')
+        manual.now.return_value = datetime(2026,1,1,0,1,tzinfo=manual.TZ)
+        data = manual.report(self.conn)['places_usage']
+        self.assertEqual(data['hours']['2026-01-01T00'], {'details':1, 'search':1})
+        self.assertEqual(data['week']['total'], 3)
+        self.assertEqual(data['months']['2025-12']['total'], 2)
+        self.assertEqual(data['days']['2025-09-01']['search'], 1)
+        self.assertNotIn('2025-09-01T11',data['hours'])
+        self.assertIsNone(db.fetch_one(self.conn,'PlacesDailyUsage',id='hour:2025-09-01T11:search'))
+        self.http.assert_not_called()
+
+    def test_last_slot_concurrent_search_and_details(self):
+        os.environ['DHASHU_PLACES_DAILY_LIMIT'] = '1'
+        def reserve(kind):
+            conn = db.get_connection(self.f.db_path)
+            try:
+                suggestions.charge(conn,kind)
+                return True
+            except places.Unavailable:
+                return False
+            finally:
+                conn.close()
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            self.assertCountEqual(list(pool.map(reserve, ['details','search'])),[True,False])
+        report = manual.report(self.conn)['places_usage']
+        self.assertEqual(report['daily']['used'], 1)
+        self.assertEqual(report['details']['used'] + report['search']['used'], 1)
+        self.assertEqual(report['week']['unknown'], 0)
+
     def test_only_three_nearby_distinct_choices_with_matching_map_ids(self):
         os.environ['DHASHU_RESTAURANT_MODE'] = 'suggest'
         os.environ['DHASHU_PLACES_DETAILS'] = 'pro'
@@ -196,6 +258,7 @@ class SuggestionTests(unittest.TestCase):
         self.client.getresponse.return_value = response()
         first = self.post().json['data']
         self.assertEqual(first['state'], 'empty')
+        self.assertEqual(manual.report(self.conn)['places_usage']['week']['empty'], 1)
         self.assertIn('google.com/maps/search/', first['maps_url'])
         self.assertEqual(self.http.call_count, 2)
         self.assertEqual(self.post(who='partner', revision=1).status_code, 429)
@@ -208,13 +271,15 @@ class SuggestionTests(unittest.TestCase):
         self.client.getresponse.side_effect = [response(status=503), response()]
         self.assertEqual(self.post().json['data']['state'], 'unavailable')
         self.assertEqual(self.http.call_count, 2)
-        self.assertEqual(db.fetch_all(self.conn, 'PlacesDailyUsage')[0]['attempts'], 2)
+        self.assertEqual(db.fetch_one(self.conn, 'PlacesDailyUsage', id='2026-01-05')['attempts'], 2)
         self.assertEqual(self.client.close.call_count, 2)
 
     def test_timeout_and_credentials_are_not_returned(self):
         self.client.getresponse.side_effect = TimeoutError('offline-only')
         result = self.post()
         self.assertEqual(result.json['data']['state'], 'unavailable')
+        self.assertEqual(result.json['data']['unavailable_reason'], 'provider_error')
+        self.assertEqual(manual.report(self.conn)['places_usage']['week']['provider_error'],1)
         self.assertNotIn('offline-only', result.get_data(as_text=True))
         self.assertEqual(self.http.call_count, 1)
         self.client.close.assert_called_once()
@@ -253,7 +318,7 @@ class SuggestionTests(unittest.TestCase):
         self.assertEqual(self.post('booked', 'owner', 2, note='Birthday').status_code, 200)
         account_deletion.purge(self.conn, 'owner')
         self.assertIsNone(db.fetch_one(self.conn, 'RestaurantSuggestion', id=self.pid))
-        self.assertEqual(db.fetch_all(self.conn, 'PlacesDailyUsage')[0]['attempts'], 1)
+        self.assertEqual(db.fetch_one(self.conn, 'PlacesDailyUsage', id='2026-01-05')['attempts'], 1)
 
     def test_saved_unavailable_plan_can_retry_at_lowest_budget_without_changing_answers(self):
         os.environ['DHASHU_RESTAURANT_MODE'] = 'suggest'

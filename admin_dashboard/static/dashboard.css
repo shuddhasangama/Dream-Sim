@@ -961,3 +961,20 @@ body{font-family:'DM Sans',Arial,sans-serif}
 .area-checks label{display:flex;gap:6px;align-items:center}
 .area-checks input{width:18px;height:18px;accent-color:#9e4f35}
 .area-dialog [role=alert]{color:#b22a11}
+
+/* Owner-only Places usage inside the Date bookings report. */
+.places-usage{min-width:0;padding:0 0 16px}
+.places-usage .places-meters{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(215px,100%),1fr));gap:12px;margin:12px 0}
+.places-meter{display:grid;gap:6px;border:1px solid var(--line);background:var(--card);border-radius:14px;padding:14px;--meter:var(--green)}
+.places-meter.level-1{--meter:#926000}
+.places-meter.level-2{--meter:#b34612}
+.places-meter.level-3{--meter:var(--bad)}
+.places-meter small{font-weight:700;color:var(--meter)}
+.places-meter progress{width:100%;height:12px;accent-color:var(--meter)}
+.places-usage .places-grid{overflow:auto;max-height:310px;margin:12px 0}
+.places-usage table{width:100%;min-width:0;border-collapse:collapse}
+.places-usage :is(td,th){text-align:right;white-space:nowrap;padding:9px 12px;font-variant-numeric:tabular-nums}
+.places-usage th:first-child{text-align:left}
+.places-usage summary{cursor:pointer;font-weight:600;color:var(--accent)}
+.places-usage .filters{display:flex;gap:12px;flex-wrap:wrap;margin:14px 0}
+.places-usage .filters label{display:grid;gap:4px}

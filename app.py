@@ -4316,7 +4316,9 @@ def _date_ceremony_context(scope_id: str) -> dict:
     entries = db.fetch_all(get_db(), "ChemistryEntry", user_id=user["user_id"])
     greeting = {e["key"]: e["value"] for e in entries}.get("physical_boundary")
     partner = load_user(_partner_id_in_lockin(active, user["user_id"]))
+    import suggest_restaurants
     return {
+        "restaurant": suggest_restaurants.agreement_venue(get_db(), plan),
         "slot": humanise_slot(plan.get("datetime")),
         "meal": plan.get("meal"),
         "cuisine": plan.get("cuisine"),
@@ -4372,7 +4374,9 @@ def ceremony_view(kind):
         acks=ceremony.acks_for(kind),
         signed_acks=ceremony.signed_acks(state),
         unsigned=request.args.get("unsigned") == "1",
-        clauses=ceremony.clauses_for(kind, ctx),
+        clauses=(ceremony.document_view(state, [])['clauses']
+                 if kind == ceremony.DATE_AGREEMENT and state.get('document_json')
+                 else ceremony.clauses_for(kind, ctx)),
         complete=ceremony.is_complete(state),
         fee_gate=fee_gate,
         billing_available=billing_catalog.mode() != 'disabled',
@@ -4422,7 +4426,8 @@ def ceremony_step(kind):
             body.update(signed_name=request.form.get('signed_name', ''), acks=request.form.getlist('acks'))
         try:
             planning_service.agreement(get_db(), current_user()['user_id'], scope_id, body, str(get_clock()),
-                lambda who: dateplan.verify_face(who, seed=uuid.uuid4().hex))
+                lambda who: dateplan.verify_face(who, seed=uuid.uuid4().hex),
+                ceremony.clauses_for(kind, _date_ceremony_context(scope_id)))
         except ApiError as exc:
             if exc.code == 'validation_error':
                 _remember_form(endpoint='ceremony_view')

@@ -442,7 +442,7 @@ def date_clauses(ctx: dict[str, Any]) -> list[dict[str, str]]:
                  "under the dating-stage understanding between you and creates no relationship, "
                  "no exclusivity and no commitment beyond the evening itself."},
         {"n": "2", "title": "Time and place",
-         "body": f"{slot} \u2014 {meal} at a {cuisine} venue convenient to both of you, confirmed "
+         "body": ctx.get("restaurant") or f"{slot} \u2014 {meal} at a {cuisine} venue convenient to both of you, confirmed "
                  "in advance. A public venue, chosen from the slot you both offered."},
         {"n": "3", "title": "Fees",
          "body": "The date fee is paid to the platform before this agreement opens, and it is "

@@ -422,9 +422,10 @@ def report(conn):
         demand.append({'id': plan['id'], 'city': snap['city_code'], 'date_time': plan['datetime'], 'meal_slot': plan['meal'],
             'members': [active['user_a'], active['user_b']], 'preferences': snap['preferences'],
             'available_options': len(options(conn, snap['preferences'], plan['datetime'], plan['meal']))})
-    usage = db.fetch_one(conn, 'PlacesDailyUsage', id=now().date().isoformat())
+    import places_usage
+    usage = places_usage.report(conn, now())
     return {'mode': os.getenv('DHASHU_RESTAURANT_MODE', 'disabled'), 'cities': cities, 'defaults': DEFAULTS,
-        'places_attempts_today': usage['attempts'] if usage else 0,
+        'places_attempts_today': usage['daily']['used'], 'places_usage': usage,
         'rules': [{**r, 'rules': json.loads(r['payload_json'])} for r in db.fetch_all(conn, 'ManualBookingRule')],
         'slots': [{**r, **json.loads(r['payload_json'])} for r in db.fetch_all(conn, 'ManualRestaurantSlot')],
         'allocations': allocations, 'demand': demand, 'cuisines': CUISINES, 'diets': DIETS,

@@ -35,7 +35,16 @@ class SuggestionPostgresTests(unittest.TestCase):
             except places.Unavailable:
                 return 'limited'
         self.assertCountEqual(self.f.parallel(consume), ['ok', 'limited'])
-        self.assertEqual(db.fetch_all(self.f.conn, 'PlacesDailyUsage')[0]['attempts'], 1)
+        self.assertEqual(db.fetch_one(self.f.conn, 'PlacesDailyUsage', id=service.manual.now().date().isoformat())['attempts'], 1)
+
+    def test_concurrent_last_monthly_attempt_rolls_back_other_counters(self):
+        import places_usage
+        with patch.dict(os.environ, {'DHASHU_PLACES_DAILY_LIMIT':'750'}), patch.dict(places_usage.MONTHLY, search=1):
+            self.test_last_available_request_is_claimed_once()
+            report = places_usage.report(self.f.conn, service.manual.now())
+            self.assertEqual(report['daily']['used'], 1)
+            self.assertEqual(report['search']['remaining'], 0)
+            self.assertEqual(report['week']['search'], 1)
 
     def test_two_simultaneous_votes_agree(self):
         pid = test_booking_postgres.confirm_pair(self.f.conn,'owner','2099-01-03T19:30')['id']

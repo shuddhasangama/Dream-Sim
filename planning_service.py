@@ -556,6 +556,12 @@ def agreement(conn, uid, pid, body, now, verify_face, clauses=None):
             return state
         if step != current:
             raise ApiError('state_conflict', 'Complete the preceding agreement step first.', 409)
+        if step == ceremony.PLAYBOOK and not state.get('document_json'):
+            # A partner may finish voting between the initial read and the pair lock.
+            import suggest_restaurants
+            venue = suggest_restaurants.agreement_venue(conn, plan)
+            if venue and not any(c.get('n') == '2' and c.get('body') == venue for c in clauses or ()):
+                raise ApiError('agreement_changed', 'Refresh and review the agreed restaurant.', 409)
         if step == ceremony.PLAYBOOK:
             state = ceremony.ack_playbook(ceremony.freeze_document(state, clauses or ceremony.clauses_for(ceremony.DATE_AGREEMENT)))
         elif step == ceremony.SIGN:

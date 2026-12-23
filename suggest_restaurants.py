@@ -5,7 +5,8 @@ import time
 
 from flask import g, jsonify, request
 
-import auth_sessions
+import places_usage
+from places_usage import daily_limit
 import db
 import manual_restaurants as manual
 import member_crypto
@@ -30,27 +31,38 @@ def details_enabled():
             and bool(os.getenv('GOOGLE_PLACES_API_KEY', '').strip()) and daily_limit() > 0)
 
 
-def daily_limit():
-    try:
-        return min(499, max(0, int(os.getenv('DHASHU_PLACES_DAILY_LIMIT', '180'))))
-    except ValueError:
-        return 0
+def charge(conn, kind='search'):
+    places_usage.charge(conn, manual.now(), kind)
 
 
-def charge(conn):
-    # One conditional write across every process/replica, including fallback and retry.
-    today = manual.now().date().isoformat()
-    limit = daily_limit()
-    if not limit:
-        raise places.Unavailable('daily_limit')
-    with auth_sessions.transaction(conn):
-        result = auth_sessions.sql(conn, """
-            INSERT INTO "PlacesDailyUsage" (id, attempts) VALUES (?, 1)
-            ON CONFLICT (id) DO UPDATE SET attempts = "PlacesDailyUsage".attempts + 1
-            WHERE "PlacesDailyUsage".attempts < ?
-        """, (today, limit))
-        if result.rowcount != 1:
-            raise places.Unavailable('daily_limit')
+def failure(conn, exc):
+    code = str(exc)
+    if code in ('daily_limit', 'monthly_limit'):
+        kind = 'blocked'
+    elif code in ('no_shared_area', 'invalid_budget', 'configuration') or isinstance(exc, ValueError):
+        kind = 'invalid_input'
+    else:
+        kind = 'provider_error'
+    places_usage.record(conn, manual.now(), kind)
+    return code if kind == 'blocked' else kind
+
+
+def branch_link(place):
+    return places.maps_url('Place ID ' + place, place)
+
+
+def agreement_venue(conn, plan):
+    """Read only a mutual choice. Do not copy live Google fields into the document."""
+    data = load(conn, plan['id'])
+    place = data.get('selected')
+    if not place or data['state'] not in ('chosen', 'booked'):
+        return None
+    saved = db.fetch_one(conn, 'BookingSnapshot', dateplan_id=plan['id'])
+    snap = json.loads(saved['payload_json']) if saved else {}
+    when = places.local_time(plan['datetime'], snap.get('timezone') or 'Asia/Kolkata')
+    area = ', '.join(p['name'] for p in snap.get('neighbourhoods', []) if isinstance(p, dict) and p.get('name'))
+    location = ', '.join(filter(None, [area, snap.get('city')]))
+    return f"{when:%a %d %b %Y, %I:%M %p %Z} · {plan['meal']} · {location}. Google Place ID {place}. Google Maps {branch_link(place)}"
 
 
 def load(conn, pid):
@@ -120,7 +132,7 @@ def view(data, snap, role, cards=()):
         last = data.get('lookups', {}).get(role, {}).get(pid, 0)
         return {'can_load': details_enabled() and (coordinated() or last + COOLDOWN <= int(time.time())),
                 'place_id': pid, 'number': data['ids'].index(pid) + 1,
-                'maps_url': places.maps_url('restaurant in ' + snap['city'], pid), **fresh.get(pid, {})}
+                'maps_url': branch_link(pid), **fresh.get(pid, {})}
     return {'mode': 'suggest', 'state': state, 'revision': data['revision'],
             'partner_choice': data['votes'].get('b' if role == 'a' else 'a'),
             'areas': [p['name'] for p in places.shared_areas(snap)],
@@ -129,7 +141,8 @@ def view(data, snap, role, cards=()):
             'note': member_crypto.open_quiet(data.get('note', ''), ''), 'tier': data.get('tier', places.tier()),
             'maps_url': places.maps_url(query), 'retry_after': remaining,
             'details_unavailable': bool(coordinated() and data['ids'] and not fresh and not details_enabled()),
-            'can_search': bool(not remaining and not has_choice(data) and places.tier()
+            'unavailable_reason': data.get('unavailable_reason'),
+            'can_search': bool(not (coordinated() and data['ids']) and not remaining and not has_choice(data) and places.tier()
                                and os.getenv('GOOGLE_PLACES_API_KEY', '').strip() and daily_limit())}
 
 
@@ -164,6 +177,8 @@ def search(conn, uid, pid, body, *, automatic=False):
                 and (data['state'] == 'searching' or data['ids'] or body['revision'] == 0)):
             return view(data, snap, role)
         check_revision(data, body)
+        if coordinated() and data['ids']:
+            return view(data, snap, role)
         if has_choice(data):
             manual.fail('Finish choosing from your shared list.', True)
         now = int(time.time())
@@ -175,6 +190,7 @@ def search(conn, uid, pid, body, *, automatic=False):
                 'tier': level, 'ids': [], 'votes': {}}
         save(conn, pid, data)
     cards = []
+    reason = None
     try:
         areas = places.shared_areas(snap)
         if not areas:
@@ -189,13 +205,16 @@ def search(conn, uid, pid, body, *, automatic=False):
             if cards:
                 break
         state = 'options' if cards else 'empty'
-    except (places.Unavailable, ValueError):
+        if not cards:
+            places_usage.record(conn, manual.now(), 'empty')
+    except (places.Unavailable, ValueError) as exc:
+        reason = failure(conn, exc)
         state = 'unavailable'
     with planning.transition(conn, uid, pid=pid):
         data, snap, _, role = context(conn, uid, pid)
         if data['revision'] != version or data['state'] != 'searching':
             manual.fail('Refresh your shared list.', True)
-        data.update(state=state, ids=[c['place_id'] for c in cards])
+        data.update(state=state, unavailable_reason=reason, ids=[c['place_id'] for c in cards])
         if coordinated():
             data['list_revision'] = version
             # The mobile calendar navigates away after confirmation. Only
@@ -271,9 +290,11 @@ def lookup(conn, uid, pid, body):
             raise ApiError('rate_limited', 'Open Google Maps to see this restaurant.', 429)
         times[place] = now
         save(conn, pid, data)
+    reason = None
     try:
-        cards = [places.details(place, lambda: charge(conn))]
-    except places.Unavailable:
+        cards = [places.details(place, lambda: charge(conn, 'details'))]
+    except places.Unavailable as exc:
+        reason = failure(conn, exc)
         cards = []
     with planning.transition(conn, uid, pid=pid):
         data, snap, _, role = context(conn, uid, pid)
@@ -296,6 +317,7 @@ def lookup(conn, uid, pid, body):
             check_revision(data, body)
         result = view(data, snap, role, cards)
         result['details_unavailable'] = not cards
+        result['details_reason'] = reason
         return result
 
 

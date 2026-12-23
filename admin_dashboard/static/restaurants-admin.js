@@ -27,12 +27,94 @@
     }
     form.append(fs); return () => controls.filter(c => c.checked).map(c => c.value);
   }
+  function placesPanel(u) {
+    const body = el('div', undefined, 'places-usage');
+    const day = u.as_of.slice(0,10), month = day.slice(0,7), hour = u.as_of.slice(0,13);
+    const num = value => Number(value || 0).toLocaleString('en-IN');
+    const levels = ['Normal','Monitor','Approaching limit','Limit reached'];
+    const meters = el('div', undefined, 'places-meters');
+    let worst = 0;
+    for (const [key,label] of [['daily','Today · combined'],['search','Month · searches'],['details','Month · details']]) {
+      const {used,limit,remaining} = u[key];
+      const pct = limit ? used * 100 / limit : 100;
+      const level = pct >= 100 ? 3 : pct >= 90 ? 2 : pct >= 70 ? 1 : 0;
+      worst = Math.max(worst,level);
+      const box = el('div', undefined, 'places-meter level-' + level);
+      const bar = el('progress');
+      bar.max = limit || 1; bar.value = limit ? Math.min(used, limit) : 1;
+      bar.setAttribute('aria-label',label);
+      box.append(el('strong',label),el('span',num(used) + ' / ' + num(limit) + ' · ' + num(remaining) + ' left'),bar,
+        el('small',limit ? Math.floor(pct) + '% · ' + levels[level] : 'Paused'));
+      meters.append(box);
+    }
+    body.append(el('p','All cities · ' + day + ' · ' + u.as_of.slice(11,16) + ' IST · Includes retries. Refresh report for the latest counts.', 'note'),meters);
+    function grid(headers, rows) {
+      const wrap = el('div',undefined,'places-grid'), t = el('table'), head = t.createTHead().insertRow();
+      headers.forEach(label => {const h=el('th',label); h.scope='col'; head.append(h);});
+      const tbody=t.createTBody();
+      for (const row of rows) {
+        const tr=tbody.insertRow();
+        row.forEach((v,i)=>{const cell=el(i?'td':'th',i?num(v):v); if(!i)cell.scope='row';tr.append(cell);});
+      }
+      wrap.append(t);
+      return wrap;
+    }
+    function row(label, r={}) {
+      return [label,r.search,r.details,r.unknown,r.total ?? ((r.search||0)+(r.details||0))];
+    }
+    const headers = ['Period','Searches','Details','Unclassified','Total'];
+    body.append(grid(headers,[row('Current hour',u.hours[hour]), row('Today',u.days[day]),
+      row('This week · Mon–Sun',u.week),row('This month',u.months[month])]));
+    body.append(el('p','Unclassified attempts predate separate counters. Limits reset at midnight IST, daily or on the first of the month. Google billing may differ.', 'note'));
+    body.append(el('h3','Usage archive'));
+    const filters=el('div',undefined,'filters'), history=el('div');
+    const months=Object.keys(u.months).sort().reverse();
+    const monthSelect=select(months.map(m=>[m,m]),month,()=>renderHistory());
+    const daySelect=select([],day,()=>renderHour());
+    field(filters,'Month',monthSelect);
+    field(filters,'Day',daySelect);
+    const yearly={};
+    for(const m of months) {
+      const y=m.slice(0,4), item=yearly[y] ||= {};
+      for(const k of Object.keys(u.months[m])) item[k]=(item[k]||0)+u.months[m][k];
+    }
+    const all=el('details'), hourView=el('div');
+    all.append(el('summary','All months and years'),grid(headers,months.map(m=>row(m,u.months[m]))),
+      grid(headers,Object.keys(yearly).sort().reverse().map(y=>row(y,yearly[y]))));
+    body.append(all,filters,history,hourView);
+    function renderHistory() {
+      const m=monthSelect.value, r=u.months[m];
+      const days=Object.keys(u.days).filter(d=>d.startsWith(m)).sort().reverse();
+      daySelect.replaceChildren();
+      days.forEach(d=>{const o=el('option',d);o.value=d;daySelect.append(o);});
+      history.replaceChildren(el('p',m + ' · ' + num(r.blocked) + ' blocked by limits · ' +
+        num(r.provider_error) + ' provider errors · ' + num(r.empty) + ' empty searches · ' +
+        num(r.invalid_input) + ' input or setup errors','note'),
+        grid(['Day',...headers.slice(1),'Blocked','Errors','Empty','Input'],days.map(d=>{
+          const s=u.days[d];return [...row(d,s),s.blocked,s.provider_error,s.empty,s.invalid_input];
+        })));
+      renderHour();
+    }
+    function renderHour() {
+      const d=daySelect.value;
+      const keys=Object.keys(u.hours).filter(h=>h.startsWith(d)).sort();
+      hourView.replaceChildren(el('h3','Hourly activity · ' + d + ' IST'));
+      if (keys.length) hourView.append(grid(['Hour','Searches','Details','Total'], keys.map(h=>{
+        const r=u.hours[h]; return [h.slice(11)+':00',r.search,r.details,r.search+r.details];
+      })));
+      hourView.append(el('p', d < u.hourly_from ? 'Hourly history has expired. Daily totals are retained.' :
+        'Only recorded hours appear. Hourly detail covers the last 90 days. Blocked requests do not count as Google attempts.', 'note'));
+    }
+    renderHistory();
+    return explainer('Google Places usage', body, u.daily.limit ? levels[worst] + ' · ' + num(u.daily.remaining) + ' left today' : 'Paused');
+  }
   window.renderRestaurantAdmin = function (data) {
     const root = $('report'); root.replaceChildren(); $('pagination').hidden = true; $('updated').textContent = 'Updated ' + date(data.generated_at);
     const current = data.cities.find(c => c.code === city) || data.cities[0]; city = current.code;
-    root.append(explainer('How date bookings work', el('p', 'One unit is one table for two. Either member selects for the couple; the team then confirms with the restaurant. Published options are offered first-come-first-served. No automatic holds, releases, deposits or refunds run here. Closed dates remain allocated for manual follow-up.')));
+    root.append(explainer('How date bookings work', el('p', 'For Google suggestions, both members agree on the same restaurant and book directly. For team-managed tables, one unit is one table for two. Either member selects for the couple; the team then confirms with the restaurant. Published options are offered first-come-first-served. No automatic holds, releases, deposits or refunds run here. Closed dates remain allocated for manual follow-up.')));
     root.append(el('p', 'Service mode: ' + data.mode + ' · Rules apply to new selections. Existing selections keep their saved details.', 'note'));
-    if (data.places_attempts_today || data.mode.includes('suggest')) {
+    if (data.places_usage) root.append(placesPanel(data.places_usage));
+    else if (data.places_attempts_today || data.mode.includes('suggest')) {
       root.append(el('p', 'Google Places requests today (IST) · ' + (data.places_attempts_today || 0) +
         '. Members book suggestions themselves. Only admin tables need confirmation here.', 'note'));
     }
