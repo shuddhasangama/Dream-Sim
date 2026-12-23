@@ -133,6 +133,10 @@ def exchange(conn, uid, lid, clock, body=None):
                     # Keep the sender's view neutral. They may still withdraw.
                     row['declined'] = True
                 elif action == 'withdraw' and yes[i]:
+                    # Only retracting an unanswered request frees this week's
+                    # choice. A decline or ending mutual sharing keeps the limit.
+                    if not yes[j] and not row.get('declined'):
+                        row.pop('week', None)
                     yes[:] = [False,False]
                     if phone:
                         values[:] = [None,None]

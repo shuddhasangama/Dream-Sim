@@ -74,6 +74,55 @@ class ExchangeTests(dates.DateCycleFixture):
                          action='block',reason='',details='',request_id='test-block-01')).status_code,200)
         self.assertEqual(self.request(self.url,uid='partner').status_code,409)
 
+    def test_unanswered_withdrawal_reopens_each_choice_and_invalidates_old_replies(self):
+        self.unlock()
+        for who, phone in [('owner','+919000000001'), ('partner','+919000000002')]:
+            self.sign(ceremony.CONTACT_SHARE, who)
+            self.conn.execute('UPDATE Account SET verified_phone=1, phone=? WHERE user_id=?', (phone, who))
+            self.conn.commit()
+        for channel in ('phone', 'whatsapp', 'instagram', 'linkedin', 'facebook', 'snapchat', 'invitation'):
+            with self.subTest(channel=channel):
+                fields = {} if channel in ('phone', 'whatsapp') else {'contact_value':'demo'}
+                if channel == 'invitation':
+                    fields = {'when':'2026-01-11T17:00', 'activity':'Walk in the park'}
+                def send():
+                    return self.change('request', 'partner', channel, **fields)
+                self.assertEqual(send().status_code, 200)
+                old = self.read('owner', channel)['revision']
+                self.assertEqual(send().status_code, 409)
+                withdrawn = self.change('withdraw', 'partner', channel)
+                self.assertEqual(withdrawn.status_code, 200)
+                self.assertFalse(withdrawn.json['data']['choices'][channel]['limited'])
+                self.assertFalse(self.read('partner', channel)['limited'])
+                self.assertFalse(self.read('owner', channel)['other'])
+                self.assertEqual(send().status_code, 200)
+                stale = self.post(self.url, dict(action='accept', channel=channel, reference=old), 'owner')
+                self.assertEqual(stale.json['error']['code'], 'sharing_changed')
+                fresh = self.read('owner', channel)
+                self.assertTrue(fresh['other'])
+                self.assertFalse(fresh['shared'])
+                self.assertNotIn('contact', fresh)
+
+    def test_declined_then_withdrawn_stays_limited_through_sunday(self):
+        self.unlock()
+        for who in ('owner', 'partner'):
+            self.sign(ceremony.CONTACT_SHARE, who)
+        self.assertEqual(self.change('request', contact_value='demo').status_code, 200)
+        before = self.read()
+        self.assertEqual(self.change('decline', 'partner').status_code, 200)
+        self.assertEqual(self.read(), before)
+        self.assertEqual(self.change('withdraw').status_code, 200)
+        self.set_clock(day='Sun', hour=23)
+        for who in ('owner', 'partner'):
+            self.assertTrue(self.read(who)['limited'])
+            retry = self.change('request', who, contact_value='demo')
+            self.assertEqual(retry.json['error']['code'], 'request_limit')
+        self.assertEqual(self.change('request', channel='linkedin', contact_value='demo').status_code, 200)
+        self.set_clock(week=2, day='Mon', hour=0)
+        self.assertFalse(self.read()['limited'])
+        self.assertEqual(self.change('request', contact_value='demo').status_code, 200)
+        self.assertNotIn('contact', self.read('partner'))
+
     def test_invitation_expiry_replay_and_no_contact_release(self):
         self.unlock()
         when='2026-01-11T17:00'
