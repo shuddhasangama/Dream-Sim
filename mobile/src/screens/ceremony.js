@@ -1,3 +1,4 @@
+import {datePlaybook, bindDatePlaybook} from '../datePlaybook.js';
 import {skeleton} from '../ui/skeleton.js';   // dec3 item 4: skeletons, never a bare "Loading…"
 import { pairContext } from './pairContext.js';
 import { panel as identityPanel, bindPanel as bindIdentity } from './identity.js';
@@ -34,13 +35,15 @@ export async function load(session, params) {
 export function render(ctx) {
   const { data, safe } = ctx;
   if (!data) return skeleton('default');
+  const dateCopy = data.plan_id && data.clauses?.length && (data.complete || ['playbook','done'].includes(data.step))
+    ? datePlaybook(data) : '';
   const stepIndex = STEP_ORDER.indexOf(data.step);
   const track = `<div class="step-track">${STEP_ORDER.map((s, i) => `<div class="step-node ${i < stepIndex || data.complete ? 'done' : i === stepIndex ? 'current' : ''}">${safe(s)}</div>`).join('')}</div>`;
 
   if (data.complete || data.step === 'done') {
     return `<section class="intro"><span class="eyebrow">AGREEMENT</span><h1>All set</h1></section>${pairContext(ctx)}${track}
       <section class="card guidance"><p>${data.partner_complete ? '<i class="icon-slot" data-icon="check" aria-hidden="true"></i> Both partners have completed this agreement.' : '<i class="icon-slot" data-icon="check" aria-hidden="true"></i> Your steps are complete. Waiting for your partner.'}</p>
-      <details><summary>Read your signed playbook</summary>${(data.clauses||[]).map(c=>`<p>${safe(typeof c==='string'?c:c.text||[c.title,c.body].filter(Boolean).join(' — '))}</p>`).join('')}</details>
+      <details><summary>Read your signed playbook</summary>${dateCopy || (data.clauses||[]).map(c=>`<p>${safe(typeof c==='string'?c:c.text||[c.title,c.body].filter(Boolean).join(' — '))}</p>`).join('')}</details>
       ${data.signature_receipt ? `<p>Signed on ${safe(data.signature_receipt.signed_at_utc)}. Your signature and agreed terms are recorded.</p>` : ''}
       ${ctx.params?.coupleId ? `<button id="advance-stage" class="primary" ${data.partner_complete?'':'disabled'}>Continue to ${safe(data.to_stage)}</button>` : ''}
       ${ctx.params?.returnTo==='guru' ? '<p>Your signature does not share any details. Return to Guru and select the channel you want to share.</p>' : ''}
@@ -48,7 +51,7 @@ export function render(ctx) {
   }
   if (data.step === 'playbook') {
     return `<section class="intro"><span class="eyebrow">AGREEMENT · 1 of 3</span><h1>Rules of engagement</h1></section>${pairContext(ctx)}${track}
-      <section class="card">${(data.clauses || []).map((c) => `<div class="clause">${safe(typeof c === 'string' ? c : c.text || c.label || c.term || [c.title,c.body].filter(Boolean).join(' — '))}</div>`).join('') || '<p class="hint">Nothing further to review — continue when ready.</p>'}</section>
+      <section class="card">${dateCopy || (data.clauses || []).map((c) => `<div class="clause">${safe(typeof c === 'string' ? c : c.text || c.label || c.term || [c.title,c.body].filter(Boolean).join(' — '))}</div>`).join('') || '<p class="hint">Nothing further to review — continue when ready.</p>'}</section>
       <button id="do-playbook" class="primary" type="button">I've read this <i class="icon-slot" data-icon="forward" aria-hidden="true"></i></button>`;
   }
   if (data.step === 'sign') {
@@ -100,6 +103,7 @@ export async function checkLive(ctx, retrieve=false) {
 export function bind(root, ctx) {
   const { session, run, patch, params, navigateTo } = ctx;
   const base = agreementPath(params);
+  if (ctx.data?.plan_id) bindDatePlaybook(root, ctx);
   const live = ctx.data?.identity?.live_check;
   if (live && ctx.data.step==='face') {
     const active = () => !ctx.isCurrent || ctx.isCurrent();
