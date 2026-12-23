@@ -192,7 +192,7 @@ def search(conn, uid, pid, body, *, automatic=False):
     cards = []
     reason = None
     try:
-        areas = places.shared_areas(snap)
+        areas = [a for a in places.shared_areas(snap) if a['lat'] is not None and a['lon'] is not None]
         if not areas:
             raise places.Unavailable('no_shared_area')
         queries, budgets = places.queries(snap)
@@ -200,7 +200,7 @@ def search(conn, uid, pid, body, *, automatic=False):
             raise places.Unavailable('invalid_budget')
         deadline = time.monotonic() + 12
         for query in queries:
-            raw = places.search_text(query, level, lambda: charge(conn), deadline)
+            raw = places.search_text(query, level, lambda: charge(conn), deadline, areas=areas)
             cards = places.shortlist((p for p in raw if places.near_area(p, areas)), level, when, budgets)
             if cards:
                 break

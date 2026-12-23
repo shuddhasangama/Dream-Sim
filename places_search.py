@@ -1,6 +1,7 @@
 """Google Text Search (New). Return display data only for the current request."""
 import http.client
 import json
+import math
 import os
 import time
 from datetime import datetime
@@ -17,6 +18,7 @@ DETAILS_MASK = 'id,displayName,formattedAddress,businessStatus,attributions'
 ENTERPRISE_MASK = PRO_MASK + ',places.rating,places.userRatingCount,places.regularOpeningHours,places.priceRange'
 BANDS = locale_defaults.budget_bands_for('Bangalore')
 BOUNDS = [(0, 800), (800, 2000), (2000, 4500), (4500, float('inf'))]
+RADIUS_KM = 3
 
 
 class Unavailable(Exception):
@@ -46,6 +48,26 @@ def shared_areas(snap):
     return [p for p in neighbourhood_catalog.choices(snap['city_code'], 'booking') if p['id'] in shared]
 
 
+def search_rectangle(areas):
+    """Enclose every shared 3 km circle. Reject corners and gaps in near_area."""
+    angle = RADIUS_KM / 6371  # same Earth radius as restaurant_provider.distance_km
+    lat_pad = math.degrees(angle)
+    south = min(a['lat'] for a in areas) - lat_pad
+    north = max(a['lat'] for a in areas) + lat_pad
+    # Use the largest longitude span across the shared neighbourhoods.
+    if south <= -90 or north >= 90:
+        west, east = -180, 180
+    else:
+        latitude = max(abs(a['lat']) for a in areas)
+        lon_pad = math.degrees(math.asin(math.sin(angle) / math.cos(math.radians(latitude))))
+        west = min(a['lon'] for a in areas) - lon_pad
+        east = max(a['lon'] for a in areas) + lon_pad
+        if west < -180 or east > 180:
+            west, east = -180, 180
+    return {'low': {'latitude': max(-90, south), 'longitude': west},
+            'high': {'latitude': min(90, north), 'longitude': east}}
+
+
 def near_area(place, areas):
     """Use the existing 3 km booking radius even if text search returns a distant venue."""
     from restaurant_provider import distance_km
@@ -55,7 +77,7 @@ def near_area(place, areas):
     if not (-90 <= loc['latitude'] <= 90 and -180 <= loc['longitude'] <= 180):
         return False
     point = {'lat': loc['latitude'], 'lon': loc['longitude']}
-    return any(distance_km(p, point) <= 3 for p in areas)
+    return any(distance_km(p, point) <= RADIUS_KM for p in areas)
 
 
 def suggestion_bands(a, b):
@@ -88,7 +110,11 @@ def preferences(snap):
 
 def queries(snap):
     areas, budgets, cuisines, diets = preferences(snap)
-    price = ' or '.join(BANDS[i].split(' · ')[-1] for i in budgets)
+    # Enterprise checks ranges in shortlist. Never spell out "Any" as a list
+    # of prices. Pro has no priceRange, so retain its specific budget hints.
+    price = ''
+    if tier() == 'pro' and len(budgets) < len(BANDS):
+        price = ' or '.join(BANDS[i].split(' · ')[-1] for i in budgets)
     def build(food, neighbourhoods):
         words = ' '.join(diets + food + ['restaurants']).replace('_', ' ')
         where = ', '.join([' or '.join(neighbourhoods), snap['city'], 'India']).lstrip(', ')
@@ -97,13 +123,16 @@ def queries(snap):
     return list(dict.fromkeys([build(cuisines, areas), build([], areas)])), budgets
 
 
-def search_text(query, level, charge, deadline, size=20):
+def search_text(query, level, charge, deadline, size=20, *, areas=None):
     key = os.getenv('GOOGLE_PLACES_API_KEY', '').strip()
     if not key or level not in ('pro', 'enterprise'):
         raise Unavailable('configuration')
-    body = json.dumps({'textQuery': query, 'pageSize': size, 'minRating': 4.0,
-                       'includedType': 'restaurant', 'strictTypeFiltering': True,
-                       'regionCode': 'IN', 'languageCode': 'en'})
+    params = {'textQuery': query, 'pageSize': size, 'minRating': 4.0,
+              'includedType': 'restaurant', 'strictTypeFiltering': True,
+              'regionCode': 'IN', 'languageCode': 'en'}
+    if areas is not None:
+        params['locationRestriction'] = {'rectangle': search_rectangle(areas)}
+    body = json.dumps(params)
     mask = PRO_MASK if level == 'pro' else ENTERPRISE_MASK
     payload = _request('POST', '/v1/places:searchText', body, mask, key, charge, deadline)
     if not isinstance(payload.get('places', []), list):

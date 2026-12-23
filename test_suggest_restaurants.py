@@ -72,6 +72,7 @@ class FilteringTests(unittest.TestCase):
                  'extra': {'GOOGLE_PLACES_API_KEY': 'private-example'}}
         self.assertNotIn('private-example', json.dumps(observability.scrub(event)))
 
+    @patch.dict(os.environ, {'DHASHU_PLACES_TIER': 'enterprise'})
     def test_lowest_fallback_is_symmetric_and_keeps_diet_area_and_budget_on_retry(self):
         a = dict(budget=places.BANDS[2], cuisine=['Thai'], diet='Jain', neighbourhoods=['mg-road'])
         b = dict(budget=[places.BANDS[3], places.BANDS[1]], cuisine=['Italian'], diet='Everything',
@@ -86,7 +87,7 @@ class FilteringTests(unittest.TestCase):
                 self.assertIn('jain', query)
                 self.assertIn('MG Road', query)
                 self.assertNotIn('Jayanagar', query)
-                self.assertTrue(query.endswith('INR 800 – 2,000 per person'))
+                self.assertNotIn('INR', query)
         self.assertEqual(places.suggestion_bands(a, dict(b, budget=['Any'])), [places.BANDS[2]])
         self.assertEqual(places.suggestion_bands(a, dict(b, budget=['unknown'])), [])
         self.assertEqual(places.suggestion_bands(a, dict(b, budget=places.BANDS[:3])), [places.BANDS[2]])
@@ -94,6 +95,7 @@ class FilteringTests(unittest.TestCase):
         self.assertIn('multi-cuisine', places.queries(dict(city_code='BLR', city='Bangalore',
                                                           preferences=[legacy, legacy]))[0][0])
 
+    @patch.dict(os.environ, {'DHASHU_PLACES_TIER': 'pro'})
     def test_shared_preferences_only_and_fallback_order(self):
         a = {'cuisine': ['Italian', 'Thai'], 'diet': 'Jain', 'budget': places.BANDS[:2],
              'neighbourhoods': ['indiranagar', 'jayanagar']}
@@ -110,6 +112,16 @@ class FilteringTests(unittest.TestCase):
             self.assertIn('under 800', q)
             self.assertNotIn('italian', q)
             self.assertNotIn('Jayanagar', q)
+
+    def test_rectangle_covers_multiple_circles_but_gap_is_not_eligible(self):
+        areas = [{'lat': 12.91, 'lon': 77.61}, {'lat': 13.02, 'lon': 77.72}]
+        box = places.search_rectangle(areas)
+        for a in areas:
+            for key, coord in [('latitude', 'lat'), ('longitude', 'lon')]:
+                self.assertLess(box['low'][key], a[coord] - 0.026)
+                self.assertGreater(box['high'][key], a[coord] + 0.026)
+        gap = {'location': {'latitude': 12.965, 'longitude': 77.665}}
+        self.assertFalse(places.near_area(gap, areas))
 
 
 class SuggestionTests(unittest.TestCase):
@@ -320,6 +332,40 @@ class SuggestionTests(unittest.TestCase):
         self.assertIsNone(db.fetch_one(self.conn, 'RestaurantSuggestion', id=self.pid))
         self.assertEqual(db.fetch_one(self.conn, 'PlacesDailyUsage', id='2026-01-05')['attempts'], 1)
 
+    def test_hsr_empty_plan_retry_shares_three_sunday_lunch_choices(self):
+        os.environ.update(DHASHU_RESTAURANT_MODE='suggest', DHASHU_PLACES_DETAILS='pro')
+        snap = json.loads(db.fetch_one(self.conn, 'BookingSnapshot', dateplan_id=self.pid)['payload_json'])
+        for pref in snap['preferences']:
+            pref.update(neighbourhoods=['hsr-layout'], budget=['Any'],
+                        cuisine=['South Indian'], diet='No red meat')
+        self.conn.execute('UPDATE BookingSnapshot SET payload_json=? WHERE dateplan_id=?',
+                          (json.dumps(snap), self.pid))
+        self.conn.execute('UPDATE DatePlan SET datetime=? WHERE id=?', ('2027-07-04T13:00', self.pid))
+        suggestions.save(self.conn, self.pid, dict(revision=2, searched_at=int(time.time())-601,
+                         state='empty', ids=[], votes={}))
+        self.conn.commit()
+        nearby = dict(SAMPLE, location={'latitude':12.9116, 'longitude':77.6389},
+                      regularOpeningHours={'periods':[{'open':{'day':0,'hour':12},
+                                                       'close':{'day':0,'hour':15}}]})
+        corner = dict(nearby, id='corner', rating=5, location={'latitude':12.937,'longitude':77.664})
+        closed = dict(nearby, id='closed', rating=5, regularOpeningHours=SAMPLE['regularOpeningHours'])
+        valid = [dict(nearby, id=str(i), rating=4+i/10) for i in range(4)]
+        self.client.getresponse.return_value = response([corner, closed, *valid])
+        self.assertTrue(self.get().json['data']['can_search'])
+        self.assertEqual(self.post(revision=2).json['data']['state'], 'options')
+        body = json.loads(self.client.request.call_args.args[2])
+        self.assertEqual(body['textQuery'], 'no red meat south indian restaurants in HSR Layout, Bangalore, India')
+        self.assertEqual((body['pageSize'], body['minRating']), (20, 4.0))
+        box = body['locationRestriction']['rectangle']
+        self.assertAlmostEqual(box['low']['latitude'], 12.88462, places=4)
+        self.assertAlmostEqual(box['high']['longitude'], 77.66658, places=4)
+        for who in ('owner', 'partner'):
+            result = self.get(who).json['data']
+            self.assertEqual([o['place_id'] for o in result['options']], ['3','2','1'])
+            self.assertTrue(all(o['can_load'] for o in result['options']))
+            self.assertFalse(result['can_search'])
+        self.assertEqual(self.http.call_count, 1)
+
     def test_saved_unavailable_plan_can_retry_at_lowest_budget_without_changing_answers(self):
         os.environ['DHASHU_RESTAURANT_MODE'] = 'suggest'
         record = db.fetch_one(self.conn, 'BookingSnapshot', dateplan_id=self.pid)
@@ -342,7 +388,7 @@ class SuggestionTests(unittest.TestCase):
         self.assertEqual(self.http.call_count, 1)
         query = json.loads(self.client.request.call_args.args[2])['textQuery']
         self.assertIn('multi-cuisine', query)
-        self.assertTrue(query.endswith('INR under 800 per person'))
+        self.assertNotIn('INR', query)
         self.assertEqual(db.fetch_one(self.conn, 'BookingSnapshot', dateplan_id=self.pid)['payload_json'], original)
 
     def test_missing_budget_never_triggers_google(self):

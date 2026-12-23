@@ -99,7 +99,7 @@ class CoordinationTests(unittest.TestCase):
         self.assertEqual(self.http.call_count, 1)
         query = json.loads(self.http.return_value.request.call_args.args[2])['textQuery']
         self.assertIn('jain vegetarian multi-cuisine restaurants in MG Road', query)
-        self.assertTrue(query.endswith('INR under 800 per person'))
+        self.assertNotIn('INR', query)
         self.assertEqual(self.confirm(token)['id'], plan['id'])
         self.assertEqual(self.http.call_count, 1)
 
