@@ -1,5 +1,6 @@
 // Consent confirmation is a retrieval trigger, never a client-side verification.
 import {expectExternal} from './appLock.js';   // quick-fixes item 14: hand-offs that must not re-lock
+import {confirmAction} from './ui/confirmSheet.js';
 import * as dates from './dates.js';  // bgv-results: one date format everywhere (en-IN, IST)
 import { Browser } from '@capacitor/browser';
 import { Capacitor, registerPlugin } from '@capacitor/core';
@@ -8,6 +9,14 @@ export const CANCELLED = 'You cancelled DigiLocker. Try again when ready.';
 export const UNFINISHED = "DigiLocker wasn't finished. Try again.";
 // Fix 8: back before finishing DigiLocker setup (first-time users create their DigiLocker account first).
 export const SETUP = 'Finish setting up DigiLocker and sharing your Aadhaar there, then tap Continue.';
+// Help behind the info icon: the Aadhaar OTP goes to an old number. Fixed text; it changes nothing in the flow.
+export const OTP_HELP = {title: 'Not getting the OTP? / OTP going to an old number?', confirm: 'Close', cancel: false,
+  html: `<p>The OTP is sent to the mobile number <strong>linked to your Aadhaar</strong>, not to the number you use in this app.</p>
+    <p>If it's going to an old or inactive number, your DigiLocker account is tied to that old number. To fix it:</p>
+    <ol><li>Open the <strong>DigiLocker app</strong> (or digilocker.gov.in).</li>
+      <li><strong>Create a new DigiLocker account</strong> using your <strong>current Aadhaar-linked mobile number</strong>.</li>
+      <li>Come back here and tap <strong>Verify</strong> again — the OTP will now come to your new number.</li></ol>
+    <p>Still stuck? Your Aadhaar-linked mobile may be outdated — update it at any <strong>Aadhaar Seva Kendra</strong> (post office / bank), then try again.</p>`};
 export const CONFIRM_MS = 20000;   // the screen never waits longer than this for the retrieval answer
 export const SLOW_RETRIEVE_MS = 90000;
 export const notFinished = (e) => e?.code === 'digilocker_not_finished';
@@ -102,7 +111,7 @@ export function render(data, safe, compact=false) {
     ${open}`;
   const calm = lines.length ? `<div class="dl-status is-${restored ? 'restored' : safe(s?.state || 'paused')}" role="status">${lines.map((t) => `<p class="dl-status-text">${safe(t)}</p>`).join('')}${retryAt ? `<p class="dl-status-when">Cooldown ends: ${safe(retryAt)}. You can start again after that time.</p>` : ''}${tries ? `<p class="hint">${safe(tries)}</p>` : ''}</div>`
     : `${retryAt ? `<p role="status">Cooldown ends: ${safe(retryAt)}. You can start again after that time.</p>` : ''}${tries ? `<p class="hint">${safe(tries)}</p>` : ''}`;
-  return `<section class="card"><h2>Connect DigiLocker</h2>
+  return `<section class="card"><div class="verify-card-head"><h2>Connect DigiLocker</h2><button type="button" id="digilocker-help" class="chevron-btn" aria-haspopup="dialog" aria-label="Help: not getting the OTP"><i class="icon-slot" data-icon="info" aria-hidden="true"></i></button></div>
     ${calm}
     ${compact?'<p>Aadhaar is required for this link.</p><p class="hint">Enter Aadhaar and OTP only on DigiLocker.</p>':'<p>Share your Aadhaar details and photo. Enter Aadhaar and OTP only on DigiLocker. If you have Aadhaar but no DigiLocker account, set one up in DigiLocker first. If you do not have Aadhaar, contact support; installing DigiLocker does not issue Aadhaar.</p>'}
     ${actions}
@@ -116,6 +125,7 @@ export function render(data, safe, compact=false) {
 export function bind(root, {session, run, data, patch, onReturn}) {
   // Keep an idempotency key across a failed network response while this form remains mounted.
   const form=root.querySelector('#digilocker-start');
+  root.querySelector('#digilocker-help')?.addEventListener('click',()=>confirmAction(OTP_HELP));
   root.querySelector('#digilocker-open')?.addEventListener('click',()=>run(async()=>{
     const url=new URL(data.session.consent_url);
     if (url.protocol!=='https:' || !['api.digitallocker.gov.in','digilocker.meripehchaan.gov.in','digilocker.signzy.tech'].includes(url.hostname)) throw new Error('Invalid DigiLocker link. Refresh and contact support.');

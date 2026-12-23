@@ -4,6 +4,8 @@
 // ask() resolves true (confirmed) or false (cancelled: button, backdrop, Escape or
 // Android back). Focus moves into the sheet and is trapped there; it returns to the
 // element that opened it.
+// Help text: `html` is fixed markup written in our own code (never user or server text) shown instead of `body`;
+// `cancel: false` leaves one button that closes the sheet.
 export const PRESETS = {
   discard: {title: 'Leave without saving?', body: 'You have unsaved changes. If you leave now they will be lost.', confirm: 'Leave', cancel: 'Keep editing', danger: true},
   exit: {title: 'Exit DhaShu?', body: 'You will stay signed in.', confirm: 'Exit', cancel: 'Stay'},
@@ -37,10 +39,10 @@ export function createConfirm(doc = document) {
       <div class="confirm-sheet" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-body">
         <div class="p-sheet-handle" aria-hidden="true"></div>
         <h2 id="confirm-title">${esc(o.title || 'Are you sure?')}</h2>
-        ${o.body ? `<p id="confirm-body">${esc(o.body)}</p>` : '<p id="confirm-body" class="sr-only">Confirm or cancel.</p>'}
+        ${o.html ? `<div id="confirm-body" class="confirm-text">${o.html}</div>` : o.body ? `<p id="confirm-body">${esc(o.body)}</p>` : '<p id="confirm-body" class="sr-only">Confirm or cancel.</p>'}
         <div class="confirm-actions">
           <button type="button" class="${o.danger ? 'danger' : 'primary'}" data-confirm="ok">${esc(o.confirm || 'Confirm')}</button>
-          <button type="button" class="secondary" data-confirm="cancel">${esc(o.cancel || 'Cancel')}</button>
+          ${o.cancel === false ? '' : `<button type="button" class="secondary" data-confirm="cancel">${esc(o.cancel || 'Cancel')}</button>`}
         </div>
       </div>`;
     doc.body.appendChild(host);

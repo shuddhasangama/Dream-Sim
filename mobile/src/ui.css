@@ -47,6 +47,7 @@
 .confirm-backdrop,.cropper-backdrop{position:fixed;inset:0;background:rgba(37,33,31,.45);z-index:80;animation:ui-fade var(--ui-fast) ease-out}
 .confirm-sheet,.cropper{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));max-width:440px;margin:0 auto;z-index:81;background:var(--brand-warm-white);color:var(--brand-charcoal);border-radius:20px;padding:12px 20px 20px;box-shadow:var(--ui-shadow);animation:ui-rise var(--ui-med) var(--ui-ease)}
 .confirm-sheet h2,.cropper h2{font-size:22px;margin:10px 0 6px}.confirm-sheet p{color:var(--text-2);line-height:1.5;margin:0 0 16px}
+.confirm-text{max-height:55vh;overflow-y:auto}.confirm-text ol{color:var(--text-2);line-height:1.5;margin:0 0 16px;padding-left:22px}
 .confirm-actions{display:flex;flex-direction:column;gap:10px}.confirm-actions button{min-height:48px;width:100%}
 button.danger{background:#A8201A;color:#FFF;border:1px solid #A8201A;border-radius:10px;font-weight:600}
 body.has-sheet{overflow:hidden}

@@ -247,6 +247,10 @@ def retired_guru_event(event):
     return launch_controls.GUIDED_GURU and event in ('guru_free_ended', 'guru_now_paid')
 
 
+def _job_key(user_id: str, event: str, ref: str) -> str:
+    return 'push:' + hashlib.sha256(f'{user_id}|{event}|{ref}'.encode()).hexdigest()[:48]
+
+
 def notify(conn, user_id: str, event: str, ref: str = '') -> str | None:
     """Queue one push for this member and event (deduplicated per event + ref). Quietly does nothing
     when push is off, the member has no device, or their notification choice is off."""
@@ -259,8 +263,7 @@ def notify(conn, user_id: str, event: str, ref: str = '') -> str | None:
             return None
         import provider_jobs
         _register_job()
-        key = 'push:' + hashlib.sha256(f'{user_id}|{event}|{ref or uuid.uuid4().hex}'.encode()).hexdigest()[:48]
-        return provider_jobs.enqueue(conn, JOB_KIND, user_id, event, key)
+        return provider_jobs.enqueue(conn, JOB_KIND, user_id, event, _job_key(user_id, event, ref or uuid.uuid4().hex))
     except Exception as error:      # a push must never break the action that caused it
         log.warning('push: could not queue event=%s code=%s', event, type(error).__name__)
         return None
@@ -364,11 +367,26 @@ def send_to_device(conn, row: dict, event: str) -> str:
     raise RetryLater('fcm_401')
 
 
+def _match_still_visible(conn, job: dict) -> bool:
+    """new_match only: is the card this push was queued for still there? Lock-in deletes or hides
+    cards and a pass (by either member) ends them. The job stores no match id, so the card is found by its key."""
+    import week_service
+    uid = job['user_id']
+    row = next((m for m in db.fetch_all(conn, 'Match', user_id=uid)
+                if _job_key(uid, 'new_match', m['id']) == job['idempotency_key']), None)
+    if row is None or row['action'] == 'pass' or not week_service.visible_matches(conn, uid, [row]):
+        return False
+    their = db.fetch_one(conn, 'Match', user_id=row['candidate_id'], candidate_id=uid, week=row['week'])
+    return not (their and their['action'] == 'pass')
+
+
 def run_job(conn, job: dict) -> None:
     event = job['ref']
     if event not in EVENTS or retired_guru_event(event) or not enabled():
         return
     if not wants(conn, job['user_id'], event):                 # the choice changed since it was queued
+        return
+    if event == 'new_match' and not _match_still_visible(conn, job):   # hidden or declined since: done, no retry
         return
     retry = False
     for row in devices(conn, job['user_id']):
