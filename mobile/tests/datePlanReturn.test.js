@@ -5,6 +5,7 @@ import {render as calendar} from '../src/screens/calendar.js';
 import {checkLive} from '../src/screens/ceremony.js';
 import {parse} from '../src/ui/deepLinks.js';
 import {suggestionsPanel} from '../src/screens/suggestions.js';
+import {render as datePlan} from '../src/screens/plan.js';
 
 const clock={week:39,day:'Mon',hour:12};
 const journey={clock,surfaces:[{key:'calendar',eligible:true,request:{path:'/calendar'}}]};
@@ -63,4 +64,54 @@ test('Restaurant choices stay compact even for an older five-place response',()=
   const html=suggestionsPanel({state:'options',options},String,()=>true);
   assert.equal(html.match(/data-suggest="choose"/g)?.length,3);
   assert.doesNotMatch(html,/Cancel|Refresh|Place 3/);
+});
+
+const empty = {mode:'suggest',state:'empty',options:[],areas:['HSR Layout'],can_search:true,
+  maps_url:'https://www.google.com/maps/search/?api=1&query=restaurants',
+  my_date_preferences:{diet:'No red meat',budget:['Any'],cuisine:['South Indian']}};
+const plan = {status:'pending_signatures',id:'plan:sample:cycle-2',datetime:'2027-07-04T13:00',
+  restaurant:empty, my_signed:false,partner_signed:false};
+
+test('An empty unsigned date offers private review and a support draft, never a booking or automatic refund',()=>{
+  const html = datePlan({safe:String,journey,data:plan});
+  assert.match(html,/Review date preferences/);
+  for (const value of ['HSR Layout','No red meat','South Indian','Any','Request cancellation','Once support confirms','refund of the date fees']) {
+    assert.ok(html.includes(value),value);
+  }
+  assert.match(html,/id="to-ceremony"[^>]*disabled/);
+  assert.doesNotMatch(html,/Google Maps|data-restaurant-map|Book directly|data-suggest="choose"/);
+  const url = new URL(html.match(/href="(mailto:[^"]+)"/)[1]);
+  assert.equal(url.pathname,'hello@dhashu.com');
+  assert.ok(url.searchParams.get('body').includes(plan.id));
+  assert.doesNotMatch(url.searchParams.get('body'),/No red meat|South Indian|HSR Layout/);
+});
+
+test('No refund promise on outages, signed dates, confirmed plans or a venue choice',()=>{
+  for (const change of [{my_signed:true},{partner_signed:true},{status:'confirmed'}]) {
+    assert.doesNotMatch(suggestionsPanel(empty,String,()=>true,{...plan,...change}),/cancellation|refund|mailto:/i);
+  }
+  for (const state of ['unavailable','ready','searching']) {
+    const html=suggestionsPanel({...empty,state,can_search:false},String,()=>true,plan);
+    assert.doesNotMatch(html,/cancellation|refund|Google Maps|mailto:|No restaurant matched/i);
+  }
+  const option={place_id:'p',name:'Venue',maps_url:'https://www.google.com/maps/search/?query_place_id=p'};
+  const html=suggestionsPanel({...empty,state:'options',options:[option]},String,()=>true,plan);
+  assert.match(html,/query_place_id=p/);
+  assert.doesNotMatch(html,/refund|mailto:|Search on Google Maps/);
+});
+
+test('The date plan explains just the relaxed criteria before either member chooses',()=>{
+  const options=[{name:'Sample venue',place_id:'place-1'}];
+  const render=(relaxed_filters,state='options')=>datePlan({safe:String,journey,
+    data:{...plan,restaurant:{mode:'suggest',state,options,relaxed_filters}}});
+  assert.doesNotMatch(render(undefined),/widened the search/);
+  assert.doesNotMatch(render([]),/widened the search/);
+  assert.doesNotMatch(render(['reviews']),/Any cuisine|Minimum rating|Search radius/);
+  for (const state of ['options','waiting','different']) {
+    const html=render(['cuisine','reviews','rating','radius'],state);
+    for (const rule of ['Any cuisine','50 → 20','4.0 → 3.8','3 km → 5 km']) {
+      assert.ok(html.includes(rule) && html.indexOf(rule)<html.indexOf('data-suggest="choose"'));
+    }
+    assert.doesNotMatch(html,/refund|Request cancellation/);
+  }
 });

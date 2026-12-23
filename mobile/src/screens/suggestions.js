@@ -1,19 +1,65 @@
 import {icon} from '../icons.js';
+import {SUPPORT_EMAIL} from '../config.js';
+import {expectExternal} from '../appLock.js';
+import {dietLabel} from '../choiceLabels.js';
+import {scheduleTime} from '../dates.js';
+
+function noRestaurant(r, safe, plan) {
+  const mine = r.my_date_preferences;
+  const list = value => (Array.isArray(value) ? value : [value]).filter(Boolean).join(', ');
+  const row = (label, value) => value ? `<div class="stat-row"><span>${label}</span><strong>${safe(value)}</strong></div>` : '';
+  const body = ['Hello DhaShu Support,', '', 'No suitable restaurant was found. Please confirm cancellation and refund both paid date fees.',
+    `Date: ${scheduleTime(plan?.datetime)} IST`, `Date plan: ${plan?.id}`, 'My receipt number: '].join('\n');
+  const mail = `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent('Date cancellation request')}&body=${encodeURIComponent(body)}`;
+  return `<details><summary>Review date preferences</summary>
+    ${row('Meeting area',list(r.areas))}
+    ${row('Cuisine',list(mine?.cuisine ?? plan?.booking?.cuisines))}
+    ${row('Budget per person',list(mine?.budget ?? plan?.booking?.budget_bands))}
+    ${row('Your diet',dietLabel(mine?.diet))}
+    <p class="hint">These preferences are saved for this date. Changes in Stats apply to future dates.</p>
+  </details>
+  ${canRequestCancellation(r, plan) ? `<details><summary>Request cancellation</summary>
+    <p>Once support confirms the cancellation, both of you will receive a refund of the date fees you paid.</p>
+    <p class="hint">Send the email to ${SUPPORT_EMAIL} with your receipt number from Settings → Payments. Your plan stays active until support confirms.</p>
+    <a class="secondary button-link" data-date-support href="${safe(mail)}">Draft cancellation email</a>
+  </details>` : ''}`;
+}
+
+function canRequestCancellation(r, plan) {
+  return plan?.status === 'pending_signatures' && plan.id && !plan.my_signed && !plan.partner_signed &&
+    !r.my_choice && !r.partner_choice && !r.selected && !r.options.length;
+}
+
+function broaderSearch(filters) {
+  const labels = {
+    cuisine: 'Any cuisine',
+    reviews: 'Minimum reviews 50 → 20',
+    rating: 'Minimum rating 4.0 → 3.8',
+    radius: 'Search radius 3 km → 5 km'
+  };
+  const changes = Object.entries(labels).filter(([key]) => filters?.includes(key)).map(([,text]) => text);
+  if (!changes.length) return '';
+  return `<div class="hint"><strong>We widened the search</strong>
+    <p>${changes.join(' · ')}</p>
+    <p>Your saved preferences haven’t changed. Choose only if you’re comfortable.</p></div>`;
+}
 
 // The server shares place IDs only. Keep fresh display fields on the current screen.
-export function suggestionsPanel(r, safe, validMap) {
+export function suggestionsPanel(r, safe, validMap, plan) {
   const maps = (url, label) => validMap(url)
     ? `<button type="button" class="secondary" data-restaurant-map="${safe(url)}">${label}</button>` : '';
   const messages = {
-    ready: r.can_search ? 'Find a place you both like.' : 'Explore restaurants on Google Maps.',
+    ready: r.can_search ? 'Find a place you both like.' : 'Restaurant search is temporarily unavailable.',
     searching: 'Looking for restaurants…',
     options: 'Pick the same place to agree.',
     waiting: r.my_choice ? 'Waiting for your match to choose.' : 'Your match has picked. Choose your favourite.',
     different: 'Different choices. Accept your match’s pick or choose again.',
     chosen: 'You both chose this place. Contact the restaurant to book.',
     booked: 'One of you marked this table as booked.',
-    empty: 'No suitable options found. Try Google Maps.',
-    unavailable: 'Suggestions are unavailable. Try Google Maps.'
+    empty: canRequestCancellation(r, plan)
+      ? 'No restaurant matched your date preferences. Review them below or request cancellation.'
+      : 'No restaurant matched your date preferences. Review them below.',
+    unavailable: 'We couldn’t complete the restaurant search. Please try again later.'
   };
   function card(o, selected) {
     const picked = r.my_choice === o.place_id;
@@ -37,19 +83,20 @@ export function suggestionsPanel(r, safe, validMap) {
   }
   const options = r.selected ? [r.selected] : r.options.slice(0, 3);
   return `<section class="card" data-suggestions>
-    <h2>${r.state === 'booked' ? 'Marked as booked' : r.selected ? 'Agreed restaurant' : 'Choose a restaurant'}</h2>
+    <h2>${r.state === 'booked' ? 'Marked as booked' : r.selected ? 'Agreed restaurant' : options.length ? 'Choose a restaurant' : 'Restaurant search'}</h2>
     ${r.areas?.length ? `<p class="hint">${safe(r.areas.join(' · '))}</p>` : ''}
     <p role="status">${safe(messages[r.state])}</p>
-    ${!r.selected ? '<p class="hint">Book directly. Confirm hours, prices and diet with the restaurant.</p>' : ''}
+    ${options.length && !r.selected ? broaderSearch(r.relaxed_filters) : ''}
+    ${!options.length && r.state === 'empty' ? noRestaurant(r, safe, plan) : ''}
+    ${options.length && !r.selected ? '<p class="hint">Book directly. Confirm hours, prices and diet with the restaurant.</p>' : ''}
     ${options.length ? `
       <div class="places-results"><strong translate="no">Google Maps</strong>
       ${options.map(o => card(o, Boolean(r.selected))).join('')}</div>` : ''}
-    ${r.details_unavailable ? '<p role="status">Details unavailable. Open the restaurant in Google Maps.</p>' : ''}
+    ${options.length && r.details_unavailable ? '<p role="status">Details unavailable. Open the restaurant in Google Maps.</p>' : ''}
     ${r.note ? `<p>Booking note · ${safe(r.note)}</p>` : ''}
     ${r.state === 'chosen' ? `<label>Booking note for your match (optional)<input id="booking-note" maxlength="160" placeholder="For example, table for two at 7:30"></label>
       <button type="button" class="primary" data-suggest="booked">Mark as booked</button>` : ''}
     ${r.can_search ? `<button type="button" class="primary" data-suggest="search">${options.length ? 'Find new options' : 'Find restaurants'}</button>` : ''}
-    ${!options.length && (['empty', 'unavailable'].includes(r.state) || (!r.can_search && r.state !== 'searching')) ? maps(r.maps_url, 'Search on Google Maps') : ''}
   </section>`;
 }
 
@@ -68,6 +115,7 @@ export function updateRestaurant(ctx, next, plan=ctx.data) {
 export function bindSuggestions(root, ctx) {
   const path = `/api/v1/date-plans/${encodeURIComponent(ctx.data.id)}/restaurant`;
   const panel = root.querySelector('[data-suggestions]');
+  root.querySelector('[data-date-support]')?.addEventListener('click', () => expectExternal('mail'));
   const current = ctx.data.restaurant;
   // A fresh visit may have IDs only. The server controls provider opt-in, quota
   // and per-place cooldown. Never retain Google content outside this screen.
@@ -92,7 +140,7 @@ export function bindSuggestions(root, ctx) {
     })();
   }
   // Only read our shared list. Polling never calls Google or starts another search.
-  if (panel && !ctx.busy && ['ready','options','searching','waiting','different'].includes(current.state)) {
+  if (panel && !ctx.busy && ['ready','options','searching','waiting','different','empty','unavailable'].includes(current.state)) {
     const active = () => panel.isConnected && (!ctx.isCurrent || ctx.isCurrent());
     const poll = async () => {
       if (!active()) return;

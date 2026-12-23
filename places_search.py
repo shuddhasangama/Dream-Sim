@@ -19,6 +19,7 @@ ENTERPRISE_MASK = PRO_MASK + ',places.rating,places.userRatingCount,places.regul
 BANDS = locale_defaults.budget_bands_for('Bangalore')
 BOUNDS = [(0, 800), (800, 2000), (2000, 4500), (4500, float('inf'))]
 RADIUS_KM = 3
+WIDE_RADIUS_KM = 5
 
 
 class Unavailable(Exception):
@@ -48,9 +49,9 @@ def shared_areas(snap):
     return [p for p in neighbourhood_catalog.choices(snap['city_code'], 'booking') if p['id'] in shared]
 
 
-def search_rectangle(areas):
-    """Enclose every shared 3 km circle. Reject corners and gaps in near_area."""
-    angle = RADIUS_KM / 6371  # same Earth radius as restaurant_provider.distance_km
+def search_rectangle(areas, radius_km=RADIUS_KM):
+    """Enclose the shared circles. Reject corners and gaps in near_area."""
+    angle = radius_km / 6371  # same Earth radius as restaurant_provider.distance_km
     lat_pad = math.degrees(angle)
     south = min(a['lat'] for a in areas) - lat_pad
     north = max(a['lat'] for a in areas) + lat_pad
@@ -68,8 +69,8 @@ def search_rectangle(areas):
             'high': {'latitude': min(90, north), 'longitude': east}}
 
 
-def near_area(place, areas):
-    """Use the existing 3 km booking radius even if text search returns a distant venue."""
+def near_area(place, areas, radius_km=RADIUS_KM):
+    """Check actual distance from at least one shared centre."""
     from restaurant_provider import distance_km
     loc = place.get('location') if isinstance(place, dict) else None
     if not isinstance(loc, dict) or any(type(loc.get(k)) not in (int, float) for k in ('latitude','longitude')):
@@ -77,7 +78,7 @@ def near_area(place, areas):
     if not (-90 <= loc['latitude'] <= 90 and -180 <= loc['longitude'] <= 180):
         return False
     point = {'lat': loc['latitude'], 'lon': loc['longitude']}
-    return any(distance_km(p, point) <= RADIUS_KM for p in areas)
+    return any(distance_km(p, point) <= radius_km for p in areas)
 
 
 def suggestion_bands(a, b):
@@ -123,15 +124,16 @@ def queries(snap):
     return list(dict.fromkeys([build(cuisines, areas), build([], areas)])), budgets
 
 
-def search_text(query, level, charge, deadline, size=20, *, areas=None):
+def search_text(query, level, charge, deadline, size=20, *, areas=None, wide=False):
     key = os.getenv('GOOGLE_PLACES_API_KEY', '').strip()
     if not key or level not in ('pro', 'enterprise'):
         raise Unavailable('configuration')
-    params = {'textQuery': query, 'pageSize': size, 'minRating': 4.0,
+    # Google rounds up to half stars. Check the exact 3.8 floor locally.
+    params = {'textQuery': query, 'pageSize': size, 'minRating': 3.5 if wide else 4.0,
               'includedType': 'restaurant', 'strictTypeFiltering': True,
               'regionCode': 'IN', 'languageCode': 'en'}
     if areas is not None:
-        params['locationRestriction'] = {'rectangle': search_rectangle(areas)}
+        params['locationRestriction'] = {'rectangle': search_rectangle(areas, WIDE_RADIUS_KM if wide else RADIUS_KM)}
     body = json.dumps(params)
     mask = PRO_MASK if level == 'pro' else ENTERPRISE_MASK
     payload = _request('POST', '/v1/places:searchText', body, mask, key, charge, deadline)
@@ -228,7 +230,7 @@ def price_match(price, budgets):
         return None
 
 
-def shortlist(places, level, when, budgets):
+def shortlist(places, level, when, budgets, *, min_rating=4, min_reviews=50):
     result = {}
     for p in places:
         if not isinstance(p, dict) or p.get('businessStatus') != 'OPERATIONAL':
@@ -244,7 +246,8 @@ def shortlist(places, level, when, budgets):
                                  if isinstance(a, dict) and a.get('provider')]}
         if level == 'enterprise':
             rating, count = p.get('rating'), p.get('userRatingCount')
-            if type(rating) not in (float, int) or not 4 <= rating <= 5 or type(count) is not int or count < 50:
+            if (type(rating) not in (float, int) or not min_rating <= rating <= 5
+                    or type(count) is not int or count < min_reviews):
                 continue
             if not open_at(p.get('regularOpeningHours'), when):
                 continue
@@ -257,3 +260,42 @@ def shortlist(places, level, when, budgets):
     if level == 'enterprise':
         cards.sort(key=lambda c: (c['approximate'], -c['rating'], -c['reviews']))
     return cards[:3]
+
+
+def date_options(queries, level, charge, deadline, areas, when, budgets):
+    """Return the first nonempty tier and the search rules used for the list."""
+    relaxed = []
+    nearby = []
+    for index, query in enumerate(queries):
+        try:
+            rows = search_text(query, level, charge, deadline, areas=areas)
+        except Unavailable:
+            # If a retry failed, still use qualifying results from the first call.
+            usable = shortlist(nearby, level, when, budgets, min_reviews=20)
+            if usable:
+                return usable, ['reviews']
+            raise
+        if index:
+            relaxed.append('cuisine')
+        nearby.extend(row for row in rows if near_area(row, areas))
+        cards = shortlist(nearby, level, when, budgets)
+        if cards:
+            return cards, relaxed
+    if level != 'enterprise':
+        return [], []  # Pro lacks the rating, hours and price fields needed for widening.
+    # Reuse the nearby candidates before spending another Places request.
+    relaxed.append('reviews')
+    cards = shortlist(nearby, level, when, budgets, min_reviews=20)
+    if cards:
+        return cards, relaxed
+    # Keep the diet and agreed centres. Only the final call widens the search.
+    rows = search_text(queries[-1], level, charge, deadline, areas=areas, wide=True)
+    relaxed.append('rating')
+    for radius in (RADIUS_KM, WIDE_RADIUS_KM):
+        if radius == WIDE_RADIUS_KM:
+            relaxed.append('radius')
+        candidates = (row for row in rows if near_area(row, areas, radius))
+        cards = shortlist(candidates, level, when, budgets, min_rating=3.8, min_reviews=20)
+        if cards:
+            return cards, relaxed
+    return [], []

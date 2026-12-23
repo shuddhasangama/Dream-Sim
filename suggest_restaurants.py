@@ -96,7 +96,7 @@ def suggestion_snapshot(snap):
     common = {'neighbourhoods':[p['id'] for p in snap['neighbourhoods']],
               'budget':snap['budget_bands'], 'cuisine':snap.get('cuisines') or ['Any']}
     diets = list(snap.get('dietary_requirements') or ['Everything'])
-    return {**snap, 'mode':'manual', 'city_code':launch_cities.code(snap['city']),
+    return {**snap, 'mode':'manual', 'combined_preferences':True, 'city_code':launch_cities.code(snap['city']),
             'preferences':[{**common, 'diet':diet} for diet in (diets + diets)[:2]]}
 
 
@@ -122,11 +122,10 @@ def view(data, snap, role, cards=()):
     if state == 'searching' and not remaining:
         state = 'unavailable'
     selected = data.get('selected')
-    query = 'restaurants in ' + snap['city'] + ', India'
-    try:
-        query = places.queries(snap)[0][0]
-    except ValueError:
-        pass
+    review = None
+    if state == 'empty' and not snap.get('combined_preferences'):
+        mine = snap['preferences'][0 if role == 'a' else 1]
+        review = {key: mine.get(key) for key in ('cuisine', 'budget', 'diet')}
     fresh = {c['place_id']: c for c in cards}
     def option(pid):
         last = data.get('lookups', {}).get(role, {}).get(pid, 0)
@@ -139,7 +138,8 @@ def view(data, snap, role, cards=()):
             'my_choice': data['votes'].get(role), 'selected': option(selected) if selected else None,
             'options': [] if selected else [option(pid) for pid in data['ids']],
             'note': member_crypto.open_quiet(data.get('note', ''), ''), 'tier': data.get('tier', places.tier()),
-            'maps_url': places.maps_url(query), 'retry_after': remaining,
+            'maps_url': '', 'retry_after': remaining, 'my_date_preferences': review,
+            'relaxed_filters': data.get('relaxed_filters', []),
             'details_unavailable': bool(coordinated() and data['ids'] and not fresh and not details_enabled()),
             'unavailable_reason': data.get('unavailable_reason'),
             'can_search': bool(not (coordinated() and data['ids']) and not remaining and not has_choice(data) and places.tier()
@@ -190,6 +190,7 @@ def search(conn, uid, pid, body, *, automatic=False):
                 'tier': level, 'ids': [], 'votes': {}}
         save(conn, pid, data)
     cards = []
+    relaxed = []
     reason = None
     try:
         areas = [a for a in places.shared_areas(snap) if a['lat'] is not None and a['lon'] is not None]
@@ -199,11 +200,7 @@ def search(conn, uid, pid, body, *, automatic=False):
         if not budgets:
             raise places.Unavailable('invalid_budget')
         deadline = time.monotonic() + 12
-        for query in queries:
-            raw = places.search_text(query, level, lambda: charge(conn), deadline, areas=areas)
-            cards = places.shortlist((p for p in raw if places.near_area(p, areas)), level, when, budgets)
-            if cards:
-                break
+        cards, relaxed = places.date_options(queries, level, lambda: charge(conn), deadline, areas, when, budgets)
         state = 'options' if cards else 'empty'
         if not cards:
             places_usage.record(conn, manual.now(), 'empty')
@@ -215,6 +212,9 @@ def search(conn, uid, pid, body, *, automatic=False):
         if data['revision'] != version or data['state'] != 'searching':
             manual.fail('Refresh your shared list.', True)
         data.update(state=state, unavailable_reason=reason, ids=[c['place_id'] for c in cards])
+        if relaxed:
+            # Store only the rules we changed, never the provider's ratings or addresses.
+            data['relaxed_filters'] = relaxed
         if coordinated():
             data['list_revision'] = version
             # The mobile calendar navigates away after confirmation. Only

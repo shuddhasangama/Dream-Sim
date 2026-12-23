@@ -50,7 +50,7 @@ export function render(ctx) {
         <button type="submit" class="secondary">Save for this date</button>
       </form></details>${data._boundarySaved?'<p role="status">Greeting updated.</p>':''}
     </section>` : ''}
-    ${debrief ? '' : restaurantPanel(data.restaurant, safe)}
+    ${debrief ? '' : restaurantPanel(data.restaurant, safe, data)}
     <section class="card guidance">
       <div class="stat-row"><span>You signed</span><strong>${data.my_signed ? 'Yes' : 'Not yet'}</strong></div>
       <div class="stat-row"><span>Your match signed</span><strong>${data.partner_signed ? 'Yes' : 'Not yet'}</strong></div>

@@ -266,17 +266,115 @@ class SuggestionTests(unittest.TestCase):
         self.assertFalse(db.fetch_all(self.conn, 'RestaurantBooking'))
         self.assertEqual(self.http.call_count, 1)
 
-    def test_fallback_then_maps_and_shared_cooldown(self):
+    def test_empty_after_widening_has_no_generic_maps_and_keeps_shared_cooldown(self):
         self.client.getresponse.return_value = response()
         first = self.post().json['data']
         self.assertEqual(first['state'], 'empty')
+        self.assertEqual(first['relaxed_filters'], [])
         self.assertEqual(manual.report(self.conn)['places_usage']['week']['empty'], 1)
-        self.assertIn('google.com/maps/search/', first['maps_url'])
-        self.assertEqual(self.http.call_count, 2)
+        self.assertFalse(first['maps_url'])
+        self.assertEqual(self.http.call_count, 3)
+        self.assertEqual(manual.report(self.conn)['places_usage']['daily']['used'], 3)
         self.assertEqual(self.post(who='partner', revision=1).status_code, 429)
-        self.assertEqual(self.http.call_count, 2)
+        self.assertEqual(self.http.call_count, 3)
         with patch.object(time, 'time', return_value=time.time()+601):
             self.assertTrue(self.get().json['data']['can_search'])
+
+    def test_strict_no_cuisine_result_beats_relaxed_cuisine_result(self):
+        small = dict(SAMPLE, id='small', userRatingCount=20, rating=5)
+        self.client.getresponse.side_effect = [response([small]), response([SAMPLE])]
+        result = self.post().json['data']
+        self.assertEqual([x['place_id'] for x in result['options']], [SAMPLE['id']])
+        self.assertEqual(result['relaxed_filters'], ['cuisine'])
+        self.assertEqual(self.http.call_count, 2)
+
+    def test_review_fallback_reuses_both_searches(self):
+        small = dict(SAMPLE, id='small', userRatingCount=20)
+        other = dict(SECOND, id='other', userRatingCount=49)
+        self.client.getresponse.side_effect = [response([small]), response([small,other])]
+        result = self.post().json['data']
+        self.assertEqual([x['place_id'] for x in result['options']], ['other', 'small'])
+        self.assertEqual(result['relaxed_filters'], ['cuisine','reviews'])
+        self.assertEqual(self.http.call_count, 2)
+
+    def test_any_cuisine_does_not_repeat_search_or_claim_it_was_relaxed(self):
+        snap = json.loads(db.fetch_one(self.conn, 'BookingSnapshot', dateplan_id=self.pid)['payload_json'])
+        for pref in snap['preferences']:
+            pref.update(cuisine=['Any'])
+        self.conn.execute('UPDATE BookingSnapshot SET payload_json=? WHERE dateplan_id=?',
+                          (json.dumps(snap), self.pid))
+        self.conn.commit()
+        self.client.getresponse.return_value = response([dict(SAMPLE, userRatingCount=25)])
+        result = self.post().json['data']
+        self.assertEqual(result['relaxed_filters'], ['reviews'])
+        self.assertEqual(self.http.call_count, 1)
+
+    def test_rating_fallback_prefers_nearby_over_higher_rated_distant_place(self):
+        near = dict(SAMPLE, id='near', rating=3.8, userRatingCount=20)
+        far = dict(SECOND, location={'latitude':13.014, 'longitude':77.6408})
+        self.client.getresponse.side_effect = [response(), response(), response([far,near])]
+        result = self.post().json['data']
+        self.assertEqual([x['place_id'] for x in result['options']], ['near'])
+        self.assertEqual(result['relaxed_filters'], ['cuisine','reviews','rating'])
+        calls = [json.loads(c.args[2]) for c in self.client.request.call_args_list]
+        self.assertEqual([c['minRating'] for c in calls], [4, 4, 3.5])
+        self.assertEqual(calls[1]['textQuery'], calls[2]['textQuery'])
+        self.assertIn('Indiranagar', calls[2]['textQuery'])
+        self.assertGreater(calls[2]['locationRestriction']['rectangle']['high']['latitude'], 13.02)
+
+    def test_wide_search_keeps_distance_hours_price_reviews_and_status_guards(self):
+        valid = dict(SAMPLE, location={'latitude':13.014,'longitude':77.6408}, rating=3.8, userRatingCount=20)
+        bad = [dict(valid, id=str(i), **change) for i,change in enumerate([
+            {'rating':3.7}, {'userRatingCount':19}, {'regularOpeningHours':{}},
+            {'businessStatus':'CLOSED_TEMPORARILY'}, {'location':{'latitude':13.025,'longitude':77.6408}},
+            {'priceRange':{'startPrice':{'currencyCode':'INR','units':'5000'}}}, {'displayName':{}}
+        ])]
+        self.client.getresponse.side_effect = [response(),response(),response([*bad,valid])]
+        result = self.post().json['data']
+        self.assertEqual([x['place_id'] for x in result['options']], [valid['id']])
+        self.assertEqual(result['relaxed_filters'], ['cuisine','reviews','rating','radius'])
+        self.assertEqual(self.get('partner').json['data']['relaxed_filters'], result['relaxed_filters'])
+        voted = self.post('choose', revision=1, place_id=valid['id']).json['data']
+        self.assertEqual(voted['state'], 'waiting')
+        self.assertEqual(voted['relaxed_filters'], result['relaxed_filters'])
+        self.assertIn('query_place_id='+valid['id'], result['options'][0]['maps_url'])
+        self.assertEqual(self.get('partner').json['data']['options'][0]['place_id'], valid['id'])
+        self.assertEqual(self.http.call_count, 3)
+
+    def test_last_attempt_still_returns_usable_nearby_candidate(self):
+        os.environ['DHASHU_PLACES_DAILY_LIMIT'] = '1'
+        self.client.getresponse.return_value = response([dict(SAMPLE,userRatingCount=20)])
+        result = self.post().json['data']
+        self.assertEqual(result['state'], 'options')
+        self.assertEqual(result['relaxed_filters'], ['reviews'])
+        self.assertEqual(self.http.call_count, 1)
+
+    def test_wider_lookup_outage_is_not_an_empty_search(self):
+        self.client.getresponse.side_effect = [response(),response(),response(status=403)]
+        result = self.post().json['data']
+        self.assertFalse(result['maps_url'])
+        self.assertEqual(result['state'], 'unavailable')
+        self.assertEqual(result['unavailable_reason'], 'provider_error')
+
+    def test_empty_review_is_private_and_retains_diets_in_all_searches(self):
+        snap = json.loads(db.fetch_one(self.conn, 'BookingSnapshot', dateplan_id=self.pid)['payload_json'])
+        snap['preferences'][0].update(diet='No red meat', budget=['Any'], cuisine=['South Indian'])
+        snap['preferences'][1].update(diet='Jain', budget=['Any'], cuisine=['South Indian'])
+        self.conn.execute('UPDATE BookingSnapshot SET payload_json=? WHERE dateplan_id=?',
+                          (json.dumps(snap), self.pid))
+        self.conn.commit()
+        self.client.getresponse.return_value = response()
+        first = self.post().json['data']
+        self.assertEqual(first['state'], 'empty')
+        for call in self.client.request.call_args_list:
+            text = json.loads(call.args[2])['textQuery']
+            self.assertIn('jain no red meat', text)
+            self.assertNotIn('INR', text)
+        pair = db.fetch_one(self.conn, 'LockIn', id=self.plan['lockin_id'])
+        for pref, key in zip(snap['preferences'], ['user_a','user_b']):
+            own = self.get(pair[key]).json['data']['my_date_preferences']
+            self.assertEqual(own, {k: pref[k] for k in ('diet', 'budget', 'cuisine')})
+        self.assertEqual(self.http.call_count, 3)
 
     def test_retry_once_on_server_error_only_and_cap_counts_every_attempt(self):
         os.environ['DHASHU_PLACES_DAILY_LIMIT'] = '2'
@@ -353,6 +451,7 @@ class SuggestionTests(unittest.TestCase):
         self.client.getresponse.return_value = response([corner, closed, *valid])
         self.assertTrue(self.get().json['data']['can_search'])
         self.assertEqual(self.post(revision=2).json['data']['state'], 'options')
+        self.assertEqual(self.get().json['data']['relaxed_filters'], [])
         body = json.loads(self.client.request.call_args.args[2])
         self.assertEqual(body['textQuery'], 'no red meat south indian restaurants in HSR Layout, Bangalore, India')
         self.assertEqual((body['pageSize'], body['minRating']), (20, 4.0))

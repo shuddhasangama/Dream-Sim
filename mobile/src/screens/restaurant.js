@@ -3,9 +3,9 @@ import {scheduleTime} from '../dates.js';
 import {suggestionsPanel, bindSuggestions} from './suggestions.js';
 import {expectExternal} from '../appLock.js';
 import {dietLabel} from '../choiceLabels.js';   // next-fixes item 8
-export function restaurantPanel(r, safe) {
+export function restaurantPanel(r, safe, plan) {
   if (!r) return '';
-  if (r.mode === 'suggest') return suggestionsPanel(r, safe, googleMapsUrl);
+  if (r.mode === 'suggest') return suggestionsPanel(r, safe, googleMapsUrl, plan);
   if (r.mode === 'manual') return manualPanel(r, safe);
   const money = (amount, currency, exponent = 2) => safe(new Intl.NumberFormat(undefined, { style:'currency', currency }).format(amount / (10 ** exponent)));
   const action = (key, text) => `<button type="button" class="secondary restaurant-action" data-action="${key}">${text}</button>`;
