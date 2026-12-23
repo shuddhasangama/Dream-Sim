@@ -338,12 +338,13 @@ export function previewTransport() {
     if(modernSignup&&path==='/api/v1/signup/stats'&&method==='PUT'){
       if(!Number.isInteger(body?.age)||body.age<18||body.age>120)return {status:400,data:{data:null,error:{code:'validation_error',message:'Enter your age as a whole number from 18 to 120.'}}};
       if(!body?.gender||!body?.city)return {status:400,data:{data:null,error:{code:'validation_error',message:'Choose your gender and city.'}}};
-      modernState.values={...(body.fields||{}),age:body.age,gender:body.gender,city:body.city};
+      boundary=body.boundary??boundary;
+      modernState.values={...(body.fields||{}),boundary,age:body.age,gender:body.gender,city:body.city};
       modernState.next_step=Math.max(modernState.next_step,2);
       return ok({modern:true,version:3,verification_required:!globalThis.__previewChecksOff,next_step:modernState.next_step,values:modernState.values});
     }
     if(path.startsWith('/api/v1/catalog/')){   // perf-static: public lists, ETag-revalidated like the server
-      const lists={'signup-options':{cities:[{code:'BLR',name:'Bangalore',aliases:['Bengaluru'],enabled:true}],gender:['Woman','Man'],fields:STAT_OPTIONS,ranges:{height_cm:[140,210],weight_kg:[40,150],waist_in:[20,70]},neighbourhoods_by_city:{Bangalore:[{id:'indiranagar',name:'Indiranagar'},{id:'koramangala',name:'Koramangala'},{id:'whitefield',name:'Whitefield'}]},health:{}},
+      const lists={'signup-options':{boundary_options:greetingOptions,cities:[{code:'BLR',name:'Bangalore',aliases:['Bengaluru'],enabled:true}],gender:['Woman','Man'],fields:STAT_OPTIONS,ranges:{height_cm:[140,210],weight_kg:[40,150],waist_in:[20,70]},neighbourhoods_by_city:{Bangalore:[{id:'indiranagar',name:'Indiranagar'},{id:'koramangala',name:'Koramangala'},{id:'whitefield',name:'Whitefield'}]},health:{}},
         'profile-choices':{chemistry_buckets:[],activity_options:[],min_activities:4},'booking-markets':{enabled:false,markets:[]},
         // e2e-flow 11/8: public app config (globalThis.__previewMinVersion lets tests force an update)
         'app-config':{min_version:globalThis.__previewMinVersion||null,latest_version:null,store_url_android:'https://play.google.com/store/apps/details?id=com.dhashu.app',store_url_ios:null,privacy_url:null,terms_url:null,support_email:'hello@dhashu.com',delete_account_url:'/delete-account'}};

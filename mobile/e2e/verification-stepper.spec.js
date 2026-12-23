@@ -39,7 +39,7 @@ const CASES = [
     check: async (page) => {
       await expect(page.locator('.verify-step[data-step="payment"]')).toContainText('Done');
       await expect(page.locator('.verify-step[data-step="digilocker"]')).toContainText('Your turn');
-      await expect(page.locator('.verify-step[data-step="face"]')).toContainText('Not started');
+      await expect(page.locator('[data-step-go=face]')).toHaveAttribute('aria-disabled','true');
     }},
   {name: 'face did not match: tips first, then Try again', overrides: {'/api/v1/verification/payment': PAID, '/api/v1/verification/digilocker': dl({id: 's1', state: 'complete', identity, reference_photo_available: true}),
     '/api/v1/profile/liveness': face('not_matched', {can_retry: true, retries_left: 2})},
@@ -89,9 +89,9 @@ for (const width of [320, 375, 414]) {
         await open(page, c.overrides);
         await link(page, 'dhashu://verify');
         await expect(page.getByRole('heading', {name: 'Your verification'})).toBeVisible();
-        const names = await page.locator('.verify-step-name').evaluateAll((els) => els.map((e) => e.childNodes[0].textContent.trim()));
-        expect(names).toEqual(['Payment', 'DigiLocker (Aadhaar)', 'Live face check', 'Avatar', 'Background checks']);
-        for (const step of await page.locator('.verify-step').all()) expect(await step.locator('.bgv-badge').count()).toBe(1);   // one status each
+        const names = await page.locator('.verify-step > details > summary > .verify-fold-title, .verify-lock > span:first-child').evaluateAll((els) => els.map((e) => e.childNodes[0].textContent.trim()));
+        expect(names).toEqual(['Payment', 'DigiLocker (Aadhaar)', 'Live face check', 'Your avatar', 'Background checks']);
+        for (const step of await page.locator('.verify-step').all()) expect(await step.locator(':scope > details > summary > .bgv-badge, :scope > .verify-lock').count()).toBe(1);   // one status each
         await c.check(page);
         const text = await page.locator('main.container').innerText();
         expect(text).not.toMatch(/(\d)\.\s*\1\./);                                  // no "4. 4."

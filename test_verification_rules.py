@@ -154,7 +154,7 @@ class RulesInActionTests(Base):
         card = next(c for c in bgv_repair.board(self.conn, can_act=True)['needs_action'] if c['user_id'] == self.m.uid)
         self.assertEqual(card['final_approval'], {'waiting': True, 'can_approve': True})
         self.assertIn('Final approval waiting', card['blockers'])
-        self.assertEqual(bgv_repair.member_status(self.conn, self.m.uid)['final_approval'], {'enabled': True, 'approved': False})
+        self.assertEqual(bgv_repair.member_status(self.conn, self.m.uid)['final_approval'], {'enabled': True, 'approved': False, 'waiting': True})
         with patch('push_service.notify') as notify:
             out = bgv_repair.approve(self.conn, self.m.uid, '', 'admin1')
         self.assertEqual(out['overall_label'], 'Verified')

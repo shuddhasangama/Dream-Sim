@@ -41,8 +41,8 @@ class NewSessionPayloadTests(_Signup):
             self.assertIn(caught.exception.code, {'agreement_changed', 'validation_error'})
         self.assertEqual(self.conn.execute('SELECT COUNT(*) FROM "DigiLockerSession"').fetchone()[0], 0)
 
-    def test_the_offered_consent_is_always_v3(self):
-        self.assertEqual(service.view(self.conn, 'u1')['consent_version'], 'digilocker-screening-v3')
+    def test_new_consent_includes_profile_gender(self):
+        self.assertEqual(service.view(self.conn, 'u1')['consent_version'], service.BASICS_VERSION)
 
 
 class PanMissingTests(_Bundle):

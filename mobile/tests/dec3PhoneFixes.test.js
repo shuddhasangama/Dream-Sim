@@ -25,9 +25,9 @@ test('C: Verification shows one step list, one explainer (closed), no repeated N
   assert.doesNotMatch(html, />false</);
 });
 
-test('C: "Your turn" in the header is a button to its step; goToTurn opens and scrolls to it', () => {
+test('C: the current step opens inline; goToTurn opens and scrolls to it', () => {
   const html = render({data: paidNoDigiLocker, safe});
-  assert.match(html, /<button type="button" class="verify-here-go" data-here-go="digilocker"/);
+  assert.match(html, /data-step-card="digilocker" open>/);
   assert.equal(steps(paidNoDigiLocker).find((x) => x.key === 'digilocker').status, 'turn');
   const calls = [];
   const card = {tagName: 'DETAILS', open: false, classList: {add: (c) => calls.push(c)}, scrollIntoView: (o) => calls.push(o), setAttribute() {}, focus() {}};

@@ -11,6 +11,8 @@ import launch_cities
 import neighbourhood_catalog
 import profile_choices
 import stats_edit
+import chemistry
+import evolution_service
 from bgv_app import Protection
 from api_contract import ApiError,json_object
 
@@ -32,7 +34,7 @@ def create_account(conn,phone):
     return account
 
 def options():
-    return {'cities':launch_cities.active(),'metro_catalogue':launch_cities.CITIES,'gender':onboarding.GENDERS_FOR_SIGNUP,
+    return {'boundary_options':chemistry.PHYSICAL_BOUNDARY_OPTIONS,'cities':launch_cities.active(),'metro_catalogue':launch_cities.CITIES,'gender':onboarding.GENDERS_FOR_SIGNUP,
         'fields':onboarding.STAT_OPTIONS,'ranges':{k:v for k,v in onboarding.STAT_RANGES.items() if k not in ('age','children_count')},
         'neighbourhoods_by_city':neighbourhood_catalog.catalogue(), 'health':profile_choices.HEALTH,'max_religions':2,'max_ethnicities':2,'max_budget':len(onboarding.STAT_OPTIONS['budget'])-1}
 
@@ -115,14 +117,16 @@ def state(conn,uid):
     values={k:tidy.get(k) for k in FIELDS}
     values.update(name=identity['name'] if identity else claims.get('name',''),dob=identity['dob'] if identity else claims.get('dob',''),
         age=identity['age'] if identity else stats.get('declared_age',stats.get('age','')),
-        gender=stats.get('gender',''),city=stats.get('city',''),health=stats.get('health_shared',{}))
+        boundary=evolution_service.profile_boundary(conn,uid),gender=stats.get('gender',''),city=stats.get('city',''),health=stats.get('health_shared',{}))
     skills=db.load_json_field(user['skills_json'],{})
     step=next_step(stats,skills)
     return {'version':VERSION,'modern':modern,'next_step':step,'unfinished':unfinished(step) if modern else None,'submitted':bool(stats.get('signup_submitted')),'admitted':launch_controls.cleared(user['bgv_status']) and user['journey_state']=='dating',
         'verification_required':not launch_controls.checks_skipped(),'verification_paused':launch_controls.bgv_paused(),
-        'identity_confirmed':bool(identity),'age_discrepancy':bool(stats.get('identity_age_discrepancy')),'values':values,'options':options()}
+        'gender_confirmed':bool(identity and identity.get('gender')),'identity_confirmed':bool(identity),'age_discrepancy':bool(stats.get('identity_age_discrepancy')),'values':values,'options':options()}
 
-def save_stats(conn,uid,body):
+def save_stats(conn,uid,body,clock=None):
+    body=dict(body)
+    boundary=body.pop("boundary",evolution_service.UNCHANGED)
     modern_fields={'age','gender','city','fields','health'}
     legacy_fields={'name','dob','gender','city','fields','health'}
     modern=set(body)==modern_fields
@@ -190,8 +194,6 @@ def save_stats(conn,uid,body):
     shared,_=profile_choices.validate({'categories':health['categories'] if health['disclosure']=='shared' else [],'share_health':health['disclosure']=='shared' and health['consent'],'note':health['note'] if health['disclosure']=='shared' else '', 'openness':'any','open_categories':[],'include_undisclosed':True})
     shared['disclosure']=health['disclosure']
     import verified_identity
-    identity=verified_identity.owner_identity(conn,uid)
-    if identity and not modern and (((body['name'] or '').strip() not in ('',identity['name'])) or body['dob']!=identity['dob']):raise ApiError('identity_owned_field','Your name and DOB are set by confirmed DigiLocker details.',409)
     with auth_sessions.transaction(conn):
         db.lock_user_rows(conn,uid)
         user,stats=parts(conn,uid)
@@ -201,7 +203,14 @@ def save_stats(conn,uid,body):
             user['active_bgv_case_id']=None
         for field in FIELDS:stats.pop(field,None)
         if clean.get('has_children')!='Yes':stats.pop('children_count',None)   # bug-children: No clears a stale count
-        stats.update(clean,declared_age=age,declared_gender=body['gender'],health_shared=shared,city=city['name'],gender=body['gender'],signup_stats_saved=True,age=identity['age'] if identity else age,age_band=onboarding.age_band_for(identity['age'] if identity else age))
+        if boundary is not evolution_service.UNCHANGED:
+            evolution_service.save_profile_boundary(conn,uid,boundary,clock)
+        # A delayed save from an older phone must not undo verified Basics.
+        identity=verified_identity.owner_identity(conn,uid)
+        if identity and not modern and (((body['name'] or '').strip() not in ('',identity['name'])) or body['dob']!=identity['dob']):raise ApiError('identity_owned_field','Your name and DOB are set by confirmed DigiLocker details.',409)
+        confirmed_gender=(identity or {}).get('gender')
+        declared=stats.get('declared_gender',body['gender']) if confirmed_gender else body['gender']
+        stats.update(clean,declared_age=age,declared_gender=declared,health_shared=shared,city=city['name'],gender=confirmed_gender or body['gender'],signup_stats_saved=True,age=identity['age'] if identity else age,age_band=onboarding.age_band_for(identity['age'] if identity else age))
         user['stats_json']=json.dumps(stats,ensure_ascii=False)
         import matching   # client answer 5: REACH filters follow the Stats just given (only ever adds)
         prefs = matching.unlock_levers_for(db.load_json_field(user.get('preferences_json'),{}),stats)
@@ -369,7 +378,7 @@ def complete(conn,uid):
     reconcile(conn,uid)
     return state(conn,uid)
 
-def register(api,get_db):
+def register(api,get_db,get_clock=None):
     def actor():
         if not current_app.config.get('AUTH_ENABLED') or not request.headers.get('Authorization','').startswith('Bearer ') or not getattr(g,'auth_session',None):raise ApiError('secure_auth_required','Sign in with your own phone and OTP to manage signup.',403)
         return g.api_user['user_id']
@@ -385,8 +394,8 @@ def register(api,get_db):
         return jsonify({k:v for k,v in state(get_db(),actor()).items() if k!='options'})
     @api.put('/signup/stats')
     def signup_stats():
-        body=json_object(required={'gender','city','fields','health'},optional={'age','name','dob'})
-        return jsonify(save_stats(get_db(),actor(),body))
+        body=json_object(required={'gender','city','fields','health'},optional={'age','name','dob','boundary'})
+        return jsonify(save_stats(get_db(),actor(),body,get_clock() if get_clock and "boundary" in body else None))
     @api.post('/signup/complete')
     def signup_complete():
         json_object();return jsonify(complete(get_db(),actor()))

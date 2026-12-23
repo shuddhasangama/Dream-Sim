@@ -13,7 +13,7 @@ import bgv_app
 import bgv_policy
 from api_contract import ApiError
 from signzy.digilocker_details import documents
-from digilocker_signup import BUNDLE_VERSION, bundle_consent
+from digilocker_signup import BUNDLE_VERSION, SCREENING_VERSIONS, bundle_consent
 
 AUTO_RESULT_RECHECKS = 10   # next-fixes item 1: re-asks of a pending court/FIR RESULT within its 30-minute window
 
@@ -54,7 +54,7 @@ def consent(conn,uid,body):
         elif old.get('employer')!=employer.strip() and db.fetch_all(conn,'BgvRequest',user_id=uid,operation='current_employer',environment=cfg.environment):
             raise ApiError('already_submitted','Your employer check is already submitted. Contact support to change its declaration.',409)
         value['_bundle']={'version':BUNDLE_VERSION,'accepted_at':old.get('accepted_at',bgv_app.stamp()),
-                          'pan_scope':row['consent_version']==BUNDLE_VERSION,'employer':employer.strip()}
+                          'pan_scope':row['consent_version'] in SCREENING_VERSIONS,'employer':employer.strip()}
         auth_sessions.sql(conn,'UPDATE "DigiLockerSession" SET protected_result=? WHERE id=?',
                           (bgv_app.Protection().seal(value),row['id']))
 

@@ -106,7 +106,7 @@ for (const width of [320, 375, 414]) {
         await page.evaluate(() => window.dispatchEvent(new CustomEvent('dhashu:link', {detail: 'dhashu://verify'})));
         await expect(page.getByRole('heading', {name: 'Your verification'})).toBeVisible();
         await expect(page.locator('.verify-progress[role="progressbar"]')).toBeVisible();   // Part C: step progress
-        await expect(page.getByText(/\d of \d steps done/)).toBeVisible();
+        await expect(page.getByText(/\d of \d done/)).toBeVisible();
         await c.expect(page);
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
         const buttons = await page.locator('main button:visible').evaluateAll((els) => els.map((b) => { const r = b.getBoundingClientRect(); return {l: r.left, r: r.right, h: r.height}; }));

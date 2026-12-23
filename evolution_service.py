@@ -54,6 +54,19 @@ def profile_boundary(conn, uid):
     return row['value'] if row and row['value'] in chemistry.PHYSICAL_BOUNDARY_OPTIONS else ''
 
 
+def save_profile_boundary(conn, uid, boundary, clock):
+    """Use the caller’s locked transaction for both signup and profile edits."""
+    key = 'physical_boundary'
+    if boundary == '':
+        auth_sessions.sql(conn, 'DELETE FROM "ChemistryEntry" WHERE user_id=? AND key=?', (uid, key))
+    elif boundary in chemistry.PHYSICAL_BOUNDARY_OPTIONS:
+        old = db.fetch_one(conn, 'ChemistryEntry', user_id=uid, key=key)
+        db.insert_row(conn, 'ChemistryEntry', {'id':old['id'] if old else f'{uid}:{key}',
+            **chemistry.set_entry(uid, key, boundary, str(clock if clock is not None else auth_sessions.now()), hours(clock) if clock is not None else None)})
+    else:
+        raise ApiError('validation_error', 'Choose a listed greeting or leave it blank.')
+
+
 def save_stats(conn, uid, submitted, situation, clock, strict=False, health=None, boundary=UNCHANGED):
     with transaction(conn, uid):
         row = db.fetch_one(conn, 'User', id=uid)
@@ -68,15 +81,7 @@ def save_stats(conn, uid, submitted, situation, clock, strict=False, health=None
         if strict and (type(submitted) is not dict or (not submitted and health is None and boundary is UNCHANGED) or set(submitted)-set(stats_edit.ALL_FIELDS)):
             raise ApiError('validation_error', 'Provide known stats fields only.')
         if boundary is not UNCHANGED:
-            key = 'physical_boundary'
-            if boundary == '':
-                auth_sessions.sql(conn, 'DELETE FROM "ChemistryEntry" WHERE user_id=? AND key=?', (uid, key))
-            elif boundary in chemistry.PHYSICAL_BOUNDARY_OPTIONS:
-                old = db.fetch_one(conn, 'ChemistryEntry', user_id=uid, key=key)
-                db.insert_row(conn, 'ChemistryEntry', {'id':old['id'] if old else f'{uid}:{key}',
-                    **chemistry.set_entry(uid, key, boundary, str(clock), hours(clock))})
-            else:
-                raise ApiError('validation_error', 'Choose a listed greeting or leave it blank.')
+            save_profile_boundary(conn, uid, boundary, clock)
             if not submitted and health is None:
                 return {'saved':['Personal boundary'], 'refused':[], 'errors':[], 'reopened':[]}
         for field in stats_edit.ALL_FIELDS:

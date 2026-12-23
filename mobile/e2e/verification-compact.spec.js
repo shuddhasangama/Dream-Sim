@@ -21,7 +21,7 @@ test('compact verification fits a narrow screen and keeps private address collap
  await expect(row('Age').locator('.bgv-badge')).toHaveText('Needs attention');
  // verify-screen-reorg: the sentence is on the main screen (outside the fold); the Age row sits inside "View document details"
  await expect(page.locator('.verify-age-alert')).toBeVisible();
- await expect(page.locator('.verify-age-alert')).toContainText('Your profile age is different. Our team will check it with you.');
+ await expect(page.locator('.verify-age-alert')).toContainText('Your profile age is different. Your profile now uses your Aadhaar age.');
  await expect(page.locator('#verification-details .bgv-row')).toHaveCount(3);
  await expect(row('Age')).toContainText('profile says 34');
  // was 'Setup needed': the live face step not started yet is now To do.
@@ -31,7 +31,7 @@ test('compact verification fits a narrow screen and keeps private address collap
  await expect(page.locator('#verification-face .bgv-badge').first()).toHaveText(faceStep);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  await page.screenshot({path:'../outputs/bgv-compact-preview.png',fullPage:true});
- await page.getByText('View document details',{exact:true}).click();
+ await page.locator('#verification-details > summary').click();
  await expect(page.getByText('SYNTHETIC DOCUMENT ADDRESS')).toBeVisible();
  await page.setViewportSize({width:320,height:740});
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);

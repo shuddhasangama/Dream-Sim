@@ -15,6 +15,7 @@ const isOpen = (tag) => / open(?=[\s>])/.test(tag);
 const LABEL_TO_STATUS = Object.fromEntries(Object.entries(ROLLUP_LABEL).map(([k, v]) => [v, k]));
 // the roll-up as the member reads it: the badge in the title of the Background checks fold
 function rollupOf(h) {
+  if(h.includes('data-step-go="checks"'))return 'locked';
   const summary = h.slice(h.indexOf('id="verification-checks"')).match(/<summary[\s\S]*?<\/summary>/)[0];
   const label = [...summary.matchAll(/<\/i>([^<]+)<\/span>/g)].pop()[1];
   assert.ok(label in LABEL_TO_STATUS, `unknown roll-up label ${label}`);
@@ -81,11 +82,11 @@ test('roll-up: a check the owner turned Off is hidden and excluded; an optional 
   assert.equal(rollUp([]), 'done');
 });
 
-test('Your steps is closed initially and preserves the open state across refreshes',()=>{
- const id='id="verification-steps"';
- assert.equal(isOpen(opening(html(states.fresh),id)),false);
- assert.equal(isOpen(opening(html({...states.midFlow,_verificationFolds:['verification-steps']}),id)),true);
- assert.equal(isOpen(opening(html({...states.midFlow,_verificationFolds:[]}),id)),false);
+test('Your steps stays visible and individual cards retain their state',()=>{
+ const h=html({...states.midFlow,_verificationFolds:['verification-payment']});
+ assert.match(opening(h,'id="verification-steps"'),/<section/);
+ assert.ok(isOpen(opening(h,'id="verification-payment"')));
+ assert.ok(!isOpen(opening(h,'id="verification-face"')));
 });
 
 test('roll-up: the fold is closed by default and open when a check needs attention; a member\'s choice is kept', () => {
@@ -93,7 +94,7 @@ test('roll-up: the fold is closed by default and open when a check needs attenti
   assert.equal(isOpen(opening(html(states.needsAttention), 'id="verification-checks"')), true);
   assert.equal(isOpen(opening(html({...states.needsAttention, _verificationFolds: []}), 'id="verification-checks"')), false);   // the member closed it
   assert.equal(isOpen(opening(html({...states.checksRunning, _verificationFolds: ['verification-checks']}), 'id="verification-checks"')), true);
-  assert.match(opening(html(states.fresh), 'id="verification-checks"'), /class="card verification-fold has-chevron"/);
+  assert.match(html(states.fresh),/data-step-go="checks" aria-disabled="true"/);
 });
 
 // ---- 2. the roll-up never contradicts the stepper's Background checks step ----
@@ -107,10 +108,7 @@ test('roll-up agrees with the stepper step for the same data (125 server combina
     assert.equal(step === 'attention', roll === 'attention', `${label}: step ${step}, roll-up ${roll}`);
     if (step === 'working') assert.equal(roll, 'working', label);
     if (step === 'locked') assert.equal(roll, 'locked', label);
-    // Not a contradiction, but the one place the two wordings differ: nothing running, nothing needs the member, and a
-    // check is not created yet (server state "waiting"), with no check waiting for our team. The stepper falls through to
-    // "Waiting for our team"; the roll-up follows the brief's table and says "Not started". Pinned here so a change is deliberate.
-    if (step === 'team') assert.equal(roll, [court, fir, emp].includes('team') ? 'team' : 'locked', label);
+    assert.equal(step,roll);
   };
   for (const court of Object.values(SERVER)) for (const fir of Object.values(SERVER)) for (const emp of Object.values(SERVER))
     check({...states.checksRunning, status: checks(court, fir, emp)}, `${court}/${fir}/${emp}`, [court, fir, emp]);
@@ -125,7 +123,7 @@ test('roll-up agrees with the stepper step for the same data (125 server combina
 test('age mismatch: the alert is on the main screen, Name, Age and Document address are inside "View document details"', () => {
   const h = html({...states.midFlow, bundle: {...states.midFlow.bundle, declared_age: 34}});
   const fold = h.indexOf('id="verification-details"'), foldEnd = h.indexOf('</details>', fold);
-  const alert = h.indexOf('Your profile age is different. Our team will check it with you.');
+  const alert = h.indexOf('Your profile age is different. Your profile now uses your Aadhaar age.');
   assert.ok(alert > -1 && (alert < fold || alert > foldEnd), 'the alert must be outside the fold');
   assert.equal(h.split('Your profile age is different.').length - 1, 1);                               // said once, not twice
   assert.match(h.slice(h.lastIndexOf('<div class="verify-age-alert"', alert), alert), /data-icon="warning"[\s\S]*Needs attention/);
@@ -148,7 +146,7 @@ test('step cards: locked render none, done render collapsed, the current step re
   const mid = html(states.midFlow);
   for (const key of ['payment', 'digilocker']) {
     const tag = opening(mid, `data-step-card="${key}"`);
-    assert.match(tag, /<details /); assert.equal(isOpen(tag), false, `${key} is done: collapsed`);
+    assert.match(tag, /<details /); assert.equal(isOpen(tag),key==='digilocker','document link stays visible after identity');
   }
   assert.equal(isOpen(opening(mid, 'id="verification-face"')), true);                                  // the current step
   assert.equal(opening(mid, 'data-step-card="avatar"'), null);                                         // locked until the face check
@@ -172,23 +170,23 @@ test('ids: the ids bind() uses exist wherever their element is shown (fresh acco
   const has = (h, id) => h.includes(`id="${id}"`);
   const fresh = html(states.fresh), mid = html(states.midFlow), running = html(states.checksRunning), done = html(states.verified);
   // always present
-  for (const h of [fresh, mid, running, done]) for (const id of ['verify-live', 'verify-step-note', 'verification-checks', 'verification-details']) assert.ok(has(h, id), id);
+  for (const h of [fresh, mid, running, done]) for (const id of ['verify-live', 'verify-step-note']) assert.ok(has(h, id), id);
   assert.ok(has(fresh, 'verification-pay-start') || has(fresh, 'verification-pay') || /data-step-card="payment"/.test(fresh));
   // shown when their step is not locked
   for (const id of ['verification-face']) assert.ok(has(mid, id) && has(running, id), id);
   for (const id of ['verification-avatar', 'verification-avatar-body']) assert.ok(has(running, id) && has(done, id), id);
   assert.ok(has(done, 'verify-go-home'));
-  assert.ok(has(html({...states.midFlow, results: [{operation: 'fir_result', environment: 'preproduction', state: 'needs_review'}]}), 'bgv-refresh'));
+  assert.ok(has(running,'bgv-check-refresh')&&!has(fresh,'bgv-refresh'));
   assert.ok(has(html({...states.midFlow, bundle: {...states.midFlow.bundle, consented: false}}), 'bgv-bundle-form'));
   assert.ok(has(html({...states.midFlow, bundle: {...states.midFlow.bundle, pan_retry_available: true}}), 'digilocker-pan-retry'));
   assert.ok(has(html({...states.midFlow, bundle: {...states.midFlow.bundle, pan_retry_available: true}}), 'digilocker-pan-missing'));
   // every step card keeps its data-step-card when it has a card
-  for (const key of ['payment', 'digilocker', 'face', 'checks', 'verified']) assert.ok(opening(mid, `data-step-card="${key}"`), key);
-  for (const key of ['payment', 'digilocker', 'face', 'avatar', 'checks', 'verified']) assert.ok(opening(running, `data-step-card="${key}"`), key);
+  for (const key of ['payment', 'digilocker', 'face', 'checks']) assert.ok(opening(mid, `data-step-card="${key}"`), key);
+  for (const key of ['payment', 'digilocker', 'face', 'avatar', 'checks']) assert.ok(opening(running, `data-step-card="${key}"`), key);
   // keep-view anchors and the live regions
-  for (const h of [fresh, mid, running]) { assert.match(h, /data-keep="here"/); assert.match(h, /data-keep="row-Criminal court"/); assert.match(h, /id="verify-live"[^>]*aria-live="polite"/); assert.match(h, /id="verify-step-note"[^>]*aria-live="polite"/); assert.match(h, /aria-label="Verification checklist" aria-live="polite"/); }
-  // the stepper still has its five buttons, for locked steps too
-  assert.equal((fresh.match(/data-step-go="/g) || []).length, 5);
+  for (const h of [mid, running]) { assert.match(h, /data-keep="here"/); assert.match(h, /data-keep="row-Criminal court"/); assert.match(h, /id="verify-live"[^>]*aria-live="polite"/); assert.match(h, /id="verify-step-note"[^>]*aria-live="polite"/); assert.match(h, /aria-label="Verification checklist" aria-live="polite"/); }
+  // The current step has a summary and four future steps have lock buttons.
+  assert.equal((fresh.match(/data-step-go="/g) || []).length, 4);
 });
 
 test('bind: a missing card (a locked step) is fine, and a step that becomes current is opened once, a finished one closed', () => {
@@ -214,28 +212,38 @@ test('layout: a state shows at most 5 top-level cards', () => {
     const found = cards(html(data));
     assert.ok(found.length <= 5, `${name}: ${found.length} cards (${found.map((c) => c.cls.join('.')).join(' | ')})`);
   }
-  // the header and the stepper are one group, and the done steps share one card
   const h = html(states.checksRunning);
-  assert.equal((h.match(/class="verify-group"/g) || []).length, 1);
-  assert.equal((h.match(/class="card verify-done-group"/g) || []).length, 1);
-  assert.ok(h.indexOf('class="verify-group"') < h.indexOf('verify-done-group') && h.indexOf('verify-done-group') < h.indexOf('id="verification-checks"'));
+  assert.equal((h.match(/id="verification-steps"/g)||[]).length,1);
+  assert.equal((h.match(/data-step="/g)||[]).length,5);
+  assert.ok(h.indexOf('How verification works')<h.indexOf('Your steps'));
 });
 
-// ---- nothing removed: every distinct sentence is still on the screen, once ----
-test('hints: every distinct sentence is kept once, in one closed fold', () => {
-  for (const identity of [true, false]) {
-    const h = html(identity ? states.midFlow : states.fresh);
-    const fold = h.slice(h.indexOf('id="verification-hints"'), h.indexOf('</details>', h.indexOf('id="verification-hints"')));
-    assert.equal(isOpen(opening(h, 'id="verification-hints"')), false);
-    assert.match(fold, /How to read these results/);
-    const sentences = identity
-      ? ['Your name and age have been updated from DigiLocker.', 'Age is calculated from your Aadhaar date of birth, which we keep private.']
-      : ['Your name and age will update automatically from confirmed DigiLocker details.'];
-    for (const s of [...sentences, 'Your name is revealed later in the matching journey.',
-      'Each check has its own result.', 'A completed search with no records means that search returned nothing; it is not a full criminal clearance.'])
-      assert.equal(h.split(s).length - 1, 1, s);
-    // The employment sentence shows only while the server has employment screening on (midFlow models that; fresh does not).
-    assert.equal(h.split('An earlier employment record does not confirm where you work now.').length - 1, identity ? 1 : 0);
+test('hints appear only when there are results and document details need an identity',()=>{
+ for(const data of [states.fresh,states.midFlow,states.checksRunning])
+   assert.doesNotMatch(html(data),/How to read these results/);
+ assert.doesNotMatch(html(states.fresh),/View document details/);
+ const h=html(states.verified);
+ assert.equal(isOpen(opening(h,'id="verification-hints"')),false);
+ assert.match(h,/Each check has its own result/);
+ assert.match(h,/not a full criminal clearance/);
+ assert.match(h,/An earlier employment record/);
+ assert.equal(h.split('How to read these results').length-1,1);
+ assert.ok(h.indexOf('View document details')<h.indexOf('id="verification-face"'));
+});
+
+test('Verification uses the quoted amount and never shows approval before payment', () => {
+  for (const [amount, label] of [[99900, 'Pay ₹999'], [1000, 'Pay ₹10']]) {
+    const h = html({...states.fresh, payment: {...states.fresh.payment, amount},
+      status: {final_approval: {enabled: true, waiting: true}}});
+    assert.ok(h.includes(label));
+    assert.doesNotMatch(h, /Final approval|Waiting for our team|View document details|digilocker-start/);
   }
-  assert.doesNotMatch(html(states.midFlow), /contract/i);
+});
+test('Only a confirmed manual review shows Waiting after all five steps', () => {
+  const pending = {enabled: true, waiting: true, approved: false};
+  const data = {...states.verified, verified: false, status: {...states.verified.status, verified:false, final_approval:pending}};
+  assert.match(html(data), /Waiting for our team/);
+  assert.doesNotMatch(html({...data,status:{...data.status,final_approval:{...pending,waiting:false}}}), /Final approval/);
+  assert.doesNotMatch(html({...data,avatar: {enabled:true,state:'ready'}}), /Final approval/);
+  assert.doesNotMatch(html({...states.checksRunning,status:{...states.checksRunning.status,final_approval:pending}}), /Final approval/);
 });

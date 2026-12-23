@@ -20,7 +20,10 @@ from signzy.digilocker_eaadhaar import identity_fields
 
 VERSION = 'digilocker-identity-photo-v2'
 BUNDLE_VERSION = 'digilocker-screening-v3'
-PHOTO_VERSIONS = {VERSION, BUNDLE_VERSION}
+# The additional consent covers updating Basics. Existing v3 sessions retain their scope.
+BASICS_VERSION = 'digilocker-screening-v4'
+SCREENING_VERSIONS = {BUNDLE_VERSION, BASICS_VERSION}
+PHOTO_VERSIONS = {VERSION, *SCREENING_VERSIONS}
 # The screening consent names employment only while employment screening is switched on
 # (bgv_policy.employment_check_enabled, DHASHU_EMPLOYMENT_CHECK_ENABLED). The version id is unchanged: the
 # exact text a member agreed to is stored with every queued check (bgv_bundle snapshot 'consent.text').
@@ -163,7 +166,7 @@ def view(conn, uid):
         cfg = configuration(uid)
     except ApiError:
         return {'enabled': False}
-    result = {'enabled':True, 'environment':cfg.environment, 'consent_version':BUNDLE_VERSION, 'consent_text':bundle_consent(),
+    result = {'enabled':True, 'environment':cfg.environment, 'consent_version':BASICS_VERSION, 'consent_text':bundle_consent() + ' I agree that my Aadhaar gender, when supported, will update Gender in Stats.',
               'cooldown_minutes':cooldown_minutes(),
               'session':None, 'overall_approval':False}
     # dec3 (P0): an authentication pause re-checks itself from here too (atomic claim, one probe
@@ -183,6 +186,7 @@ def view(conn, uid):
         if state in ('awaiting_consent', 'pending') and now() >= datetime.fromisoformat(row['expires_at']):
             state = 'expired'
         item = {k:row[k] for k in ('id','expires_at','updated_at')}
+        item['consent_changed'] = row['consent_version'] != BASICS_VERSION
         item['state'] = state
         from verification_progress import stalled
         item['recovery_required']=stalled(row) or state=='outcome_unknown'
@@ -216,7 +220,7 @@ def view(conn, uid):
         if restored and not (result['attempts_left']>0 and _paid(conn,uid)):
             item['can_restart']=restored=False
         item['service_restored']=restored
-        item['can_request_photo']=state=='complete' and not cooling(row) and (row['consent_version']!=BUNDLE_VERSION or not row.get('protected_photo'))
+        item['can_request_photo']=state=='complete' and not cooling(row) and (row['consent_version'] not in SCREENING_VERSIONS or not row.get('protected_photo'))
         if restored:
             item['message']=SERVICE_RESTORED_MESSAGE   # never the old pause message once it is resolved
         elif waiting:
@@ -311,9 +315,8 @@ def create(conn, uid, body):
                 return
             sid = str(uuid.uuid4())
         # Request Aadhaar with photo only. Employment screening (only while it is switched on) can use
-        # available PAN records (consent digilocker-screening-v3). Older consent versions only describe sessions that
-        # already exist; they are never used to start a new one.
-        if body['consent_version'] != BUNDLE_VERSION:
+        # available PAN records. Accept in-flight v3 forms without expanding their consent to gender.
+        if body['consent_version'] not in SCREENING_VERSIONS:
             raise ApiError('agreement_changed', 'The DigiLocker consent has been updated. Review it and agree again to continue.', 409)
         previous = [r for r in rows(conn, uid) if r['environment'] == cfg.environment]
         if any(cooling(r) for r in previous):
@@ -322,7 +325,7 @@ def create(conn, uid, body):
             raise ApiError('rate_limited', 'Daily consent-link limit reached. Please try again tomorrow.', 429)
         if previous:
             last = previous[0]
-            old_completed=last['state']=='complete' and (last['consent_version']!=BUNDLE_VERSION or not last.get('protected_photo'))
+            old_completed=last['state']=='complete' and (last['consent_version'] not in SCREENING_VERSIONS or not last.get('protected_photo'))
             may_retry=retry_after_cooldown(last, conn, cfg)
             # dec3 (P0): a link the member opened and left (still awaiting consent, nothing retrieved)
             # never blocks a fresh start: the old link is closed as not finished and a new one is made.
@@ -417,6 +420,17 @@ def provider_detail(evidence):
         line = None
     return {'provider_detail': {'message': line}} if line else {}
 
+def aadhaar_gender(body):
+    # Read only the holder's own fields. Never infer gender from names, relatives or photos.
+    result = body.get('result') if isinstance(body, dict) else None
+    if not isinstance(result, dict):
+        return None
+    values = [result[k] for k in ('gender', 'sex') if k in result and result[k] not in (None, '')]
+    codes = {'m':'male', 'male':'male', 'f':'female', 'female':'female'}
+    normalized = {codes.get(str(value).strip().lower()) for value in values}
+    return normalized.pop() if len(normalized) == 1 else None
+
+
 def projection(body, today=None):
     fields = identity_fields(body)
     if set(fields) != {'name','dob','address'}:
@@ -475,8 +489,12 @@ def complete(conn, uid, sid, body):
         if status == 200 and not summary.get('error_code'):
             try:
                 identity = projection(evidence[0]['provider_response']['json'])
+                if row['consent_version'] == BASICS_VERSION and identity['adult']:
+                    gender = aadhaar_gender(evidence[0]['provider_response']['json'])
+                    if gender:
+                        identity['gender'] = gender
                 identity['_received_at']=now().isoformat()
-                if row['consent_version']==BUNDLE_VERSION:
+                if row['consent_version'] in SCREENING_VERSIONS:
                     import json
                     declared=json.loads(db.fetch_one(conn,'User',id=uid)['stats_json'] or '{}')
                     import bgv_policy

@@ -91,11 +91,11 @@ test('stepper: one "Your turn", Working while a partner works, Waiting for our t
   assert.deepEqual(s, {payment: 'done', digilocker: 'done', face: 'done', avatar: 'turn', checks: 'team'});
   const html = render({data, safe: (v) => String(v ?? '')});
   assert.equal((html.match(/class="primary"/g) || []).length <= 1, true);    // one primary button on the screen
-  assert.match(html, /Step 4 of 5/);
+  assert.match(html, /3 of 5 done/);
   assert.doesNotMatch(html, /summary:before|>\+</);
   // verify-screen-reorg: the one "Your turn" step (the avatar) is the open card; the finished face check is a collapsed fold
-  assert.match(html, /<details class="card verification-fold has-chevron" id="verification-avatar" data-step-card="avatar" open>/);
-  assert.match(html, /<details class="verify-done verification-fold has-chevron" id="verification-face" data-step-card="face" >/);
+  assert.match(html, /<details class="verification-fold has-chevron" id="verification-avatar" data-step-card="avatar" open>/);
+  assert.match(html, /<details class="verification-fold has-chevron verify-done" id="verification-face" data-step-card="face" >/);
 });
 
 test('deep links: back from the live face check and from DigiLocker', () => {
@@ -155,7 +155,7 @@ test('not verified: Working only while a result is really in flight', () => {
 });
 
 // quick-fixes item 15: the Background checks shown come from the owner's Verification rules (status part).
-test('rules: an Off check is hidden, an optional one never delays, final approval says 24 h', () => {
+test('rules: an Off check is hidden, an optional one never delays, final approval waits for backend readiness', () => {
   const data = {enabled: true, environment: 'preproduction', payment: {required: true, can_begin: true}, bundle: {consented: true},
     digilocker: {session: {identity: {name: 'T', age: 30}}}, face: {operation: 'liveness_secure', state: 'matched'}, avatar: {state: 'accepted'},
     results: [{operation: 'individual_result', environment: 'preproduction', state: 'verified'}],
@@ -168,7 +168,9 @@ test('rules: an Off check is hidden, an optional one never delays, final approva
   assert.match(html, /Criminal court/);
   assert.match(html, /Extra check, doesn't delay you\./);
   assert.match(html, /DigiLocker details match/);
-  assert.match(html, /Final approval: our team reviews within 24 h/);
+  assert.doesNotMatch(html, /Final approval/);
+  data.status.final_approval.waiting=true;
+  assert.match(render({data,safe:String}), /Final approval/);
   // verify-screen-reorg: the optional checks do not hold the Background checks roll-up back (Criminal court is the only required one)
   const fold = html.slice(html.indexOf('id="verification-checks"'), html.indexOf('</summary>', html.indexOf('id="verification-checks"')));
   assert.match(fold, />Done</);

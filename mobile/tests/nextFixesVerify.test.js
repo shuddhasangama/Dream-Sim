@@ -10,7 +10,7 @@ import {render as renderDigilocker} from '../src/digilocker.js';
 const safe = (v) => String(v ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;');
 const count = (html, text) => html.split(text).length - 1;
 const identity = {name: 'Test Member', dob: '1995-01-01', age: 31, document_address: 'Addr'};
-const TEAM_NOTE = 'Waiting for our team. We will notify you.';
+const TEAM_NOTE = 'We will notify you.';
 
 function member({checks = [], results = [], verified = false} = {}) {
   return {enabled: true, environment: 'preproduction', bundle: {enabled: true, consented: true, pan_state: 'not_shared', employment_identifier_available: false},
@@ -41,9 +41,8 @@ test('item 4: "Waiting for our team" sentence once on the summary, and Next: doe
   assert.equal(here.status, 'team');
   const html = render({data, safe});
   assert.equal(count(html, TEAM_NOTE), 1, 'shown once');
-  const header = html.slice(html.indexOf('<header class="verify-here"'), html.indexOf('</header>'));
-  assert.equal(count(header, TEAM_NOTE), 1);
-  // dec3 phone fixes C (owner, 3 Dec; deliberately changed): the stepper's "Next:" line repeated the header and is gone.
+  assert.match(html,/Waiting for our team/);
+  assert.doesNotMatch(html,/Final approval/);
   assert.doesNotMatch(html, /class="verify-next"/);
 });
 

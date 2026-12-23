@@ -61,7 +61,7 @@ function slowWork(s, at = Date.now()) {
   const t = Date.parse(s?.updated_at || '');
   return Number.isFinite(t) && at - t > SLOW_RETRIEVE_MS;
 }
-const retryOnly = (s, data = {}) => !!s && !!s.can_restart && !s.can_request_photo && (!!s.unfinished || s.state === 'not_confirmed' || (data.member_state === 'retry' && !!data.can_restart));
+const retryOnly = (s, data = {}) => !!s && !s.consent_changed && !!s.can_restart && !s.can_request_photo && (!!s.unfinished || s.state === 'not_confirmed' || (data.member_state === 'retry' && !!data.can_restart));
 export function render(data, safe, compact=false) {
   // speed-verify Part B: never a blank step (the sequence still says "connect DigiLocker").
   if (!data?.enabled) return '<section class="card"><h2>Connect DigiLocker</h2><p>Aadhaar verification is not open yet. We will show it here as soon as it is available.</p></section>';
@@ -100,12 +100,12 @@ export function render(data, safe, compact=false) {
   const setup = link && !!s?.setup_pending;   // Fix 8: same link, same step; Continue checks again
   const start = retryOnly(s, data) ? `<form id="digilocker-start" data-retry="1"><button class="${link?'secondary':'primary'}" type="submit">${link?'Start again with a new link':'Try again'}</button>
       <details class="dl-consent-again"><summary>Tapping ${link?'Start again':'Try again'} repeats your agreement</summary><p>${safe(data.consent_text)}</p></details></form>`
-    : !s || s.state==='expired' || s.can_request_photo || s.can_restart ? `<form id="digilocker-start"><label><input type="checkbox" name="consent" required> ${compact?'I agree to share my Aadhaar details and photo.':safe(data.consent_text)}</label>${compact?`<details><summary>Sharing details</summary><p>${safe(data.consent_text)}</p></details>`:''}<button class="${link?'secondary':'primary'}" type="submit">${s?.can_request_photo?'Create a new document-sharing link':s?.can_restart?'Try again':'Create DigiLocker link'}</button></form>` : s.recovery_required ? `<p role="status">This check was interrupted. Your progress is saved. Contact support before starting another request.</p>` : '';
+    : !s || s.state==='expired' || s.can_request_photo || s.can_restart ? `<form id="digilocker-start"><label><input type="checkbox" name="consent" required> ${compact?(data.consent_version==='digilocker-screening-v4'?'I agree to share my Aadhaar details and photo and update my profile gender from Aadhaar.':'I agree to share my Aadhaar details and photo.'):safe(data.consent_text)}</label>${compact?`<details><summary>Sharing details</summary><p>${safe(data.consent_text)}</p></details>`:''}<button class="${link?'secondary':'primary'}" type="submit">${s?.can_request_photo?'Create a new document-sharing link':s?.can_restart?'Try again':'Create DigiLocker link'}</button></form>` : s.recovery_required ? `<p role="status">This check was interrupted. Your progress is saved. Contact support before starting another request.</p>` : '';
   const open = setup ? `<button type="button" id="digilocker-continue" class="primary">Continue</button>
       <button type="button" id="digilocker-open" class="secondary">Open DigiLocker again</button>
       <p class="hint">No DigiLocker account yet? Create it in DigiLocker (it can take a few minutes), share your Aadhaar there, then come back and tap Continue. Your place here is kept.</p><p id="digilocker-note" role="status"></p>`
     : link ? `<button type="button" id="digilocker-open" class="primary">Continue in DigiLocker</button>
-      <p>Finish OTP and sharing in DigiLocker. You come back here by yourself and your details arrive automatically.</p><p id="digilocker-note" role="status"></p>` : '';
+      <p>Finish OTP and sharing in DigiLocker. If the app doesn’t reopen, return here to continue.</p><p id="digilocker-note" role="status"></p>` : '';
   const actions = link && start.startsWith('<form') ? `${open}
     <details class="dl-restart"><summary>Link not working?</summary>${start}</details>` : `${start}
     ${open}`;
@@ -116,7 +116,7 @@ export function render(data, safe, compact=false) {
     ${compact?'<p>Aadhaar is required for this link.</p><p class="hint">Enter Aadhaar and OTP only on DigiLocker.</p>':'<p>Share your Aadhaar details and photo. Enter Aadhaar and OTP only on DigiLocker. If you have Aadhaar but no DigiLocker account, set one up in DigiLocker first. If you do not have Aadhaar, contact support; installing DigiLocker does not issue Aadhaar.</p>'}
     ${actions}
     ${['creating','retrieving'].includes(s?.state)&&!s.recovery_required?(slowWork(s)?`<p class="dl-receiving-text" role="status">This is taking longer than usual. We keep checking by ourselves; you can leave this screen and come back.</p>`:`<div class="dl-receiving" role="status" aria-live="polite"><p class="dl-receiving-text">${s.state==='creating'?'Preparing your DigiLocker link…':'Getting your details from DigiLocker…'}</p><span class="sk sk-line" style="width:70%"></span><span class="sk sk-line" style="width:55%"></span><span class="sk sk-line" style="width:80%"></span></div>`):''}
-    ${s?.identity?`<dl><dt>Name</dt><dd>${safe(s.identity.name)}</dd><dt>Age</dt><dd>${safe(s.identity.age)} · Verified from Aadhaar</dd><dt>Document address</dt><dd>${safe(s.identity.document_address)}</dd></dl>
+    ${s?.identity&&!compact?`<dl><dt>Name</dt><dd>${safe(s.identity.name)}</dd><dt>Age</dt><dd>${safe(s.identity.age)} · Verified from Aadhaar</dd><dt>Document address</dt><dd>${safe(s.identity.document_address)}</dd></dl>
       <p class="hint">Your date of birth stays private; only your age is shown. The document address does not confirm your current residence.</p>`:''}
     ${s?.state==='complete'?`<p>Document photo: ${s.reference_photo_available?'reference received securely':'not available from this consent session'}. Liveness and face comparison are separate checks.</p>`:''}
     ${s?.recovery_required ? `<p class="hint">Our team has been told about this. Write to us if you would like help: <a href="mailto:hello@dhashu.com">hello@dhashu.com</a>.</p>` : ''}

@@ -25,7 +25,7 @@ test('avatar flow shows separate face comparison without blocking the test journ
  await page.goto('/');
  await openVerification(page);
  // Locked steps remain in the stepper, without an actionable card.
- await page.locator('#verification-steps > summary').click();
+ await expect(page.locator('#verification-steps')).toBeVisible();
  const step=page.locator('[data-step-go="face"]');
  await expect(step).toContainText('Live face check');
  await expect(step).toHaveAttribute('aria-disabled','true');

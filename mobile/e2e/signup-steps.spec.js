@@ -66,18 +66,11 @@ for (const width of [320, 375, 414]) {
       await start(page);
       await page.getByRole('button', {name: 'Go to identity & background checks'}).click();
       await expect(page.getByRole('heading', {name: 'Step 4 of 4 · Verification'})).toBeVisible();
-      const summary=page.locator('#verification-steps > summary');
-      await expect(summary).toContainText('1 of 5 steps done');
-      await expect(page.locator('.verify-steps')).toBeHidden();
-      await expect(page.locator('[data-here-go=digilocker]')).toBeVisible();
-      await expect(page.locator('[data-step-card=digilocker]')).toBeVisible();
-      await page.locator('.verify-group').screenshot({path:info.outputPath('steps-'+width+'.png'),animations:'disabled',style:'.brandbar{visibility:hidden!important}'});
-      await summary.click();
+      await expect(page.locator('#verification-steps')).toContainText('1 of 5 done');
       await expect(page.locator('.verify-steps')).toBeVisible();
-      await summary.click();
-      await expect(page.locator('.verify-steps')).toBeHidden();
-      await summary.click();
-      const btn = (key) => page.locator(`[data-step-go="${key}"]`);
+      await expect(page.locator('[data-step-card=digilocker]')).toHaveAttribute('open','');
+      await page.locator('#verification-steps').screenshot({path:info.outputPath('steps-'+width+'.png'),animations:'disabled'});
+      const btn = key=>page.locator(`[data-step-go="${key}"], [data-step-card="${key}"] > summary`);
       for (const key of ['payment', 'digilocker', 'face', 'avatar', 'checks']) expect((await btn(key).boundingBox()).height).toBeGreaterThanOrEqual(44);
       await expect(btn('face')).toHaveAttribute('aria-disabled', 'true');
       // aria-disabled steps intentionally explain their prerequisite on a tap.
@@ -93,7 +86,7 @@ for (const width of [320, 375, 414]) {
       const paid=page.locator('details[data-step-card="payment"]');
       await expect(paid).toHaveAttribute('open','');
       await expect(paid).toBeInViewport();
-      await expect(paid.locator(':scope > summary')).toContainText('Done');
+      await expect(paid.locator(':scope > summary')).toContainText(/Done|Not required/);
       await expect(page.locator('#verify-step-note')).toHaveText('');
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     });

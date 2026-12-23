@@ -1,4 +1,4 @@
-"""Canonical identity remains encrypted; only derived age enters matching Stats."""
+"""Canonical identity remains encrypted; only age and supported gender enter matching Stats."""
 import json
 import db
 from bgv_app import Protection
@@ -31,7 +31,7 @@ def owner_identity(conn,uid):
     row=db.fetch_one(conn,'DigiLockerSession',id=sid)
     if not row or row['user_id']!=uid or row['state']!='complete' or not row.get('protected_result'):return None
     identity=Protection().open(row['protected_result'])
-    return {key:identity[key] for key in ('name','dob','age','age_as_of')}
+    return {key:identity[key] for key in ('name','dob','age','age_as_of','gender') if key in identity}
 
 
 def apply(conn,uid,sid,identity,environment):
@@ -42,6 +42,8 @@ def apply(conn,uid,sid,identity,environment):
     if stats.get('declared_age') is not None:
         stats['identity_age_discrepancy']=stats['declared_age']!=identity['age']
     stats.update(age=identity['age'],age_band=__import__('onboarding').age_band_for(identity['age']),identity_session_id=sid,identity_environment=environment)
+    if identity.get('gender') in ('male','female'):
+        stats['gender']=identity['gender']
     # Name/DOB stay in the protected identity record. Never put them in public Stats.
     user['stats_json']=json.dumps(stats,ensure_ascii=False)
     # bug-age: the verified age opens the age filter in the stored preferences too (reads already

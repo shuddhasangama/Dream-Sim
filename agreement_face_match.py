@@ -46,7 +46,8 @@ def reference(conn, uid, env):
     row = max(rows, key=lambda r: r['created_at'], default=None)
     if not row or row['state'] != 'complete' or not row.get('protected_photo'):
         return None
-    if row['consent_version'] not in ('digilocker-identity-photo-v2', 'digilocker-screening-v3'):
+    from digilocker_signup import PHOTO_VERSIONS
+    if row['consent_version'] not in PHOTO_VERSIONS:
         return None
     photo = Protection().open(row['protected_photo'])
     if (not photo.get('image_base64') or photo.get('mime_type') not in ('image/jpeg', 'image/png', 'image/webp')

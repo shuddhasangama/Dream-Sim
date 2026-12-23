@@ -24,7 +24,7 @@ def register_api(app, *, current_user, reach_locked, reach_state, reach_actions,
         import provider_jobs
         provider_jobs.register(api,enrollment['get_db'])
         import self_signup
-        self_signup.register(api,enrollment['get_db'])
+        self_signup.register(api,enrollment['get_db'],get_clock)
     if relationship is not None:
         import relationship_api
         relationship_api.register(api, **relationship)

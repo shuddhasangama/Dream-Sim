@@ -32,7 +32,8 @@ def download(url):
             'image_sha256':hashlib.sha256(raw).hexdigest()}
 
 def cache(conn,row):
-    if row['state']!='complete' or row['consent_version'] not in ('digilocker-identity-photo-v2','digilocker-screening-v3') or not row.get('protected_photo'):return False
+    from digilocker_signup import PHOTO_VERSIONS
+    if row['state']!='complete' or row['consent_version'] not in PHOTO_VERSIONS or not row.get('protected_photo'):return False
     protection=Protection();photo=protection.open(row['protected_photo'])
     if photo.get('download_attempted_at') or photo.get('image_base64'):return False
     if not reference({'result':{'photo':photo.get('url')}}):return False

@@ -9,19 +9,19 @@ async function mount(page,mode){
   const data={employment_check_enabled:true,enabled:true,environment:'preproduction',bundle:{consented:true,employer_declared:true,pan_state:active?'received':'pending'},digilocker:{enabled:true,environment:'preproduction',consent_text:'I agree to share my Aadhaar details and available PAN records for verification.',session:active?{state:'complete',identity,reference_photo_available:true}:null},
    results:active?[{operation:'current_employer',state:'processing',environment:'preproduction',message:'Confirming available employment records'},{operation:'individual_result',state:'verified',environment:'preproduction',message:'Exact search completed: zero cases.'},{operation:'fir_result',state:'processing',environment:'preproduction',message:'Retrieving FIR result'}]:[],
    face:{enabled:true,operation:'liveness_secure',state:active?'matched':'not_started',reference_ready:active,can_request:false,message:active?'Liveness and Aadhaar face match passed.':'Complete DigiLocker first.'},
-   avatar:{enabled:true,state:active&&!setup?'submitting':'not_started',can_capture:!active||setup,options:[]},...(setup?{}:{_verificationFolds:[]})};
+   avatar:{enabled:true,state:active&&!setup?'submitting':'not_started',can_capture:!active||setup,options:[]},...(setup||!active?{}:{_verificationFolds:[]})};
   document.querySelector('#app').innerHTML=render({safe,data});
  },mode);
 }
 test('DigiLocker leads; live capture and avatar are minimizable',async({page})=>{
  await mount(page,'start');
- expect(await page.locator('#digilocker-start').evaluate(e=>e.getBoundingClientRect().top)).toBeLessThan(await page.locator('#verification-checks').evaluate(e=>e.getBoundingClientRect().top));
+ expect(await page.locator('#digilocker-start').evaluate(e=>e.getBoundingClientRect().top)).toBeLessThan(await page.locator('[data-step-go=checks]').evaluate(e=>e.getBoundingClientRect().top));
  // f0623e1 (2026-11-18): PAN became required for employment screening.
  await expect(page.getByText('Aadhaar is required for this link.')).toBeVisible();
  await expect(page.locator('#face-match-refresh,#avatar-refresh')).toHaveCount(0);
  // verify-screen-reorg: the live face check and the avatar are locked until DigiLocker is done: no card, the stepper says why
  await expect(page.locator('#verification-face,#verification-avatar')).toHaveCount(0);
- await expect(page.locator('.verify-step[data-step="face"]')).toContainText('Opens after DigiLocker.');
+ await expect(page.locator('[data-step-go=face]')).toHaveAttribute('aria-label',/Opens after DigiLocker/);
  await page.screenshot({path:'../outputs/verification-redesign-start.png',fullPage:true});
 });
 test('the current step is open and can be minimised; a finished step is collapsed and can be opened',async({page})=>{
@@ -33,7 +33,7 @@ test('the current step is open and can be minimised; a finished step is collapse
 });
 test('processing jobs suppress duplicate buttons and private identity stays collapsed',async({page})=>{
  await mount(page,'working');
- await expect(page.getByText(/Checks are running in the background/)).toBeVisible();
+ await expect(page.locator('#verify-live').filter({hasText:'Creating your avatar'})).toBeVisible();
  await expect(page.locator('#bgv-refresh,#face-match-refresh,#avatar-refresh:visible,#avatar-generate,#avatar-camera')).toHaveCount(0);
  await expect(page.getByText('Synthetic Private Name',{exact:true})).not.toBeVisible();
  await page.locator('#verification-avatar>summary').click();
@@ -69,7 +69,7 @@ test('avatar capture is available after Aadhaar while Court or FIR is still runn
  await mount(page,'avatar_setup');
  await expect(page.locator('#verification-avatar')).toHaveAttribute('open','');
  await expect(page.getByRole('button',{name:'Capture latest selfie',exact:true})).toBeVisible();
- await expect(page.getByText(/Checks are running in the background/)).toBeVisible();
+ await expect(page.locator('#verify-live').filter({hasText:'FIR check: searching'})).toBeVisible();
  await expect(page.locator('#verification-face')).not.toHaveAttribute('open','');
  await page.screenshot({path:'../outputs/verification-avatar-after-aadhaar.png',fullPage:true});
 });

@@ -187,7 +187,7 @@ export function createSignup({session, run, safe, finish, getBusy=()=>false, lat
     };
     return `<section class="card signup-intro" data-signup-step="${at}"><span class="eyebrow">CREATE YOUR PROFILE</span>
         <h2>Step ${at + 1} of ${steps().length} · ${SIGNUP_STEPS[at]}</h2>
-        ${at===1?'':`<p>Choose what matters to you, then complete your details${checks?' and verification':''}.</p>`}
+        ${at===1||at===3?'':`<p>Choose what matters to you, then complete your details${checks?' and verification':''}.</p>`}
         <div class="signup-meter" role="progressbar" aria-label="Profile setup progress" aria-valuemin="1" aria-valuemax="${steps().length}" aria-valuenow="${at + 1}" aria-valuetext="Step ${at + 1} of ${steps().length}, ${SIGNUP_STEPS[at]}"><span class="w${at}"></span></div>
         <ol class="signup-progress${checks?'':' is-three'}">${steps().map(item).join('')}</ol>
         <p class="hint signup-step-note" role="status" aria-live="polite">${stepNote?safe(stepNote):''}</p></section>`;
@@ -265,11 +265,11 @@ export function createSignup({session, run, safe, finish, getBusy=()=>false, lat
       return `${header()}
         ${step===0||step===1?pageExplainer(step===0?'vision':'stats',safe):''}
         ${body}${error ? `<p class="warn" role="alert">${safe(error)}</p>` : ''}
-        <div class="signup-actions">
+        <div class="signup-actions${step===3?' verification-actions':''}">
           ${step>1?'<button id="signup-reach" type="button" class="secondary">Explore REACH</button>':''}
           ${step ? '<button id="signup-back" class="secondary" type="button">Previous step</button>' : ''}
-          ${waitingForAvatar()||(step===1&&modern)||(step===3&&data?.verification_paused&&data.signup_submitted)?'':`<button id="signup-next" class="primary" type="button">${step===3?(data?.verification_paused?'Submit profile':'Check approval and continue'):step===steps().length-1?'Finish and open DhaShu':'Continue to '+SIGNUP_STEPS[step+1]}</button>`}
-          ${!checks?'':step<3?'<button id="signup-verification" class="secondary" type="button">Go to identity &amp; background checks</button>':'<p class="hint">Your profile stays in setup while verification is pending.</p>'}
+          ${waitingForAvatar()||(step===1&&modern)||(step===3&&data?.verification_paused&&data.signup_submitted)?'':`<button id="signup-next" class="primary" type="button">${step===3?(data?.verification_paused?'Submit profile':verification.settledVerified(data)?'Go to Home':'Check approval and continue'):step===steps().length-1?'Finish and open DhaShu':'Continue to '+SIGNUP_STEPS[step+1]}</button>`}
+          ${!checks?'':step<3?'<button id="signup-verification" class="secondary" type="button">Go to identity &amp; background checks</button>':''}
           ${step>0&&step<3?'<button id="signup-reload" class="text-button" type="button">Discard unsaved edits and reload this step</button>':''}
           <button id="signup-later" class="text-button" type="button">Save and continue later</button>
         </div>`;

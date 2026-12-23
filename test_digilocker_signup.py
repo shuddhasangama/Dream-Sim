@@ -75,6 +75,26 @@ class DigiLockerSignupTests(unittest.TestCase):
         for secret in ('SYNTHETIC PERSON','request_12345678','Synthetic address','DO NOT STORE'):
             self.assertNotIn(secret,stored)
         self.assertEqual(self.conn.execute('SELECT bgv_status FROM "User" WHERE id=\'u1\'').fetchone()[0],'declared')
+    def test_gender_is_applied_only_for_new_consent_and_recognized_values(self):
+        for key, value, expected in [('gender',' M ','male'),('sex','Female','female'),
+                                     ('gender','X',None),('gender',None,None)]:
+            self.assertEqual(service.aadhaar_gender({'result':{key:value}}),expected)
+        self.assertIsNone(service.aadhaar_gender({'result':{'gender':'F','sex':'M'}}))
+        self.body['consent_version']=service.view(self.conn,'u1')['consent_version']
+        self.assertIn('gender',service.view(self.conn,'u1')['consent_text'])
+        sid=self.create()
+        self.provider({'result':{'name':'TEST','dob':'01/01/1995','address':'Test','gender':'M'}})
+        service.complete(self.conn,'u1',sid,{'consent_completed':True})
+        import verified_identity
+        self.assertEqual(verified_identity.owner_identity(self.conn,'u1')['gender'],'male')
+        self.assertEqual(json.loads(self.conn.execute("SELECT stats_json FROM User WHERE id='u1'").fetchone()[0])['gender'],'male')
+
+    def test_prior_consent_keeps_declared_gender(self):
+        sid=self.create()
+        self.provider({'result':{'name':'TEST','dob':'01/01/1995','address':'Test','gender':'M'}})
+        service.complete(self.conn,'u1',sid,{'consent_completed':True})
+        self.assertEqual(json.loads(self.conn.execute("SELECT stats_json FROM User WHERE id='u1'").fetchone()[0])['gender'],'female')
+
     def test_underage_result_does_not_replace_profile_age(self):
         sid=self.create()
         self.provider({'result':{'name':'SYNTHETIC CHILD','dob':'01/01/2020','address':'Synthetic address'}})
@@ -100,7 +120,7 @@ class DigiLockerSignupTests(unittest.TestCase):
         service.complete(self.conn,'u1',self.body['request_id'],{'consent_completed':True})
         self.assertEqual(call.call_count,1)
         public=service.view(self.conn,'u1')
-        self.assertEqual(public['consent_version'],service.BUNDLE_VERSION)
+        self.assertEqual(public['consent_version'],service.BASICS_VERSION)
         self.assertNotIn('_bundle',public['session']['identity'])
         private=service.Protection().open(dict(self.conn.execute('SELECT * FROM "DigiLockerSession"').fetchone())['protected_result'])
         self.assertTrue(private['_bundle']['pan_scope'])

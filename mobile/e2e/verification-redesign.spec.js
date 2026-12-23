@@ -62,10 +62,8 @@ for (const width of [320, 375, 414]) {
 
     test('you-are-here header, rows laid out like DigiLocker, one primary, Indian dates', async ({page}) => {
       await open(page, 'done');
-      const here = page.locator('.verify-here');
-      await expect(here).toContainText(/Step \d of 5/);
-      await expect(here.locator('.verify-here-step')).toContainText('Avatar');               // the member's turn now
-      await expect(here.locator('.bgv-badge')).toHaveText('Your turn');
+      await expect(page.locator('#verification-steps')).toContainText(/\d of 5 done/);
+      await expect(page.locator('#verification-avatar > summary .bgv-badge')).toHaveText('Your turn');
       // Face and avatar rows: title left, chip right, our chevron; no "+", no browser marker.
       for (const id of ['#verification-payment', '#verification-digilocker', '#verification-face', '#verification-avatar']) {
         const s = page.locator(`${id} > summary`);
@@ -100,9 +98,9 @@ for (const width of [320, 375, 414]) {
 
     test('back from the live face check: Receiving, then refreshed once', async ({page}) => {
       await open(page, 'face');
-      await expect(page.locator('.verify-here .verify-here-step')).toContainText('Live face check');
+      await expect(page.locator('#verification-face')).toHaveAttribute('open','');
       await link(page, 'dhashu://verify/face');
-      await expect(page.locator('.verify-here .verify-here-step')).toContainText('Avatar');
+      await expect(page.locator('#verification-avatar')).toHaveAttribute('open','');
       expect(await page.evaluate(() => window.__posts)).toEqual(['/api/v1/profile/liveness/complete']);
       await expect(page.locator('.verify-step[data-step="face"]')).toContainText('Done');
     });

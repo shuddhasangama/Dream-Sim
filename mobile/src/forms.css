@@ -257,11 +257,11 @@ form.stats-form .form-section-body > * + details.choice-dropdown {margin-top:16p
 .reach-areas form>div:last-child{padding-top:5px}
 .reach-areas form>div:last-child span{font-size:12px;text-align:center}
 .reach-areas form button[data-area-cancel]{padding:0 3px}
-.signup-intro[data-signup-step="1"]{padding:14px 16px 8px}
-.signup-intro[data-signup-step="1"] h2{margin:0}
-.signup-intro[data-signup-step="1"] .signup-meter{margin-top:8px}
-.signup-intro[data-signup-step="1"] .signup-progress{margin:8px 0 0}
-.signup-intro[data-signup-step="1"] .signup-step-note:empty{display:none}
+.signup-intro:is([data-signup-step="1"],[data-signup-step="3"]){padding:14px 16px 8px}
+.signup-intro:is([data-signup-step="1"],[data-signup-step="3"]) h2{margin:0}
+.signup-intro:is([data-signup-step="1"],[data-signup-step="3"]) .signup-meter{margin-top:8px}
+.signup-intro:is([data-signup-step="1"],[data-signup-step="3"]) .signup-progress{margin:8px 0 0}
+.signup-intro:is([data-signup-step="1"],[data-signup-step="3"]) .signup-step-note:empty{display:none}
 .signup-stats-modern form.stats-form>details.form-section>summary{align-items:center;flex-wrap:nowrap}
 .signup-stats-modern .form-section-count{padding:3px 8px}
 .signup-stats-modern .form-section-title{font-size:17px}

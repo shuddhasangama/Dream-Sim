@@ -88,6 +88,34 @@ class SelfSignupTests(RouteTestCase):
         evidence('newer','2025-01-03','complete',adult)
         self.assertFalse(verified_identity.underage_result(self.conn,uid))
 
+    def test_confirmed_gender_survives_a_stale_signup_save(self):
+        import verified_identity
+        uid,h=self.signup()
+        body={**self.stats(),'age':31}
+        del body['dob'],body['name']
+        self.assertEqual(self.client.put('/api/v1/signup/stats',headers=h,json=body).status_code,200)
+        adult={'name':'Test','age':31,'adult':True,'dob':'1995-01-01','age_as_of':'2026-01-01','gender':'male'}
+        with self_signup.auth_sessions.transaction(self.conn):
+            db.insert_row(self.conn,'DigiLockerSession',{'id':'confirmed','user_id':uid,'environment':'preproduction',
+                'state':'complete','protected_result':self_signup.Protection().seal(adult),'consent_version':'digilocker-screening-v4',
+                'created_at':'2026-01-01','updated_at':'2026-01-01','expires_at':'2099-01-01'})
+            verified_identity.apply(self.conn,uid,'confirmed',adult,'preproduction')
+        result=self.client.put('/api/v1/signup/stats',headers=h,json=body).json['data']
+        self.assertTrue(result['gender_confirmed'])
+        self.assertEqual(result['values']['gender'],'male')
+        self.assertEqual(self.client.get('/api/v1/profile/stats',headers=h).json['data']['details']['gender'],'male')
+        self.assertEqual(self_signup.parts(self.conn,uid)[1]['declared_gender'],'female')
+
+    def test_optional_greeting_shared_with_profile_and_preserved_on_older_clients(self):
+        uid,h=self.signup()
+        def save(**extra):
+            return self.client.put('/api/v1/signup/stats',headers=h,json={**self.stats(),**extra})
+        self.assertEqual(save(boundary='handshake').status_code,200)
+        self.assertEqual(save().json['data']['values']['boundary'],'handshake')
+        self.assertEqual(save(boundary='bad').status_code,400)
+        self.assertEqual(self.client.get('/api/v1/profile/stats',headers=h).json['data']['boundary'],'handshake')
+        self.assertEqual(save(boundary='').json['data']['values']['boundary'],'')
+
     def test_neighbourhood_catalogue_and_optional_signup_choices(self):
         import neighbourhood_catalog,launch_cities
         self.assertEqual(len(launch_cities.CITIES),11)

@@ -95,3 +95,54 @@
 .verify-done>.hint,.verify-done>p{margin:4px 0 12px}
 .verify-age-alert{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:14px 0 0;padding:12px 14px;border-radius:14px;background:var(--v-amber-bg);color:var(--v-amber);font-weight:600;font-size:15px}
 .verify-age-alert .bgv-badge{background:transparent;padding-left:0}
+
+/* Signup shares the compact Stats header. Each step owns its controls and status. */
+.verify-flow .verification-sequence{padding:14px;margin:12px 0}
+.verification-sequence .verify-card-head h2{font:600 22px/1.15 Newsreader,Georgia,serif}
+.verification-sequence .verify-card-head strong{font-size:14px}
+.verification-sequence .verify-progress{margin:12px 0 16px;height:7px}
+.verification-sequence .verify-steps{display:grid;gap:8px;margin:0;padding:0}
+.verification-sequence .verify-step{display:block;min-width:0;opacity:1;border:1px solid #ded6d0;border-radius:13px;padding:0 11px;background:var(--v-warm)}
+.verification-sequence .verify-step>details{padding:0;margin:0;border:0}
+.verification-sequence .verify-step>details[open]{padding-bottom:12px}
+.verification-sequence .verify-fold-summary{grid-template-columns:minmax(0,1fr) auto 22px;gap:6px;min-height:48px}
+.verification-sequence .verify-fold-title,.verification-sequence .verify-lock span:first-child{font:600 18px/1.15 Newsreader,Georgia,serif;color:var(--v-ink)}
+.verification-sequence .verify-chevron{width:22px;height:40px}
+.verification-sequence .verify-lock{width:100%;min-height:48px;display:flex;justify-content:space-between;align-items:center;text-align:left;background:none;border:0;padding:0;color:var(--v-grey);margin:0;opacity:1}
+.verification-sequence .verify-lock .icon-slot{width:22px}
+.verification-sequence .verify-step .bgv-badge{font-size:12px;padding:4px 8px;line-height:1.3}
+.verification-sequence .bgv-badge.turn .icon-slot,.verification-sequence .bgv-badge.working .icon-slot{display:none}
+.verification-sequence .verify-step p{font-size:14px;line-height:1.4;margin:4px 0 10px}
+.verification-sequence .verify-step .card{padding:0;margin:0}
+.verification-sequence .verify-step .verify-details{border:1px solid #e4ddd7;padding:4px 10px;margin:0;border-radius:10px}
+.verification-sequence .verify-details .verify-fold-summary{grid-template-columns:1fr 22px}
+.verification-sequence .verify-details .verify-fold-title{font-size:16px}
+.verification-sequence .verify-details small{display:block;margin-top:3px;font:400 13px/1.3 'DM Sans',sans-serif;color:var(--v-grey)}
+.verification-sequence .verify-step .pay-card-head h2,.verification-sequence .verify-step .pay-card:not(:has(.pay-state)) .pay-price:has(~ .pay-open){position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+.verification-sequence .verify-step .pay-links{font-size:12px;margin:6px 0 0;text-align:center}
+.verification-sequence .verify-step .pay-open,.verification-sequence #face-match-start{margin:6px 0 0;width:100%}
+.verification-sequence .verify-step .face-comparison .before-camera{padding:0;background:none;border:0;margin:0;font-size:14px}
+.verification-sequence .verify-step .face-comparison .before-camera summary{min-height:44px;display:flex;align-items:center}
+.verification-sequence #face-match-start{background:var(--v-ink);color:white;border:0;border-radius:999px;min-height:46px;font:600 16px 'DM Sans',sans-serif}
+.verification-sequence #face-match-start:disabled{opacity:.56}
+.verification-sequence .verify-step #face-match-note:empty{display:none}
+.verification-sequence .verify-step .pay-card-head:not(:has(.pay-chip)){display:none}
+.verification-sequence .verify-step .pay-card-head:has(.pay-chip){margin-bottom:5px}
+.verification-sequence .verify-step #digilocker-start label{display:flex;gap:8px;align-items:flex-start;font-size:14px}
+.verification-sequence .verify-step #digilocker-start label input{flex:none;margin:0}
+.verification-sequence #verification-digilocker .verify-card-head h2{font:600 16px 'DM Sans',sans-serif}
+.verification-sequence .verify-step #digilocker-start button{margin-bottom:0}
+.verify-flow .verification-sequence .verify-step .verify-fold-summary,.verify-flow .verification-sequence .verify-lock{min-height:44px}
+.verify-flow .verification-sequence .verify-steps{gap:7px}
+.verification-sequence .verify-step .face-comparison summary{color:var(--v-terra);text-decoration:underline;cursor:pointer}
+.verification-sequence .verify-step .checkbox-row{font-size:14px}
+.verify-flow #verify-step-note:empty,.verify-flow #verify-live:empty{display:none}
+.signup-actions.verification-actions{display:flex;flex-wrap:wrap;gap:4px;justify-content:center}
+.signup-actions.verification-actions #signup-reach,.signup-actions.verification-actions #signup-back{width:auto;flex:1 1 42%;margin:0;padding:6px;background:none;border:0;font-size:13px}
+.signup-actions.verification-actions #signup-later{width:100%;margin:0}
+@media(max-width:360px){
+ .verify-flow .verification-sequence{padding:10px}
+ .verification-sequence .verify-step{padding-inline:8px}
+ .verification-sequence .verify-fold-title,.verification-sequence .verify-lock span:first-child{font-size:16px}
+ .verification-sequence .verify-step .bgv-badge{font-size:11px;padding-inline:5px;white-space:normal;max-width:100px}
+}

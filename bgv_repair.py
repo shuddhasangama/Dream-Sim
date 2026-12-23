@@ -545,4 +545,6 @@ def member_status(conn, uid):
     return {'verified': verified, 'verified_at': verified_at if verified else None,
             'checks': out, 'checks_done': verified or (bool(required) and all(c['state'] == 'done' for c in required)),
             'checks_running': not verified and any(c['state'] == 'running' for c in out),
-            'final_approval': {'enabled': bool(detail['final_approval'].get('enabled')), 'approved': bool(detail['final_approval'].get('approved')) or verified}}
+            'final_approval': {'enabled': bool(detail['final_approval'].get('enabled')),
+                               'waiting': bool(detail['final_approval'].get('can_approve')),
+                               'approved': bool(detail['final_approval'].get('approved')) or verified}}

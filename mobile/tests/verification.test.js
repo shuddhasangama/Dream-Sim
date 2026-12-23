@@ -5,7 +5,7 @@ const safe = v=>String(v??'').replaceAll('<','&lt;').replaceAll('>','&gt;');
 test('verification shows no developer text and explains an unavailable check plainly',()=>{
   // payments-verify B2 (behaviour replaced): "Sandbox testing" was developer text; the unified
   // status label plus a plain sentence replaces the "Check unavailable" badge.
-  const html=render({safe,data:{enabled:true,environment:'preproduction',checks:{pan_simple:'Name and DOB'},
+  const html=render({safe,data:{enabled:true,environment:'preproduction',digilocker:{session:{identity:{age:30}}},checks:{pan_simple:'Name and DOB'},
     consent_text:'Consent',results:[{operation:'individual_search',environment:'preproduction',state:'unavailable',message:'<private>'}]}});
   assert.doesNotMatch(html,/Sandbox|Overall account approval is separate/);
   assert.match(html,/This check could not run right now/);
@@ -48,7 +48,7 @@ test('compact checklist uses received identity, flags age difference and never i
 });
 
 test('exact zero results show Verified and historical employer shows History found',()=>{
-  const html=render({safe,data:{employment_check_enabled:true,enabled:true,environment:'preproduction',bundle:{consented:true,employer_declared:true},results:[{operation:'current_employer',environment:'preproduction',state:'history_available',message:'Last recorded employer: Synthetic Ltd (2021 to 2022). Current employment is not established.'},{operation:'individual_result',environment:'preproduction',state:'verified',message:'Verified: completed exact search returned zero cases.'},{operation:'fir_result',environment:'preproduction',state:'verified',message:'Verified: completed exact search returned zero cases.'}]}});
+  const html=render({safe,data:{employment_check_enabled:true,enabled:true,environment:'preproduction',digilocker:{session:{identity:{age:30}}},bundle:{consented:true,employer_declared:true},results:[{operation:'current_employer',environment:'preproduction',state:'history_available',message:'Last recorded employer: Synthetic Ltd (2021 to 2022). Current employment is not established.'},{operation:'individual_result',environment:'preproduction',state:'verified',message:'Verified: completed exact search returned zero cases.'},{operation:'fir_result',environment:'preproduction',state:'verified',message:'Verified: completed exact search returned zero cases.'}]}});
   // payments-verify B2 (labels replaced): "History found" becomes a plain sentence; verified checks show Done (with the check icon).
   assert.match(html,/We found an earlier employment record/);assert.match(html,/Last recorded employer/);const checklist=html.slice(html.indexOf('aria-label="Verification checklist"'));assert.equal((checklist.slice(0,checklist.indexOf('</section>')).match(/bgv-badge good"><i class="icon-slot" data-icon="check" aria-hidden="true"><\/i>Done/g)||[]).length,2);
   assert.doesNotMatch(html,/Final BGV review is pending/);
@@ -58,10 +58,10 @@ test('exact zero results show Verified and historical employer shows History fou
 test('background work shows progress without refresh or duplicate avatar actions',()=>{
  const data={enabled:true,results:[{operation:'fir_search',state:'queued'}],digilocker:{enabled:true,session:{state:'retrieving'},consent_text:'Consent'},avatar:{enabled:true,state:'submitting',can_capture:true,options:[]},face:{enabled:true,state:'queued_get',operation:'liveness_secure',message:'Retrieving',can_complete:true}};
  const html=render({safe,data});
- assert.ok(html.indexOf('Connect DigiLocker')<html.indexOf('Verification checklist'));
+ assert.match(html,/Connect DigiLocker/);assert.doesNotMatch(html,/Verification checklist|Checks are running in the background/);
  assert.match(html,/Aadhaar is required/);assert.doesNotMatch(html,/PAN is required for employment screening/);
- assert.match(html,/id="avatar-refresh" hidden/);
- assert.match(html,/background/);assert.match(html,/Generating/);
+ assert.doesNotMatch(html,/id="avatar-refresh"/);
+ assert.match(html,/Receiving your Aadhaar details/);
  assert.doesNotMatch(html,/id="(?:bgv-refresh|face-match-refresh|avatar-camera|avatar-generate|face-hosted-complete)"/);
  assert.equal(processing(data),true);assert.equal(canAutoRefresh({...data,_verificationEditing:true}),false);
 });
@@ -72,7 +72,7 @@ test('an unrelated avatar outage does not block verification reads',async()=>{
 });
 
 test('available identity-bound PAN allows scheduling without employer declaration',()=>{
- const html=render({safe,data:{employment_check_enabled:true,enabled:true,bundle:{consented:true,pan_state:'not_shared',employer_declared:true,employment_identifier_available:true,mobile_available:false},results:[]}});
+ const html=render({safe,data:{employment_check_enabled:true,enabled:true,digilocker:{session:{identity:{age:30}}},bundle:{consented:true,pan_state:'not_shared',employer_declared:true,employment_identifier_available:true,mobile_available:false},results:[]}});
  assert.match(html,/Starting in the background/);assert.doesNotMatch(html,/PAN wasn|Mobile wasn/);
 });
 
@@ -89,12 +89,14 @@ test('employment screening switched off: no employment row, PAN prompt or employ
   digilocker:{session:{state:'complete',identity:{name:'T',age:30,document_address:'A'}}},results:[{operation:'individual_search',environment:'preproduction',state:'queued'},{operation:'current_employer',environment:'preproduction',state:'history_available',message:'Latest recorded employer: Example Ltd'}]};
  const html=render({safe,data});
  assert.doesNotMatch(html,/Employment|employment|PAN|Example Ltd|digilocker-pan-retry/);
- assert.match(html,/Criminal court/);assert.match(html,/FIR check/);
+ assert.match(html,/bgv-bundle-form/);
+ const after=render({safe,data:{...data,bundle:{...data.bundle,consented:true}}});
+ assert.match(after,/Criminal court/);assert.match(after,/FIR check/);
  assert.match(html,/Court and FIR checks/);
 });
 
 test('interrupted processing stops the spinner and exposes recovery guidance',()=>{
- const data={results:[{operation:'fir_result',state:'processing',recovery_required:true,message:'Support must reconcile'}]};
+ const data={digilocker:{session:{identity:{age:30}}},results:[{operation:'fir_result',state:'processing',recovery_required:true,message:'Support must reconcile'}]};
  assert.equal(processing(data),false);assert.match(render({safe,data}),/Support must reconcile/);
 });
 
@@ -103,7 +105,7 @@ test('live face unlocks avatar while court work continues, in order',()=>{
  const html=render({safe,data:base});
  assert.ok(html.indexOf('id="verification-face"')<html.indexOf('id="verification-avatar"'));
  assert.ok(html.indexOf('id="verification-avatar"')<html.indexOf('aria-label="Verification checklist"'));
- assert.match(html,/review your verified selfie/i);
+ assert.match(html,/data-step-card="avatar" open/);
  const locked=render({safe,data:{...base,face:{operation:'liveness_secure',state:'not_started'}}});
  // verify-screen-reorg: a locked step renders no card at all; its stepper row says why.
  assert.doesNotMatch(locked,/id="verification-avatar"/);assert.match(locked,/Opens after the live face check\./);
@@ -112,10 +114,10 @@ test('live face unlocks avatar while court work continues, in order',()=>{
 
 test('payments-verify B1: one stepper, five steps in order, one status each, locked until the previous step',()=>{
   const html=render({safe,data:{enabled:true,payment:{required:true,can_begin:false,flow:'checkout',state:'not_paid',amount:199900,currency:'INR',label:'Verification',unlocks:'Opens DigiLocker',test_payment:true,links:{refund_policy:'/refund-policy'}},results:[]}});
-  const names=[...html.matchAll(/class="verify-step-name">([^<]+)</g)].map(m=>m[1].trim());
-  assert.deepEqual(names,['Payment','DigiLocker (Aadhaar)','Live face check','Avatar','Background checks']);
-  // bgv-results 6b (deliberately changed): locked steps read "Not started" (grey, lock icon; was "Locked").
-  assert.equal((html.slice(html.indexOf('verify-steps'),html.indexOf('verify-step-final')).match(/data-icon="lock" aria-hidden="true"><\/i>Not started/g)||[]).length,4);   // verify-screen-reorg: counted in the stepper itself   // owner icon rule (1 Dec; deliberately changed): status labels are the word + our SVG icon, never emoji.
+  const keys=[...html.matchAll(/data-step="([^"]+)"/g)].map(m=>m[1]);
+  assert.deepEqual(keys,['payment','digilocker','face','avatar','checks']);
+  assert.equal((html.match(/class="verify-lock"/g)||[]).length,4);
+  assert.doesNotMatch(html,/Final approval|Waiting for our team|View document details|How to read these results|bgv-refresh/);
   assert.match(html,/Test payment/);assert.match(html,/Pay ₹1,999/);
   assert.doesNotMatch(html,/(\d)\. \./);                     // no "4. 4." double numbering
   assert.doesNotMatch(html,/[3-6]\. (Live face|Your avatar|Background|Final)/);
