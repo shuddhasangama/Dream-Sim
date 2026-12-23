@@ -71,6 +71,28 @@ class FilteringTests(unittest.TestCase):
                  'extra': {'GOOGLE_PLACES_API_KEY': 'private-example'}}
         self.assertNotIn('private-example', json.dumps(observability.scrub(event)))
 
+    def test_lowest_fallback_is_symmetric_and_keeps_diet_area_and_budget_on_retry(self):
+        a = dict(budget=places.BANDS[2], cuisine=['Thai'], diet='Jain', neighbourhoods=['mg-road'])
+        b = dict(budget=[places.BANDS[3], places.BANDS[1]], cuisine=['Italian'], diet='Everything',
+                 neighbourhoods=['mg-road', 'jayanagar'])
+        for prefs in ((a,b), (b,a)):
+            queries, budgets = places.queries(dict(city_code='BLR', city='Bangalore', preferences=prefs))
+            self.assertEqual(budgets, [1])
+            self.assertEqual(len(queries), 2)
+            self.assertIn('multi-cuisine', queries[0])
+            self.assertNotIn('multi-cuisine', queries[1])
+            for query in queries:
+                self.assertIn('jain', query)
+                self.assertIn('MG Road', query)
+                self.assertNotIn('Jayanagar', query)
+                self.assertTrue(query.endswith('INR 800 – 2,000 per person'))
+        self.assertEqual(places.suggestion_bands(a, dict(b, budget=['Any'])), [places.BANDS[2]])
+        self.assertEqual(places.suggestion_bands(a, dict(b, budget=['unknown'])), [])
+        self.assertEqual(places.suggestion_bands(a, dict(b, budget=places.BANDS[:3])), [places.BANDS[2]])
+        legacy = dict(a, cuisine=['Multi-cuisine'])
+        self.assertIn('multi-cuisine', places.queries(dict(city_code='BLR', city='Bangalore',
+                                                          preferences=[legacy, legacy]))[0][0])
+
     def test_shared_preferences_only_and_fallback_order(self):
         a = {'cuisine': ['Italian', 'Thai'], 'diet': 'Jain', 'budget': places.BANDS[:2],
              'neighbourhoods': ['indiranagar', 'jayanagar']}
@@ -233,10 +255,35 @@ class SuggestionTests(unittest.TestCase):
         self.assertIsNone(db.fetch_one(self.conn, 'RestaurantSuggestion', id=self.pid))
         self.assertEqual(db.fetch_all(self.conn, 'PlacesDailyUsage')[0]['attempts'], 1)
 
-    def test_disjoint_budgets_never_trigger_google(self):
+    def test_saved_unavailable_plan_can_retry_at_lowest_budget_without_changing_answers(self):
+        os.environ['DHASHU_RESTAURANT_MODE'] = 'suggest'
         record = db.fetch_one(self.conn, 'BookingSnapshot', dateplan_id=self.pid)
         snap = json.loads(record['payload_json'])
-        snap['preferences'][1]['budget'] = [places.BANDS[-1]]
+        snap['preferences'][0].update(budget=[places.BANDS[3], places.BANDS[2]], cuisine=['Thai'])
+        snap['preferences'][1].update(budget=[places.BANDS[1], places.BANDS[0]], cuisine=['Italian'])
+        snap['budget_bands'] = places.BANDS[:]
+        original = json.dumps(snap)
+        self.conn.execute('UPDATE BookingSnapshot SET payload_json=? WHERE id=?', (original, self.pid))
+        suggestions.save(self.conn, self.pid, dict(revision=1, searched_at=int(time.time())-601,
+            state='unavailable', ids=[], votes={}))
+        self.conn.commit()
+        expensive = dict(SAMPLE, id='pricey', priceRange={'startPrice': {'currencyCode':'INR','units':'2200'}})
+        self.client.getresponse.return_value = response([expensive, SAMPLE])
+        self.assertTrue(self.get().json['data']['can_search'])
+        self.http.assert_not_called()
+        result = self.post(revision=1).json['data']
+        self.assertEqual(result['state'], 'options')
+        self.assertEqual([o['place_id'] for o in result['options']], [SAMPLE['id']])
+        self.assertEqual(self.http.call_count, 1)
+        query = json.loads(self.client.request.call_args.args[2])['textQuery']
+        self.assertIn('multi-cuisine', query)
+        self.assertTrue(query.endswith('INR under 800 per person'))
+        self.assertEqual(db.fetch_one(self.conn, 'BookingSnapshot', dateplan_id=self.pid)['payload_json'], original)
+
+    def test_missing_budget_never_triggers_google(self):
+        record = db.fetch_one(self.conn, 'BookingSnapshot', dateplan_id=self.pid)
+        snap = json.loads(record['payload_json'])
+        snap['preferences'][1]['budget'] = []
         self.conn.execute('UPDATE BookingSnapshot SET payload_json=? WHERE id=?', (json.dumps(snap), self.pid))
         self.conn.commit()
         self.assertEqual(self.post().json['data']['state'], 'unavailable')

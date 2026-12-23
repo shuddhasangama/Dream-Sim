@@ -181,7 +181,7 @@ def search(conn, uid, pid, body, *, automatic=False):
             raise places.Unavailable('no_shared_area')
         queries, budgets = places.queries(snap)
         if not budgets:
-            raise places.Unavailable('no_common_budget')
+            raise places.Unavailable('invalid_budget')
         deadline = time.monotonic() + 12
         for query in queries:
             raw = places.search_text(query, level, lambda: charge(conn), deadline)

@@ -58,6 +58,15 @@ def near_area(place, areas):
     return any(distance_km(p, point) <= 3 for p in areas)
 
 
+def suggestion_bands(a, b):
+    """Keep shared bands. For disjoint choices use the lowest valid pick, in price order."""
+    left, right = ([band for band in BANDS if accepts_budget(p.get('budget'), band)] for p in (a, b))
+    if not left or not right:
+        return []
+    shared = [band for band in left if band in right]
+    return shared or [min((left[0], right[0]), key=BANDS.index)]
+
+
 def preferences(snap):
     def values(s, field):
         v = s.get(field)
@@ -65,9 +74,14 @@ def preferences(snap):
 
     a, b = snap['preferences']
     local = [p['name'] for p in shared_areas(snap)]
-    budgets = [i for i, band in enumerate(BANDS) if all(accepts_budget(values(p, 'budget'), band) for p in (a, b))]
+    # Recompute from the saved answers also for dates frozen before the fallback existed.
+    budgets = [BANDS.index(band) for band in suggestion_bands(a, b)]
     food = [values(p, 'cuisine') for p in (a, b) if values(p, 'cuisine') != ['Any']]
-    cuisines = set.intersection(*(preferred_cuisines(v) for v in food)) if food else set()
+    # Older frozen plans may already use the combined label instead of individual picks.
+    choices = [{'multi-cuisine'} if v == ['Multi-cuisine'] else preferred_cuisines(v) for v in food]
+    cuisines = set.intersection(*choices) if choices else set()
+    if len(food) == 2 and all(food) and not cuisines:
+        cuisines = {'multi-cuisine'}
     diets = identifiers([p.get('diet') for p in (a, b)], DIETS) - {'unrestricted'}
     return local, budgets, sorted(cuisines), sorted(diets)
 

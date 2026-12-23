@@ -84,6 +84,25 @@ class CoordinationTests(unittest.TestCase):
         self.assertEqual(r.status_code, 200, r.json)
         return r.json['data']
 
+    def test_mg_road_disjoint_dining_choices_search_after_time_confirmation(self):
+        for who, budget, cuisine, diet in [('owner', 0, 'Thai', 'Jain'), ('partner', 2, 'Italian', 'Vegetarian')]:
+            r = self.f.request(self.f.base+'/alignment', uid=who, method='PUT',
+                               body={'budget':[places.BANDS[budget]], 'cuisine':[cuisine], 'diet':diet})
+            self.assertEqual(r.status_code, 200, r.json)
+        self.save('owner', 'Sat')
+        self.save('partner', 'Sun')
+        token = self.propose()
+        plan = self.confirm(token)
+        self.assertEqual(plan['budget_estimate'], places.BANDS[0])
+        self.assertEqual(plan['cuisine'], 'Multi-cuisine')
+        self.assertEqual(len(plan['restaurant']['options']), 3)
+        self.assertEqual(self.http.call_count, 1)
+        query = json.loads(self.http.return_value.request.call_args.args[2])['textQuery']
+        self.assertIn('jain vegetarian multi-cuisine restaurants in MG Road', query)
+        self.assertTrue(query.endswith('INR under 800 per person'))
+        self.assertEqual(self.confirm(token)['id'], plan['id'])
+        self.assertEqual(self.http.call_count, 1)
+
     def test_two_weekend_schedules_then_one_time_one_search(self):
         self.assertIsNone(self.calendar()['booking'])
         self.assertIsNone(self.calendar()['partner_preferences'])

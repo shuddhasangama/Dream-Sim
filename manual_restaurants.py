@@ -225,10 +225,18 @@ def snapshot(conn, uid, lid, pid, day, meal, *, area=None):
     def combined(key):
         union = set(array(stats[0].get(key)) + array(stats[1].get(key)))
         return sorted(union - {'Any'}) or sorted(union)
-    shared = date_alignment.shared_budgets(stats[0].get('budget'), stats[1].get('budget'), city)
+    cuisines = combined('cuisine')
+    if modes() == ('suggest',):
+        import places_search
+        bands = places_search.suggestion_bands(*stats)
+        left, right = (member.get('cuisine') for member in stats)
+        if left and right and cuisines != ['Any']:
+            cuisines = date_alignment.shared_cuisines(left, right) or ['Multi-cuisine']
+    else:
+        bands = date_alignment.shared_budgets(stats[0].get('budget'), stats[1].get('budget'), city)
     payload = {'mode': 'manual', 'city': city, 'city_code': cities[0], 'currency': 'INR', 'timezone': 'Asia/Kolkata',
-        'preferences': stats, 'neighbourhoods': chosen, 'cuisines': combined('cuisine'),
-        'budget_bands': shared or combined('budget'),
+        'preferences': stats, 'neighbourhoods': chosen, 'cuisines': cuisines,
+        'budget_bands': bands or combined('budget'),
         'budget_basis': 'per_person', 'reservation_status': 'not_requested', 'slot': {'day': day, 'meal_slot': meal}}
     # Do not retain unrelated profile fields in the booking snapshot.
     payload['preferences'] = [{k: s.get(k) for k in ('city', 'neighbourhoods', 'budget', 'diet', 'cuisine', 'meeting_area')} for s in stats]
