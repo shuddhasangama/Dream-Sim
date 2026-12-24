@@ -72,6 +72,8 @@ def seed(conn):
     return policy
 
 def assign(conn,uid,country,city,reason):
+    if os.getenv('SIGNZY_ENV','preproduction')!='preproduction':
+        raise ValueError('Pilot assignment is only available in preproduction')
     if not isinstance(reason,str) or not reason.strip() or len(reason)>500:
         raise ValueError('An operator assignment reason is required')
     with auth_sessions.transaction(conn):
@@ -101,7 +103,7 @@ def check_for(conn,uid,key,environment):
         raise ApiError('bgv_plan_required','Support must assign your market verification plan before testing.',409)
     selected=next((c for c in json.loads(case['definition_json'])['checks'] if c['key']==key),None)
     coverage=db.fetch_one(conn,'BgvProviderCoverage',provider='signzy',check_key=key,country_code=case['country_code'],city_code=case['city_code'],environment=environment)
-    if not selected or selected.get('blocked_reason') or not coverage or coverage['state'] != 'pilot':
+    if not selected or selected.get('blocked_reason') or not coverage or coverage['state'] != ('active' if environment=='production' else 'pilot'):
         raise ApiError('check_unavailable','This check has no enabled provider for your market.',503)
     row=db.fetch_one(conn,'BgvCaseCheck',case_id=case['id'],check_definition_id=key)
     if not row or row['provider']!='signzy': raise ApiError('check_unavailable','This check has no connected provider in your assigned plan.',409)
@@ -110,7 +112,7 @@ def check_for(conn,uid,key,environment):
 def view(conn,uid):
     user=db.fetch_one(conn,'User',id=uid)
     case=db.fetch_one(conn,'BgvCase',id=user.get('active_bgv_case_id')) if user and user.get('active_bgv_case_id') else None
-    if not case or case['user_id'] != uid:
+    if not case or case['user_id'] != uid or case['environment'] != os.getenv('SIGNZY_ENV','preproduction'):
         return {'assigned':False,'policy_enforced':os.getenv('DHASHU_BGV_POLICY_ENABLED')=='1'}
     definition=json.loads(case['definition_json'])
     checks=[]

@@ -1159,9 +1159,10 @@ def _reach_everyone(user: dict) -> list[dict]:
     # Never trust a different worker's cached clearance or availability.
     active = db.fetch_all(get_db(), 'LockIn', status='active')
     hidden.update(uid for pair in active for uid in (pair['user_a'], pair['user_b']))
+    from signzy.runtime import effective_status
     statuses = {r['id']: r['bgv_status'] for r in get_db().execute(
         '''SELECT id,bgv_status FROM "User" WHERE journey_state IN ('onboarding','dating')''')}
-    return [{**u, 'bgv_status': statuses[u['user_id']]} for u in _reach_candidates(user)
+    return [{**u, 'bgv_status': effective_status(statuses[u['user_id']], u.get('stats') or {})} for u in _reach_candidates(user)
             if u['user_id'] not in hidden and u['user_id'] in statuses]
 
 

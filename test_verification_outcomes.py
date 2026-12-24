@@ -49,9 +49,18 @@ class OutcomeTests(_Base):
         with patch.object(service, 'now', return_value=service.now() + timedelta(minutes=31)):
             self.assertTrue(service.view(self.conn, 'u1')['session']['can_restart'])
 
-    def test_cancelled_consent_202_is_not_a_failure_and_can_restart_at_once(self):
-        # payments-verify B4 replaces "restart only after the cooldown": a cancel is shown with Try again now.
-        _, _, s = self.retrieve({}, 202)
+    def test_202_waits_for_setup_then_allows_restart_without_cooldown(self):
+        # A 202 first preserves the same link for DigiLocker account setup.
+        sid = self.create()
+        with patch.object(service, 'SETUP_CHECKS', 1):
+            self.provider({}, 202)
+            with self.assertRaises(ApiError) as waiting:
+                service.complete(self.conn, 'u1', sid, {'consent_completed': True})
+            self.assertEqual(waiting.exception.code, 'digilocker_not_finished')
+            with patch.object(service, 'now', return_value=service.now()+timedelta(seconds=service.SETUP_GAP_SECONDS+1)):
+                self.provider({}, 202)
+                service.complete(self.conn, 'u1', sid, {'consent_completed': True})
+        s = service.view(self.conn, 'u1')['session']
         self.assertEqual(s['state'], 'not_confirmed')
         self.assertTrue(s['can_restart'])
         self.assertFalse(s['cooling_down'])
@@ -126,7 +135,7 @@ class StuckTests(_Base):
         self.assertEqual(final['step'], 'Final approval')
 
     def test_summary_lists_ids_only(self):
-        self.conn.execute("UPDATE User SET stats_json='{}'")
+        self.conn.execute('UPDATE User SET stats_json=?', (json.dumps(self.basics),))
         self.conn.execute('ALTER TABLE "User" ADD COLUMN journey_state TEXT')
         self.conn.execute("UPDATE \"User\" SET journey_state='onboarding', bgv_status='pending'")
         from pathlib import Path

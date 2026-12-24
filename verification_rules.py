@@ -315,20 +315,25 @@ def member_states(conn, users):
     """{uid: {'stats', 'states': {key: (state, review_state)}, 'ready': bool, 'final_approved': bool}} for many
     members with a handful of queries in total (never one per member)."""
     out = {}
+    env = os.getenv('SIGNZY_ENV', 'preproduction')
     for batch in _chunks(users):
         uids = [u['id'] for u in batch]
         cases = {u['id']: u.get('active_bgv_case_id') for u in batch}
         case_ids = [c for c in cases.values() if c]
+        if case_ids:
+            allowed = {c['id']: c['user_id'] for c in _in(conn, 'SELECT id, user_id, environment FROM "BgvCase" WHERE id IN (?*)', case_ids) if c['environment'] == env}
+            cases = {uid: cid if allowed.get(cid) == uid else None for uid, cid in cases.items()}
+            case_ids = list(allowed)
         checks = _in(conn, 'SELECT id, case_id, check_definition_id FROM "BgvCaseCheck" WHERE case_id IN (?*)', case_ids) if case_ids else []
         check_by_case = {}
         for c in checks:
             check_by_case.setdefault(c['case_id'], {})[c['check_definition_id']] = c['id']
-        reqs = _in(conn, 'SELECT id, user_id, operation, state, created_at, case_check_id FROM "BgvRequest" WHERE user_id IN (?*)', uids)
+        reqs = [r for r in _in(conn, 'SELECT id, user_id, operation, state, created_at, case_check_id, environment FROM "BgvRequest" WHERE user_id IN (?*)', uids) if r['environment'] == env]
         check_ids = [c['id'] for c in checks]
         reviews = _in(conn, 'SELECT case_check_id, source_id, decision, created_at FROM "BgvReview" WHERE case_check_id IN (?*)', check_ids) if check_ids else []
         req_ids = [r['id'] for r in reqs]
         attempts = _in(conn, 'SELECT id, request_id, created_at FROM "BgvAttempt" WHERE request_id IN (?*)', req_ids) if req_ids else []
-        sessions = _in(conn, 'SELECT id, user_id, state FROM "DigiLockerSession" WHERE user_id IN (?*)', uids)
+        sessions = _in(conn, 'SELECT id, user_id, state, environment FROM "DigiLockerSession" WHERE user_id IN (?*)', uids)
         faces = {r['id']: r for r in _in(conn, 'SELECT id, state, digilocker_session_id FROM "LivenessSession" WHERE id IN (?*)', uids)}
         paid = {r['user_id'] for r in _in(conn, "SELECT user_id FROM \"BillingPurchase\" WHERE user_id IN (?*) AND product = 'verification' "
                                                 "AND payment_status = 'captured' AND refund_status = 'none'", uids)}
@@ -338,7 +343,7 @@ def member_states(conn, users):
         newest_review = {}
         for rv in sorted(reviews, key=lambda r: r['created_at']):
             newest_review[rv['case_check_id']] = rv
-        session_state = {s['id']: s['state'] for s in sessions}
+        session_state = {(s['user_id'], s['id']): s['state'] for s in sessions if s['environment'] == env}
         for u in batch:
             stats = json.loads(u.get('stats_json') or '{}')
             ids = check_by_case.get(cases[u['id']], {})
@@ -365,7 +370,7 @@ def member_states(conn, users):
                 states[key] = (state, review_state)
             sid = stats.get('identity_session_id')
             face = faces.get(u['id'])
-            ready = (stats.get('signup_version') == 3 and bool(stats.get('signup_submitted')) and session_state.get(sid) == 'complete'
+            ready = (stats.get('signup_version') == 3 and bool(stats.get('signup_submitted')) and session_state.get((u['id'], sid)) == 'complete'
                      and bool(face) and face['state'] == 'matched' and face['digilocker_session_id'] == sid and bool(cases[u['id']])
                      and (u['id'] in paid or _payment_not_required()))
             out[u['id']] = {'stats': stats, 'states': states, 'ready': ready, 'final_approved': bool(stats.get('final_approved_at'))}

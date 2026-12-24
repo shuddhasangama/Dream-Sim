@@ -1,11 +1,11 @@
 """DigiLocker callback: the page the member lands on after Allow or Cancel, plus the
-sandbox notification acknowledgement. Neither is an identity approval endpoint.
+notification acknowledgement. Neither is an identity approval endpoint.
 
 GET  (payments-verify B4): Signzy sends the member's browser here after DigiLocker, on both
      Allow and Cancel. The page only sends them back into the app (dhashu://verify/digilocker,
      with a web fallback); the app then asks our server for the result. Nothing in the URL
      or the request is read, stored or trusted.
-POST (sandbox only): the private tester retrieves results by requestId after human consent.
+POST only acknowledges delivery. The server retrieves results by requestId after human consent.
      No callback payload, URL parameter or notification is trusted as identity/consent evidence.
 """
 import os
@@ -63,9 +63,9 @@ def register(app):
             if not re.fullmatch(r'[a-f0-9]{32}', nonce):
                 return jsonify(error='Not found'), 404
             return return_page(app, APP_LINK, 'DigiLocker step finished', 'Taking you back to the DhaShu app. Your details arrive there on their own.')
-        if (os.getenv('SIGNZY_DIGILOCKER_SANDBOX_CALLBACK_ENABLED') != '1'
-                or os.getenv('SIGNZY_ENV', 'preproduction') != 'preproduction'
-                or not re.fullmatch(r'[a-f0-9]{32}', nonce)):
+        from signzy import runtime
+        sandbox = runtime.environment() == 'preproduction' and os.getenv('SIGNZY_DIGILOCKER_SANDBOX_CALLBACK_ENABLED') == '1'
+        if not (sandbox or runtime.full_flow_ready()) or not re.fullmatch(r'[a-f0-9]{32}', nonce):
             return jsonify(error='Not found'), 404
         if request.content_length and request.content_length > 1024 * 1024:
             return jsonify(error='Notification too large'), 413

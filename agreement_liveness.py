@@ -1,4 +1,4 @@
-"""Signzy sandbox live capture, isolated from the member's signup and avatar."""
+"""Signzy live capture, isolated from the member's signup and avatar."""
 import hashlib
 import json
 import secrets
@@ -15,6 +15,7 @@ import signzy_guard
 from api_contract import ApiError
 from bgv_app import Protection
 from signzy.client import Config
+from signzy import runtime
 from signzy.document_photo import reference
 
 KIND = 'agreement_liveness'
@@ -47,18 +48,35 @@ def contact_scope(lid):
 
 
 def enabled():
-    return live.enabled() and match.environment() == 'preproduction'
+    return live.enabled() and match.environment() == runtime.environment()
+
+
+def method():
+    return 'signzy_liveness' if runtime.production() else 'signzy_sandbox_liveness'
+
+
+def consent_version(version):
+    return version + '-production' if runtime.production() else version
+
+
+def for_agreement(conn, uid, scope):
+    if enabled():
+        return view(conn, uid, scope)
+    if runtime.production():
+        return {'operation': 'liveness_secure', 'enabled': False, 'state': 'unavailable',
+                'sandbox': False, 'user_message': 'Live verification is unavailable. Your signature is saved.'}
+    return None
 
 
 def source(conn, uid):
-    ref = match.reference(conn, uid, 'preproduction')
+    ref = match.reference(conn, uid, runtime.environment())
     if not ref or not reference({'result': {'photo': ref[1].get('url')}}):
         return None
     return ref
 
 
 def binding(conn, uid, pid, ref):
-    fields = [VERSION, uid, identity.account_binding(conn, uid), pid, ref[0], ref[1]['url']]
+    fields = [consent_version(VERSION), uid, identity.account_binding(conn, uid), pid, ref[0], ref[1]['url']]
     return hashlib.sha256(json.dumps(fields).encode()).hexdigest()
 
 
@@ -109,11 +127,13 @@ def view(conn, uid, pid):
         version, consent = ENTRY_VERSION, CONSENT.replace('date agreement', 'relationship entry agreement')
     elif pid.startswith('contact-share:'):
         version, consent = CONTACT_VERSION, CONSENT.replace('date agreement', 'contact-sharing agreement')
-    return {**info, 'enabled': True, 'operation': 'liveness_secure', 'sandbox': True,
+    if runtime.production():
+        consent = consent.replace('Signzy retains this sandbox check for six months.', 'DhaShu requests six months of retention at Signzy.')
+    return {**info, 'enabled': True, 'operation': 'liveness_secure', 'sandbox': not runtime.production(),
             'state': 'not_started' if restart else state, 'can_restart': False,
             'reference_ready': bool(ref), 'can_request': bool(ref and not paused and (restart or not event)),
             'consent_text': consent,
-            'consent_version': version,
+            'consent_version': consent_version(version),
             'session_id': event['capture_id'] if event else None,
             'can_complete': can_get and not paused and data['next_fetch'] <= live.stamp(),
             'capture_url': Protection().open(data['session'])['url'] if can_get and not paused else None,
@@ -137,6 +157,7 @@ def reserve(conn, uid, pid, body, action, *, contact_pair=None, entry_pair=None)
             planning.require_paid(conn, uid, payments.AGREEMENT, pid)
             signed = planning.agreement_state(conn, uid, pid, live.stamp())
             version = VERSION
+        version = consent_version(version)
         if ceremony.next_step(signed) != ceremony.FACE or not enabled():
             raise ApiError('state_conflict', 'Open the face step of this signed agreement first.', 409)
         ref = source(conn, uid)
@@ -184,8 +205,8 @@ def run(conn, uid, pid, body, action, redirect, *, contact_pair=None, entry_pair
     state = 'unknown'
     try:
         cfg = Config.from_env()
-        if cfg.environment != 'preproduction':
-            raise ValueError('Sandbox only')
+        if cfg.environment != match.environment():
+            raise ValueError('Agreement environment mismatch')
         client = live.inline_client(cfg)
         if action != 'complete':
             result = live.create_capture(conn, cfg, client, portrait, redirect, evidence.update)

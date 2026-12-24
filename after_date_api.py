@@ -116,16 +116,19 @@ def register(api,get_db,get_clock,week_to_date):
         state=service.agreement_state(get_db(),uid(),lid,kind)
         other=active['user_b'] if active['user_a']==uid() else active['user_a']
         identity = identity_capture.view(get_db(),uid())
+        from signzy import runtime
+        if runtime.production() and kind in (ceremony.CONTACT_SHARE, ceremony.RELATIONSHIP_ENTRY) and ceremony.next_step(state) == ceremony.FACE:
+            identity.update(verified=False, can_complete=False, test_approved=False)
         if kind == ceremony.CONTACT_SHARE and ceremony.next_step(state) == ceremony.FACE and not identity['verified']:
             import agreement_liveness as live
-            if live.enabled() and guru_exchange.eligible(get_db(), lid):
-                identity['live_check'] = live.view(get_db(),uid(),live.contact_scope(lid))
+            if (live.enabled() or runtime.production()) and guru_exchange.eligible(get_db(), lid):
+                identity['live_check'] = live.for_agreement(get_db(),uid(),live.contact_scope(lid))
         conversation = []
         if kind == ceremony.RELATIONSHIP_ENTRY:
             import agreement_liveness as live
-            if ceremony.next_step(state) == ceremony.FACE and live.enabled():
+            if ceremony.next_step(state) == ceremony.FACE and (live.enabled() or runtime.production()):
                 service.require_entry(get_db(),uid(),lid,active)
-                identity['live_check'] = live.view(get_db(),uid(),live.relationship_scope(lid))
+                identity['live_check'] = live.for_agreement(get_db(),uid(),live.relationship_scope(lid))
             if ceremony.next_step(state) in (ceremony.PLAYBOOK, ceremony.SIGN):
                 view = gate_service.state(get_db(), uid(), lid, get_clock())
                 if view.get('gate') and view['gate']['my_confirmed'] and view['gate']['partner_confirmed']:

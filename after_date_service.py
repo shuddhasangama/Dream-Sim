@@ -99,20 +99,23 @@ def agreement(conn,uid,lid,kind,body,clock):
             import identity_capture
             identity_ok=identity_capture.completion_method(conn,uid)
             live_id = None
+            from signzy import runtime
             if kind == ceremony.RELATIONSHIP_ENTRY:
                 import agreement_liveness as live
                 if live.enabled():
                     live_id = live.passed(conn, uid, live.relationship_scope(lid))
                     if not live_id:
                         raise ApiError('identity_pending', 'Complete your relationship live face check first.', 409)
-                    identity_ok = 'signzy_sandbox_liveness'
-            elif kind == ceremony.CONTACT_SHARE and identity_ok != 'provider_result':
+                    identity_ok = live.method()
+            elif kind == ceremony.CONTACT_SHARE and (runtime.production() or identity_ok != 'provider_result'):
                 import agreement_liveness as live
                 if live.enabled():
                     import guru_exchange
                     guru_exchange.continuing(conn, uid, lid)
                     live_id = live.passed(conn, uid, live.contact_scope(lid))
-                    identity_ok = 'signzy_sandbox_liveness' if live_id else None
+                    identity_ok = live.method() if live_id else None
+            if runtime.production() and kind in (ceremony.RELATIONSHIP_ENTRY, ceremony.CONTACT_SHARE) and not live_id:
+                raise ApiError('identity_pending','Complete this agreement’s live face check first.',409)
             if identity_capture.enabled() and not identity_ok:
                 raise ApiError('identity_pending','Your identity check must be approved before completing this agreement.',409)
             if not identity_ok and not simulation_allowed(conn,uid):

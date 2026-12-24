@@ -404,6 +404,7 @@ def from_user_row(row: dict[str, Any]) -> dict[str, Any]:
     keys they don't use, so this doesn't break anything that consumes it."""
     import onboarding
 
+    from signzy.runtime import effective_status
     stats_all = json.loads(row["stats_json"])
     stats = {k: v for k, v in stats_all.items() if k not in ("city", "gender", "age_band")}
     # 2026-09-09 (evening): repair on read. The first stats editor wrote
@@ -425,7 +426,7 @@ def from_user_row(row: dict[str, Any]) -> dict[str, Any]:
         "city": stats_all.get("city"),
         "gender": stats_all.get("gender"),
         "age_band": stats_all.get("age_band"),
-        "bgv_status": row["bgv_status"],
+        "bgv_status": effective_status(row["bgv_status"], stats_all),
         "stats": stats,
         "visions": json.loads(row["vision_json"]),
         "preferences": preferences,

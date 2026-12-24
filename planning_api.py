@@ -168,7 +168,12 @@ def register(api, get_db, get_clock, slot_datetime, agreement_context):
         partner_state = service.agreement_state(get_db(), other, pid, str(get_clock()))
         state = service.agreement_state(get_db(), uid(), pid, str(get_clock()))
         evidence = identity_capture.view(get_db(), uid())
-        if ceremony.next_step(state) == ceremony.FACE and not evidence['verified']:
+        from signzy import runtime
+        if ceremony.next_step(state) == ceremony.FACE and runtime.production():
+            evidence.update(verified=False, can_complete=False, test_approved=False)
+            if not service.can_retry_weekend(get_db(), plan, get_clock()):
+                evidence['live_check'] = agreement_liveness.for_agreement(get_db(), uid(), pid)
+        elif ceremony.next_step(state) == ceremony.FACE and not evidence['verified']:
             check = agreement_face_match.state(get_db(), uid(), pid)
             past = service.can_retry_weekend(get_db(), plan, get_clock())
             if check:

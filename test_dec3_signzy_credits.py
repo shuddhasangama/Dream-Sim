@@ -262,8 +262,14 @@ class DigiLockerMemberStateTests(_DL):
         self.new_link()
         first = self.body['request_id']
         self.provider({'error': {'statusCode': 401, 'message': 'Authentication credentials were not provided'}}, 401)
-        with mock.patch.object(guard, 'PROBE', return_value='ok'):
-            dl.complete(self.conn, 'u1', first, {'consent_completed': True})
+        with mock.patch.object(guard, 'PROBE', return_value='ok'), mock.patch.object(dl, 'SETUP_CHECKS', 1):
+            with self.assertRaises(ApiError) as waiting:
+                dl.complete(self.conn, 'u1', first, {'consent_completed': True})
+            self.assertEqual(waiting.exception.code,'digilocker_not_finished')
+            self.assertTrue(dl.view(self.conn,'u1')['session']['setup_pending'])
+            with mock.patch.object(dl,'now',return_value=dl.now()+timedelta(seconds=dl.SETUP_GAP_SECONDS+1)):
+                self.provider({'error': {'statusCode': 401, 'message': 'Authentication credentials were not provided'}}, 401)
+                dl.complete(self.conn, 'u1', first, {'consent_completed': True})
         v = dl.view(self.conn, 'u1')
         self.assertEqual((v['member_state'], v['provider_paused'], v['can_restart']), ('retry', False, True))
         self.assertEqual(v['user_message'], "DigiLocker wasn't finished. Try again.")

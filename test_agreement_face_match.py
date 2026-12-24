@@ -141,7 +141,7 @@ class AgreementMatchTests(RouteTestCase):
     def hosted(self):
         import liveness_secure_service as live
         from test_liveness_secure_service import FakeClient
-        client = FakeClient(None)
+        client = FakeClient(match.Config.from_env())
         client.calls = []
         for p in (patch.dict(os.environ, DHASHU_LIVENESS_SECURE_ENABLED='1'),
                   patch.object(live, 'inline_client', return_value=client),
@@ -155,7 +155,7 @@ class AgreementMatchTests(RouteTestCase):
         return self.request(self.live_path+suffix, uid=uid, method='POST', body=body)
 
     def live_consent(self, uid='owner'):
-        self.portrait(uid,sid='live',url='https://persist.signzy.tech/api/files/test/download/aadhaar.jpg')
+        self.portrait(uid,env=match.environment(),sid='live',url='https://persist.signzy.tech/api/files/test/download/aadhaar.jpg')
         info = self.request(self.path, uid=uid).json['data']['identity']['live_check']
         self.assertTrue(info['can_request'])
         return dict(consent=True,consent_version=info['consent_version'])
@@ -181,11 +181,11 @@ class AgreementMatchTests(RouteTestCase):
         self.set_clock(day='Wed',hour=12)
         for uid in ('owner','partner'):
             gate('confirm',uid,round=1)
-        payload = dict(consent=True,consent_version='relationship-entry-liveness-v1')
+        payload = dict(consent=True,consent_version='relationship-entry-liveness-v1'+('-production' if match.environment()=='production' else ''))
         self.assertEqual(self.live_post(**payload).status_code,409)
         self.assertEqual(self.live_post(uid='stranger',**payload).status_code,404)
         for uid in ('owner','partner'):
-            self.portrait(uid,sid='entry'+uid,url='https://persist.signzy.tech/api/files/test/download/aadhaar.jpg')
+            self.portrait(uid,env=match.environment(),sid='entry'+uid,url='https://persist.signzy.tech/api/files/test/download/aadhaar.jpg')
             review = self.request(path,uid=uid).json['data']
             signed_page = send(path+'/steps',uid,step='playbook').json['data']
             self.assertEqual(review['conversation'], signed_page['conversation'])
@@ -212,13 +212,13 @@ class AgreementMatchTests(RouteTestCase):
         self.hosted()
         path = self.base+'/agreements/contact_share'
         self.live_path = path+'/liveness'
-        payload = dict(consent=True,consent_version='contact-liveness-v1')
+        payload = dict(consent=True,consent_version='contact-liveness-v1'+('-production' if match.environment()=='production' else ''))
         self.assertEqual(self.live_post(**payload).status_code,409)
         self.make_plan('lock-1',plan_id='prior',status='completed')
         db.insert_row(self.conn,'DateResolution',dict(id='prior',dateplan_id='prior',kind='keep_dating',created_at='test'))
         self.conn.execute('UPDATE LockIn SET dates_completed=1')
         self.conn.commit()
-        self.portrait('owner',sid='latest',url='https://persist.signzy.tech/api/files/test/download/aadhaar.jpg')
+        self.portrait('owner',env=match.environment(),sid='latest',url='https://persist.signzy.tech/api/files/test/download/aadhaar.jpg')
         def step(**body):
             return self.request(path+'/steps',uid='owner',method='POST',body=body)
         self.assertEqual(step(step='playbook').status_code,200)
@@ -341,8 +341,14 @@ class AgreementMatchTests(RouteTestCase):
                 with patch.dict(os.environ,DHASHU_AGREEMENT_SIGNZY_LIVE='1'):
                     self.assertEqual(match.state(self.conn,'owner',self.pid)['state'],'missing_reference')
                     self.portrait('owner',env='production',sid='live')
-                    self.payload=self.consent('owner')
+                    # An authorised still-photo result alone can no longer sign a production agreement.
+                    check=match.state(self.conn,'owner',self.pid)
+                    self.assertEqual(check['state'],'ready')
+                    self.payload=dict(consent=True,consent_version=check['consent_version'],reference=check['reference'])
                     self.assertEqual(self.submit().status_code,200)
                     self.run_job(True)
                     self.assertEqual(match.method(self.conn,'owner',self.pid),'signzy_face_match')
-                    self.assertEqual(self.step().json['data']['step'],'done')
+                    self.assertEqual(self.step().status_code,409)
+                    view=self.request(self.path,uid='owner').json['data']['identity']
+                    self.assertFalse(view['live_check']['enabled'])
+                    self.assertFalse(view['can_complete'])

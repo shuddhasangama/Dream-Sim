@@ -78,7 +78,7 @@ export function render(ctx) {
   if (data.step === 'face') {
     const live = data.identity?.live_check;
     if (live) return `<section class="intro"><span class="eyebrow">AGREEMENT · 3 of 3</span><h1>Confirm it’s you</h1></section>${pairContext(ctx)}${track}
-      <p>Your signature is saved. This Signzy test check applies only to this ${ctx.params?.kind==='contact_share'?'contact-sharing agreement':ctx.params?.kind==='relationship_entry'?'relationship agreement':'date'}.</p>
+      <p>Your signature is saved. This Signzy ${live.sandbox === false ? 'live' : 'test'} check applies only to this ${ctx.params?.kind==='contact_share'?'contact-sharing agreement':ctx.params?.kind==='relationship_entry'?'relationship agreement':'date'}.</p>
       ${faceMatch.render(live,safe)}
       ${live.state==='matched' ? '<button id="finish-live" class="primary">Finish agreement</button>' : ''}
       ${live.state==='pending' ? '<p id="live-wait" role="status">Checking again shortly…</p>' : ''}`;

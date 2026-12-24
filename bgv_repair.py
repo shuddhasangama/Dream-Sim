@@ -14,6 +14,7 @@ Every action is owner-only and audited by the caller; after each one self_signup
 Plain states only: never provider bodies, documents or member identity values.
 """
 import json
+from signzy import runtime
 
 import auth_sessions
 import launch_controls
@@ -47,7 +48,7 @@ def _reason(reason, action):
 
 
 def _latest(conn, uid, operation):
-    rows = [r for r in db.fetch_all(conn, 'BgvRequest', user_id=uid, operation=operation)]
+    rows = [r for r in db.fetch_all(conn, 'BgvRequest', user_id=uid, operation=operation, environment=runtime.environment())]
     return max(rows, key=lambda r: r['created_at']) if rows else None
 
 
@@ -306,7 +307,7 @@ def member_checks(conn, uid):
                     'state': shown, 'raw_state': state, 'review_state': review_state, 'plain': plain,
                     'requirement': req, 'review': rules[check]['review'], 'required': req == 'required',
                     'actions': actions, 'next_step': nxt})
-    verified = user.get('bgv_status') == 'verified'
+    verified = runtime.effective_status(user.get('bgv_status'), stats) == 'verified'
     missing = [c['label'] for c in out if c['required'] and verification_rules.outcome(rules, c['check'], c['raw_state'], c['review_state']) != 'passed']
     final = rules[verification_rules.FINAL]['enabled']
     final_pending = final and not verified and not stats.get('final_approved_at')
@@ -388,7 +389,7 @@ def _stage(conn, uid, user):
         return 'Verified', 'done'
     paid = any(r['payment_status'] == 'captured' and (r.get('refund_status') or 'none') == 'none'
                for r in db.fetch_all(conn, 'BillingPurchase', user_id=uid, product='verification'))
-    sessions = sorted(db.fetch_all(conn, 'DigiLockerSession', user_id=uid), key=lambda r: r['created_at'], reverse=True)
+    sessions = sorted(db.fetch_all(conn, 'DigiLockerSession', user_id=uid, environment=runtime.environment()), key=lambda r: r['created_at'], reverse=True)
     if not any(s['state'] == 'complete' for s in sessions):
         latest = sessions[0]['state'] if sessions else None
         if latest in ('creating', 'retrieving'):
@@ -396,7 +397,8 @@ def _stage(conn, uid, user):
         if latest == 'outcome_unknown':
             return 'DigiLocker', 'team'
         return ('DigiLocker' if (paid or sessions) else 'Payment'), 'member'
-    face = db.fetch_one(conn, 'LivenessSession', id=uid)
+    import liveness_secure_service
+    face = liveness_secure_service.row(conn, uid)
     state = face['state'] if face else None
     if state != 'matched':
         if state in ('queued_create', 'creating', 'queued_get', 'retrieving'):
@@ -511,8 +513,8 @@ def member_status(conn, uid):
     user = db.fetch_one(conn, 'User', id=uid)
     if not user:
         raise ApiError('not_found', 'Account not found.', 404)
-    verified = user.get('bgv_status') == 'verified'
     stats = json.loads(user.get('stats_json') or '{}')
+    verified = runtime.effective_status(user.get('bgv_status'), stats) == 'verified'
     import verification_rules
     rules = verification_rules.current(conn)['rules']
     try:

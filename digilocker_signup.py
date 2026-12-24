@@ -57,9 +57,11 @@ def configuration(uid):
         if not launch_controls.bgv_enabled() or os.getenv('DHASHU_DIGILOCKER_ENABLED') != '1':
             raise ValueError()
         cfg = Config.from_env(); cfg.validate()
-        # Sandbox identity must never silently become a live account approval.
-        if cfg.environment != 'preproduction':
-            raise ValueError()
+        # No partial production rollout: check the hosted camera and agreement switches, too.
+        if cfg.environment == 'production':
+            from signzy.runtime import full_flow_ready
+            if not full_flow_ready():
+                raise ValueError()
         https_url(os.environ['SIGNZY_DIGILOCKER_CALLBACK_BASE'])
         Protection()
         return cfg
@@ -305,7 +307,8 @@ def create(conn, uid, body):
         db.lock_user_rows(conn, uid)  # perf-rowlock (was a table-wide LOCK TABLE)
         existing = db.fetch_one(conn, 'DigiLockerSession', id=sid)
         if existing:
-            owned(conn, uid, sid)
+            if owned(conn, uid, sid)['environment'] != cfg.environment:
+                raise ApiError('environment_mismatch', 'Please start a new DigiLocker session.', 409)
             # dec3 phone fixes (A4): "Try again" must never reuse an ended session (not finished, expired,
             # refused, owner reset): a fresh id, so a fresh Signzy session. A live or finished one stays
             # idempotent (a lost response retried returns the same session).
@@ -582,7 +585,10 @@ def _job_run(conn, job):
     row = db.fetch_one(conn, 'DigiLockerSession', id=job['ref'])
     if not row or row['state'] != 'creating':
         return   # already handled (or cancelled): nothing to do
-    request_link(conn, configuration(row['user_id']), row['id'], row['consent_version'], timeout=10)
+    cfg = configuration(row['user_id'])
+    if row['environment'] != cfg.environment:
+        raise ValueError('DigiLocker session belongs to a different environment')
+    request_link(conn, cfg, row['id'], row['consent_version'], timeout=10)
 
 
 def _job_dead(conn, job):

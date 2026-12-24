@@ -7,6 +7,7 @@ from flask import g,jsonify,current_app,request
 import db
 import auth_sessions
 import onboarding
+from signzy.runtime import effective_status
 import launch_cities
 import neighbourhood_catalog
 import profile_choices
@@ -120,7 +121,7 @@ def state(conn,uid):
         boundary=evolution_service.profile_boundary(conn,uid),gender=stats.get('gender',''),city=stats.get('city',''),health=stats.get('health_shared',{}))
     skills=db.load_json_field(user['skills_json'],{})
     step=next_step(stats,skills)
-    return {'version':VERSION,'modern':modern,'next_step':step,'unfinished':unfinished(step) if modern else None,'submitted':bool(stats.get('signup_submitted')),'admitted':launch_controls.cleared(user['bgv_status']) and user['journey_state']=='dating',
+    return {'version':VERSION,'modern':modern,'next_step':step,'unfinished':unfinished(step) if modern else None,'submitted':bool(stats.get('signup_submitted')),'admitted':launch_controls.cleared(effective_status(user['bgv_status'], stats)) and user['journey_state']=='dating',
         'verification_required':not launch_controls.checks_skipped(),'verification_paused':launch_controls.bgv_paused(),
         'gender_confirmed':bool(identity and identity.get('gender')),'identity_confirmed':bool(identity),'age_discrepancy':bool(stats.get('identity_age_discrepancy')),'values':values,'options':options()}
 

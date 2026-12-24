@@ -9,6 +9,7 @@ import uuid
 import async_rehearsal
 import auth_sessions
 import calendar_dating
+from signzy import runtime
 import ceremony
 import date_alignment
 import dateplan
@@ -572,8 +573,10 @@ def agreement(conn, uid, pid, body, now, verify_face, clauses=None):
             import agreement_liveness
             live_id = agreement_liveness.passed(conn, uid, pid)
             identity_ok = identity_capture.completion_method(conn, uid)
+            if runtime.production() and not live_id:
+                raise ApiError('identity_pending', 'Complete your live face check for this date first.', 409)
             if live_id:
-                identity_ok = 'signzy_sandbox_liveness'
+                identity_ok = agreement_liveness.method()
             elif identity_ok != 'provider_result' and agreement_face_match.environment():
                 identity_ok = agreement_face_match.method(conn, uid, pid)
             if identity_capture.enabled() and not identity_ok:

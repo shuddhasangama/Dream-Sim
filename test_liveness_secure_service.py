@@ -19,18 +19,22 @@ class FakeClient:
     mismatch = False
     fail_match = False
     def __init__(self, config):
-        pass
+        self.production = bool(config and config.environment == 'production')
     def execute(self, operation, values, **kwargs):
         self.calls.append(operation)
         if operation == 'liveness_secure_create':
             body = {'token': 'synthetic-token', 'consumerId': 'synthetic-consumer',
                 'videoUrl': 'https://liveliness-preproduction.signzy.app/consumer/test/token/synthetic-token'}
+            if self.production:
+                body['videoUrl'] = body['videoUrl'].replace('liveliness-preproduction.', 'liveliness.')
             summary = liveness_secure_create.summarize(200, body)
         else:
             body = {'result': {'token': 'different' if self.mismatch else 'synthetic-token', 'consumerId': 'synthetic-consumer',
                 'isUsed': 0 if self.pending else 1, 'capturedImage': 'https://preproduction-persist.signzy.tech/api/files/test/download/photo.jpg',
                 'passiveLiveliness': {'liveness': True}, 'faceMatch': {'verified': not self.fail_match, 'matchPercentage': '99.00%'},
                 'status': not self.fail_match, 'additionalChecks': {'status': True}}}
+            if self.production:
+                body['result']['capturedImage'] = body['result']['capturedImage'].replace('preproduction-persist.', 'persist.')
             summary = liveness_secure_data.summarize(200, body)
         kwargs['evidence_sink']({'provider_response': {'http_status': 200, 'json': body}})
         return summary

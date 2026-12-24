@@ -56,21 +56,28 @@ export async function waitForStatus(session,current,pause=ms=>new Promise(resolv
  }
  return next;
 }
+// Only the provider host for the server-selected environment can open the camera.
+export function captureUrl(face) {
+ const url = new URL(face.capture_url);
+ const host = face.sandbox === false ? 'liveliness.signzy.app' : 'liveliness-preproduction.signzy.app';
+ if (url.protocol !== 'https:' || url.hostname !== host || url.port || url.username || url.password || url.hash)
+  throw Error('Invalid Signzy capture link.');
+ return url.href;
+}
 export function bind(root,{session,run},data,refresh,browser=Browser,pause,base='/api/v1/profile/liveness'){
  if(data?.operation==='liveness_secure'){
   const wait=async face=>base==='/api/v1/profile/liveness'?waitForStatus(session,face,pause):face;
   const complete=async flow=>{const next=await session.post(base+'/complete',{session_id:flow});await wait(next);await refresh();};
   const open=async face=>{
    if(!face.capture_url)return;
-   const url=new URL(face.capture_url);
-   if(url.protocol!=='https:'||url.hostname!=='liveliness-preproduction.signzy.app'||url.username||url.password)throw Error('Invalid Signzy capture link.');
+   const url=captureUrl(face);
    if(returnListener){await returnListener.remove();returnListener=null;}
    returnListener=await browser.addListener('browserFinished',()=>{
     const listener=returnListener;returnListener=null;listener?.remove();
     if(listener)run(()=>complete(face.session_id));
    });
    expectExternal('facecheck');
-   await browser.open({url:url.href});
+   await browser.open({url});
   };
   // dec3 phone fixes A5 (owner, 3 Dec): the live face check was slow to open. Root cause: once the capture link was
   // ready the app reloaded the whole Verification screen (several requests) BEFORE opening the camera. The camera

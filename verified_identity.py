@@ -1,5 +1,6 @@
 """Canonical identity remains encrypted; only age and supported gender enter matching Stats."""
 import json
+from signzy import runtime
 import db
 from bgv_app import Protection
 
@@ -29,7 +30,7 @@ def owner_identity(conn,uid):
     sid=stats.get('identity_session_id')
     if not sid or underage_result(conn,uid):return None
     row=db.fetch_one(conn,'DigiLockerSession',id=sid)
-    if not row or row['user_id']!=uid or row['state']!='complete' or not row.get('protected_result'):return None
+    if not row or row['environment']!=runtime.environment() or row['user_id']!=uid or row['state']!='complete' or not row.get('protected_result'):return None
     identity=Protection().open(row['protected_result'])
     return {key:identity[key] for key in ('name','dob','age','age_as_of','gender') if key in identity}
 

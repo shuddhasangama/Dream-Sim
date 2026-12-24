@@ -1,5 +1,5 @@
 import signzy_guard
-"""Owner-bound hosted sandbox capture. Redirect/return never establishes identity."""
+"""Owner-bound hosted capture. Redirect/return never establishes identity."""
 import launch_controls
 import os
 import secrets
@@ -10,6 +10,7 @@ import db
 from api_contract import ApiError
 from bgv_app import Protection
 from signzy.client import Client, Config
+from signzy import runtime
 from signzy.document_photo import reference
 from signzy.liveness_secure_create import session
 
@@ -19,6 +20,20 @@ CONSENT = ('I agree to Signzy capturing my live selfie and comparing it with my 
            'offer this selfie for avatar generation only with my separate OpenAI consent. One capture link '
            'is created per account. This sandbox check does not approve my account.')
 HOST = 'liveliness-preproduction.signzy.app'
+LIVE_HOST = 'liveliness.signzy.app'
+
+
+def consent_version():
+    return VERSION + '-production' if runtime.production() else VERSION
+
+
+def consent_text():
+    if not runtime.production():
+        return CONSENT
+    return ('I agree to Signzy capturing my live selfie and comparing it with my Aadhaar portrait for identity verification. '
+            'DhaShu requests six months of retention at Signzy and stores encrypted results. '
+            'Using this selfie for avatar generation requires separate consent.')
+
 MESSAGES = {'not_started': 'Verify your live face against Aadhaar.', 'queued_create': 'Preparing your capture link.',
     'creating': 'Preparing your capture link.', 'awaiting_capture': 'Complete capture on Signzy, then return here.',
     'queued_get': 'Checking your capture result.', 'retrieving': 'Checking your capture result.',
@@ -120,11 +135,15 @@ def stamp():
 
 
 def enabled():
-    return launch_controls.bgv_enabled() and os.getenv('DHASHU_LIVENESS_SECURE_ENABLED') == '1' and os.getenv('SIGNZY_ENV', 'preproduction') == 'preproduction'
+    return launch_controls.bgv_enabled() and os.getenv('DHASHU_LIVENESS_SECURE_ENABLED') == '1' and (runtime.environment() == 'preproduction' or runtime.full_flow_ready())
 
 
 def row(conn, uid):
-    return db.fetch_one(conn, 'LivenessSession', id=uid)
+    record = db.fetch_one(conn, 'LivenessSession', id=uid)
+    if record and db.fetch_one(conn, 'DigiLockerSession', id=record['digilocker_session_id'],
+                               user_id=uid, environment=runtime.environment()):
+        return record
+    return None
 
 
 def view(conn, uid):
@@ -145,11 +164,11 @@ def view(conn, uid):
     url = None
     if r and state in ('awaiting_capture', 'pending') and r.get('protected_session') and r['capture_until'] > stamp():
         url = Protection().open(r['protected_session'])['url']
-    return {'enabled': enabled(), 'operation': 'liveness_secure', 'provider': 'signzy', 'sandbox': True,
+    return {'enabled': enabled(), 'operation': 'liveness_secure', 'provider': 'signzy', 'sandbox': not runtime.production(),
         'state': state, 'session_id': r['flow_id'] if r else None, 'message': summary.get('user_message') or MESSAGES.get(state, 'Check status.'),
         'checked_at': r['updated_at'] if r and state in ('matched', 'not_matched') else None,
         'reference_ready': bool(source), 'can_request': restart_ok and (not r or restartable(r)),
-        'can_complete': enabled() and can_complete, 'capture_url': url, 'consent_version': VERSION, 'consent_text': CONSENT,
+        'can_complete': enabled() and can_complete, 'capture_url': url, 'consent_version': consent_version(), 'consent_text': consent_text(),
         'threshold': .6, 'liveness': 'passed' if summary.get('liveness_passed') is True else 'failed' if summary.get('liveness_passed') is False else 'pending',
         'face_match_passed': summary.get('face_match_passed'), 'match_percentage': summary.get('match_percentage'),
         'combined_passed': summary.get('combined_passed'), 'additional_checks_passed': summary.get('additional_checks_passed'),
@@ -206,11 +225,13 @@ def queue_create(conn, uid, body):
     import face_match_service
     if not enabled():
         raise ApiError('liveness_unavailable', 'Hosted liveness is not enabled.', 503)
-    if body.get('consent') is not True or body.get('consent_version') != VERSION:
+    if body.get('consent') is not True or body.get('consent_version') != consent_version():
         raise ApiError('consent_required', 'Confirm Signzy capture consent.')
     with auth_sessions.transaction(conn):
         db.lock_user_rows(conn, uid)  # perf-rowlock (was a table-wide LOCK TABLE)
         existing = row(conn, uid)
+        if not existing and db.fetch_one(conn, 'LivenessSession', id=uid):
+            raise ApiError('environment_mismatch', 'This account already has a separate verification record.', 409)
         if existing and not restartable(existing):
             return  # Existing capture reservation is idempotent, including lost responses.
         used, window, history = (existing['retry_count'] if existing else 0), (existing['retry_window_start'] if existing else None), (existing['protected_history'] if existing else None)
@@ -234,7 +255,7 @@ def queue_create(conn, uid, body):
         db.insert_row(conn, 'LivenessSession', {'id': uid, 'flow_id': secrets.token_hex(16), 'state': 'queued_create',
             'digilocker_session_id': source[0]['id'], 'protected_input': Protection().seal({'photo_url': source[1]['url']}),
             'protected_session': None, 'protected_result': None, 'fetch_count': 0, 'next_fetch_at': stamp(),
-            'consent_version': VERSION, 'consent_at': stamp(), 'created_at': stamp(), 'updated_at': stamp(),
+            'consent_version': consent_version(), 'consent_at': stamp(), 'created_at': stamp(), 'updated_at': stamp(),
             'capture_until': (now + timedelta(hours=24)).isoformat(), 'expires_at': (now + timedelta(days=30)).isoformat(),
             # payments-verify B6: after an owner reset, earlier results and retry counters are kept.
             'retry_count': used, 'retry_window_start': window, 'protected_history': history})
@@ -243,7 +264,7 @@ def queue_create(conn, uid, body):
 def retry(conn, uid, body):
     if not enabled():
         raise ApiError('liveness_unavailable', 'Hosted liveness is not enabled.', 503)
-    if body.get('consent') is not True or body.get('consent_version') != VERSION:
+    if body.get('consent') is not True or body.get('consent_version') != consent_version():
         raise ApiError('consent_required', 'Confirm Signzy capture consent.')
     if body.get('tips_read') is not True:
         raise ApiError('validation_error', 'Read the tips before trying again.')
@@ -269,7 +290,7 @@ def retry(conn, uid, body):
         auth_sessions.sql(conn, '''UPDATE "LivenessSession" SET flow_id=?, state=?, protected_session=NULL, protected_result=NULL,
             fetch_count=0, next_fetch_at=?, consent_version=?, consent_at=?, updated_at=?, capture_until=?,
             retry_count=?, retry_window_start=?, protected_history=? WHERE id=? AND state=?''',
-            (secrets.token_hex(16), 'queued_create', stamp(), VERSION, stamp(), stamp(), (now + timedelta(hours=24)).isoformat(),
+            (secrets.token_hex(16), 'queued_create', stamp(), consent_version(), stamp(), stamp(), (now + timedelta(hours=24)).isoformat(),
              used + 1, window, Protection().seal(history), uid, 'not_matched'))
 
 
@@ -321,6 +342,11 @@ def return_url(env=None):
 
 
 def create_capture(conn, config, client, photo_url, redirect, sink):
+    if config.environment == 'production':
+        if not redirect.get('redirectUrl') or not reference({'result': {'photo': photo_url}}):
+            raise ValueError('Missing production redirect or portrait')
+        if urlsplit(photo_url).hostname == 'preproduction-persist.signzy.tech':
+            raise ValueError('Sandbox portrait refused')
     return signzy_guard.execute(conn, config, client, 'liveness_secure_create',
         {'matchImage': [photo_url], 'faceMatchThreshold': .6, 'piiDeletionTTL': '6 months', **redirect},
         consent_confirmed=True, evidence_sink=sink)
@@ -328,8 +354,10 @@ def create_capture(conn, config, client, photo_url, redirect, sink):
 
 def capture_session(evidence):
     token, url, consumer = session(evidence['provider_response']['json'])
-    if urlsplit(url).hostname != HOST:
+    if urlsplit(url).hostname != (LIVE_HOST if runtime.production() else HOST):
         raise ValueError('Unexpected capture host')
+    if runtime.production() and (not isinstance(consumer, str) or not consumer.strip()):
+        raise ValueError('Missing capture consumer')
     return {'token': token, 'url': url, 'consumer': consumer}
 
 
@@ -351,14 +379,18 @@ def work_one(conn, client_factory=Client, download=None, uid=None):
     download = download or download_image
     with auth_sessions.transaction(conn):
         cutoff = (datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat()
-        auth_sessions.sql(conn, 'UPDATE "LivenessSession" SET state=?,updated_at=? WHERE state IN (?,?) AND updated_at<?',
-            ('unknown', stamp(), 'creating', 'retrieving', cutoff))
-        auth_sessions.sql(conn, 'UPDATE "LivenessSession" SET state=? WHERE capture_until<? AND state IN (?,?,?)',
-            ('expired', stamp(), 'awaiting_capture', 'pending', 'queued_create'))
+        scope = """ AND EXISTS (SELECT 1 FROM "DigiLockerSession" d
+                    WHERE d.id="LivenessSession".digilocker_session_id
+                      AND d.user_id="LivenessSession".id AND d.environment=?)"""
+        env = runtime.environment()
+        auth_sessions.sql(conn, 'UPDATE "LivenessSession" SET state=?,updated_at=? WHERE state IN (?,?) AND updated_at<?' + scope,
+            ('unknown', stamp(), 'creating', 'retrieving', cutoff, env))
+        auth_sessions.sql(conn, 'UPDATE "LivenessSession" SET state=? WHERE capture_until<? AND state IN (?,?,?)' + scope,
+            ('expired', stamp(), 'awaiting_capture', 'pending', 'queued_create', env))
         # A5: a result Signzy called "not complete yet" is fetched again by itself after POLL_GAP seconds
         # (no member tap); still at most MAX_FETCHES result fetches per session.
-        auth_sessions.sql(conn, 'UPDATE "LivenessSession" SET state=?,updated_at=? WHERE state=? AND next_fetch_at<=? AND fetch_count<?',
-            ('queued_get', stamp(), 'pending', stamp(), MAX_FETCHES))
+        auth_sessions.sql(conn, 'UPDATE "LivenessSession" SET state=?,updated_at=? WHERE state=? AND next_fetch_at<=? AND fetch_count<?' + scope,
+            ('queued_get', stamp(), 'pending', stamp(), MAX_FETCHES, env))
         expired = auth_sessions.sql(conn, 'SELECT * FROM "LivenessSession" WHERE expires_at<? AND (protected_input IS NOT NULL OR protected_session IS NOT NULL)', (stamp(),)).fetchall()
         for old in expired:
             old = dict(old)
@@ -368,8 +400,15 @@ def work_one(conn, client_factory=Client, download=None, uid=None):
     if not enabled():
         return False
     with auth_sessions.transaction(conn):
-        raw = (auth_sessions.sql(conn, 'SELECT * FROM "LivenessSession" WHERE state IN (?,?) AND id=?', ('queued_create', 'queued_get', uid)).fetchone() if uid else
-               auth_sessions.sql(conn, 'SELECT * FROM "LivenessSession" WHERE state IN (?,?) ORDER BY created_at LIMIT 1', ('queued_create', 'queued_get')).fetchone())
+        # The owning DigiLocker session is the authority for the environment, including old queued jobs.
+        query = '''SELECT l.* FROM "LivenessSession" l JOIN "DigiLockerSession" d
+                   ON d.id=l.digilocker_session_id AND d.user_id=l.id
+                   WHERE d.environment=? AND d.state='complete' AND l.state IN (?,?)'''
+        args = (runtime.environment(), 'queued_create', 'queued_get')
+        if uid:
+            query += ' AND l.id=?'
+            args += (uid,)
+        raw = auth_sessions.sql(conn, query + ' ORDER BY l.created_at LIMIT 1', args).fetchone()
         if not raw:
             return False
         r = dict(raw)
@@ -391,8 +430,8 @@ def work_one(conn, client_factory=Client, download=None, uid=None):
         evidence = value
     try:
         config = Config.from_env()
-        if config.environment != 'preproduction':
-            raise ValueError('Sandbox only')
+        if config.environment == 'production' and r['consent_version'] != consent_version():
+            raise ValueError('Production capture consent missing')
         if creating:
             original = Protection().open(r['protected_input'])
             summary = create_capture(conn, config, client_factory(config), original['photo_url'], return_url(), sink)

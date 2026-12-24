@@ -20,14 +20,16 @@ def sources(conn,uid):
  selfie=db.fetch_one(conn,'AvatarJob',id=uid)
  if not selfie or not selfie.get('protected_selfie') or selfie['expires_at']<=stamp():selfie=None
  rows=db.fetch_all(conn,'DigiLockerSession',user_id=uid)
- rows=[r for r in rows if r['environment']=='preproduction']
+ rows=[r for r in rows if r['environment']==os.getenv('SIGNZY_ENV','preproduction')]
  latest=max(rows,key=lambda r:r['created_at']) if rows else None
  if not latest or latest['state']!='complete' or not latest.get('protected_photo'):return selfie,None
  photo=Protection().open(latest['protected_photo'])
  if not photo.get('image_base64') or photo.get('image_expires_at','')<=stamp():return selfie,None
  return selfie,(latest,photo)
 def view(conn,uid):
- r=db.fetch_one(conn,'FaceMatchJob',id=uid);selfie,reference=sources(conn,uid)
+ # The standalone still-photo job only ever runs in the sandbox.
+ r=db.fetch_one(conn,'FaceMatchJob',id=uid) if os.getenv('SIGNZY_ENV','preproduction')=='preproduction' else None
+ selfie,reference=sources(conn,uid)
  result=Protection().open(r['protected_result']).get('summary',{}) if r and r.get('protected_result') else {}
  state=r['state'] if r else 'not_started'
  if enabled() and state in ('not_started','queued'):result={**result,**signzy_guard.public_pause(conn,Config.from_env(),'face_match')}

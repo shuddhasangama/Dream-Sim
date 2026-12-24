@@ -12,6 +12,7 @@ import db
 import bgv_policy
 from api_contract import ApiError
 from signzy.client import Client, Config, OPERATIONS
+from signzy import runtime
 from signzy.verification import binding, ingest
 
 VERSION = 'signzy-checks-v1'
@@ -55,6 +56,8 @@ def config():
     try:
         cfg = Config.from_env()
         cfg.validate()
+        if runtime.production() and not runtime.full_flow_ready():
+            raise ValueError('Incomplete production verification configuration')
         Protection()
         return cfg
     except (ValueError, KeyError):
@@ -80,6 +83,7 @@ def view(conn, uid):
     rows = sorted(db.fetch_all(conn, 'BgvRequest', user_id=uid), key=lambda r:r['created_at'], reverse=True)
     latest = {}
     for row in rows:
+        if row['environment'] != runtime.environment():continue
         if row['operation']=='digilocker_details':continue
         # Employment screening switched off: earlier employment rows stay stored but are not shown.
         if row['operation']=='current_employer' and not employment:continue
