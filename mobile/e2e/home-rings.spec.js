@@ -26,6 +26,7 @@ for (const width of [320, 360, 390]) {
       await expect(page.locator('.h-col-status,.h-part-chip,.h-part-progress')).toHaveCount(0);
       await expect(page.locator('.h-avatar-stack .h-week-label')).not.toContainText('This week');
       for(const key of ['vision','stats','chemistry'])await expect(page.locator(`[data-ring="${key}"]`)).toBeInViewport();
+      await page.evaluate(() => document.fonts.ready.then(() => true));
       const status=await page.locator('.home-status').boundingBox(),rings=await page.locator('.h-rings').boundingBox();
       expect(status.y+status.height).toBeLessThanOrEqual(rings.y+1);
       if(await page.locator('.p-stage-stepper').count()){
