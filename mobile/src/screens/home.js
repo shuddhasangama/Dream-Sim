@@ -368,7 +368,7 @@ export function render(ctx) {
   const readOnly = datingPair(journey) && ['stats','vision'].includes(selectedRing);
   const detail = ringTiles(selectedRing, ctx);
   const ringDef = RING_DEFS.find((r) => r.key === selectedRing);
-  const canReview = selectedRing !== 'vision' || (!readOnly && folds.vision.data?.rc_open === true &&
+  const canReview = selectedRing !== 'vision' || readOnly || (folds.vision.data?.rc_open === true &&
     journey.surfaces?.find(s=>s.key==='reach')?.eligible !== false);
   const editorOpen = canReview && (selectedRing === 'stats' ? !!dashboardStats : !!folds[selectedRing]?.open);
 
@@ -542,7 +542,7 @@ export function bind(root, ctx) {
   // editor where Background & health lives; "Not now" dismisses it for good.
   root.querySelector('#background-prompt-review')?.addEventListener('click', () => run(async () => {
     selectedRing = 'stats';
-    ctx.setDashboardStats(await loadStatsReview(session));
+    ctx.setDashboardStats({...await loadStatsReview(session), _reviewBackground:true});
   }));
   root.querySelector('#setup-later-open')?.addEventListener('click', () => ctx.openDatePrefs?.());
   root.querySelector('#setup-later-hide')?.addEventListener('click', () => run(async () => {

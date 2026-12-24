@@ -66,7 +66,12 @@ test('two members: matched -> two dates -> gate -> Relationship -> Engaged -> Ma
       await m.put(base + '/alignment', values);
       await m.put(base + '/availability', {slots: [{day: 'Sat', meal_slot: 'dinner'}]});
     }
-    const plan = await owner.post(base + '/date-plan', {day: 'Sat', meal_slot: 'dinner', cycle});
+    const slot = {day: 'Sat', meal_slot: 'dinner', cycle};
+    await owner.post(base + '/date-plan', slot);
+    const {time_proposal: proposal} = await partner.get(base + '/calendar');
+    expect(proposal).toMatchObject({mine: false, day: slot.day, meal_slot: slot.meal_slot});
+    const plan = await partner.post(base + '/date-plan', {...slot, proposal_id: proposal.id});
+    expect(plan.id).toBeTruthy();
     const path = `/date-plans/${plan.id}`;
     for (const m of [owner, partner]) await m.sign(path + '/agreement/steps', constants.kinds.date, constants.acks);
     await tick(cycle, 'Sat', 21);

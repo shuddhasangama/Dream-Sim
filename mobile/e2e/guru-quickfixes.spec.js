@@ -40,5 +40,7 @@ test('Pass, continue and relationship decisions accept no written reason', async
   });
   await expect(page.getByRole('textbox')).toHaveCount(0);
   await page.getByRole('button',{name:'Pass',exact:true}).click();
+  expect(await page.evaluate(()=>window.decision)).toBeUndefined();
+  await page.getByRole('alertdialog').getByRole('button',{name:'Pass',exact:true}).click();
   expect(await page.evaluate(()=>window.decision)).toEqual({path:'/api/v1/date-plans/one/feedback/decision',body:{decision:'pass'}});
 });

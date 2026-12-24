@@ -101,6 +101,11 @@ class AvatarPostgresTests(unittest.TestCase):
         photo={'image_base64':self.image.split(',')[1], 'mime_type':'image/jpeg',
             'image_expires_at':'2099-01-01', 'url':'https://persist.signzy.tech/api/files/test/download/aadhaar.jpg'}
         with patch.dict(os.environ, {'DHASHU_LIVENESS_SECURE_ENABLED':'1','SIGNZY_ENV':'preproduction'}), patch.object(faces,'sources',return_value=(None,({'id':'identity'},photo))):
+            db.insert_row(self.conn, 'DigiLockerSession', {
+                'id': 'identity', 'user_id': 'owner', 'environment': 'preproduction',
+                'state': 'complete', 'consent_version': 'digilocker-screening-v3',
+                'created_at': hosted.stamp(), 'updated_at': hosted.stamp(),
+                'expires_at': '2099-01-01', 'protected_photo': hosted.Protection().seal(photo)})
             hosted.queue_create(self.conn,'owner',{'consent':True,'consent_version':hosted.VERSION})
             hosted.work_one(self.conn,FakeClient,lambda url:photo)
             hosted.queue_get(self.conn,'owner',hosted.row(self.conn,'owner')['flow_id'])

@@ -221,8 +221,8 @@ test('full date pipeline: calendar overlap, plan, order-enforced ceremony, and o
   await expect(page.getByRole('heading',{name:"What's next?"})).toBeVisible();
   await expect(page.getByText('One No is Enough')).toBeVisible();
   await page.getByRole('button',{name:'Move to Relationship'}).click();
-  await expect(page.getByRole('heading',{name:'Saved'})).toBeVisible();
-  await expect(page.getByText('You said: Move to Relationship.')).toBeVisible();
+  await expect(page.getByRole('heading',{name:'You both chose to explore a relationship'})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Open relationship conversation'})).toBeVisible();
 });
 
 test('Week: the fixed weekend meal-slot template never reads as real bookings — only the couple\'s own confirmed date survives, and only once (design-review finding)',async({page})=>{

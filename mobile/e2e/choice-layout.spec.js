@@ -61,7 +61,7 @@ async function checkRows(page) {
         if (textRects.some((t) => t.left < input.right - 1 && t.right > input.left + 1 && t.top < input.bottom - 1 && t.bottom > input.top + 1)) out.push(`${name} › "${text}" label text overlaps its checkbox`);
         // A word broken mid-letter: any single word wider than the row box would have to break.
         const words = r.textContent.trim().split(/\s+/);
-        const probe = document.createElement('span'); probe.style.cssText = 'position:absolute;visibility:hidden;white-space:nowrap;font:inherit'; r.appendChild(probe);
+        const probe = document.createElement('span'); probe.style.cssText = 'position:absolute;visibility:hidden;white-space:nowrap;font:inherit;width:max-content;min-width:0;max-width:none;padding:0'; probe.style.font = getComputedStyle(r).font; document.body.appendChild(probe);
         for (const w of words) { probe.textContent = w; if (probe.getBoundingClientRect().width > b.width - input.width - 8) out.push(`${name} › "${w}" cannot fit its row (word would break)`); }
         probe.remove();
       }

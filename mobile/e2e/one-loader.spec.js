@@ -45,6 +45,7 @@ for (const width of [320, 375, 414]) {
       await signInMember(page);
       await page.locator('[data-ring="stats"]').click();
       await page.locator('[data-open-editor]').click();
+      await page.locator('#dashboard-stats-form-lifestyle:not([open]) > summary').click();
       await page.locator('input[name=weight_kg]').fill('72');
       await page.evaluate(() => { window.__slow = '/profile/stats'; });
       await page.locator('#dashboard-stats-form [type=submit], #dashboard-stats-form button:not([type=button])').first().click();

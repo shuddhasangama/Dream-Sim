@@ -7,7 +7,7 @@ test.beforeEach(async({page})=>{
   await page.goto('/area-preview');
 });
 
-test('signup can find landmarks and select three of the 21 areas',async({page})=>{
+test('signup can find landmarks and select five of the 21 areas',async({page})=>{
   await page.evaluate(async places=>{
     const {neighbourhoodFields}=await import('/src/signupStats.js');
     const {bindFilters,bindLimits}=await import('/src/ui/limitChoice.js');
@@ -18,11 +18,11 @@ test('signup can find landmarks and select three of the 21 areas',async({page})=
   await page.locator('summary').click();
   const search=page.getByRole('searchbox');
   await expect(page.locator('.chip-option')).toHaveCount(21);
-  for(const term of ['Orion Mall','Bellandur','Whitefield','Jayanagar']){
+  for(const term of ['Orion Mall','Bellandur','Whitefield','Jayanagar','Indiranagar']){
     await search.fill(term);
     await page.locator('.chip-option:visible').filter({hasText:term}).first().click();
   }
-  await expect(page.locator('input:checked')).toHaveCount(3);
+  await expect(page.locator('input:checked')).toHaveCount(5);
   await expect(page.locator('input[value="malleshwaram-rajajinagar"]')).toBeChecked();
 });
 

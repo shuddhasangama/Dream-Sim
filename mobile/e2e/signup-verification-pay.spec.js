@@ -45,7 +45,7 @@ for (const width of [320, 375, 414]) {
       await patchPreview(page);
       await toVerificationStep(page);
       await expect(page.locator('.verify-step[data-step="payment"]')).toContainText('Your turn');
-      await expect(page.locator('.verify-step[data-step="digilocker"]')).toContainText('Not started');
+      await expect(page.locator('.verify-step[data-step="digilocker"]')).toHaveClass(/is-locked/);
       await openPay(page);
       await page.screenshot({path: `${SHOTS}signup-pay-screen-${width}.png`, fullPage: true});
       await page.locator('#pay-start').click();

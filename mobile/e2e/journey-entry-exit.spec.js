@@ -122,12 +122,12 @@ for (const width of WIDTHS) {
       await expect(page.locator('#settings-version')).toHaveText('1.0.0');
       await shot(page, '20-settings', width);
       const news = page.locator('#settings-notifications input[name=notify_news]');
-      await expect(news).not.toBeChecked();
-      await news.check();
+      await expect(news).toBeChecked();
+      await news.uncheck();
       await page.getByRole('button', {name: 'Save notification choices'}).click();
       await expect(page.locator('#settings-notifications [role=status]')).toHaveText('Saved.');
       await expect(page.locator('p.toast.is-visible')).toContainText('Saved');
-      await expect(news).toBeChecked();
+      await expect(news).not.toBeChecked();
       // Help: FAQ opens, support address shown.
       await page.getByText('How does matching work?').click();
       await expect(page.getByText('a date opens only when you both say yes')).toBeVisible();

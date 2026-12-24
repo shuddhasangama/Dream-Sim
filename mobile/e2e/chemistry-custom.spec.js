@@ -19,9 +19,9 @@ test('own Chemistry answers and partner indifference survive saving; four custom
  }
  await expect(page.locator('#add-activity')).toBeDisabled();
  await openActivity(page,'Marathon running');await page.locator('input[name=partner_any][value="Marathon running"]').check();
- await page.getByRole('button',{name:'Save chemistry',exact:true}).click();await expect(page.getByText('Saved.',{exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'Save chemistry',exact:true}).click();
  await page.evaluate(()=>scrollTo(0,0));await page.screenshot({path:'../outputs/chemistry-updated-signup.png',fullPage:true});
- await page.getByRole('button',{name:'Continue to Verification'}).click();await expect(page.getByRole('heading',{name:'Step 4 of 4 · Verification'})).toBeVisible();
+ await expect(page.getByRole('heading',{name:'Step 4 of 4 · Verification'})).toBeVisible();
  await page.evaluate(()=>scrollTo(0,0));await page.screenshot({path:'../outputs/verification-current-signup.png',fullPage:true});
  await page.evaluate(async()=>{
   const {render}=await import('/src/screens/verification.js');

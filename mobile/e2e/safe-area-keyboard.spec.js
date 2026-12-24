@@ -62,6 +62,7 @@ for (const width of [320, 375, 414]) {
       await expect(page.locator('#report-title')).toBeVisible();
       await checkField(page, page.locator('#report-form textarea').first(), width);
       await link(page, 'dhashu://stats');
+      await page.locator('#dashboard-stats-form-basics > summary').click();
       const stat = page.locator('main input[type="number"]:visible, main input[type="text"]:visible').first();
       await expect(stat).toBeVisible();
       await checkField(page, stat, width);

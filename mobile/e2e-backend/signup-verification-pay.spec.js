@@ -26,7 +26,7 @@ class Member {
 
 test('a new member in sign-up pays verification; DigiLocker opens only after capture; still in sign-up', async () => {
   const api = await playwrightRequest.newContext({baseURL: BACKEND});
-  const fresh = await (await api.post('/__e2e/signup')).json();
+  const fresh = await (await api.post('/__e2e/signup?stats=1')).json();
   const me = new Member(api, fresh.user_id, fresh.access_token);
   const inSignup = async () => {
     const journey = await me.get('/journey/status');
@@ -34,6 +34,14 @@ test('a new member in sign-up pays verification; DigiLocker opens only after cap
     expect(journey.user.bgv_status).not.toBe('verified');
   };
   await inSignup();
+
+  const incomplete = await me.post('/verification/digilocker/sessions', {request_id: crypto.randomUUID(), ...DIGILOCKER}, 409);
+  expect(incomplete.error.code).toBe('signup_incomplete');
+  await me.call('PUT', '/profile/vision/template', {schema_version: 2, template: 'custom',
+    pillars: {Intimacy: ['Physical'], 'Travel together': []}});
+  const chem = await me.get('/profile/chemistry');
+  const activities = Object.fromEntries(chem.activity_options.slice(0, chem.min_activities).map(a => [a, 'good']));
+  await me.call('PUT', '/profile/chemistry/activities', {activities});
 
   // Before paying: the real price, Test label, refund link; DigiLocker refused.
   const before = await me.get('/verification/payment');

@@ -7,7 +7,7 @@
   if (!root) return;
   if (root.dataset.missing === 'true') {
     // Try the scheme once if the Android package redirect failed. No fallback loop.
-    if (root.dataset.link === 'dhashu://agreement/face') window.location.href = root.dataset.link;
+    if (root.dataset.link === 'dhashu://agreement/face') openApp(root.dataset.link);
     return;
   }
   var scheme = root.dataset.link || '';
@@ -17,6 +17,7 @@
   var target = android && intent ? intent : scheme;
   var button = document.getElementById('return-open');
   if (button) button.setAttribute('href', target);
-  if (scheme === 'dhashu://agreement/face') window.location.href = target;
-  else window.setTimeout(function () { window.location.href = target; }, 300);
+  function openApp(link) { window.location.href = link; }
+  if (scheme === 'dhashu://agreement/face') openApp(target);
+  else window.setTimeout(function () { openApp(target); }, 300);
 })();

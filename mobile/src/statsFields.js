@@ -145,7 +145,7 @@ export function editableFieldsForm(data, safe, formId, review=null) {
       const warning = list.some(r=>verified.includes(r)) ? 'Verified details' : '';
       return sectionCard({id:`${formId}-${id}`, title:safe(title), tag:'details',
         helper:warning?safe(warning):'', safe, answered:total?n:null,total:total||null,
-        open:keys.some(key=>data._fieldErrors?.[key]) || (id==='lifestyle' && !!data._health),
+        open:(id==='background' && !!data._reviewBackground) || keys.some(key=>data._fieldErrors?.[key]) || (id==='lifestyle' && !!data._health),
         body:keys.map(field).join('')+extra});
     };
     return `<form id="${formId}" class="stats-form signup-stats-modern" data-multi-open novalidate>

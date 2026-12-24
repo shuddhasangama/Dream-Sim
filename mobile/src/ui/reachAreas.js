@@ -1,3 +1,4 @@
+import {icon} from '../icons.js';
 import {areaFilter} from './areaFilter.js';
 import {debounce} from './rangeSlider.js';
 
@@ -27,7 +28,7 @@ export function areaDropdown(area, data, safe) {
     groups.get(zone).push(p);
   }
   return `<details class="reach-areas" data-chip="neighbourhoods">
-    <summary><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
+    <summary>${icon('location')}
       <span><strong>Neighbourhoods</strong><small>${safe(summary)}</small></span>
       </summary>
     <form id="reach-area-form">

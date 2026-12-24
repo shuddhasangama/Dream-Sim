@@ -26,7 +26,7 @@ test('the background prompt shows only when the server asks for it',async({page}
 test('Review opens the Stats editor where Background & health lives',async({page})=>{
  await mountHome(page,true);
  await page.getByRole('button',{name:'Review background'}).click();
- await expect(page.locator('#personal-form summary',{hasText:'Ethnicity / cultural background'})).toBeVisible();
+ await expect(page.locator('#dashboard-stats-form-background[open] [data-fact=ethnicity]')).toBeVisible();
  expect(await page.evaluate(()=>window.calls)).toEqual(expect.arrayContaining(['GET /api/v1/profile/stats','GET /api/v1/profile/personal']));
 });
 test('Not now dismisses it once, on the server, and the card goes away',async({page})=>{

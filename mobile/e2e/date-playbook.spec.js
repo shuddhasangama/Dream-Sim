@@ -55,11 +55,11 @@ for (const signed of [false,true]) test(`${signed?'signed':'unsigned'} playbook 
   await expect(root).toContainText('Demo Garden Café');
   await expect(root).toContainText('Level 2');
   expect(await root.evaluate(r=>r.scrollWidth<=r.clientWidth)).toBe(true);
-  await root.getByRole('link',{name:'Google Maps'}).click();
+  await expect(root.getByRole('link',{name:'Google Maps'})).toHaveCount(0);
   await root.getByRole('link',{name:'Get directions'}).click();
   const urls = await page.evaluate(()=>window.maps);
-  expect(new URL(urls[0]).searchParams.get('query_place_id')).toBe(id);
-  expect(new URL(urls[1]).searchParams.get('destination_place_id')).toBe(id);
+  expect(urls).toHaveLength(1);
+  expect(new URL(urls[0]).searchParams.get('destination_place_id')).toBe(id);
   const pending = page.waitForEvent('download');
   await root.getByText('Download playbook').click();
   const download = await pending;

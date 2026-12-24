@@ -18,8 +18,8 @@ async function openVerification(page){
  const unanswered=page.locator('details.activity-row').filter({hasText:'Choose your answer'}).first();
  await openChemistryActivity(page,unanswered);
  await unanswered.locator('label.bucket-pick').filter({has:page.locator('input[value=improve]')}).click();
- await page.getByRole('button',{name:'Save chemistry',exact:true}).click();await expect(page.getByText('Saved.',{exact:true})).toBeVisible();
- await page.getByRole('button',{name:'Continue to Verification'}).click();await expect(page.getByRole('heading',{name:'Step 4 of 4 · Verification'})).toBeVisible();
+ await page.getByRole('button',{name:'Save chemistry',exact:true}).click();
+ await expect(page.getByRole('heading',{name:'Step 4 of 4 · Verification'})).toBeVisible();
 }
 test('avatar flow shows separate face comparison without blocking the test journey',async({page})=>{
  await page.goto('/');

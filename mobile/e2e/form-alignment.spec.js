@@ -51,6 +51,7 @@ for (const width of [360, 390]) {
       check(await measure(page, '#signin-form'), 'Login'); await noOverflow(page, 'Login');
       await signInMember(page);
       await page.evaluate(() => window.dispatchEvent(new CustomEvent('dhashu:link', {detail: 'dhashu://stats'})));
+      await page.locator('#dashboard-stats-form-basics > summary').click();
       await expect(page.locator('main form').first()).toBeVisible();
       check(await measure(page, 'main form'), 'Stats'); await noOverflow(page, 'Stats');
       await page.locator('#profile-settings').click();

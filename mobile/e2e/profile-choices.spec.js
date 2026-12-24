@@ -15,11 +15,9 @@ async function openBackgroundAndHealth(page,title='Ethnicity / cultural backgrou
 test('new Vision templates and optional personal profile persist in preview',async({page})=>{
  await page.goto('/');
  await signInMember(page);
- await page.locator('[data-open-editor=vision]').click();
- await expect(page.locator('#vision-template-form')).toHaveCount(0);
- await expect(page.locator('[data-vision-plan]').first()).toBeDisabled();
- await page.locator('#p-close-editor').click();
- await openBackgroundAndHealth(page);
+ await expect(page.locator('[data-open-editor=vision]')).toHaveCount(0);
+  await expect(page.locator('#home-part .p-fact-key')).toHaveText(['Intimacy','Want Kids','Cohabitate','Travel together']);
+  await openBackgroundAndHealth(page);
  await expect(page.locator('[data-editor-body=stats] > [data-explainer=how-stats]:last-child')).toHaveCount(1);
  await expect(page.locator('#dashboard-stats-form > details > summary .form-section-title')).toHaveText(
    ['Basics','Date preferences','Work & education','Background & family','Lifestyle']);

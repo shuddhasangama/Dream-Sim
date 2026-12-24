@@ -68,6 +68,7 @@ test('invite -> sign-up -> Vision Custom -> Chemistry 4+ -> REACH reason -> date
   // A complete seeded member: a zero always comes with a real reason; any promised number is exact.
   const stranger = new Member(api, 'test_stranger');
   await stranger.signIn();
+  await stranger.post('/simulated-clock', {week: 15, day: 'Mon', hour: 9});
   let reach = await stranger.get('/reach');
   if ((reach.counts.mutual_open || 0) > 0) {
     expect(reach.zero_reason).toBeNull();
@@ -85,16 +86,15 @@ test('invite -> sign-up -> Vision Custom -> Chemistry 4+ -> REACH reason -> date
   // then the match locks in and both plan the date.
   const [owner, partner] = ['test_r_owner', 'test_r_partner'].map((id) => new Member(api, id));   // own Mumbai pair
   for (const m of [owner, partner]) await m.signIn();
-  await owner.post('/simulated-clock', {week: 1, day: 'Mon', hour: 12});
-  // The dating location is locked while matches are being reviewed, so the areas are cleared
-  // before the week's matches exist; filling in missing areas afterwards is still allowed.
+  await owner.post('/simulated-clock', {week: 15, day: 'Mon', hour: 9});
+  // Start beyond the earlier journeys’ eight-week exclusion. Restore the area before matching.
   const prefs = await owner.get('/profile/date-preferences');
-  await owner.put('/profile/date-preferences', {neighbourhoods: []});
+  expect((await owner.put('/profile/date-preferences', {neighbourhoods: []})).missing).toContain('neighbourhoods');
+  await owner.put('/profile/date-preferences', {neighbourhoods: prefs.values.neighbourhoods});
+  await owner.post('/simulated-clock', {week: 15, day: 'Mon', hour: 12});
   const matches = {};
   for (const m of [owner, partner]) matches[m.id] = (await m.post('/week/prepare')).matches[0].id;
-  const refused = await owner.call('POST', `/matches/${matches.test_r_owner}/actions`, {action: 'interest'}, 409);
-  expect(refused.error.code).toBe('date_preferences_required');
-  await owner.put('/profile/date-preferences', {neighbourhoods: prefs.neighbourhoods?.length ? prefs.neighbourhoods : ['bandra-west']});
+  expect((await owner.call('GET', '/reach', undefined, 403)).error.code).toBe('reach_locked');
   for (const m of [owner, partner]) await m.post(`/matches/${matches[m.id]}/actions`, {action: 'interest'});
   const lid = (await owner.get('/lock-ins/current')).lock_in.id;
   const base = `/lock-ins/${lid}`;
@@ -103,7 +103,11 @@ test('invite -> sign-up -> Vision Custom -> Chemistry 4+ -> REACH reason -> date
     await m.put(base + '/alignment', Object.fromEntries(Object.entries(options).map(([k, v]) => [k, k === 'diet' ? v[0] : [v[0]]])));
     await m.put(base + '/availability', {slots: [{day: 'Sat', meal_slot: 'dinner'}]});
   }
-  const plan = await owner.post(base + '/date-plan', {day: 'Sat', meal_slot: 'dinner', cycle: 1});
+  const slot = {day: 'Sat', meal_slot: 'dinner', cycle: 1};
+  await owner.post(base + '/date-plan', slot);
+  const {time_proposal: proposal} = await partner.get(base + '/calendar');
+  expect(proposal).toMatchObject({mine: false, day: slot.day, meal_slot: slot.meal_slot});
+  const plan = await partner.post(base + '/date-plan', {...slot, proposal_id: proposal.id});
   expect(plan.id).toBeTruthy();
   for (const m of [owner, partner]) expect((await m.get(`/date-plans/${plan.id}`)).id ?? plan.id).toBe(plan.id);
 });

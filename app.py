@@ -125,8 +125,8 @@ import week_label as _week_label
 app.jinja_env.globals['week_label'] = lambda week: _week_label.week_label(week, get_clock().week)
 app.jinja_env.globals['admin_week'] = lambda week: _week_label.admin_label(week, get_clock().week)
 # c-scale-budget: registered first so it runs last (after the API envelope).
-import compression
-compression.register(app)
+import response_compression
+response_compression.register(app)
 # mon-sentry: request id first, one JSON log line per request, Sentry only with SENTRY_DSN.
 import observability
 observability.register(app)

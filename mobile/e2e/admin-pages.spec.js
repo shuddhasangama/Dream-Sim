@@ -87,7 +87,7 @@ for (const width of [1280, 1024]) {
       await expect(page.locator('.launch-card')).toHaveCount(3);
       await page.locator(`#navigation button[data-section="providers"]`).click();
       await expect(page.locator('.provider-card')).toHaveCount(7);
-      await expect(page.locator('.provider-card').nth(1).getByRole('button', {name: 'Check now'})).toBeDisabled();
+      await expect(page.locator('.provider-card').nth(1).getByRole('button', {name: 'Check now', exact:true}).first()).toBeDisabled();
       await expect(page.locator('.provider-card').nth(1)).toContainText('Waiting for a transaction reference.');
       await page.locator(`#navigation button[data-section="markets"]`).click();
       // markets-admin (owner, 2 Dec; markup changed, same intent): the status now sits in the row's Status cell.

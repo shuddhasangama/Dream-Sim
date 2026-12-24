@@ -8,11 +8,8 @@ async function login(page) {
 
 test('Current Vision is read-only; editors start collapsed; Week video plays',async({page})=>{
   await login(page);
-  await page.locator('[data-open-editor=vision]').click();
-  await expect(page.locator('#detail-form')).toBeHidden();
-  await expect(page.locator('#change-form')).toBeHidden();
-  await expect(page.locator('#vision-template-form')).toHaveCount(0);
-  await expect(page.locator('fieldset[disabled] input').first()).toBeDisabled();
+  await expect(page.locator('[data-open-editor=vision]')).toHaveCount(0);
+  await expect(page.locator('#home-part .p-fact-key')).toHaveText(['Intimacy','Want Kids','Cohabitate','Travel together']);
   await page.locator('.p-tabbar').getByRole('button',{name:'Week',exact:true}).click();
   await page.locator('details.tw-video summary').click();
   const video=page.locator('.tw-video-player');

@@ -31,7 +31,7 @@ test.describe('date preferences at 360 px, font 130 %, long names', () => {
   test('the meet chips wrap cleanly with the count, and multiple budgets', async ({page}) => {
     await showPrefs(page);
     const group = page.locator('#date-prefs-meet');
-    await expect(group.locator('.limit-count')).toHaveText('1 of 3 chosen');
+    await expect(group.locator('.limit-count')).toHaveText('1 of 5 chosen');
     const layout = await group.evaluate((g) => {
       const W = document.documentElement.clientWidth;
       const chips = [...g.querySelectorAll('label.chip-option')].map((c) => {
@@ -54,13 +54,13 @@ test.describe('date preferences at 360 px, font 130 %, long names', () => {
     expect(Math.max(...layout.gaps)).toBeLessThanOrEqual(12);                                // small even gaps (was 28 px)
     expect(Math.min(...layout.chips.map((c) => c.right - c.left))).toBeLessThan(layout.wrap * 0.75);   // chips are as wide as their name, not full-width blocks
     expect(Math.max(...layout.chips.map((c) => c.h))).toBeGreaterThan(Math.min(...layout.chips.map((c) => c.h)));   // a long name wraps inside its chip (taller), never overflows
-    // The count follows each tap; a 4th is undone with the gentle line.
+    // The count follows each tap; a 6th is undone with the gentle line.
     const chip = (i) => group.locator('label.chip-option').nth(i);
-    await chip(0).click(); await chip(1).click();
-    await expect(group.locator('.limit-count')).toHaveText('3 of 3 chosen');
-    await chip(3).click();
-    await expect(group.locator('.limit-note')).toContainText('You can choose up to three');
-    await expect(group.locator('input:checked')).toHaveCount(3);
+    for (const i of [0,1,3,4]) await chip(i).click();
+    await expect(group.locator('.limit-count')).toHaveText('5 of 5 chosen');
+    await chip(5).click();
+    await expect(group.locator('.limit-note')).toContainText('You can choose up to 5');
+    await expect(group.locator('input:checked')).toHaveCount(5);
     for (const c of await group.locator('label.chip-option').all()) {
       await expect(c).toHaveClass(await c.locator('input').isChecked() ? /is-selected/ : /^(?!.*is-selected).*$/);
     }
@@ -68,7 +68,7 @@ test.describe('date preferences at 360 px, font 130 %, long names', () => {
     expect(await chip(0).evaluate((c) => [getComputedStyle(c).backgroundColor, getComputedStyle(c).color])).toEqual(['rgb(37, 33, 31)', 'rgb(255, 255, 255)']);
     // The filter box narrows the list (chosen ones stay); multiple food budgets.
     await group.locator('[data-chip-filter]').fill('frazer');
-    await expect(group.locator('label.chip-option:visible')).toHaveCount(4);
+    await expect(group.locator('label.chip-option:visible')).toHaveCount(6);
     const budget = page.locator('#date-prefs-budget');
     await expect(budget.locator('input:checked')).toHaveCount(2);
     await page.locator('details.choice-dropdown > summary').filter({hasText:'Food budget'}).click();

@@ -41,6 +41,7 @@ const P = {
   close: '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
   // places and topics (Dec: the tab bar's and Guru's own drawings joined this one set)
   home: '<path class="f" d="M3 11l9-8 9 8v9h-5v-6h-8v6H3z"/>',
+  location: '<path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="3"/>',
   reach: '<circle class="f" cx="12" cy="12" r="9"/><path class="cut" d="m16 8-2 6-6 2 2-6z"/>',
   // dec3 phone fixes K (owner, 3 Dec): the three parts' approved drawings (Home rings, part panel, Next step,
   // Guru): Vision = eye, Stats = person, Chemistry = star. Line art only (Home draws them at 32 px, 1.7 stroke).

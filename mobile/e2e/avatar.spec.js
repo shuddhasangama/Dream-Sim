@@ -4,5 +4,5 @@ test('Home opens the private avatar flow, explains selfie-only generation and pr
  await page.goto('/');await signInMember(page);
  await page.getByRole('button',{name:'Choose your avatar'}).click();await expect(page.getByRole('heading',{name:'Your avatar',exact:true})).toBeVisible();
  await expect(page.getByText('GPT Image 2 · Low quality',{exact:true})).toBeVisible();await expect(page.locator('#avatar-generate')).toBeHidden();
- await page.getByRole('button',{name:'Refresh avatar status'}).click();await expect(page.getByRole('button',{name:'Capture latest selfie'})).toBeVisible();
+ await page.getByRole('button',{name:'Refresh status'}).click();await expect(page.getByRole('button',{name:'Capture latest selfie'})).toBeVisible();
 });

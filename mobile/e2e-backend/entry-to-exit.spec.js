@@ -41,10 +41,10 @@ test('a new account reaches settings, problem reports and the public app config'
   const fresh = await (await api.post('/__e2e/signup')).json();
   const me = new Member(api, fresh.user_id, fresh.access_token);
   const prefs = await me.get('/settings/notifications');
-  expect(prefs.preferences).toEqual({matches: true, dates: true, partner: true, verification: true, guru_billing: true, news: false});
+  expect(prefs.preferences).toEqual({matches: true, dates: true, partner: true, verification: true, guru_billing: true, news: true});
   expect(prefs.push_enabled).toBe(false);                                     // off until Firebase
-  const saved = await me.put('/settings/notifications', {preferences: {news: true}});
-  expect(saved.preferences.news).toBe(true);
+  const saved = await me.put('/settings/notifications', {preferences: {news: false}});
+  expect(saved.preferences.news).toBe(false);
   const bad = await me.call('POST', '/support/reports', {category: 'bug', message: 'short'}, 400);
   expect(bad.error.code).toBe('validation_error');                            // a catalogue code
   expect(await me.post('/support/reports', {category: 'bug', message: 'The Week tab did not load for me.', app_version: '1.0.0'})).toMatchObject({received: true});
@@ -81,7 +81,12 @@ test('two members: match -> lock-in -> date planned and held -> debrief -> pairi
     await m.put(base + '/alignment', Object.fromEntries(Object.entries(options).map(([k, v]) => [k, k === 'diet' ? v[0] : [v[0]]])));
     await m.put(base + '/availability', {slots: [{day: 'Sat', meal_slot: 'dinner'}]});
   }
-  const plan = await owner.post(base + '/date-plan', {day: 'Sat', meal_slot: 'dinner', cycle: 1});
+  const slot = {day: 'Sat', meal_slot: 'dinner', cycle: 1};
+  await owner.post(base + '/date-plan', slot);
+  const {time_proposal: proposal} = await partner.get(base + '/calendar');
+  expect(proposal).toMatchObject({mine: false, day: slot.day, meal_slot: slot.meal_slot});
+  const plan = await partner.post(base + '/date-plan', {...slot, proposal_id: proposal.id});
+  expect(plan.id).toBeTruthy();
   const path = `/date-plans/${plan.id}`;
   for (const m of [owner, partner]) await m.sign(path + '/agreement/steps', constants.kinds.date, constants.acks);
   await tick(1, 'Sat', 21);

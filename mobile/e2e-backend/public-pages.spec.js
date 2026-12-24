@@ -26,7 +26,7 @@ for (const [name, path, heading] of PAGES) {
     page.on('pageerror', (e) => errors.push(e.message));
     page.on('console', (m) => {
       // The desktop test browser has no installed DhaShu protocol handler.
-      if (name === 'return' && m.text() === "Failed to launch 'dhashu://verify/digilocker' because the scheme does not have a registered handler.") return;
+      if (name === 'return' && ["dhashu:", "dhashu://verify/digilocker"].some(url => m.text() === "Failed to launch '" + url + "' because the scheme does not have a registered handler.")) return;
       if (m.type() === 'error') errors.push(m.text());
     });
     // The return page tries to open the app by itself; keep the test page here.

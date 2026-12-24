@@ -46,6 +46,8 @@ def _self_registered(city, gender, religion, diet, rng):
         "marital_history": "Never married", "has_children": "No", "nationality": "IN", "religion": religion,
         "languages": ["English"], "city": city, "gender": gender,
     })["stats"]
+    # Synthetic members explicitly accept their city. An omitted area cannot grant consent.
+    stats["neighbourhoods"] = ["Any"]
     row = onboarding.build_user_row(
         user_id=onboarding.new_user_id(), city=city, gender=gender, stats=stats,
         visions=onboarding.build_visions(["Emotional", "Physical"], ["Kids", "Cohabitate"], ["Chores split"]),
@@ -170,7 +172,7 @@ class PartnerPairingTests(unittest.TestCase):
     def test_the_partner_matches_the_generated_population_shape(self):
         user = _self_registered("Pune", "female", "Hindu", "Everything", random.Random(9))
         partner = demo.build_partner_for(user, "dp_x")
-        self.assertEqual(set(partner["stats"]), set(generate_users(1, seed=3)[0]["stats"]))
+        self.assertEqual(set(partner["stats"]), set(generate_users(1, seed=3)[0]["stats"]) | {"neighbourhoods"})
 
     def test_the_partner_is_verified_so_the_walkthrough_can_reach_matching(self):
         user = _self_registered("Delhi", "male", "Hindu", "Everything", random.Random(8))

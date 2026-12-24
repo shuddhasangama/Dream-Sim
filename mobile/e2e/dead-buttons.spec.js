@@ -35,6 +35,7 @@ async function settle(page) {
 }
 const state = (page) => page.evaluate(() => ({
   html: document.querySelector('#app')?.innerHTML.length + ':' + [...(document.querySelector('#app')?.innerText || '')].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 0),
+  values: JSON.stringify([...document.querySelectorAll('#app main input')].map(el=>el.value)),
   opened: window.__opened.length, scroll: Math.round(scrollY), focus: document.activeElement?.outerHTML?.slice(0, 80) || '',
   open: [...document.querySelectorAll('details[open]')].length, dialogs: document.querySelectorAll('[role=dialog],[role=alertdialog],.confirm-sheet,.p-chip-sheet,.cropper').length,
   checked: [...document.querySelectorAll('input:checked')].length, href: location.href,

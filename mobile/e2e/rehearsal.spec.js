@@ -37,6 +37,7 @@ test('rehearsal waits, notices partner actions on an unchanged clock, and preser
   await page.locator('.p-tabbar').getByRole('button',{name:'Home',exact:true}).click();
   await page.locator('[data-ring="stats"]').click();
   await page.locator('[data-open-editor]').click();
+      await page.locator('#dashboard-stats-form-lifestyle:not([open]) > summary').click();
   await page.locator('input[name=weight_kg]').fill('69');
   await page.evaluate(()=>{window.__peer=false;});
   await page.clock.fastForward(15000);

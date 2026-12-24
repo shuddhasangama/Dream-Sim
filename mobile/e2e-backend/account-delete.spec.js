@@ -27,7 +27,7 @@ test('delete account: scheduled with grace, hidden from others at once, wrong pa
   const api = await playwrightRequest.newContext({baseURL: BACKEND});
   const {delete_check: check} = await (await api.get('/__e2e/constants')).json();
   const leaving = new Member(api, check.member);
-  const other = new Member(api, 'test_partner');
+  const other = new Member(api, 'test_delete_partner');
   for (const m of [leaving, other]) await m.signIn();
 
   const reachBefore = await reachView(other);

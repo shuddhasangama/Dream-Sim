@@ -59,9 +59,10 @@ test('self-booking on a date plan keeps choices, Maps and booking separate from 
     ctx.patch(ctx.data);
   });
   const root = page.locator('#date-test');
-  await expect(root).toContainText('Book directly.');
+  await expect(root).not.toContainText('Book directly.');
   await expect(root).not.toContainText(/Simulation|deposit|Restaurant booking pending|Directions/);
   await root.getByText('Find restaurants').click();
+  await expect(root).toContainText('Book directly.');
   await expect(root).toContainText('Garden Kitchen');
   await expect(root).toContainText('Price approx.');
   await root.getByRole('button', {name:'Google Maps'}).click();
@@ -71,6 +72,7 @@ test('self-booking on a date plan keeps choices, Maps and booking separate from 
   await expect(root.getByText('Mark as booked')).toHaveCount(0);
   await expect(root.getByText('Refresh status')).toHaveCount(0);
   await expect(root).toContainText('You both chose', {timeout:15000});
+  await expect(root).toContainText('Book directly.');
   await expect(root).toContainText('Garden Kitchen');
   await root.locator('#booking-note').fill('Table for two <test>');
   await root.getByText('Mark as booked', {exact:true}).click();

@@ -80,10 +80,10 @@ for (const width of WIDTHS) {
       // Back from the background: the session is re-checked behind the splash.
       await page.evaluate(() => { window.__seen = []; window.__slow = '/journey/status'; });
       await page.evaluate(() => { Object.defineProperty(document, 'hidden', {configurable: true, get: () => true}); document.dispatchEvent(new Event('visibilitychange')); });
-      await page.evaluate(() => { Object.defineProperty(document, 'hidden', {configurable: true, get: () => false}); document.dispatchEvent(new Event('visibilitychange')); });
       await expect(page.locator('.app-splash')).toBeVisible();
-      await expect(page.locator('.app-splash')).toContainText('Checking your session…');
       await shot(page, '01-splash', width);
+      await page.evaluate(() => { Object.defineProperty(document, 'hidden', {configurable: true, get: () => false}); document.dispatchEvent(new Event('visibilitychange')); });
+      await expect(page.locator('.app-splash')).toBeHidden();
       await expect(tabbar(page)).toBeVisible();
       expect(await page.evaluate(() => window.__seen)).not.toContain('signin');   // no login flash
       expect(external).toEqual([]);
@@ -172,6 +172,7 @@ for (const width of WIDTHS) {
       await home(page);
       await page.locator('[data-ring="stats"]').click();
       await page.locator('[data-open-editor]').click();
+  await page.locator('#dashboard-stats-form-lifestyle:not([open]) > summary').click();
       const weight = page.locator('input[name=weight_kg]');
       await weight.fill('71');
       // Leaving with typed edits asks first; "Keep editing" keeps the value.

@@ -11,7 +11,7 @@ async function mount(page,module,data){
 test('Debrief only uses listed flags and permits three greens but only two reds',async({page})=>{
  await mount(page,'debrief',{plan_id:'plan-one',feedback_open:true,my_feedback:{green_flags:[],red_flags:[]},green_flag_options:['Listened','Kind','On time'],red_flag_options:['Late','Rude','Distracted']});
  await page.getByRole('button',{name:'Listened',exact:true}).click();
- await expect(page.getByRole('button',{name:'Share flags and continue'})).toBeDisabled();
+ await expect(page.getByRole('button',{name:'Share flags and continue'})).toBeEnabled();
  await expect(page.getByRole('textbox')).toHaveCount(0);
  await page.getByRole('button',{name:'On time',exact:true}).click();
  await page.getByRole('button',{name:'Kind',exact:true}).click();

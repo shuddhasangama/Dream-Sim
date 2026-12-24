@@ -10,7 +10,7 @@ test('compact signup saves independent budget and cuisine choices, and reopens t
     const safe = s => String(s ?? '').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;');
     const data = {values:{age:29,gender:'female',city:'Bangalore',employment_category:'Freelancer'},
       options:{gender:['female','male'],cities:[{name:'Bangalore'}],neighbourhoods_by_city:{
-        Bangalore:['Indiranagar','Whitefield','Koramangala','HSR Layout'].map(name=>({id:name,label:name,name}))},
+        Bangalore:['HSR Layout','Indiranagar','Koramangala','Whitefield'].map(name=>({id:name,label:name,name}))},
         fields:{employment_category:['Self-employed','Salaried'],education:['Masters','Bachelors'],
           smoking:['Never','Sometimes'], drinking:['Never','Socially'],fitness_routine:['Gym','Walk'],
           cuisine:['Indian','Thai','Italian','Japanese','Continental','Korean','Chinese','Mexican','Any'],
@@ -39,7 +39,7 @@ test('compact signup saves independent budget and cuisine choices, and reopens t
   await picker('neighbourhoods').click();
   for(const v of ['Indiranagar','Whitefield','Koramangala']) await box('neighbourhoods',v).check();
   await box('neighbourhoods','HSR Layout').click();
-  await expect(box('neighbourhoods','HSR Layout')).not.toBeChecked();
+  await expect(box('neighbourhoods','HSR Layout')).toBeChecked();
   await picker('budget').click();
   await box('budget','Any').check();
   await box('budget','Under 800').check();
@@ -64,7 +64,7 @@ test('compact signup saves independent budget and cuisine choices, and reopens t
   await form.locator('button[type=submit]').click();
   await expect(form.locator('.is-saved')).toBeVisible();
   const fields = await page.evaluate(()=>window.savedStats.fields);
-  expect(fields).toMatchObject({budget:['Under 800','800 – 2,000'],cuisine:['Any'],height_cm:172,smoking:'Never'});
+  expect(fields).toMatchObject({neighbourhoods:['HSR Layout','Indiranagar','Koramangala','Whitefield'],budget:['Under 800','800 – 2,000'],cuisine:['Any'],height_cm:172,smoking:'Never'});
   expect(fields).not.toHaveProperty('food_needs');
   expect(fields).not.toHaveProperty('venue_accessibility');
   await section('date-preferences').click();

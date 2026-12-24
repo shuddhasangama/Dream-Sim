@@ -41,8 +41,9 @@ class NotificationSettingsTests(_Signup):
     def test_each_member_sees_only_their_own_choices(self):
         _, a = self.signup('+919000000001')
         _, b = self.signup('+919000000002')
-        self.client.put('/api/v1/settings/notifications', headers=a, json={'preferences': {'news': True}})
-        self.assertFalse(self.client.get('/api/v1/settings/notifications', headers=b).json['data']['preferences']['news'])
+        self.client.put('/api/v1/settings/notifications', headers=a, json={'preferences': {'news': False}})
+        self.assertFalse(self.client.get('/api/v1/settings/notifications', headers=a).json['data']['preferences']['news'])
+        self.assertTrue(self.client.get('/api/v1/settings/notifications', headers=b).json['data']['preferences']['news'])
 
 
 class ProblemReportTests(_Signup):

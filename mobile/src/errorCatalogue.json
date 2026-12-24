@@ -487,6 +487,11 @@
    "message": "This payment method is not supported. Update the app and try again.",
    "action": "update"
   },
+  "invalid_proposal": {
+   "title": "Waiting for your partner",
+   "message": "Only your partner can accept the topics you proposed.",
+   "action": "fix"
+  },
   "invalid_choice": {
    "title": "Choose an option",
    "message": "Pick one of the options shown, then try again.",

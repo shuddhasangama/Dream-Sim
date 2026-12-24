@@ -13,7 +13,7 @@ export function previewTransport(){
    return {status:200,data:{data:prefs,error:null}};
   }
   if(path.endsWith('/reach/set-choices')){
-   const b=rest[1];window.__savedChoice=b;const f=choices.find(f=>f.field===b.field);f.selected=b.selected_values;f.ignored=!f.selected.length;
+   const b=rest[1];window.__savedChoice=b;const f=choices.find(f=>f.field===b.field);f.selected=b.selected_values;f.ignored=!f.selected.length||f.selected.includes('Any');
    const result=await base('/api/v1/reach','GET');result.data.data.partner_choices=choices;return result;
   }
   const result=await base(path,...rest);
@@ -26,8 +26,7 @@ test('REACH multiselect persists and city switch clears neighbourhoods',async({p
  await page.route('**/src/preview.js',async route=>{const response=await route.fetch();await route.fulfill({response,body:(await response.text()).replace('export function previewTransport()','function baseTransport()')+PATCH});});
  await page.goto('/');await signInMember(page);
  await page.locator('.p-tabbar').getByRole('button',{name:'Reach',exact:true}).click();
- await expect(page.getByText('REACH — Reality Check',{exact:true})).toBeVisible();
- await expect(page.getByText('Who you want vs Who wants you back.',{exact:true})).toBeVisible();
+ await expect(page.locator('[data-reach-headline]')).toBeVisible();
  await page.getByText('Review your filters',{exact:true}).click();
  await expect(page.locator('.zero-reason')).toHaveCount(0);
  await page.getByRole('button',{name:'Adjust Religion',exact:true}).click();
@@ -37,7 +36,7 @@ test('REACH multiselect persists and city switch clears neighbourhoods',async({p
  await page.getByRole('button',{name:'Adjust Religion',exact:true}).click();
  await expect(page.getByLabel('Jain',{exact:true})).toBeChecked();
  await page.getByRole('button',{name:'Cancel',exact:true}).click();
- await page.getByRole('button',{name:'Edit city & neighbourhoods',exact:true}).click();
+ await page.getByRole('button',{name:'Edit profile location',exact:true}).click();
  await page.locator('#date-prefs-city').selectOption('Mumbai');
  await expect(page.getByLabel('Bandra',{exact:true})).not.toBeChecked();
  await expect(page.getByText('Indiranagar',{exact:true})).toHaveCount(0);
@@ -56,16 +55,16 @@ test('area filter searches landmarks and clears back to Any',async({page})=>{
  await page.getByText('Review your filters',{exact:true}).click();
  const chip=page.locator('[data-chip="neighbourhoods"]');
  await expect(chip).toContainText('Any');
- await chip.locator('.chip-tap').click();
- const form=page.locator('#reach-choice-form');
+ await chip.locator('summary').click();
+ const form=page.locator('#reach-area-form');
  await form.getByRole('searchbox').fill('orion');
- await expect(form.locator('.chip-option:visible')).toHaveCount(1);
+ await expect(form.locator('.reach-place:visible')).toHaveCount(1);
  await form.getByText('Malleshwaram',{exact:true}).click();
  await form.getByText('Apply').click();
  await expect(chip).toContainText('Malleshwaram');
- await chip.locator('.chip-more').click();
- await form.getByText('Any neighbourhood').click();
+ await chip.locator('summary').click();
+ await form.locator('[data-area-any]').check();
  await form.getByText('Apply').click();
  await expect(chip).toContainText('Any');
- expect(await page.evaluate(()=>window.__savedChoice.selected_values)).toEqual([]);
+ expect(await page.evaluate(()=>window.__savedChoice.selected_values)).toEqual(['Any']);
 });

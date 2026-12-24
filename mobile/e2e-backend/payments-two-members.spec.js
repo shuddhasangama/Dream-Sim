@@ -54,12 +54,15 @@ test('two members paying for a date: one pays -> waiting; both pay -> planning o
 
   // The hosted checkout page shows the price and the Test label (PayU itself is blocked here).
   await page.route('https://test.payu.in/**', (route) => route.abort());
+  // Stop native form navigation so the checkout remains visible after automatic submit.
+  await page.addInitScript(() => { document.addEventListener('submit', event => { event.preventDefault(); window.payuTarget = event.target.action; }, true); });
   const order = await owner.post('/payments/orders', {product: 'date_mechanics', reference: lock.id, idempotency_key: crypto.randomUUID().replaceAll('-', '')});
   await page.goto(BACKEND + order.checkout_path);
   await expect(page.getByText('Test payment · no real money moves')).toBeVisible();
   await expect(page.locator('.pay-amount')).toContainText('₹999');
   await expect(page.getByRole('link', {name: 'Refund & cancellation policy'})).toBeVisible();
 
+  await expect.poll(() => page.evaluate(() => window.payuTarget)).toBe('https://test.payu.in/_payment');
   // One member pays -> "Waiting for your match"; their availability is still closed.
   expect((await owner.pay('date_mechanics', lock.id)).state).toBe('waiting_for_match');
   const blocked = await owner.put(base + '/availability', {slots: [{day: 'Sat', meal_slot: 'dinner'}]}, 409);
@@ -71,7 +74,11 @@ test('two members paying for a date: one pays -> waiting; both pay -> planning o
   // Both pay -> planning opens for both, and a time can be confirmed.
   expect((await partner.pay('date_mechanics', lock.id)).state).toBe('paid');
   for (const m of [owner, partner]) await m.put(base + '/availability', {slots: [{day: 'Sat', meal_slot: 'dinner'}]});
-  const plan = await owner.post(base + '/date-plan', {day: 'Sat', meal_slot: 'dinner', cycle: 1});
+  const slot = {day: 'Sat', meal_slot: 'dinner', cycle: 1};
+  await owner.post(base + '/date-plan', slot);
+  const {time_proposal: proposal} = await partner.get(base + '/calendar');
+  expect(proposal).toMatchObject({mine: false, day: slot.day, meal_slot: slot.meal_slot});
+  const plan = await partner.post(base + '/date-plan', {...slot, proposal_id: proposal.id});
   expect(plan.id).toBeTruthy();
   const history = await owner.get('/payments/history');
   expect(history.payments[0]).toMatchObject({product: 'date_mechanics', status: 'paid', test_payment: true, amount: 99900});

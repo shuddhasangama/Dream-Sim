@@ -1,3 +1,4 @@
+import {icon} from '../icons.js';
 import {labels as boundaryLabels} from './boundaries.js';
 import {skeleton} from '../ui/skeleton.js';   // dec3 item 4: skeletons, never a bare "Loading…"
 import * as payCard from '../ui/payCard.js';
@@ -80,7 +81,7 @@ function answers(d,s,editing,locked){
   return `<article class="clause"><h3>${s(q.prompt)}</h3>${editing===q.key?editor(q,d,s):value?
    `<div class="relationship-comparison"><div><strong>You</strong><p>${fmt(value)}</p></div>
    <div><strong>Your partner</strong><p>${other}</p></div></div>
-   <span class="bgv-badge good">✓ Saved${d.my_sharing?.[q.key]?'':' privately'}</span>
+   <span class="bgv-badge good">${icon('check',{size:16})} Saved${d.my_sharing?.[q.key]?'':' privately'}</span>
    ${!locked&&!editing?`<button type="button" data-edit="${s(q.key)}" class="text-button">Edit</button>`:''}`:'<p>To answer</p>'}</article>`;
  }).join('');
 }

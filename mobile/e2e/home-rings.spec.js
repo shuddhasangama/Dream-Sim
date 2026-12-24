@@ -36,9 +36,9 @@ for (const width of [320, 360, 390]) {
       expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
       await page.screenshot({path:info.outputPath(`compact-home-${width}.png`),fullPage:true});
     });
-    test('Stats shows Age and Profession and its editor has no duplicate profession or sharing',async({page})=>{
+    test('Stats shows employment and location and its editor has no duplicate profession or sharing',async({page})=>{
       await home(page);await page.locator('[data-ring="stats"]').click();
-      await expect(page.locator('#home-part .p-fact-key')).toHaveText(['Age','Profession','City (Date)']);
+      await expect(page.locator('#home-part .p-fact-key')).toHaveText(['Age','Employment category','City (Date)','Neighbourhood']);
       await page.locator('[data-open-editor="stats"]').click();
       await expect(page.locator('#dashboard-stats-form')).toBeVisible();
       await expect(page.locator('#dashboard-stats-form [name="profession"],#dashboard-stats-form [name="share_verification_summary"]')).toHaveCount(0);

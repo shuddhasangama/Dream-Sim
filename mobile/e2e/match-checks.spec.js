@@ -24,10 +24,10 @@ test('Profession saves once and the removed sharing choice stays absent',async({
  const form=page.locator('#dashboard-stats-form');
     for(const key of ['work'])await form.locator(`#dashboard-stats-form-${key} > summary`).click();
  await expect(form.locator('[name=profession],[name=share_verification_summary]')).toHaveCount(0);
- await form.locator('label.chip-option',{has:page.locator('input[name=employment_category][value="Business owner"]')}).click();
+ await form.locator('select[name=employment_category]').selectOption({label:'Business owner'});
  await form.getByRole('button',{name:'Save changes',exact:true}).click();
  await expect(form.locator('[data-form-status]')).toHaveText('Saved.');
  await page.locator('#p-close-editor').click();await page.locator('[data-open-editor=stats]').click();
- await expect(form.locator('input[name=employment_category][value="Business owner"]')).toBeChecked();
+ await expect(form.locator('select[name=employment_category]')).toHaveValue('Business owner');
  await expect(form.locator('[name=profession],[name=share_verification_summary]')).toHaveCount(0);
 });
