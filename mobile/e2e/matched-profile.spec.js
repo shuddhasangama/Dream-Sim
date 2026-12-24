@@ -21,7 +21,10 @@ for(const width of [320,390]) test('matched Home keeps Twogether and full Stats 
        d.template_key='two';
        d.goals=[{key:'Intimacy',stance:['Emotional','Physical']},{key:'Cohabitate'},{key:'Travel together'}];
       }
-      if(path==='/api/v1/profile/stats') d.details={city:'Bengaluru',gender:'Female',employer:'An example organisation with a long name',neighbourhoods:['Indiranagar','Ulsoor']};
+      if(path==='/api/v1/profile/stats'){
+       d.details={city:'Bengaluru',gender:'Female',employment_category:'Self-employed',neighbourhoods:['Indiranagar','Ulsoor']};
+       for (const row of d.rows) if(row.key in d.details) row.value=d.details[row.key];
+      }
      }
      return r;
     };
@@ -51,10 +54,12 @@ for(const width of [320,390]) test('matched Home keeps Twogether and full Stats 
  const stats=page.locator('.saved-stats');
  await stats.locator('summary',{hasText:'Basics'}).click();
  await expect(stats.getByText('Bengaluru')).toBeVisible();
- await expect(stats.locator('input,button,form,select,textarea')).toHaveCount(0);
+ await expect(stats.locator('form')).toHaveCount(1);
+ await expect(stats.locator('#profile-boundary')).toHaveCount(1);
+ await expect(stats.locator(':is(input,button,select,textarea):not(#profile-boundary *)')).toHaveCount(0);
  for(const label of ['Work & education','Date preferences']){
   await stats.locator('summary',{hasText:label}).click();
-  await expect(stats.getByText(label==='Date preferences'?'Indiranagar, Ulsoor':'An example organisation with a long name')).toBeVisible();
+  await expect(stats.getByText(label==='Date preferences'?'Indiranagar, Ulsoor':'Self-employed')).toBeVisible();
  }
  await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
  await stats.screenshot({path:testInfo.outputPath('stats.png'),animations:'disabled',style:'.brandbar,.p-tabbar {visibility:hidden!important}'});

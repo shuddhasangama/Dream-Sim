@@ -213,6 +213,7 @@ form.stats-form .form-section-body > * + details.choice-dropdown {margin-top:16p
 .area-picker .chip-search,.area-picker .chip-wrap{clear:both}
 .area-picker .chip-wrap button.area-zone{display:flex;align-items:center;justify-content:space-between;flex:none;background:var(--brand-clay);color:var(--f-terra);font-weight:700;border:0;border-radius:10px;min-height:44px;margin:2px 0;padding:7px 11px;width:100%}
 .area-picker .chip-wrap button.area-zone[aria-pressed=true]{background:var(--brand-terracotta);color:white}
+.area-picker .chip-wrap > label.chip-option{flex-shrink:0}
 .area-picker .chip-option{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 9px;align-items:center;flex:none;border-radius:12px;padding:10px;text-align:left;white-space:normal}
 .area-picker .chip-option input{grid-column:1;grid-row:1 / span 2}
 .area-picker .chip-text,.area-picker small{grid-column:2;overflow-wrap:anywhere}

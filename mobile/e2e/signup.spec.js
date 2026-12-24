@@ -40,7 +40,7 @@ test('guided sign up verifies first, prefills and persists edits through all fou
   // so the last step no longer offers "Go to Home". The saved edit is checked by
   // going back to Stats, which reloads it from the server's signup state.
   await expect(page.getByRole('button',{name:'Go to Home'})).toHaveCount(0);
-  await expect(page.getByText('Your profile stays in setup while verification is pending.')).toBeVisible();
+  await expect(page.getByRole('button',{name:'Save and continue later'})).toBeVisible();
   await page.getByRole('button',{name:'Previous step'}).click();
   await page.getByRole('button',{name:'Previous step'}).click();
   await expect(page.locator('input[name=weight_kg]')).toHaveValue('68');

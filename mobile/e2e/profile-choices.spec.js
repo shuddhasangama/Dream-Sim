@@ -12,12 +12,12 @@ async function openBackgroundAndHealth(page,title='Ethnicity / cultural backgrou
  await page.locator('[data-ring=stats]').click();await page.locator('[data-open-editor=stats]').click();
  await openSection(page,title);
 }
-test('new Vision templates and optional personal profile persist in preview',async({page})=>{
+test('locked Vision summary and optional personal profile persist in preview',async({page})=>{
  await page.goto('/');
  await signInMember(page);
  await expect(page.locator('[data-open-editor=vision]')).toHaveCount(0);
-  await expect(page.locator('#home-part .p-fact-key')).toHaveText(['Intimacy','Want Kids','Cohabitate','Travel together']);
-  await openBackgroundAndHealth(page);
+ await expect(page.locator('#home-part .p-fact-key')).toHaveText(['Intimacy','Want Kids','Cohabitate','Travel together']);
+ await openBackgroundAndHealth(page);
  await expect(page.locator('[data-editor-body=stats] > [data-explainer=how-stats]:last-child')).toHaveCount(1);
  await expect(page.locator('#dashboard-stats-form > details > summary .form-section-title')).toHaveText(
    ['Basics','Date preferences','Work & education','Background & family','Lifestyle']);

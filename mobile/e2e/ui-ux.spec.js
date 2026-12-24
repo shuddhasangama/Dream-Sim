@@ -172,7 +172,7 @@ for (const width of WIDTHS) {
       await home(page);
       await page.locator('[data-ring="stats"]').click();
       await page.locator('[data-open-editor]').click();
-  await page.locator('#dashboard-stats-form-lifestyle:not([open]) > summary').click();
+      await page.locator('#dashboard-stats-form-lifestyle:not([open]) > summary').click();
       const weight = page.locator('input[name=weight_kg]');
       await weight.fill('71');
       // Leaving with typed edits asks first; "Keep editing" keeps the value.

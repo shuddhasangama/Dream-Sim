@@ -53,7 +53,7 @@ test.describe('Week: no match this week', () => {
     await expect(screen.locator('[data-waiting-reason="joined_late"]')).toBeVisible();
     await expect(screen).not.toContainText(/Pick your times|Nobody fit both/);
     await expect(screen.getByRole('button', {name: 'Review REACH filters'})).toHaveCount(0);
-    await expect(screen.locator('.card').filter({hasText: 'Next step'})).toContainText(/Your matches arrive Mon \d{1,2} [A-Z][a-z]{2}, 12:00\. Nothing for you to do until then\./);
+    await expect(screen.locator('.card').filter({hasText: 'Next step'})).toContainText(/Your matches arrive Mon \d{1,2} [A-Z][a-z]{2}, 12:00 PM\. Nothing for you to do until then\./);
     // (e) the legend, drawn with our icons, under the day strip
     const legend = screen.locator('.wk-legend');
     await expect(legend).toBeVisible();

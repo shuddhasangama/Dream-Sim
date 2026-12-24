@@ -1,7 +1,7 @@
 // dec3 phone fixes (owner, 3 Dec): Stats / date preferences / Vision forms.
-//  * "Where would you like to meet? (up to three)" at 360 px with a 130 % system font and long place names:
+//  * "Where would you like to meet? (up to five)" at 360 px with a 130 % system font and long place names:
 //    chips wrap in rows with small even gaps (they were full-width blocks with 14 px margins, the box pushed
-//    off its text), the box sits centred beside the text, the "X of 3 chosen" count follows every tap.
+//    off its text), the box sits centred beside the text, the "X of 5 chosen" count follows every tap.
 //  * Home's Stats editor: multiple food budgets, "1 of 2 chosen" for religion, "Never married" hides children
 //    (with a note), − / + steppers, a filter over long lists, the sticky Save bar; every value saves and reloads.
 import {test, expect} from '@playwright/test';
@@ -31,6 +31,7 @@ test.describe('date preferences at 360 px, font 130 %, long names', () => {
   test('the meet chips wrap cleanly with the count, and multiple budgets', async ({page}) => {
     await showPrefs(page);
     const group = page.locator('#date-prefs-meet');
+    await page.locator('details.choice-dropdown:has(#date-prefs-meet) > summary').click();
     await expect(group.locator('.limit-count')).toHaveText('1 of 5 chosen');
     const layout = await group.evaluate((g) => {
       const W = document.documentElement.clientWidth;
@@ -49,13 +50,13 @@ test.describe('date preferences at 360 px, font 130 %, long names', () => {
       expect(Math.abs(c.inputMid - c.mid)).toBeLessThanOrEqual(3);                           // the box is centred beside its text
       expect(c.gapToText).toBeGreaterThanOrEqual(4);                                          // and never under it
       expect(c.gapToText).toBeLessThanOrEqual(16);
-      expect(c.display).toMatch(/flex/);                                                     // never a full-width block
+      expect(c.display).toMatch(/flex|grid/);                                                     // never a full-width block
     }
     expect(Math.max(...layout.gaps)).toBeLessThanOrEqual(12);                                // small even gaps (was 28 px)
     expect(Math.min(...layout.chips.map((c) => c.right - c.left))).toBeLessThan(layout.wrap * 0.75);   // chips are as wide as their name, not full-width blocks
     expect(Math.max(...layout.chips.map((c) => c.h))).toBeGreaterThan(Math.min(...layout.chips.map((c) => c.h)));   // a long name wraps inside its chip (taller), never overflows
     // The count follows each tap; a 6th is undone with the gentle line.
-    const chip = (i) => group.locator('label.chip-option').nth(i);
+    const chip = (i) => group.locator('label.chip-option').filter({has:page.locator('input[value="p'+i+'"]')});
     for (const i of [0,1,3,4]) await chip(i).click();
     await expect(group.locator('.limit-count')).toHaveText('5 of 5 chosen');
     await chip(5).click();
@@ -66,9 +67,12 @@ test.describe('date preferences at 360 px, font 130 %, long names', () => {
     }
     // Selected = charcoal fill with white text.
     expect(await chip(0).evaluate((c) => [getComputedStyle(c).backgroundColor, getComputedStyle(c).color])).toEqual(['rgb(37, 33, 31)', 'rgb(255, 255, 255)']);
-    // The filter box narrows the list (chosen ones stay); multiple food budgets.
+    // Area search shows matching names while preserving selections outside the results.
     await group.locator('[data-chip-filter]').fill('frazer');
-    await expect(group.locator('label.chip-option:visible')).toHaveCount(6);
+    await expect(group.locator('label.chip-option:visible')).toHaveText(['Frazer Town']);
+    await expect(group.locator('input:checked')).toHaveCount(5);
+    await group.locator('[data-chip-filter]').clear();
+    await expect(group.locator('label.chip-option:visible')).toHaveCount(PLACES.length);
     const budget = page.locator('#date-prefs-budget');
     await expect(budget.locator('input:checked')).toHaveCount(2);
     await page.locator('details.choice-dropdown > summary').filter({hasText:'Food budget'}).click();

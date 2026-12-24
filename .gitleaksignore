@@ -12,3 +12,5 @@
 # 4) Synthetic test-only values in the push and provider-status tests (fake tokens/keys, not real secrets).
 188a45256049727c5ab8a01a91924730e693a9eb:test_push_service.py:generic-api-key:44
 188a45256049727c5ab8a01a91924730e693a9eb:test_provider_status.py:generic-api-key:14
+# Same synthetic MSG91 fixture on the billing-mode change in test_provider_status.py.
+9c196b64b272cdb80d45b1f46533594f0378eb66:test_provider_status.py:generic-api-key:14
