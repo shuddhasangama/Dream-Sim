@@ -14,6 +14,8 @@ import {captureControls, restoreControls} from './ui/keepControls.js';
 import {bindExplainers} from './ui/explainer.js';   // dec3 item 1a: How it works dropdowns   // dec3: busy frames keep the member's ticks
 import {bindOneOpen} from './ui/oneOpen.js';
 import {policyLinks, bindPolicyLinks} from './ui/policyLinks.js';   // dec3 phone fixes I4: Privacy / Terms on sign-up   // dec3 phone fixes E1: one dropdown open at a time, on every page
+import {visiblePlan} from './screens/suggestions.js';
+import {forgetChoice} from './screens/guruSharing.js';
 import { createNav, primaryTabs, secondaryTabs, labelFor, wireKeyboardScroll, PRIMARY_TAB_KEYS } from './nav.js';
 import * as homeScreen from './screens/home.js';
 import * as boundariesScreen from './screens/boundaries.js';
@@ -37,7 +39,7 @@ import * as relationshipScreen from './screens/relationship.js';
 import * as roadScreen from './screens/road.js';
 import { editableFieldsForm, changedFields, fieldErrorsFromServer, fieldsEqual, withSubmittedValues, bindStatsForm } from './statsFields.js';
 import { createSignup, needsSignup } from './signup.js';
-import { howItWorks, bindHowItWorks } from './howItWorks.js';
+import { howItWorks, bindHowItWorks, timetable } from './howItWorks.js';
 import { renderRehearsal, progressKey } from './rehearsal.js';
 import './style.css';
 import './bone.css';
@@ -120,7 +122,7 @@ const transport = preview ? previewTransport() : localProxy ? sameOriginTranspor
   return CapacitorHttp.request({url:API+path,method,data,headers:{'Content-Type':'application/json','X-DhaShu-Booking-Version': '2',...extra,...(device?{'X-DhaShu-Device':device}:{}),...(token?{Authorization:`Bearer ${token}`}:{})},
     // DigiLocker and the signed agreement's live check wait up to 20 s for the provider
     // on the server; the app waits longer, so it never reports a timeout for a call that then succeeds.
-    connectTimeout:15000,readTimeout:path.includes('/agreement/liveness') || /^\/api\/v1\/verification\/digilocker\/sessions/.test(path)?35000:15000,disableRedirects:true,responseType:'json'});
+    connectTimeout:15000,readTimeout:path.includes('/agreement/liveness') || /\/agreements\/(relationship_entry|contact_share)\/liveness/.test(path) || /^\/api\/v1\/verification\/digilocker\/sessions/.test(path)?35000:15000,disableRedirects:true,responseType:'json'});
 };
 // feat-session: a bad network shows "Reconnecting…" and keeps the member signed in.
 let connection='online';
@@ -265,7 +267,16 @@ const safe = value => String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':
 const statsFields = { editableFieldsForm, changedFields, fieldErrorsFromServer, fieldsEqual, withSubmittedValues, bindStatsForm };
 
 const busyBar = (() => { const host = document.createElement('div'); host.innerHTML = renderBar(); const el = host.firstElementChild; document.body.appendChild(el); return el; })();
-const nav = createNav(render);
+let firstPlan=null;
+let lastVisit;
+const nav = createNav(()=>{
+  if(lastVisit && lastVisit!==nav.current){
+    forgetChoice(lastVisit.params);
+    if(firstPlan && !(lastVisit===firstPlan.from && nav.current.key==='plan'))firstPlan=null;
+  }
+  lastVisit=nav.current;
+  render();
+});
 const identityDraft = identityScreen.createDraft();
 
 // ── screen registry (§1) ───────────────────────────────────────────────
@@ -321,7 +332,35 @@ function buildCtx() {
     params: nav.current.params, simulatedClockBuild, navDepth: nav.depth, platform: native ? Capacitor.getPlatform() : 'web', realLife,
     celebrate(key) { if (success.MOMENTS[key]) { successKey = key; haptics[success.MOMENTS[key].haptic]?.(); } },
     run, navigateTo, goBack, payments: paymentHelpers,
-    // The live check runs inside run(). Wait for its busy guard to clear before navigating.
+    visit,
+    currentPlan:()=>screenData,
+    showNewPlan(plan) {
+      if(visit===nav.current && member)firstPlan={plan,member,from:visit};
+    },
+    showDetails(result) {
+      if(visit!==nav.current || member!==journey?.user?.user_id || !screenData?.id || screenData.id!==this.data?.id || nav.current.key!=='plan')return;
+      if(busy){
+        // Let the current vote finish. Merge only if the same visit and plan remain active.
+        setTimeout(()=>{if(visit===nav.current && screenData?.id===this.data?.id)this.showDetails(result);},150);
+        return;
+      }
+      // Only copy the live display fields. A slow response cannot undo a vote.
+      const enriched=visiblePlan({id:screenData.id,restaurant:result},screenData);
+      if(result.details_unavailable)enriched.restaurant.details_unavailable=true;
+      if(JSON.stringify(enriched)===JSON.stringify(screenData))return;
+      const note=root.querySelector('#booking-note')?.value;
+      screenData=enriched;
+      render();
+      const input=root.querySelector('#booking-note');
+      if(input && note)input.value=note;
+    },
+    afterPayment(key) {
+      if (visit!==nav.current || busy || nav.current.key!=='pay')return;
+      paymentHelpers.browser.close();
+      if(nav.peekBelow()?.key===key)goBack();
+      else navigateTo(key);
+    },
+    // Wait for the agreement action to finish before navigating.
     returnToPlan() { pendingLink = {kind:'date-verified'}; },
     patch(next) { screenData = next; if(['verify','plan','calendar','align','ceremony','identity'].includes(nav.current.key))screenDirty=false; },
     // For a mutation that can change eligibility/tabs (e.g. mutual interest
@@ -664,7 +703,7 @@ function renderChrome(current, tabs) {
     : genericScreen(current.key);
   return `<main class="container ${tabs.length ? 'has-tabbar' : ''}">
       ${renderRehearsal(journey.async_rehearsal, safe, journey.clock)}
-      ${journey.accelerated_test?.enabled ? `<aside class="card accelerated-banner"><strong>Accelerated test · shared clock</strong><p>${safe(journey.clock.day)} ${String(journey.clock.hour).padStart(2,'0')}:00 · ${safe(formatWeek(journey.clock.week,{current:journey.clock.week}))} · ${journey.accelerated_test.finished?'30-minute run complete': '3 real minutes per checkpoint'}</p><p class="hint">${clockPending?'Your journey has changed. Your unsaved screen is preserved. Save your edits, then refresh.':'Make your own choices at each step. Both partners must respond.'}</p><button id="refresh-clock" class="secondary" type="button">Refresh current step</button></aside>` : ''}
+      ${journey.accelerated_test?.enabled ? `<aside class="card accelerated-banner"><strong>Accelerated test · shared clock</strong><p>${safe(journey.clock.day)} ${String(journey.clock.hour).padStart(2,'0')}:00 · ${safe(formatWeek(journey.clock.week,{current:journey.clock.week}))} · ${journey.accelerated_test.finished?'30-minute run complete': '3 real minutes per checkpoint'}</p><p class="hint">${clockPending?'Your journey has changed. Your unsaved screen is preserved. Save your edits, then refresh.':'Make your own choices at each step. Both partners must respond.'}</p><button id="refresh-clock" class="secondary" type="button">Refresh current step</button><details><summary>Testing timetable</summary>${timetable(safe)}</details></aside>` : ''}
       <div class="toolbar">
         ${nav.depth>1?'<button id="back" type="button" class="text-button" aria-label="Back to the previous screen"><i class="icon-slot" data-icon="back" aria-hidden="true"></i> Back</button>':'<span></span>'}
       </div>
@@ -979,7 +1018,7 @@ async function navigateTo(key, params) {
   if (!(await okToLeave())) return;   // vis-chem + ui-ux 10: unsaved changes
   leaveGuard.disarm();
   screenDirty=false;clockPending=false;formDirty=false;
-  if (DASHBOARD_RING_KEYS.includes(key)) { openHomeRing(key); return; }
+  if (DASHBOARD_RING_KEYS.includes(key)) { openHomeRing(key,params?.focusKey); return; }
   // signup-pay (dead-button audit): opening the screen that is already showing (a deep link, a
   // notification, a second tap) refreshes it instead of stacking a duplicate, which made
   // "← Back" land on the same screen and look dead.
@@ -1000,13 +1039,26 @@ async function navigateTo(key, params) {
   if (plan.quiet) refreshQuietly(key, params);
   else run(() => loadScreen(key, params), {retry:true});
 }
-function openHomeRing(key) {
+function openHomeRing(key,focusKey) {
+  function focusEditor(){
+    if(!focusKey)return;
+    requestAnimationFrame(()=>{
+      const panel=root.querySelector(`[data-editor-body="${key}"]`);
+      if(!panel)return;
+      const field=panel.querySelector(`#dashboard-stats-form-${CSS.escape(focusKey)},[data-fact="${CSS.escape(focusKey)}"]`)
+        ||panel.querySelector('input:not([type=hidden]),select,button')||panel;
+      for(let p=field.parentElement;p;p=p.parentElement)if(p.tagName==='DETAILS')p.open=true;
+      if(!field.matches('input,select,button,textarea'))field.tabIndex=-1;
+      field.focus({preventScroll:true});
+      field.scrollIntoView({block:'center'});
+    });
+  }
   screenData=null; screenBlocked=null; screenUnavailable=false; avatarSheetOpen=false;
   if (nav.current.key !== 'dashboard') nav.resetTo('dashboard');
   homeScreen.selectRing(key);
-  if (key === 'stats') { dashboardStats=null; run(async () => { dashboardStats = await homeScreen.loadStatsReview(session); }); return; }
+  if (key === 'stats') { dashboardStats=null; run(async () => { dashboardStats = await homeScreen.loadStatsReview(session); }).then(focusEditor); return; }
   folds[key].open = true;
-  run(loadOpenFolds);
+  run(loadOpenFolds).then(focusEditor);
 }
 async function loadFold(key) {
   const f = folds[key], surface = journey?.surfaces?.find(s=>s.key===key);
@@ -1025,6 +1077,7 @@ async function goBack() {
   navDirection='pop';
   if (nav.depth > 1) {
     const prev = nav.peekBelow();
+    if(['pay','boundaries','expectations'].includes(nav.current.key)) lastGood.remember(cacheKey(prev.key,prev.params),null);
     const copy = prev.key === 'dashboard' ? journey : lastGood.get(cacheKey(prev.key, prev.params));
     const plan = swr.openPlan({key: prev.key, hasCopy: !!copy});
     if (plan.showCopy && prev.key !== 'dashboard') screenData = copy;
@@ -1053,7 +1106,8 @@ async function refreshQuietly(key, params) {
     } else {
       const fresh = await fetchScreen(key, params);
       if (!fresh || !swr.applyQuiet({stillHere: same(), busy, editing: formDirty || leaveGuard.dirty() || avatarSheetOpen})) return;
-      lastGood.remember(cacheKey(key, params), fresh.data);
+      if(key==='plan')fresh.data=visiblePlan(screenData,fresh.data);
+      else if(!['boundaries','expectations','ceremony','pay'].includes(key))lastGood.remember(cacheKey(key, params), fresh.data);
       screenData = fresh.data; screenBlocked = fresh.blocked; screenUnavailable = fresh.unavailable;
     }
     offlineKey = null;
@@ -1101,7 +1155,7 @@ async function loadScreen(key, params, {quiet = false} = {}) {
   offlineKey = null;
   try {
     await loadScreenFresh(key, params, {quiet});
-    if (key !== 'dashboard' && screenData) lastGood.remember(cacheKey(key, params), screenData);
+    if (!['dashboard','plan','boundaries','expectations','ceremony','pay'].includes(key) && screenData) lastGood.remember(cacheKey(key, params), screenData);
   } catch (e) {
     const cached = key === 'dashboard' ? journey : lastGood.get(cacheKey(key, params));
     if (!isOfflineError(e) || !cached) throw e;
@@ -1112,6 +1166,7 @@ async function loadScreen(key, params, {quiet = false} = {}) {
 async function loadScreenFresh(key, params, {quiet = false} = {}) {
   // next-fixes item 10: a quiet (background) reload keeps the current screen data until the new data has arrived,
   // so no render in between can show a skeleton.
+  const priorPlan=key==='plan'?screenData:null;
   if (!quiet) { screenBlocked=null; screenUnavailable=false; screenData=null; }
   if (key === 'dashboard') { await load(); return; }
   // A screen reached with its own params (e.g. ceremony, which has no
@@ -1121,6 +1176,12 @@ async function loadScreenFresh(key, params, {quiet = false} = {}) {
   // A screen may finish loading with a one-off setup step (Week: prepare, REACH:
   // discovery prepare). Done here — on navigation — never from render(). See fetchScreen().
   const fresh = await fetchScreen(key, params);
+  if(key==='plan'){
+    const initial=firstPlan;
+    firstPlan=null;
+    const previous=initial && initial.member===journey?.user?.user_id?initial.plan:priorPlan;
+    fresh.data=visiblePlan(previous,fresh.data);
+  }
   screenData = fresh.data; screenBlocked = fresh.blocked; screenUnavailable = fresh.unavailable;
 }
 async function reloadCurrent({quiet = false} = {}) {
@@ -1233,7 +1294,8 @@ async function run(action, {retry=false}={}) {
   let failed = false;
   try {
     await action();
-    formDirty = false;   // the action finished: edits were saved or the screen reloaded from the server
+    formDirty = ['boundaries','expectations'].includes(nav.current.key) && !!Object.keys(screenData?._drafts||{}).length;
+    if(['boundaries','expectations'].includes(nav.current.key))screenDirty=formDirty;
     // 7 + 16: a screen whose own save was just confirmed by the server ("Saved." by its
     // button) also gets the short "Saved ✓" toast and a light tap.
     const savedNow = !savedBefore && savedFlag();
@@ -1358,7 +1420,21 @@ const resumeGuard=createResumeGuard({
   // bgv-results "Scroll jump": the privacy cover replaces the page while the app is away; the member's
   // place (scroll anchor + open sections) is put back when it lifts.
   setCovered:value=>{if(resumeCovered!==value){const keep=value?keepView.snapshot(root):null;if(keep)coverKeep=keep;resumeCovered=value;render();if(!value&&coverKeep){keepView.restore(root,coverKeep);coverKeep=null;}}},
-  onResumed:async()=>{backgroundDepth+=1;try{await reloadCurrent({quiet:true});render();}catch{}finally{backgroundDepth-=1;}},   // next-fixes item 10: one quiet refresh   // reloadCurrent() loads journey + the current screen; bgv-results: a resume keeps the scroll and open sections
+  onResumed:async()=>{
+    backgroundDepth+=1;
+    try{
+      if(busy)return;
+      if(!signupActive && nav.current.key==='ceremony' && screenData?.step==='face' && screenData.identity?.live_check?.session_id){
+        const ctx=buildCtx();
+        await run(()=>ceremonyScreen.checkLive(ctx,true));
+      }else if(!signupActive && nav.current.key==='pay' && screenData?.purchase_id){
+        const ctx=buildCtx();
+        await run(()=>payScreen.onReturn(ctx));
+      }else if(!['boundaries','expectations'].includes(nav.current.key)||!formDirty){
+        await reloadCurrent({quiet:true});render();
+      }
+    }catch{}finally{backgroundDepth-=1;}
+  },   // next-fixes item 10: one quiet refresh   // reloadCurrent() loads journey + the current screen; bgv-results: a resume keeps the scroll and open sections
   onSignedOut:async()=>{journey=null;profile=null;screenData=null;message='Your session ended. Please sign in again.';render();},
   appLock:()=>appLock,
   onLocked:async()=>{appLocked=true;lockEpisode+=1;},
@@ -1431,7 +1507,7 @@ function openLink(url) {
     faceReturned();
     paymentHelpers.browser.close();
     if (busy || booting || !journey) { pendingLink=route; return; }
-    if (!signupActive && nav.current.key==='ceremony' && (nav.current.params?.planId || nav.current.params?.kind==='contact_share')) {
+    if (!signupActive && nav.current.key==='ceremony' && (nav.current.params?.planId || ['contact_share','relationship_entry'].includes(nav.current.params?.kind))) {
       const ctx=buildCtx();
       run(()=>ceremonyScreen.checkLive(ctx,true));
     } else if (!signupActive) {
@@ -1445,6 +1521,22 @@ function openLink(url) {
           if (fresh && !pendingLink) pendingLink=fresh.step==='face'
             ? {kind:'screen',key:'ceremony',params} : {kind:'screen',key:'plan'};
         });
+      } else if(journey.current_lock_in?.id){
+        const ctx=buildCtx(), lockInId=journey.current_lock_in.id;
+        run(async()=>{
+          for(const kind of ['relationship_entry','contact_share']){
+            const params={lockInId,kind,returnTo:kind==='relationship_entry'?'gate':'guru'};
+            let existing;
+            try { existing=await ceremonyScreen.load(session,params); }
+            catch(e){if(e.status===401)throw e;continue;}
+            if(!ctx.isCurrent())return;
+            if(existing.step!=='face'||!existing.identity?.live_check?.session_id)continue;
+            await ceremonyScreen.checkLive({...ctx,params,patch(){}},true);
+            if(!pendingLink)pendingLink={kind:'screen',key:'ceremony',params};
+            return;
+          }
+          if(!pendingLink)pendingLink={kind:'screen',key:plan?.id?'plan':'week'};
+        });
       } else navigateTo(plan?.id ? 'plan' : 'week');
     }
     return;
@@ -1457,16 +1549,26 @@ function openLink(url) {
     if (route.kind === 'face-return') faceReturned();
     paymentHelpers.browser.close();
     const params = route.kind === 'face-return' ? {faceReturn: true} : {digilockerReturn: true};
-    if (booting || !journey) { pendingLink = route.kind !== 'pay-return' ? {kind: 'screen', key: 'verify', params} : {kind: 'screen', key: 'payments'}; return; }   // the app was closed while paying: show where the payment stands
+    if (booting || !journey) { pendingLink = route.kind !== 'pay-return' ? {kind: 'screen', key: 'verify', params} : route; return; }   // the app was closed while paying: show where the payment stands
     if (route.kind === 'pay-return') {
       if (signupActive) { signup.onPayReturn().then(() => render()).catch((e) => { message = errors.sentence(e); messageKind = 'error'; render(); }); return; }
-      if (nav.current.key === 'pay') payScreen.onReturn(buildCtx()).catch((e) => { message = errors.sentence(e); messageKind = 'error'; render(); });
-      else navigateTo('payments');
+      if(busy){pendingLink=route;return;}
+      const ctx=buildCtx();
+      if (nav.current.key === 'pay' && (!route.purchase || !screenData?.purchase_id || route.purchase===screenData.purchase_id))
+        run(()=>payScreen.onReturn(ctx));
+      else run(async()=>{
+        const key=await payScreen.resumeTarget(session,journey.current_lock_in?.id,route.purchase);
+        if(ctx.isCurrent()&&!pendingLink)pendingLink={kind:'screen',key};
+      });
       return;
     }
     // signup-pay: back from DigiLocker (or the live face check) during sign-up: stay in sign-up, step 4.
     if (signupActive) { run(() => signup.onDigilockerReturn(params)); return; }
-    if (nav.current.key === 'verify') { screenData = {...(screenData || {}), _returning: params.faceReturn ? 'face' : 'digilocker'}; render(); run(() => loadScreen('verify', params)); }
+    if (nav.current.key === 'verify') {
+      const previous=screenData;
+      screenData = {...(screenData || {}), _returning: params.faceReturn ? 'face' : 'digilocker'};
+      render();
+      run(async()=>{screenData=await verificationScreen.load(session,{...params,previous});}); }
     else navigateTo('verify', params);
     return;
   }
@@ -1486,6 +1588,11 @@ function openPendingLink() {
       if (nav.current.key==='ceremony' && nav.depth>1 && nav.peekBelow()?.key==='plan') goBack();
       else navigateTo('plan');
     }
+    return;
+  }
+  if(route.kind==='pay-return' && journey){
+    pendingLink=null;
+    openLink('dhashu://pay/return?purchase='+(route.purchase||''));
     return;
   }
   if (route.kind==='agreement-return' && journey && !signupActive) {

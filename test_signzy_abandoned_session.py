@@ -8,13 +8,14 @@ classify() maps to authentication_failed, and signzy_guard.record() turned it in
 without checking the credentials.
 
 Now: a global authentication pause needs the guard's own probe to confirm the key is refused.
-Everything else is member-scoped ('session_incomplete' -> state not_confirmed, "Try again", no
+Everything else is member-scoped (after the setup window, state not_confirmed, "Try again", no
 cooldown). Signzy is mocked (urllib patched, PROBE patched); nothing leaves the machine."""
 import uuid
 from datetime import timedelta
 from unittest.mock import patch
 
 import db
+from api_contract import ApiError
 import digilocker_signup as service
 import signzy_guard
 from signzy.client import Config
@@ -40,9 +41,22 @@ class AbandonedDigiLockerTests(_Base):
 
     def come_back_unfinished(self, sid, refusal=UNFINISHED_401, probe='ok', uid='u1'):
         self.provider(refusal, status=refusal['error']['statusCode'])
-        with patch.object(signzy_guard, 'PROBE', return_value=probe) as probed:
+        # These tests exercise the terminal, abandoned-link path. A still-valid
+        # first-time setup now gets a bounded grace window (covered below).
+        with patch.object(service, 'SETUP_CHECKS', 0), patch.object(signzy_guard, 'PROBE', return_value=probe) as probed:
             service.complete(self.conn, uid, sid, {'consent_completed': True})
         return probed
+
+    def test_first_incomplete_consent_keeps_the_same_link_without_a_global_pause(self):
+        sid = self.start()
+        self.provider(UNFINISHED_401, status=401)
+        with patch.object(signzy_guard, 'PROBE', return_value='ok'), self.assertRaises(ApiError) as error:
+            service.complete(self.conn, 'u1', sid, {'consent_completed': True})
+        self.assertEqual(error.exception.code, 'digilocker_not_finished')
+        session = service.view(self.conn, 'u1')['session']
+        self.assertEqual(session['id'], sid)
+        self.assertTrue(session['setup_pending'])
+        self.assertEqual(signzy_guard.status(self.conn), [])
 
     def test_an_abandoned_session_never_creates_a_global_pause(self):
         sid = self.start()

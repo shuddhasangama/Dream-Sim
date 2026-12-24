@@ -1,6 +1,8 @@
 """Serialized mutual gate decisions, private answers and atomic relationship entry."""
 import db,stage_gate,gate_conversation,journey,vision
 import async_rehearsal
+import chemistry
+import expectations
 import hashlib
 import ceremony
 import after_date_service
@@ -41,6 +43,16 @@ def state(conn,uid,lid,clock):
             result['met']=not result['stats_missing'] and not result['chemistry_missing']
         return result
     mine=prerequisites(role)
+    entries=db.fetch_all(conn,'ChemistryEntry',user_id=uid)
+    pace=next((r for r in entries if r['key']==expectations.PACE),{})
+    at=pace.get('updated_at_hours')
+    now=hours(clock)
+    if (at is not None and async_rehearsal.enabled() and after_date_service.simulation_allowed(conn,uid)
+            and gate.get('reflection_ready_a') and gate.get('reflection_ready_b')):
+        now=max(now,at+expectations.HEALTH_OPENS_AFTER_HOURS)
+    mine.update(pacing=expectations.state({r['key']:r['value'] for r in entries},at,now),
+                stats_total=len(vision.MANDATORY_STATS_FIELDS),
+                boundaries_total=len(chemistry.MANDATORY_KEYS)+len(chemistry.INTIMACY_MANDATORY_KEYS))
     questions=questions_for(conn,lid)
     lookup={q['key']:q for q in questions}
     report=gate_conversation.report(keys,answers['a'],answers['b'])

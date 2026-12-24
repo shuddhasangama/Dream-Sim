@@ -3,5 +3,5 @@
 (function () {
   var root = document.getElementById('pay-return');
   if (!root || !root.dataset.back) return;
-  window.setTimeout(function () { window.location.href = root.dataset.back; }, 1400);
+  if (root.dataset.back.indexOf('dhashu://pay/return?') === 0) window.location.href = root.dataset.back;
 })();

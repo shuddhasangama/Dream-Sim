@@ -51,6 +51,19 @@ def simulation_allowed(conn,uid):
     return os.environ.get('BETA_DATE_SIMULATION_ENABLED','0')=='1' and bool(account and account.get('auth_enabled'))
 
 
+def require_entry(conn,uid,lid,active):
+    gate=db.fetch_one(conn,'StageGate',pair_id=lid)
+    if not gate or gate['status']!='open' or not (gate['confirm_a'] and gate['confirm_b']):
+        raise ApiError('gate_not_ready','Both partners must confirm the open gate first.',409)
+    import billing_service
+    other=active['user_b'] if active['user_a']==uid else active['user_a']
+    if not billing_service.fee_satisfied(conn,uid,'relationship_entry',lid):
+        raise ApiError('payment_required','Pay your relationship entry share to continue.',402)
+    if not billing_service.fee_satisfied(conn,other,'relationship_entry',lid):
+        raise ApiError('partner_payment_pending','This opens once your match has paid their share too.',409)
+    return gate
+
+
 def agreement(conn,uid,lid,kind,body,clock):
     if kind not in (ceremony.CONTACT_SHARE,ceremony.HOME_INVITE,ceremony.RELATIONSHIP_ENTRY):
         raise ApiError('not_found','Agreement not found.',404)
@@ -59,17 +72,7 @@ def agreement(conn,uid,lid,kind,body,clock):
         if kind==ceremony.HOME_INVITE:
             require_agreement(conn,active,uid,ceremony.CONTACT_SHARE,True)
         if kind==ceremony.RELATIONSHIP_ENTRY:
-            gate=db.fetch_one(conn,'StageGate',pair_id=lid)
-            if not gate or gate['status']!='open' or not (gate['confirm_a'] and gate['confirm_b']):
-                raise ApiError('gate_not_ready','Both partners must confirm the open gate first.',409)
-            # payments-verify (owner decision): Rs 999 each; the entry agreement opens only
-            # when BOTH members have paid (the development bypass still applies).
-            import billing_service
-            other=active['user_b'] if active['user_a']==uid else active['user_a']
-            if not billing_service.fee_satisfied(conn,uid,'relationship_entry',lid):
-                raise ApiError('payment_required','Pay your relationship entry share to continue.',402)
-            if not billing_service.fee_satisfied(conn,other,'relationship_entry',lid):
-                raise ApiError('partner_payment_pending','This opens once your match has paid their share too.',409)
+            gate=require_entry(conn,uid,lid,active)
         state=agreement_state(conn,uid,lid,kind)
         if 'document_sha256' in body and body['document_sha256']!=ceremony.freeze_document(state,ceremony.clauses_for(kind))['document_sha256']:
             raise ApiError('agreement_changed','Refresh and read the agreement again before signing.',409)
@@ -96,7 +99,14 @@ def agreement(conn,uid,lid,kind,body,clock):
             import identity_capture
             identity_ok=identity_capture.completion_method(conn,uid)
             live_id = None
-            if kind == ceremony.CONTACT_SHARE and identity_ok != 'provider_result':
+            if kind == ceremony.RELATIONSHIP_ENTRY:
+                import agreement_liveness as live
+                if live.enabled():
+                    live_id = live.passed(conn, uid, live.relationship_scope(lid))
+                    if not live_id:
+                        raise ApiError('identity_pending', 'Complete your relationship live face check first.', 409)
+                    identity_ok = 'signzy_sandbox_liveness'
+            elif kind == ceremony.CONTACT_SHARE and identity_ok != 'provider_result':
                 import agreement_liveness as live
                 if live.enabled():
                     import guru_exchange

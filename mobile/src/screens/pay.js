@@ -49,6 +49,23 @@ export function render({data, safe, busy = false}) {
       ${policyLinks(data.links, safe)}</section>`;
 }
 
+const destinations={date_mechanics:'calendar',relationship_entry:'gate'};
+export function destination(offer,reference,purchase) {
+  if(!reference || !purchase || offer?.reference!==reference || offer.purchase_id!==purchase ||
+     !['paid','already_paid','waiting_for_match'].includes(offer.state))return null;
+  return destinations[offer.product]||null;
+}
+export async function resumeTarget(session,reference,purchase) {
+  if(reference && purchase)for(const product of Object.keys(destinations)){
+    try {
+      const fresh=await load(session,{product,reference});
+      const key=destination(fresh,reference,purchase);
+      if(key)return key;
+    }catch(e){if(e.status===401)throw e;}
+  }
+  return 'payments';
+}
+
 function stopPolling() { clearTimeout(pollTimer); pollTimer = null; }
 
 export function bind(root, ctx) {
@@ -56,9 +73,16 @@ export function bind(root, ctx) {
   stopPolling();
   if (!data) return;
   const params = ctx.params || {};
+  const target=destination(data,params.reference,data.purchase_id);
+  if(target && !ctx.busy && data._returningToJourney && data.product===params.product &&
+      (!ctx.journey || ctx.journey.current_lock_in?.id===params.reference)){
+    queueMicrotask(()=>{if(ctx.isCurrent?.())ctx.afterPayment?.(target);});
+  }
   const update = (next, {polls = 0} = {}) => {
+    if(ctx.isCurrent && !ctx.isCurrent())return;
     const before = data.state;
-    const fresh = {...next, _polls: polls};
+    const fresh = {...next, _polls: polls, _returningToJourney:
+      !!data._returningToJourney || !!data._key || ['checkout','pending'].includes(before)};
     if (!payments.settled(before) && payments.settled(fresh.state) && fresh.state !== 'not_required') helpers.haptic?.('success');
     if (['failed'].includes(fresh.state) && before !== 'failed') helpers.haptic?.('error');
     patch(fresh); rerender?.();
@@ -126,6 +150,7 @@ export async function onReturn(ctx) {
   catch (error) { if (error?.status === 401) throw error; next = {...was, state: 'unknown'}; }
   if (was.state === 'checkout' && next.state === 'not_paid') next.state = 'cancelled';
   if (!payments.settled(was.state) && payments.settled(next.state) && next.state !== 'not_required') ctx.payments?.haptic?.('success');
-  ctx.patch(next);
+  if(ctx.isCurrent && !ctx.isCurrent())return;
+  ctx.patch({...next,_returningToJourney:true});
   ctx.rerender?.();
 }

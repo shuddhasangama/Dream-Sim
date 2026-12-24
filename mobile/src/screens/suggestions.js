@@ -102,14 +102,31 @@ export function suggestionsPanel(r, safe, validMap, plan) {
 
 // Preserve only what is already on this screen when the pair's status changes.
 // On navigation or reload, use the ID links supplied by the server.
+export function visiblePlan(previous, plan) {
+  const current=previous?.restaurant, next=plan?.restaurant;
+  if(!plan?.id || previous?.id!==plan.id || current?.mode!=='suggest'||next?.mode!=='suggest')return plan;
+  const visible=[current.selected,...(current.options||[])].filter(o=>o?.name && o.place_id);
+  const show=o=>({...visible.find(v=>v.place_id===o.place_id),...o});
+  const restaurant={...next,options:next.selected?[]:(next.options||[]).map(show),selected:next.selected && show(next.selected)};
+  return {...plan,restaurant};
+}
+
 export function updateRestaurant(ctx, next, plan=ctx.data) {
-  const current = ctx.data.restaurant;
-  if (current?.mode === 'suggest' && next?.mode === 'suggest') {
-    const visible = [current.selected, ...current.options].filter(o => o?.name);
-    const show = o => ({...visible.find(v => v.place_id === o.place_id), ...o});
-    next = {...next, options: next.options.map(show), selected: next.selected && show(next.selected)};
-  }
-  ctx.patch({...plan, restaurant: next});
+  ctx.patch(visiblePlan(ctx.data,{...plan,restaurant:next}));
+}
+
+// A view owns its in-flight calls and attempted IDs. Discard on navigation.
+// Never retain a resolved Google payload in this request registry.
+const calls=new WeakMap();
+export function detailRequest(view,session,path,revision,id,manual=false){
+  let requests=calls.get(view);
+  if(!requests){requests=new Map();calls.set(view,requests);}
+  const key=path+'|'+id;
+  if(requests.has(key)&&(!manual||requests.get(key)))return requests.get(key);
+  const call=session.post(path+'/suggestions/details',{revision,place_id:id})
+    .finally(()=>requests.set(key,null));
+  requests.set(key,call);
+  return call;
 }
 
 export function bindSuggestions(root, ctx) {
@@ -121,22 +138,28 @@ export function bindSuggestions(root, ctx) {
   // and per-place cooldown. Never retain Google content outside this screen.
   const options = current.selected ? [current.selected] : current.options.slice(0,3);
   const missing = options.filter(o=>o.can_load && !o.name);
-  if (panel && !ctx.busy && missing.length && !current._detailsTried && !document.hidden) {
-    const active = () => panel.isConnected && (!ctx.isCurrent || ctx.isCurrent());
-    void (async ()=>{
-      const cards = new Map();
-      let latest = current;
-      for (const place of missing) {
-        if (!active()) return;
-        try {
-          latest = await ctx.session.post(path+'/suggestions/details',{revision:current.revision,place_id:place.place_id});
-          for (const o of [latest.selected,...latest.options]) if (o?.name) cards.set(o.place_id,o);
-        } catch { break; } // Maps links remain usable on quota or connectivity errors.
+  const view=ctx.visit||ctx.data;
+  if (panel && !ctx.busy && missing.length && !document.hidden) {
+    // A redraw can detach the panel while a call is in progress. Apply the
+    // response only to the current visit and the IDs still on the server list.
+    const active=()=>ctx.isCurrent?ctx.isCurrent():panel.isConnected;
+    void (async()=>{
+      for(const place of missing){
+        if(!active()||document.hidden)return;
+        const plan=ctx.currentPlan?.()||ctx.data, r=plan.restaurant;
+        if(plan.id!==ctx.data.id||r?.mode!=='suggest')return;
+        const visible=r.selected?[r.selected]:r.options;
+        if(!visible.some(o=>o.place_id===place.place_id && o.can_load && !o.name))continue;
+        const call=detailRequest(view,ctx.session,path,r.revision,place.place_id);
+        if(!call)continue;
+        let result;
+        try {result=await call;}catch{return;}
+        if(!active())return;
+        const now=ctx.currentPlan?.()||ctx.data;
+        if(now.id!==plan.id || now.restaurant?.mode!=='suggest')return;
+        if(ctx.showDetails)ctx.showDetails(result);
+        else if(panel.isConnected)await ctx.run(async()=>updateRestaurant(ctx,result));
       }
-      if (!active()) return;
-      const fill = o => cards.get(o.place_id) || o;
-      await ctx.run(async ()=>updateRestaurant(ctx,{...latest,_detailsTried:true,options:latest.options.map(fill),
-        selected:latest.selected && fill(latest.selected)}));
     })();
   }
   // Only read our shared list. Polling never calls Google or starts another search.
@@ -169,7 +192,9 @@ export function bindSuggestions(root, ctx) {
       if (action === 'booked') body.note = root.querySelector('#booking-note').value.trim();
       return ctx.run(async () => {
         try {
-          const next = await ctx.session.post(`${path}/suggestions/${action}`, body);
+          const next = action==='details'
+            ? await detailRequest(view,ctx.session,path,body.revision,body.place_id,true)
+            : await ctx.session.post(`${path}/suggestions/${action}`, body);
           if (action === 'choose') await ctx.refreshJourney?.().catch(()=>{});
           if (action === 'search') ctx.patch({...ctx.data, restaurant: next});
           else updateRestaurant(ctx, next);

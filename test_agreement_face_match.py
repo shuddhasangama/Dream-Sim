@@ -160,6 +160,54 @@ class AgreementMatchTests(RouteTestCase):
         self.assertTrue(info['can_request'])
         return dict(consent=True,consent_version=info['consent_version'])
 
+    def test_relationship_face_and_private_review(self):
+        self.hosted()
+        self.conn.execute('UPDATE LockIn SET dates_completed=2')
+        self.conn.commit()
+        path = self.base+'/agreements/relationship_entry'
+        self.live_path = path+'/liveness'
+        def send(url, uid='owner', **body):
+            return self.request(url, uid=uid, method='POST', body=body)
+        def gate(action, uid='owner', **body):
+            r = send(self.base+'/gate/'+action, uid, **body)
+            self.assertEqual(r.status_code, 200, r.json.get('error'))
+        gate('raise')
+        gate('ask', round=1, question_keys=['exclusivity_check'], custom_question='What matters?')
+        user_view = self.request(self.base+'/gate').json['data']
+        custom = next(q['key'] for q in user_view['asked'] if q['key'].startswith('custom_'))
+        for uid in ('owner','partner'):
+            gate('answer',uid,round=1,question_key='exclusivity_check',value='exclusive',share_with_partner=True)
+            gate('answer',uid,round=1,question_key=custom,value='private-'+uid)
+        self.set_clock(day='Wed',hour=12)
+        for uid in ('owner','partner'):
+            gate('confirm',uid,round=1)
+        payload = dict(consent=True,consent_version='relationship-entry-liveness-v1')
+        self.assertEqual(self.live_post(**payload).status_code,409)
+        self.assertEqual(self.live_post(uid='stranger',**payload).status_code,404)
+        for uid in ('owner','partner'):
+            self.portrait(uid,sid='entry'+uid,url='https://persist.signzy.tech/api/files/test/download/aadhaar.jpg')
+            review = self.request(path,uid=uid).json['data']
+            signed_page = send(path+'/steps',uid,step='playbook').json['data']
+            self.assertEqual(review['conversation'], signed_page['conversation'])
+            self.assertEqual({q['partner'] for q in review['conversation']},{'exclusive',None})
+            self.assertNotIn('private-'+('owner' if uid=='partner' else 'partner'),json.dumps(signed_page))
+            signed = send(path+'/steps',uid,step='sign',signed_name=uid,acks=list(ceremony.ack_keys(ceremony.RELATIONSHIP_ENTRY)))
+            self.assertEqual(signed.status_code,200,signed.json.get('error'))
+            data = signed.json['data']
+            self.assertEqual(data['step'],'face')
+            self.assertIn('relationship entry agreement',data['identity']['live_check']['consent_text'])
+            self.assertEqual(send(path+'/steps',uid,step='face').status_code,409)
+            self.assertEqual(self.live_post(uid=uid, consent=True,consent_version='agreement-liveness-v1').status_code,409)
+            with patch('billing_service.fee_satisfied',return_value=False):
+                self.assertEqual(self.live_post(uid=uid,**payload).status_code,402)
+            sid=self.live_post(uid=uid,**payload).json['data']['session_id']
+            self.assertEqual(self.live_post('/complete',uid,session_id=sid).json['data']['state'],'matched')
+            self.assertFalse(identity_capture.verified(self.conn,uid))
+            self.assertEqual(send(path+'/steps',uid,step='face').json['data']['step'],'done')
+            self.assertEqual(self.request(path,uid=uid).json['data']['document_sha256'],review['document_sha256'])
+        row=db.fetch_one(self.conn,'StageGate',pair_id='lock-1')
+        self.assertTrue(all(row[k] for k in ('consent_a','consent_b','biometric_a','biometric_b')))
+
     def test_guru_contact_check_is_separate_from_date_and_requires_continue(self):
         self.hosted()
         path = self.base+'/agreements/contact_share'

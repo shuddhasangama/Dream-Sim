@@ -25,6 +25,21 @@ CONSENT = ('I agree to Signzy capturing my live selfie and comparing it with my 
 
 
 CONTACT_VERSION = 'contact-liveness-v1'
+ENTRY_VERSION = 'relationship-entry-liveness-v1'
+
+
+def relationship_scope(lid):
+    return 'relationship-entry:' + lid
+
+
+def entry_ready(conn, uid, lid):
+    import after_date_service as service
+    pair = service.pair(conn, uid, lid)
+    service.require_entry(conn, uid, lid, pair)
+    signed = service.agreement_state(conn, uid, lid, ceremony.RELATIONSHIP_ENTRY)
+    if ceremony.next_step(signed) != ceremony.FACE:
+        raise ApiError('state_conflict', 'Open the face step of this signed agreement first.', 409)
+    return signed
 
 
 def contact_scope(lid):
@@ -89,11 +104,16 @@ def view(conn, uid, pid):
         info['user_message'] = 'Signzy is temporarily unavailable. Refresh face status later.'
     elif restart:
         info['user_message'] = 'Capture did not finish. Start a new live check when ready.'
+    version, consent = VERSION, CONSENT
+    if pid.startswith('relationship-entry:'):
+        version, consent = ENTRY_VERSION, CONSENT.replace('date agreement', 'relationship entry agreement')
+    elif pid.startswith('contact-share:'):
+        version, consent = CONTACT_VERSION, CONSENT.replace('date agreement', 'contact-sharing agreement')
     return {**info, 'enabled': True, 'operation': 'liveness_secure', 'sandbox': True,
             'state': 'not_started' if restart else state, 'can_restart': False,
             'reference_ready': bool(ref), 'can_request': bool(ref and not paused and (restart or not event)),
-            'consent_text': CONSENT.replace('date agreement','contact-sharing agreement') if pid.startswith('contact-share:') else CONSENT,
-            'consent_version': CONTACT_VERSION if pid.startswith('contact-share:') else VERSION,
+            'consent_text': consent,
+            'consent_version': version,
             'session_id': event['capture_id'] if event else None,
             'can_complete': can_get and not paused and data['next_fetch'] <= live.stamp(),
             'capture_url': Protection().open(data['session'])['url'] if can_get and not paused else None,
@@ -101,9 +121,12 @@ def view(conn, uid, pid):
             'retries_left': left, 'retry_after': after, 'retry_limit': live.RETRY_LIMIT, 'tips': live.TIPS}
 
 
-def reserve(conn, uid, pid, body, action, *, contact_pair=None):
-    with planning.transition(conn, uid, pid=pid, lid=contact_pair):
-        if contact_pair:
+def reserve(conn, uid, pid, body, action, *, contact_pair=None, entry_pair=None):
+    with planning.transition(conn, uid, pid=pid, lid=entry_pair or contact_pair):
+        if entry_pair:
+            signed = entry_ready(conn, uid, entry_pair)
+            version = ENTRY_VERSION
+        elif contact_pair:
             import guru_exchange
             import after_date_service
             guru_exchange.continuing(conn, uid, contact_pair)
@@ -151,8 +174,8 @@ def reserve(conn, uid, pid, body, action, *, contact_pair=None):
         return event, data, ref[1]['url']
 
 
-def run(conn, uid, pid, body, action, redirect, *, contact_pair=None):
-    claim = reserve(conn, uid, pid, body, action, contact_pair=contact_pair)
+def run(conn, uid, pid, body, action, redirect, *, contact_pair=None, entry_pair=None):
+    claim = reserve(conn, uid, pid, body, action, contact_pair=contact_pair, entry_pair=entry_pair)
     if not claim:
         return
     event, data, portrait = claim
@@ -192,8 +215,10 @@ def run(conn, uid, pid, body, action, redirect, *, contact_pair=None):
         logging.getLogger(__name__).warning('Agreement live check unavailable (%s)', type(exc).__name__)
     if state not in ('awaiting_capture','pending'):
         data.pop('session', None)
-    with planning.transition(conn, uid, pid=pid, lid=contact_pair):
-        if contact_pair:
+    with planning.transition(conn, uid, pid=pid, lid=entry_pair or contact_pair):
+        if entry_pair:
+            entry_ready(conn, uid, entry_pair)
+        elif contact_pair:
             import guru_exchange
             guru_exchange.continuing(conn, uid, contact_pair)
         row = db.fetch_one(conn, 'IdentityEvent', id=event['id'], user_id=uid)

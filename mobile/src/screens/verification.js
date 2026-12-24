@@ -41,7 +41,35 @@ const FINISH_KEYS=['vision','stats','chemistry'];
 function shape(checks,identity,plan,liveness,face,avatar,payment,status=null){
   return {...checks,digilocker:identity,plan,liveness,face,payment,...(status&&!status.error?{status,verified:!!status.verified,verified_at:status.verified_at||null}:{}),avatar:avatar?{...avatar,...(avatar.verified_selfie_preview&&avatar.can_capture?{_stagedSelfie:avatar.verified_selfie_preview}:{}),face}:null};
 }
+// Race the photo readiness check against full reconciliation on a warm return.
+const summaries=new WeakMap();
 export async function load(session, params) {
+  const previous=params?.previous;
+  if(!params?.digilockerReturn || !previous?.digilocker?.session?.id ||
+     !previous.payment || steps(previous)[0]?.status!=='done' || previous.verification_paused)
+    return loadFull(session,params);
+  const full=loadFull(session,params);
+  const photo=async()=>{
+    for(const delay of [200,500,1000,1500]){
+      await new Promise(resolve=>setTimeout(resolve,delay));
+      if(finished)return full;
+      const face=await faceMatch.load(session);
+      if(finished)return full;
+      if(!face?.enabled||face.operation!=='liveness_secure'||!face.reference_ready||!face.can_request)continue;
+      const identity=await digilocker.load(session);
+      if(finished||identity?.session?.id!==previous.digilocker.session.id||!identity.session.identity)return full;
+      const ready={...previous,digilocker:identity,face,_returning:null,_returnedFrom:'digilocker',
+        _verificationFolds:['verification-face']};
+      summaries.set(ready,full);
+      return ready;
+    }
+    return full;
+  };
+  let finished=false;
+  try{return await Promise.race([full,photo().catch(()=>full)]);}
+  finally{finished=true;}
+}
+async function loadFull(session, params) {
   // dec3 (P0): back in the app without the return link (app switcher, or the app was closed while the
   // member was in DigiLocker): the link they opened is fetched once, exactly like a return link. If
   // they did not finish, the server answers "not finished" and the step offers Try again.
@@ -268,6 +296,10 @@ export function render({data,safe,busy=false,journey,onboarding=false}) {
   const stepCards=list.map(step=>{
     const {key,status}=step;
     const title=key==='avatar'?'Your avatar':step.name;
+    if(key==='face' && data._returning==='digilocker' && stepOf('payment').status==='done'){
+      return `<details open class="verification-fold" id="verification-face" data-step-card="face">
+        ${summary(title,'working',false,'Preparing')}<p role="status">Preparing your face check. Waiting for your DigiLocker photo…</p></details>`;
+    }
     if(status==='locked'&&(key!=='checks'||!identity||stepOf('payment').status!=='done')){
       return `<button type="button" class="verify-lock" data-step-go="${key}" aria-disabled="true" aria-label="${safe(title+' · '+step.text)}"><span>${safe(title)}</span>${ICON_SLOT('lock')}</button>`;
     }
@@ -354,6 +386,15 @@ export function bind(root,ctx) {
     return;
   }
   const {session,run,patch}=ctx;
+  const follow=summaries.get(ctx.data);
+  if(follow&&!ctx.busy){
+    const card=root.querySelector('#verification-face');
+    follow.then(fresh=>{
+      if(!card?.isConnected||card.querySelector('input:checked')||ctx.data._verificationEditing)return;
+      patch({...fresh,_verificationFolds:ctx.data._verificationFolds});
+      ctx.rerender?.();
+    }).catch(()=>{}); // Normal polling and manual refresh remain available.
+  }
   if(ctx.busy)root.querySelectorAll?.('button,input,select,textarea').forEach(el=>{el.disabled=true;});
   const refresh=async()=>{
     const next=await load(session);
@@ -395,7 +436,10 @@ export function bind(root,ctx) {
   }});
   faceMatch.bind(root,{session,run},ctx.data?.face,refresh);
   // bgv-results 6c: DigiLocker closed in the in-app browser (back / X): refresh like the return link does.
-  digilocker.bind(root,{session,run,data:ctx.data?.digilocker,patch:async()=>refresh(),onReturn:async()=>{const next=await load(session,{digilockerReturn:true});patch({...next,_verificationFolds:[...root.querySelectorAll?.('.verification-fold[open]')||[]].map(e=>e.id)});}});
+  digilocker.bind(root,{session,run,data:ctx.data?.digilocker,patch:async()=>refresh(),onReturn:async()=>{
+    patch({...ctx.data,_returning:'digilocker'});ctx.rerender?.();
+    patch(await load(session,{digilockerReturn:true,previous:ctx.data}));
+  }});
   root.querySelector('#bgv-check-refresh')?.addEventListener('click',()=>run(refresh));
   root.querySelector('#bgv-refresh')?.addEventListener('click',()=>run(refresh));
   root.querySelector('#verify-go-home')?.addEventListener('click',()=>{try{Promise.resolve(need('navigateTo')('dashboard')).catch(shown);}catch(e){shown(e);}});

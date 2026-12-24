@@ -1,3 +1,4 @@
+import {finishChoice} from './guruSharing.js';
 import {datePlaybook, bindDatePlaybook} from '../datePlaybook.js';
 import {skeleton} from '../ui/skeleton.js';   // dec3 item 4: skeletons, never a bare "Loading…"
 import { pairContext } from './pairContext.js';
@@ -37,6 +38,17 @@ export function render(ctx) {
   if (!data) return skeleton('default');
   const dateCopy = data.plan_id && data.clauses?.length && (data.complete || ['playbook','done'].includes(data.step))
     ? datePlaybook(data) : '';
+  const review=data.kind==='relationship_entry' && data.conversation?.length && ['playbook','sign'].includes(data.step)
+    ? `<details class="card" ${data.step==='playbook'?'open':''} style="overflow-wrap:anywhere"><summary>Your relationship conversation</summary>
+      ${data.conversation.map(q=>{
+        const answer=(who,value)=>{
+          const text=q.kind==='scale'?String(value).replaceAll('_',' '):String(value);
+          const body=`<p style="white-space:pre-wrap">${safe(text)}</p>`;
+          return text.length>180?`<details><summary>${who} · Read answer</summary>${body}</details>`
+            :`<p>${who} · ${safe(text)}</p>`;
+        };
+        return `<div class="clause"><strong>${safe(q.question)}</strong>${answer('You',q.mine??'Unanswered')}${answer('Your match',q.partner??(q.answered?'Private':'Waiting for answer'))}</div>`;
+      }).join('')}</details>` : '';
   const stepIndex = STEP_ORDER.indexOf(data.step);
   const track = `<div class="step-track">${STEP_ORDER.map((s, i) => `<div class="step-node ${i < stepIndex || data.complete ? 'done' : i === stepIndex ? 'current' : ''}">${safe(s)}</div>`).join('')}</div>`;
 
@@ -46,16 +58,16 @@ export function render(ctx) {
       <details><summary>Read your signed playbook</summary>${dateCopy || (data.clauses||[]).map(c=>`<p>${safe(typeof c==='string'?c:c.text||[c.title,c.body].filter(Boolean).join(' — '))}</p>`).join('')}</details>
       ${data.signature_receipt ? `<p>Signed on ${safe(data.signature_receipt.signed_at_utc)}. Your signature and agreed terms are recorded.</p>` : ''}
       ${ctx.params?.coupleId ? `<button id="advance-stage" class="primary" ${data.partner_complete?'':'disabled'}>Continue to ${safe(data.to_stage)}</button>` : ''}
-      ${ctx.params?.returnTo==='guru' ? '<p>Your signature does not share any details. Return to Guru and select the channel you want to share.</p>' : ''}
+      ${ctx.params?.returnTo==='guru' ? `<p>${safe(data.shareNotice||'Return to Guru to review your sharing choices.')}</p>` : ''}
       <button id="to-debrief" class="primary" type="button">${ctx.params?.returnTo==='guru'?'Return to Guru':'Return to your journey'} <i class="icon-slot" data-icon="forward" aria-hidden="true"></i></button></section>`;
   }
   if (data.step === 'playbook') {
-    return `<section class="intro"><span class="eyebrow">AGREEMENT · 1 of 3</span><h1>Rules of engagement</h1></section>${pairContext(ctx)}${track}
+    return `<section class="intro"><span class="eyebrow">AGREEMENT · 1 of 3</span><h1>Rules of engagement</h1></section>${pairContext(ctx)}${track}${review}
       <section class="card">${dateCopy || (data.clauses || []).map((c) => `<div class="clause">${safe(typeof c === 'string' ? c : c.text || c.label || c.term || [c.title,c.body].filter(Boolean).join(' — '))}</div>`).join('') || '<p class="hint">Nothing further to review — continue when ready.</p>'}</section>
       <button id="do-playbook" class="primary" type="button">I've read this <i class="icon-slot" data-icon="forward" aria-hidden="true"></i></button>`;
   }
   if (data.step === 'sign') {
-    return `<section class="intro"><span class="eyebrow">AGREEMENT · 2 of 3</span><h1>Sign</h1></section>${pairContext(ctx)}${track}
+    return `<section class="intro"><span class="eyebrow">AGREEMENT · 2 of 3</span><h1>Sign</h1></section>${pairContext(ctx)}${track}${review}
       <section class="card"><form id="sign-form">
         <p>Typing your name and selecting Sign records your agreement to these terms, with the current date and time. This is an electronic acknowledgement, not a certificate-based digital signature.</p>
         <div class="field"><label for="signed_name">Your name</label><input id="signed_name" name="signed_name" required maxlength="160"></div>
@@ -66,7 +78,7 @@ export function render(ctx) {
   if (data.step === 'face') {
     const live = data.identity?.live_check;
     if (live) return `<section class="intro"><span class="eyebrow">AGREEMENT · 3 of 3</span><h1>Confirm it’s you</h1></section>${pairContext(ctx)}${track}
-      <p>Your signature is saved. This Signzy test check applies only to this ${ctx.params?.kind==='contact_share'?'contact-sharing agreement':'date'}.</p>
+      <p>Your signature is saved. This Signzy test check applies only to this ${ctx.params?.kind==='contact_share'?'contact-sharing agreement':ctx.params?.kind==='relationship_entry'?'relationship agreement':'date'}.</p>
       ${faceMatch.render(live,safe)}
       ${live.state==='matched' ? '<button id="finish-live" class="primary">Finish agreement</button>' : ''}
       ${live.state==='pending' ? '<p id="live-wait" role="status">Checking again shortly…</p>' : ''}`;
@@ -90,10 +102,12 @@ export async function checkLive(ctx, retrieve=false) {
   }
   if (fresh.step==='face' && fresh.identity?.live_check?.state==='matched') {
     fresh = await ctx.session.post(base+'/steps', {step:'face'});
-    await ctx.refreshJourney();
+    await ctx.refreshJourney().catch(()=>{});
   } else if (ctx.params.planId && (fresh.complete || fresh.step==='done')) {
     await ctx.refreshJourney();
   }
+  if (ctx.isCurrent && !ctx.isCurrent()) return;
+  fresh=await finishChoice(ctx,fresh);
   if (ctx.isCurrent && !ctx.isCurrent()) return;
   ctx.patch(fresh);
   if (ctx.params.planId && (fresh.complete || fresh.step==='done')) ctx.returnToPlan?.();
@@ -116,13 +130,18 @@ export function bind(root, ctx) {
     },16000);
     return;
   }
-  const reload = async () => { patch(await session.get(base)); await ctx.refreshJourney(); };
+  const reload = async () => {
+    const fresh=await finishChoice(ctx,await session.get(base));
+    if(ctx.isCurrent && !ctx.isCurrent())return;
+    patch(fresh);
+    await ctx.refreshJourney();
+  };
   root.querySelector('#advance-stage')?.addEventListener('click',()=>run(async()=>{await session.post(`${base}/advance`,{});await ctx.refreshJourney();navigateTo('relationship');}));
   const check = ctx.data?.identity?.agreement_match;
   const refreshMatch = async () => {
     const fresh = await session.get(base);
     if (fresh.step === 'face' && fresh.identity?.agreement_match?.state === 'matched') {
-      patch(await session.post(base+'/steps', {step:'face'}));
+      patch(await finishChoice(ctx,await session.post(base+'/steps', {step:'face'})));
       await ctx.refreshJourney();
     } else {
       patch(fresh);
@@ -170,7 +189,9 @@ export function bind(root, ctx) {
     setTimeout(poll, 1800);
   }
 
-  root.querySelector('#to-debrief')?.addEventListener('click', () => navigateTo(params.returnTo || 'plan'));
+  root.querySelector('#to-debrief')?.addEventListener('click', () => params.returnTo==='guru' && params.sharingChannel
+    ? navigateTo('guru',{sharingChannel:params.sharingChannel,lockInId:params.lockInId})
+    : navigateTo(params.returnTo || 'plan'));
 
   root.querySelector('#do-playbook')?.addEventListener('click', () => run(async () => {
     await session.post(`${base}/steps`, { step: 'playbook', ...(ctx.data.document_sha256 ? {document_sha256:ctx.data.document_sha256} : {}) });

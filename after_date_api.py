@@ -21,7 +21,7 @@ def register(api,get_db,get_clock,week_to_date):
 
     @api.post('/lock-ins/<lid>/sharing')
     def change_sharing(lid):
-        return sharing(lid, json_object(required={'channel','action','reference'}, optional={'contact_value','activity','when'}))
+        return sharing(lid, json_object(required={'channel','action','reference'}, optional={'contact_value','activity','when','confirmation'}))
 
     @api.get('/lock-ins/<lid>/gate')
     def gate_read(lid):
@@ -120,7 +120,22 @@ def register(api,get_db,get_clock,week_to_date):
             import agreement_liveness as live
             if live.enabled() and guru_exchange.eligible(get_db(), lid):
                 identity['live_check'] = live.view(get_db(),uid(),live.contact_scope(lid))
-        return {'kind':kind,'step':ceremony.next_step(state),'complete':ceremony.is_complete(state),
+        conversation = []
+        if kind == ceremony.RELATIONSHIP_ENTRY:
+            import agreement_liveness as live
+            if ceremony.next_step(state) == ceremony.FACE and live.enabled():
+                service.require_entry(get_db(),uid(),lid,active)
+                identity['live_check'] = live.view(get_db(),uid(),live.relationship_scope(lid))
+            if ceremony.next_step(state) in (ceremony.PLAYBOOK, ceremony.SIGN):
+                view = gate_service.state(get_db(), uid(), lid, get_clock())
+                if view.get('gate') and view['gate']['my_confirmed'] and view['gate']['partner_confirmed']:
+                    # Only use the existing viewer-specific disclosure projection.
+                    conversation = [dict(question=q['prompt'], kind=q['kind'],
+                                         mine=view['my_answers'].get(q['key']),
+                                         partner=view['partner_answers'].get(q['key']),
+                                         answered=q['key'] in view['partner_answered'])
+                                    for q in view['asked']]
+        return {'kind':kind,'conversation':conversation,'step':ceremony.next_step(state),'complete':ceremony.is_complete(state),
             'partner_complete':service.complete(get_db(),other,lid,kind),'my_signed_name':state['signed_name'],
             'acknowledgements':ceremony.acks_for(kind),'acks':ceremony.acks_for(kind),'clauses':ceremony.clauses_for(kind),
             'face_mode':'provider_result' if identity_capture.enabled() else 'simulation','face_simulation_available':service.simulation_allowed(get_db(),uid()) and not identity_capture.enabled(),
@@ -129,7 +144,9 @@ def register(api,get_db,get_clock,week_to_date):
 
     @api.post('/lock-ins/<lid>/agreements/contact_share/liveness', defaults={'action':'start'})
     @api.post('/lock-ins/<lid>/agreements/contact_share/liveness/<action>')
-    def contact_live_check(lid,action):
+    @api.post('/lock-ins/<lid>/agreements/relationship_entry/liveness', defaults={'action':'start','entry':True})
+    @api.post('/lock-ins/<lid>/agreements/relationship_entry/liveness/<action>', defaults={'entry':True})
+    def contact_live_check(lid,action,entry=False):
         import agreement_liveness as live
         import liveness_secure_service as hosted
         from signzy_digilocker_callback import LIVENESS_RETURN, AGREEMENT_RETURN
@@ -143,8 +160,12 @@ def register(api,get_db,get_clock,week_to_date):
         redirect = hosted.return_url()
         if redirect:
             redirect['redirectUrl'] = redirect['redirectUrl'].replace(LIVENESS_RETURN, AGREEMENT_RETURN)
-        scope = live.contact_scope(lid)
-        live.run(get_db(),uid(),scope,body,action,redirect,contact_pair=lid)
+        if entry:
+            scope = live.relationship_scope(lid)
+            live.run(get_db(),uid(),scope,body,action,redirect,entry_pair=lid)
+        else:
+            scope = live.contact_scope(lid)
+            live.run(get_db(),uid(),scope,body,action,redirect,contact_pair=lid)
         return jsonify(live.view(get_db(),uid(),scope))
 
     @api.get('/lock-ins/<lid>/agreements/<kind>')

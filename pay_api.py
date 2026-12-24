@@ -200,7 +200,20 @@ def register_web(app, get_db):
             row = service.from_token(get_db(), token, leeway=service.RETURN_SECONDS)
             _limit(get_db(), 'verify', row['user_id'])
             fields = request.form.to_dict(flat=True) if request.method == 'POST' and len(request.form) <= 200 else {}
-            return return_page(service.payu_return(get_db(), row, fields))
+            # A browser fallback must never replay a gateway verification.
+            planned = row['product'] in ('date_mechanics', 'relationship_entry')
+            if planned and request.method == 'GET' and request.args.get('app') == 'missing':
+                return return_page(service.status(get_db(), row['user_id'], row['product'], row['reference_id']))
+            result = service.payu_return(get_db(), row, fields)
+            if planned and result['state'] in ('paid', 'waiting_for_match', 'already_paid'):
+                from signzy_digilocker_callback import android_browser, intent_link
+                if android_browser():
+                    link = 'dhashu://pay/return?purchase=' + row['id']
+                    response = redirect(intent_link(link, request.base_url + '?app=missing'), code=303)
+                    response.headers['Cache-Control'] = 'no-store'
+                    response.headers['Referrer-Policy'] = 'no-referrer'
+                    return response
+            return return_page(result)
         except ApiError as exc:
             return page('pay_checkout.html', exc.status if exc.status in (404, 429) else 200, error=exc.message, options=None,
                         offer=None, token='', links=service.links())

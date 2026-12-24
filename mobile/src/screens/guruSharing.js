@@ -6,6 +6,34 @@ const phone = key => key==='phone' || key==='whatsapp';
 const label = day => (toDate(day)?.getUTCDay()===6?'Sat ':'Sun ')+dayMonth(day);
 const plan = row => row.when ? `${row.activity} · ${label(row.when.slice(0,10))}, ${time(row.when+'+05:30')} IST` : '';
 
+// A visit holds only an opaque reference. Never resume consent after a restart.
+const pending = new WeakMap();
+export function rememberChoice(params, key, row) {
+  pending.set(params,{key,action:row.other?'accept':'request',revision:row.revision,
+    confirmation:row.confirmation,until:Date.now()+15*60*1000});
+}
+export function forgetChoice(params) { pending.delete(params); }
+export async function finishChoice(ctx, fresh) {
+  const p=ctx.params, intent=pending.get(p);
+  if(!intent || !fresh.complete || p.kind!=='contact_share')return fresh;
+  pending.delete(p);
+  const fallback={...fresh,shareNotice:'Review your choice in Guru to check its status.'};
+  if(!intent.confirmation || Date.now()>intent.until || !ctx.isCurrent())return fallback;
+  const path=`/api/v1/lock-ins/${encodeURIComponent(p.lockInId)}/sharing`;
+  try {
+    const current=await ctx.session.get(path);
+    const {key,revision,confirmation,action}=intent;
+    const r=current.choices?.[key];
+    if(!ctx.isCurrent() || (ctx.journey && ctx.journey.current_lock_in?.id!==p.lockInId) || !current.available || !current.signed || !r?.own || r.mine ||
+       r.shared || r.limited || r.other!==(action==='accept') || revision!==r.revision ||
+       confirmation!==r.confirmation || Date.now()>intent.until)return fallback;
+    const result=await ctx.session.post(path,{channel:key,action,reference:revision,confirmation,
+      ...(phone(key)?{}:{contact_value:r.own})});
+    if(!result.choices?.[key]?.mine)return fallback;
+    return {...fresh,shareNotice:names[key]+(result.choices[key].shared?' · Both agreed.':' · Request sent.')};
+  } catch { return fallback; }
+}
+
 function rows(data, safe) {
   return `<p>Add your details privately. Review each choice before sending. Only your match can change their switch.</p>
    <div class="exchange-grid exchange-legend"><span>Choice</span><span>You</span><span>Match</span></div>`+
@@ -57,7 +85,11 @@ function sheet(data,key,safe) {
       if(data.signed) buttons=action(share,r.other?'Agree and share':'Send request','primary');
       else {
         content+=`<p>Complete your contact-sharing agreement once for this match. ${social?'Save your profile privately first to keep your entry. ':''}Signing alone shares nothing.</p>`;
-        buttons=action('agreement','Review contact-sharing agreement','primary');
+        buttons=action('agreement','Review contact-sharing agreement');
+        if(r.confirmation && r.own){
+          content+=`<p>Choose the next action to complete it automatically after verification for this match only.</p>`;
+          buttons=action('confirm-agreement',r.other?'Verify and accept '+names[key]+' sharing':'Verify and send '+names[key]+' request','primary')+buttons;
+        }
       }
     }
     if(social) buttons+=action('save','Save privately');
@@ -81,6 +113,9 @@ export function bindSharing(guide,ctx) {
     const count=Object.values(fresh.choices).filter(c=>c.other&&!c.mine).length;
     if(count)heading.querySelector('small').insertAdjacentHTML('beforebegin',' <em data-count>'+count+' to review</em>');
   }
+  let focus=ctx.params?.lockInId===lid && Object.hasOwn(names,ctx.params?.sharingChannel)
+    ? ctx.params.sharingChannel:null;
+  if(focus)panel.open=true;
   if(!panel.open && !document.hidden){
     ctx.session.get(path).then(fresh=>{
       if(!revision && panel.isConnected && !document.hidden)pending(fresh);
@@ -112,6 +147,12 @@ export function bindSharing(guide,ctx) {
       }
       if(JSON.stringify(fresh)!==JSON.stringify(data))box.innerHTML=rows(fresh,ctx.safe);
       data=fresh;
+      if(focus){
+        const button=box.querySelector(`[role=switch][data-choice="${focus}"]`);
+        button?.focus({preventScroll:true});
+        button?.scrollIntoView({block:'center'});
+        focus=null;
+      }
       if(body)dialog?.close();
       result.textContent=body?({save:'Saved privately.',request:'Sent to your match.',accept:'You both agreed.',decline:'Kept private.',withdraw:'Your choice was withdrawn.'})[body.action]:'';
       timer=setTimeout(()=>sync(),15000);
@@ -143,13 +184,15 @@ export function bindSharing(guide,ctx) {
       const choice=ev.target.closest('[data-do]')?.dataset.do;
       if(!choice||!active())return;
       if(choice==='back'){current.close();return;}
-      if(choice==='agreement'){
+      if(choice==='agreement'||choice==='confirm-agreement'){
         if(input && input.value.trim()!==(r.own||'')){
           current.querySelector('[role=alert]').textContent='Save your changes privately or undo them before continuing.';
           return;
         }
         current.close();
-        ctx.navigateTo('ceremony',{lockInId:lid,kind:'contact_share',returnTo:'guru'});
+        const params={lockInId:lid,kind:'contact_share',returnTo:'guru',sharingChannel:key};
+        if(choice==='confirm-agreement')rememberChoice(params,key,r);
+        ctx.navigateTo('ceremony',params);
         return;
       }
       const payload={channel:key,action:choice,reference:r.revision};

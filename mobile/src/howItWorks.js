@@ -27,7 +27,14 @@ export function howItWorks(safe) {
   return `<details class="card how-it-works explainer-fold has-chevron"><summary><span class="explainer-icon" aria-hidden="true"><i class="icon-slot" data-icon="play" aria-hidden="true"></i></span><strong>How it works · watch the walkthrough</strong><span class="explainer-chevron" aria-hidden="true"><i class="icon-slot" data-icon="expand" aria-hidden="true"></i></span></summary>
     <p>Sign up with your invited number, review your profile, then follow REACH → Week → Calendar → Agreement → Debrief.</p>
     ${videoPlayer({id: 'walkthrough', src: '/media/how-it-works.mp4', poster: '/media/how-it-works-poster.jpg', title: 'How DhaShu works', label: 'DhaShu how it works walkthrough'}, safe)}
-    ${timetable(safe)}</details>`;
+    <h3>Your week · India Standard Time (IST)</h3>
+    <dl>
+      <dt>Monday, Tuesday and Wednesday · 12 PM</dt><dd>Review each new introduction as it opens.</dd>
+      <dt>Wednesday · 6 PM</dt><dd>Share your weekend availability.</dd>
+      <dt>Thursday · 12 PM</dt><dd>Agree on a time and restaurant together.</dd>
+      <dt>Before Friday · 12 AM (midnight)</dt><dd>Both members must finish the first-date agreement by the end of Thursday.</dd>
+      <dt>After your date</dt><dd>Complete your debrief and choose what happens next.</dd>
+    </dl></details>`;
 }
 
 export function bindHowItWorks(root) {

@@ -4,7 +4,12 @@
 // try; Chrome may block it without a tap, so the large "Return to DhaShu" button stays.
 (function () {
   var root = document.getElementById('return');
-  if (!root || root.dataset.missing === 'true') return;
+  if (!root) return;
+  if (root.dataset.missing === 'true') {
+    // Try the scheme once if the Android package redirect failed. No fallback loop.
+    if (root.dataset.link === 'dhashu://agreement/face') window.location.href = root.dataset.link;
+    return;
+  }
   var scheme = root.dataset.link || '';
   var intent = root.dataset.intent || '';
   if (!/^dhashu:\/\//.test(scheme) || (intent && !/^intent:\/\//.test(intent))) return;
@@ -12,5 +17,6 @@
   var target = android && intent ? intent : scheme;
   var button = document.getElementById('return-open');
   if (button) button.setAttribute('href', target);
-  window.setTimeout(function () { window.location.href = target; }, 300);
+  if (scheme === 'dhashu://agreement/face') window.location.href = target;
+  else window.setTimeout(function () { window.location.href = target; }, 300);
 })();

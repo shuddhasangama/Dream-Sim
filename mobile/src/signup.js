@@ -21,13 +21,13 @@ export const UNFINISHED = ['Finish Vision — choose your plan and save it.', 'F
 // must provide all of them (tests/signupCtx.test.js), so a missing helper is caught by a test,
 // not by a member tapping a button that does nothing.
 export const CTX_HELPERS = {
-  mainOnly: ['openDatePrefs'], // REACH location editor is hidden during signup.
+  mainOnly: ['openDatePrefs','isCurrent','afterPayment','journey'], // Only the signed-in shell owns these.
   verification: ['session', 'run', 'patch', 'data', 'busy', 'navigateTo', 'payments'],
   payCard: ['navigateTo', 'payments'],
   pay: ['session', 'run', 'data', 'patch', 'rerender', 'goBack', 'navigateTo', 'payments', 'params', 'navDepth'],
   payments: ['browser', 'apiOrigin', 'openPolicy', 'openLink', 'haptic', 'toast'],
   reach: ['session', 'run', 'safe', 'data', 'patch', 'navigateTo'],
-  chemistry: ['session', 'run', 'safe', 'data', 'patch'],
+  chemistry: ['onChemistrySaved', 'session', 'run', 'safe', 'data', 'patch'],
   vision: ['data', 'run', 'patch'],
   stats: ['session', 'run', 'patch', 'data', 'safe', 'onSaved'],
 };
@@ -63,7 +63,7 @@ export function createSignup({session, run, safe, finish, getBusy=()=>false, lat
   // signup-pay: the pay screen runs INSIDE sign-up (the member never sees Home or the tab bar).
   // reached = the furthest step opened, for the tappable progress numbers.
   let paying = null, lastPayState = '', reached = 0, stepNote = '';
-  let revealContinue = false;   // dec3: set by a Chemistry save, used by the next settled render
+
   const STEP_KEYS = {vision: 0, stats: 1, chemistry: 2, verify: 3};
   const h = () => helpers() || {};
   const member = () => h().memberId?.() || 'member';   // bug-setup: drafts are per member
@@ -148,7 +148,8 @@ export function createSignup({session, run, safe, finish, getBusy=()=>false, lat
   }
   async function load(params) {
     reached = Math.max(reached, step);
-    if (step === 3 && !params?.digilockerReturn) {
+    if(step===3 && params?.digilockerReturn) params={...params,previous:data};
+    if (step === 3 && !params?.digilockerReturn && !params?.faceReturn) {
       const copy = prefetched && Date.now() - prefetched.at < PREFETCH_MS ? prefetched : null;
       prefetched = null;
       if (copy?.data) { data = withPay(copy.data); dirty = false; error = ''; draft = []; return; }
@@ -166,12 +167,14 @@ export function createSignup({session, run, safe, finish, getBusy=()=>false, lat
   }
   function ctx() {
     const x = h();
-    return {session, run, safe, data, busy:getBusy(), onboarding:true, onSaved: async()=>{signupDraft.clear(member(),1);step=2;await load();},
+    return {session, run, safe, data, busy:getBusy(), onboarding:true, onChemistrySaved:async()=>{
+        if(checks && step===2){prefetched=null;goTurn=await openStep(3);}
+      }, onSaved: async()=>{signupDraft.clear(member(),1);step=2;await load();},
       navigateTo, goBack, payments: x.payments, celebrate: x.celebrate, platform: x.platform, rerender: x.rerender,
       params: {}, navDepth: 1, refreshJourney: async () => {}, patch(next) {
       data = next;
       if(step===0&&next._signupVision){visionDraft=next._signupVision;dirty=!!next._signupDirty;draft=[];if(dirty)signupDraft.save(member(),0,{vision:visionDraft});}
-      if(step===2){dirty=!next._saved;draft=[];if(next._saved)revealContinue=true;}   // dec3: after Save, show the way on
+      if(step===2){dirty=!next._saved;draft=[];}
       if (next._saved) { dirty = false; error = ''; draft = []; signupDraft.clear(member(), step); }
     }};
   }
@@ -217,7 +220,13 @@ export function createSignup({session, run, safe, finish, getBusy=()=>false, lat
       if (step === 3) data = withPay(await verification.load(session));
     },
     // dhashu://verify/digilocker during sign-up: stay in sign-up on step 4 and fetch the result.
-    async onDigilockerReturn(params = {digilockerReturn: true}) { await openStep(3, params); },   // bgv-results 6c: DigiLocker or live face
+    async onDigilockerReturn(params = {digilockerReturn: true}) {
+      if(step===3 && data){
+        data={...data,_returning:params.faceReturn?'face':'digilocker'};
+        h().rerender?.();
+      }
+      await openStep(3,params);
+    },   // bgv-results 6c: DigiLocker or live face
     async begin() { showingReach=false;reachData=null;step=0;data=null;visionDraft=null;paying=null;reached=0;stepNote='';lastPayState='';const status=await session.get('/api/v1/signup/state/lite');modern=!!status.modern;checks=status.verification_required!==false;if(modern)step=Math.min(status.next_step,steps().length-1);await load(); },
     // speed-verify Part B: the automatic signup -> Home handoff. On the Verification step the
     // poller asks the server (which re-checks every requirement itself) whether the member is
@@ -275,14 +284,6 @@ export function createSignup({session, run, safe, finish, getBusy=()=>false, lat
         </div>`;
     },
     bind(root) {
-      // dec3 (Chemistry): after Save the page moves to "Continue to Verification" and highlights it once.
-      const next = root.querySelector('#signup-next');
-      if (revealContinue && next && !getBusy() && step === 2) {
-        revealContinue = false;
-        const still = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
-        next.classList.add('is-next-highlight');
-        globalThis.requestAnimationFrame?.(() => next.scrollIntoView?.({behavior: still ? 'auto' : 'smooth', block: 'center'}));
-      }
       root.querySelectorAll('[data-signup-go]').forEach(b=>b.addEventListener('click',()=>goToStep(Number(b.dataset.signupGo),root)));
       if(paying){
         payScreen.bind(root,payCtx());

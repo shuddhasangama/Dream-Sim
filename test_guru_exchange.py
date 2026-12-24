@@ -35,6 +35,22 @@ class ExchangeTests(dates.DateCycleFixture):
         revision = self.read(uid,channel)['revision']
         return self.post(self.url,dict(action=action,channel=channel,reference=revision,**fields),uid)
 
+    def test_confirmation_binds_private_detail_and_action_across_signing(self):
+        self.unlock()
+        self.assertEqual(self.change('save',contact_value='mira.demo').status_code,200)
+        intent=self.read()['confirmation']
+        self.sign(ceremony.CONTACT_SHARE,'owner')
+        self.assertEqual(self.read()['confirmation'],intent)
+        self.assertEqual(self.change('request',contact_value='other',confirmation=intent).status_code,409)
+        self.assertEqual(self.change('request',contact_value='@mira.demo',confirmation=intent).status_code,200)
+        self.assertEqual(self.change('request',contact_value='@mira.demo',confirmation=intent).status_code,409)
+        self.assertEqual(self.change('save','partner',contact_value='demo2').status_code,200)
+        accept=self.read('partner')['confirmation']
+        self.sign(ceremony.CONTACT_SHARE,'partner')
+        self.assertEqual(self.change('withdraw').status_code,200)
+        self.assertEqual(self.change('accept','partner',contact_value='@demo2',confirmation=accept).status_code,409)
+        self.assertFalse(self.read('partner')['mine'])
+
     def test_require_mutual_continue_on_same_date(self):
         self.assertEqual(self.request(self.url,uid='stranger').status_code,404)
         self.flags('owner')

@@ -2,6 +2,9 @@
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 import json
+import hashlib
+import hmac
+import os
 import re
 import uuid
 
@@ -99,8 +102,22 @@ def exchange(conn, uid, lid, clock, body=None):
                 row.pop('declined', None)
                 row.pop('when', None)
                 row.pop('activity', None)
+            def confirmation():
+                # Bind a pending verification to this member, their saved detail and visible choice.
+                detail = phones[i] if phone else values[i]
+                context = ['guru-v1', uid, lid, channel, clock.week, row['rev'][i], detail,
+                           'accept' if yes[j] and not row.get('declined') else 'request']
+                return hmac.new(os.environ['DHASHU_DATA_ENCRYPTION_KEY'].encode(),
+                                json.dumps(context).encode(), hashlib.sha256).hexdigest()
+
             if body is not None and channel == body['channel']:
                 action = body['action']
+                if 'confirmation' in body:
+                    token = body['confirmation']
+                    if (invite or action not in ('request', 'accept') or not isinstance(token, str)
+                            or not hmac.compare_digest(token.encode(), confirmation().encode())
+                            or (not phone and body.get('contact_value') != values[i])):
+                        conflict()
                 if body['reference'] != row['rev'][i]:
                     conflict()
                 if action in ('request','accept','save'):
@@ -158,6 +175,8 @@ def exchange(conn, uid, lid, clock, body=None):
                 if item['mine'] or item['other']:
                     item.update(when=row['when'], activity=row['activity'])
             else:
+                if not yes[i] and (phones[i] if phone else values[i]):
+                    item['confirmation'] = confirmation()
                 item['own'] = ('•••• '+phones[i][-4:] if phones[i] else None) if phone else values[i]
                 if shared:
                     item['contact'] = values[j]

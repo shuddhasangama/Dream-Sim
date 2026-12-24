@@ -306,6 +306,7 @@ export function bind(root, ctx) {
 
       patch({ ...confirmed, _entered: true, _chemGroupsClosed: data._chemGroupsClosed, _saved: true, _error: null });
       haptics.tap();                                            // chemistry-ui: the Saved moment
+      await ctx.onChemistrySaved?.();
     });
   });
 }

@@ -10,6 +10,7 @@ const draft = {plan_id:'date-1', step:'playbook', clauses:[{text:'1. Purpose'}, 
 const view = data => render({data,safe:v=>String(v??'')});
 
 test('both links resolve only the branch written into clause two', () => {
+  assert.equal(playbookFile(draft).match(/data-playbook-map/g)?.length,1);
   const place = agreedPlace(venue);
   assert.equal(place.maps,maps);
   assert.equal(place.id,id);
@@ -29,6 +30,7 @@ test('both links resolve only the branch written into clause two', () => {
 test('read and signed views have the same controls without touching other ceremonies', () => {
   for (const data of [draft,{...draft,step:'done',complete:true}]) {
     const html=view(data);
+    assert.equal(html.match(/data-playbook-map/g)?.length,1);
     assert.match(html,/About Google Place ID/);
     assert.match(html,/Refresh restaurant name/);
     assert.match(html,/Get directions/);

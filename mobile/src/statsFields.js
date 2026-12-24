@@ -137,7 +137,7 @@ export function editableFieldsForm(data, safe, formId, review=null) {
       if (row) return `<div data-group="${verified.includes(row)?'verified':'declared'}">${question(row)}</div>`;
       const v = value(key) ?? values[key];
       const answer = Array.isArray(v) ? v.join(', ') : v;
-      return `<div class="p-fact-tile"><div class="p-fact-key">${safe(labels[key]||label(key))}</div><div class="p-fact-value">${safe(String(answer??'')||'Not provided')}</div></div>`;
+      return `<div class="p-fact-tile" data-fact="${safe(key)}"><div class="p-fact-key">${safe(labels[key]||label(key))}</div><div class="p-fact-value">${safe(String(answer??'')||'Not provided')}</div></div>`;
     };
     const group = (id, title, keys, extra='') => {
       const list = open.filter(r=>keys.includes(r.key));

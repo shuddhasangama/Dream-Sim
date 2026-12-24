@@ -37,7 +37,7 @@ function clauseMarkup(c, file) {
     </div>
     <code translate="no">${escape(place.id)}</code>
     ${file ? `<p>${reason}</p>` : `<div data-name-result aria-live="polite"></div>`}
-    <div class="playbook-links">${link(place.maps,'Google Maps')}${link(place.directions,'Get directions')}</div>
+    <div class="playbook-links">${link(place.directions,'Get directions')}</div>
     ${file ? '' : '<div role="status" data-map-error></div>'}
   </div>`;
 }

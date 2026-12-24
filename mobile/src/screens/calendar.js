@@ -209,6 +209,7 @@ export function bind(root, ctx) {
     if (btn.dataset.accept) body.accept_offer = true;
     if (btn.dataset.proposal) body.proposal_id = btn.dataset.proposal;
     const plan = await session.post(`/api/v1/lock-ins/${lockInId}/date-plan`, body);
+    if(!plan.time_proposal && plan.restaurant?.mode==='suggest')ctx.showNewPlan?.(plan);
     patch(plan.time_proposal ? plan : {...ctx.data, current_plan_id:plan.id, editable:false});
     await ctx.refreshJourney();
   })));

@@ -433,6 +433,19 @@ class PaymentsFlowTests(_Base):
         self.assertEqual((report['incomplete_captured'],report['incomplete_verified'],report['city']),(1,1,1))
         self.assertEqual(before,db.fetch_one(self.conn,'User',id='owner'))
 
+    def test_android_planning_return_reopens_app_only_after_settlement(self):
+        for product in ('date_mechanics','relationship_entry'):
+            data=self.order(product,reference='lock-1')
+            path='/pay/payu/return/'+data['checkout_path'].rsplit('/',1)[1]
+            response=self.client.post(path,data=self.fields(data),headers={'User-Agent':'Android'})
+            self.assertEqual(response.status_code,303)
+            self.assertIn('intent://pay/return?purchase='+data['purchase_id'],response.location)
+            self.assertIn('browser_fallback_url',response.location)
+            with mock.patch.object(pay_service,'payu_return',side_effect=AssertionError('replayed verification')):
+                fallback=self.client.get(path+'?app=missing',headers={'User-Agent':'Android'})
+                self.assertEqual(fallback.status_code,200)
+                self.assertIn('Back to DhaShu',fallback.get_data(as_text=True))
+
     def test_hosted_checkout_token_is_bound_and_expires(self):
         data = self.order()
         path = data['checkout_path']
