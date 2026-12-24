@@ -119,7 +119,8 @@ class RestaurantTests(unittest.TestCase):
             prior = db.fetch_one(self.conn,'BookingSnapshot',dateplan_id=self.pid)
             view = self.view()
             self.assertEqual(view['mode'],'suggest')
-            self.assertIn('Indiranagar',view['maps_url'])
+            self.assertIn('Indiranagar',view['areas'])
+            self.assertFalse(view['maps_url'])  # Only individual branches have Maps links.
             self.assertTrue(planning_service.venue_step(self.conn,'owner',db.fetch_one(self.conn,'DatePlan',id=self.pid)))
             self.assertEqual(prior,db.fetch_one(self.conn,'BookingSnapshot',dateplan_id=self.pid))
 
