@@ -274,3 +274,12 @@ form.stats-form .form-section-body > * + details.choice-dropdown {margin-top:16p
 .signup-stats-modern form.stats-form>details.form-section[open]>summary.form-section-head::after{transform:rotate(180deg)}
 .signup-stats-modern #signup-date-preferences{scroll-margin-top:0}
 .signup-stats-modern .meet-box .area-picker .chip-wrap{flex-direction:column;flex-wrap:nowrap;gap:0}
+.relationship-review{overflow-wrap:anywhere}
+.relationship-review summary{font-weight:600;padding-block:12px}
+.relationship-comparison,.relationship-choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:12px 0}
+.relationship-comparison p{white-space:pre-wrap;margin:4px 0}
+.relationship-choices label{display:flex;align-items:center;gap:8px;min-height:48px;border:1px solid #d8cdc6;border-radius:14px;padding:10px;font-size:14px}
+.relationship-choices input[type=radio]{width:18px;height:18px;flex-shrink:0;margin:0;accent-color:var(--brand-terracotta)}
+.relationship-choices label:has(:checked){border-color:var(--brand-terracotta);background:#f5e2d9}
+.relationship-review .text-button{margin:8px}
+@media(max-width:360px){.relationship-choices{grid-template-columns:1fr}}

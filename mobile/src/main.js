@@ -362,7 +362,7 @@ function buildCtx() {
     },
     // Wait for the agreement action to finish before navigating.
     returnToPlan() { pendingLink = {kind:'date-verified'}; },
-    patch(next) { screenData = next; if(['verify','plan','calendar','align','ceremony','identity'].includes(nav.current.key))screenDirty=false; },
+    patch(next) { screenData = next; if(['verify','plan','calendar','align','ceremony','identity','gate'].includes(nav.current.key))screenDirty=false; },
     // For a mutation that can change eligibility/tabs (e.g. mutual interest
     // creating a lock-in, which closes REACH) — refetches journey/status
     // without touching this screen's own already-patched data.
@@ -1107,7 +1107,7 @@ async function refreshQuietly(key, params) {
       const fresh = await fetchScreen(key, params);
       if (!fresh || !swr.applyQuiet({stillHere: same(), busy, editing: formDirty || leaveGuard.dirty() || avatarSheetOpen})) return;
       if(key==='plan')fresh.data=visiblePlan(screenData,fresh.data);
-      else if(!['boundaries','expectations','ceremony','pay'].includes(key))lastGood.remember(cacheKey(key, params), fresh.data);
+      else if(!['gate','boundaries','expectations','ceremony','pay'].includes(key))lastGood.remember(cacheKey(key, params), fresh.data);
       screenData = fresh.data; screenBlocked = fresh.blocked; screenUnavailable = fresh.unavailable;
     }
     offlineKey = null;
@@ -1155,7 +1155,7 @@ async function loadScreen(key, params, {quiet = false} = {}) {
   offlineKey = null;
   try {
     await loadScreenFresh(key, params, {quiet});
-    if (!['dashboard','plan','boundaries','expectations','ceremony','pay'].includes(key) && screenData) lastGood.remember(cacheKey(key, params), screenData);
+    if (!['dashboard','plan','gate','boundaries','expectations','ceremony','pay'].includes(key) && screenData) lastGood.remember(cacheKey(key, params), screenData);
   } catch (e) {
     const cached = key === 'dashboard' ? journey : lastGood.get(cacheKey(key, params));
     if (!isOfflineError(e) || !cached) throw e;
@@ -1521,10 +1521,10 @@ function openLink(url) {
           if (fresh && !pendingLink) pendingLink=fresh.step==='face'
             ? {kind:'screen',key:'ceremony',params} : {kind:'screen',key:'plan'};
         });
-      } else if(journey.current_lock_in?.id){
-        const ctx=buildCtx(), lockInId=journey.current_lock_in.id;
+      } else if(journey.current_lock_in?.id || journey.next_action?.sharing_pair_id){
+        const ctx=buildCtx(), lockInId=journey.current_lock_in?.id || journey.next_action.sharing_pair_id;
         run(async()=>{
-          for(const kind of ['relationship_entry','contact_share']){
+          for(const kind of journey.current_lock_in ? ['relationship_entry','contact_share'] : ['contact_share']){
             const params={lockInId,kind,returnTo:kind==='relationship_entry'?'gate':'guru'};
             let existing;
             try { existing=await ceremonyScreen.load(session,params); }

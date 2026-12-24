@@ -64,11 +64,20 @@ def require_entry(conn,uid,lid,active):
     return gate
 
 
+def agreement_pair(conn,uid,lid,kind):
+    if kind == ceremony.CONTACT_SHARE:
+        import guru_exchange
+        contact = guru_exchange.sharing_pair(conn,uid,lid)
+        if contact['status']=='completed':
+            return contact
+    return pair(conn,uid,lid)
+
+
 def agreement(conn,uid,lid,kind,body,clock):
     if kind not in (ceremony.CONTACT_SHARE,ceremony.HOME_INVITE,ceremony.RELATIONSHIP_ENTRY):
         raise ApiError('not_found','Agreement not found.',404)
     with planning_service.transition(conn, uid, lid=lid):   # perf-rowlock: this couple only
-        active=pair(conn,uid,lid)
+        active=agreement_pair(conn,uid,lid,kind)
         if kind==ceremony.HOME_INVITE:
             require_agreement(conn,active,uid,ceremony.CONTACT_SHARE,True)
         if kind==ceremony.RELATIONSHIP_ENTRY:

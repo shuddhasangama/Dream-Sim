@@ -188,6 +188,10 @@ def date_preferences_ready(conn, uid, active):
     prefs = db.load_json_field(row.get('preferences_json'), {})
     if date_preferences.missing(stats, prefs):
         return False
+    import manual_restaurants
+    shared=manual_restaurants.flexible_areas(conn,active)
+    if shared is not None:
+        return bool(shared)
     agreed = meeting_area.first_date(active)
     available = neighbourhood_catalog.date_ids(stats.get('city'))
     if agreed:
@@ -212,8 +216,15 @@ def alignment(conn, uid, lid, body):
             import neighbourhood_catalog
             import meeting_area
             places=neighbourhood_catalog.validate(stats.get('city'),body['neighbourhoods'], 'booking')
-            meeting_area.check_plan(active, places)
-            if not meeting_area.first_date(active):
+            import manual_restaurants
+            flexible=manual_restaurants.flexible_areas(conn,active)
+            if flexible is not None:
+                if meeting_area.first_date(active) and flexible and not set(places).issubset(flexible):
+                    raise ApiError('state_conflict','Refresh your shared date areas before saving.',409)
+                stats['date_area_selection'] = {'scope': availability_scope(conn,lid), 'places': places}
+            elif meeting_area.first_date(active):
+                meeting_area.check_plan(active, places)
+            else:
                 if stats.get('neighbourhoods') == ['Any']:
                     stats['date_area_selection'] = {'scope': availability_scope(conn, lid), 'places': places}
                 else:
@@ -289,9 +300,14 @@ def clear_proposal(conn, lid):
     sql(conn, 'UPDATE "LockIn" SET time_proposal_json=NULL WHERE id=?', (lid,))
 
 
-def proposal_for(active, uid, target, cycle):
+def proposal_for(active, uid, target, cycle, *, shared_areas=None):
     p = db.load_json_field(active.get('time_proposal_json'), {})
     if not p or p.get('week') != target or p.get('cycle') != cycle:
+        return None
+    if p['neighbourhood']:
+        if shared_areas is not None and p['neighbourhood'] not in shared_areas:
+            return None
+    elif p.get('shared_areas')!=shared_areas:
         return None
     return {k:p[k] for k in ('day', 'meal_slot', 'neighbourhood', 'id')} | {'mine':p['by']==uid}
 
@@ -323,12 +339,17 @@ def confirm(conn, uid, lid, day, meal, slot_datetime, cycle=None, *,
             if suggest_restaurants.coordinated() and not offer_open(clock) and not async_rehearsal.enabled():
                 raise ApiError('state_conflict', 'Choose your date on Thursday from noon.', 409)
         agreed = __import__('meeting_area').first_date(active)
-        if agreed:
+        import manual_restaurants
+        shared=manual_restaurants.flexible_areas(conn,active)
+        if shared is not None:
+            if not shared or (area and area not in shared):
+                raise ApiError('state_conflict','Choose a shared date neighbourhood.',409)
+        elif agreed:
             import neighbourhood_catalog
             city = db.load_json_field(db.fetch_one(conn,'User',id=uid)['stats_json'], {}).get('city')
             if (area and area != agreed) or agreed not in {p['id'] for p in neighbourhood_catalog.choices(city, 'booking', conn)}:
                 raise ApiError('state_conflict', 'Your agreed meeting area is unavailable. Contact support before planning.', 409)
-        proposal = proposal_for(active, uid, target, expected)
+        proposal = proposal_for(active, uid, target, expected, shared_areas=shared)
         proposer = uid
         if proposal_id is not None:
             if (not proposal or proposal['id'] != proposal_id or proposal['mine'] or
@@ -336,7 +357,8 @@ def confirm(conn, uid, lid, day, meal, slot_datetime, cycle=None, *,
                 raise ApiError('state_conflict', 'Review the latest time from your match.', 409)
             proposer = active['user_b'] if uid == active['user_a'] else active['user_a']
             accept_offer = json.loads(active['time_proposal_json'])['offer']
-        if accept_offer and (not clock or not offer_open(clock) or supplied_week is None or not area):
+        if accept_offer and (not clock or not offer_open(clock) or supplied_week is None or
+                             (not area and not shared)):
             raise ApiError('state_conflict', 'Refresh the Thursday offers before accepting.', 409)
         a, b = [db.load_json_field(db.fetch_one(conn, 'User', id=who)['stats_json'], {}) for who in (active['user_a'], active['user_b'])]
         if not date_alignment.ready_for_pair(a, b):
@@ -364,6 +386,8 @@ def confirm(conn, uid, lid, day, meal, slot_datetime, cycle=None, *,
                 raise ApiError('state_conflict', 'Review the proposed time or update your availability first.', 409)
             pending = {'by':uid, 'week':target, 'cycle':expected, 'day':day, 'meal_slot':meal,
                        'neighbourhood':area, 'offer':accept_offer, 'id':uuid.uuid4().hex}
+            if shared and not area:
+                pending['shared_areas']=shared
             sql(conn, 'UPDATE "LockIn" SET time_proposal_json=? WHERE id=?', (json.dumps(pending), lid))
             return None
         clear_proposal(conn, lid)

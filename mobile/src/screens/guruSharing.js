@@ -24,7 +24,8 @@ export async function finishChoice(ctx, fresh) {
     const current=await ctx.session.get(path);
     const {key,revision,confirmation,action}=intent;
     const r=current.choices?.[key];
-    if(!ctx.isCurrent() || (ctx.journey && ctx.journey.current_lock_in?.id!==p.lockInId) || !current.available || !current.signed || !r?.own || r.mine ||
+    const connection=ctx.journey?.current_lock_in?.id || ctx.journey?.next_action?.sharing_pair_id;
+    if(!ctx.isCurrent() || (ctx.journey && connection!==p.lockInId) || !current.available || !current.signed || !r?.own || r.mine ||
        r.shared || r.limited || r.other!==(action==='accept') || revision!==r.revision ||
        confirmation!==r.confirmation || Date.now()>intent.until)return fallback;
     const result=await ctx.session.post(path,{channel:key,action,reference:revision,confirmation,

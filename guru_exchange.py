@@ -25,7 +25,53 @@ ACTIVITIES = ('Walk in the park', 'Coffee at a café', 'Visit a museum')
 LOCKED = 'Sharing opens after you both complete Date Debrief and choose to keep dating.'
 
 
+def safe_pair(conn, pair):
+    import member_safety
+    a,b = pair['user_a'],pair['user_b']
+    if b in member_safety.blocked_ids(conn,a):
+        return False
+    return not any(db.fetch_one(conn, 'MemberSafetyAction', user_id=u, target_user_id=v)
+                   for u,v in ((a,b),(b,a)))
+
+
+def relationship_pair(conn, couple):
+    """Only the original progressed connection can carry consent into a couple."""
+    if not couple or couple['stage'] not in ('relationship','engaged','married'):
+        return None
+    if db.fetch_one(conn,'Exit',couple_id=couple['id']):
+        return None
+    a,b = couple['partner_a_id'],couple['partner_b_id']
+    import launch_controls
+    for uid in (a,b):
+        user = db.fetch_one(conn,'User',id=uid)
+        if not user or user['journey_state'] != couple['stage'] or not launch_controls.cleared(user['bgv_status']):
+            return None
+    linked = [p for x,y in ((a,b),(b,a))
+              for p in db.fetch_all(conn,'LockIn',user_a=x,user_b=y,status='completed')
+              if (db.fetch_one(conn,'StageGate',pair_id=p['id']) or {}).get('status')=='progressed']
+    return linked[0] if len(linked)==1 and eligible(conn,linked[0]['id']) else None
+
+
+def sharing_pair(conn, uid, lid):
+    pair = db.fetch_one(conn,'LockIn',id=lid)
+    if not pair or uid not in (pair['user_a'],pair['user_b']):
+        raise ApiError('not_found','Pair not found.',404)
+    if pair['status']=='active':
+        pair = planning.pair(conn,uid,lid)
+        if safe_pair(conn,pair):
+            return pair
+    elif pair['status']=='completed':
+        cid='couple_'+'_'.join(sorted((pair['user_a'],pair['user_b'])))
+        current=relationship_pair(conn,db.fetch_one(conn,'Couple',id=cid))
+        if current and current['id']==lid:
+            return current
+    raise ApiError('sharing_locked','Sharing is unavailable for this match.',409)
+
+
 def eligible(conn, lid):
+    pair = db.fetch_one(conn,'LockIn',id=lid)
+    if not pair or pair['status'] not in ('active','completed') or not safe_pair(conn,pair):
+        return False
     # Includes a mixed decision subsequently resolved by explicitly accepting another date.
     return any(plan['status'] == 'completed' and
                (db.fetch_one(conn, 'DateResolution', dateplan_id=plan['id']) or {}).get('kind') == 'keep_dating'
@@ -33,7 +79,7 @@ def eligible(conn, lid):
 
 
 def continuing(conn, uid, lid):
-    pair = planning.pair(conn, uid, lid)
+    pair = sharing_pair(conn, uid, lid)
     if not eligible(conn, lid):
         raise ApiError('sharing_locked', LOCKED, 409)
     return pair
@@ -57,7 +103,7 @@ def conflict():
 
 def exchange(conn, uid, lid, clock, body=None):
     with planning.transition(conn, uid, lid=lid):
-        pair = planning.pair(conn, uid, lid)
+        pair = sharing_pair(conn, uid, lid)
         if not eligible(conn, lid):
             if body is not None:
                 raise ApiError('sharing_locked', LOCKED, 409)

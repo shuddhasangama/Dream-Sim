@@ -20,6 +20,11 @@ export function render(ctx) {
   const { data, safe } = ctx;
   if (!data) return skeleton('default');
   const f = data.my_feedback;
+  if(data.resolution==='both_relationship'){
+    return `<section class="card"><h2>You both chose to explore a relationship</h2>
+      <p>Review your shared topics and decide together whether to continue.</p>
+      <button class="primary" type="button" data-nav="gate">Open relationship conversation</button></section>`;
+  }
   if(data.next_step) {
     const step=data.next_step;
     return `<section class="intro"><span class="eyebrow">GURU · NEXT STEP</span><h1>${step.needs_response?'Choose your next step':'Waiting for your partner'}</h1></section>
@@ -112,10 +117,7 @@ export function bind(root, ctx) {
     if (decision === 'pass' && !(await confirmAction({title:'End this pairing?',body:DECISION_COPY.pass.warn,confirm:'Pass',cancel:'Go back',danger:true}))) return;
     run(async () => {
       patch(await session.post(`/api/v1/date-plans/${planId}/feedback/decision`, { decision }));
-      // A mutual "relationship" decision moves journey_state and creates a
-      // couple (road-fixes-clock-spec.md §1) — refresh so the new
-      // Relationship tab appears immediately, not just after the next
-      // unrelated navigation.
+      // Mutual interest opens the conversation. Entry still needs both agreements.
       await refreshJourney();
     });
   });

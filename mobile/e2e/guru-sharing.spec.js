@@ -26,7 +26,10 @@ for (const width of [320,390]) test('Guru exchanges require review and clear on 
             return {status:200,data:{data:{available:true,signed:true,activities:['Coffee'],days:['2027-07-03'],choices:structuredClone(choices)},error:null}};
           }
           const r=await base(path,method,body,...args);
-          if(path==='/api/v1/guidance')r.data.data.date_context={sharing_pair_id:'example',shared_activities:['Travel']};
+          if(path==='/api/v1/guidance'){
+            if(${width}===320)r.data.data.date_context={sharing_pair_id:'example',shared_activities:['Travel']};
+            else Object.assign(r.data.data,{date_context:null,sharing_pair_id:'example',topic_stage:'relationship'});
+          }
           return r;
         };
       }`});

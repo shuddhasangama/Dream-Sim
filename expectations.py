@@ -115,14 +115,18 @@ def visible_keys(answers: dict[str, Any], pace_answered_at: float | None,
 
 
 def state(answers: dict[str, Any], pace_answered_at: float | None,
-          now_hours: float | None) -> dict[str, Any]:
+          now_hours: float | None, *, relationship_review=False) -> dict[str, Any]:
     """Everything the screen needs, in one call."""
     waiting = hours_until_health(answers, pace_answered_at, now_hours)
+    visible = visible_keys(answers, pace_answered_at, now_hours)
+    if relationship_review and has_pace(answers) and HEALTH not in visible:
+        visible.append(HEALTH)
+        waiting = None
     return {
         "has_pace": has_pace(answers),
         "follows_pace": list(FOLLOWS_PACE),
-        "health_open": health_open(answers, pace_answered_at, now_hours),
+        "health_open": HEALTH in visible,
         "hours_until_health": waiting,
-        "health_opens_after_hours": HEALTH_OPENS_AFTER_HOURS,
-        "visible": visible_keys(answers, pace_answered_at, now_hours),
+        "health_opens_after_hours": 0 if relationship_review else HEALTH_OPENS_AFTER_HOURS,
+        "visible": visible,
     }

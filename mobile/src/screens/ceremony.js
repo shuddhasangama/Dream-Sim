@@ -1,3 +1,4 @@
+import {relationshipSteps} from '../ui/relationshipSteps.js';
 import {finishChoice} from './guruSharing.js';
 import {datePlaybook, bindDatePlaybook} from '../datePlaybook.js';
 import {skeleton} from '../ui/skeleton.js';   // dec3 item 4: skeletons, never a bare "Loading…"
@@ -50,7 +51,7 @@ export function render(ctx) {
         return `<div class="clause"><strong>${safe(q.question)}</strong>${answer('You',q.mine??'Unanswered')}${answer('Your match',q.partner??(q.answered?'Private':'Waiting for answer'))}</div>`;
       }).join('')}</details>` : '';
   const stepIndex = STEP_ORDER.indexOf(data.step);
-  const track = `<div class="step-track">${STEP_ORDER.map((s, i) => `<div class="step-node ${i < stepIndex || data.complete ? 'done' : i === stepIndex ? 'current' : ''}">${safe(s)}</div>`).join('')}</div>`;
+  const track = data.kind==='relationship_entry'?relationshipSteps(2):`<div class="step-track">${STEP_ORDER.map((s, i) => `<div class="step-node ${i < stepIndex || data.complete ? 'done' : i === stepIndex ? 'current' : ''}">${safe(s)}</div>`).join('')}</div>`;
 
   if (data.complete || data.step === 'done') {
     return `<section class="intro"><span class="eyebrow">AGREEMENT</span><h1>All set</h1></section>${pairContext(ctx)}${track}

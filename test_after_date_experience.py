@@ -24,6 +24,46 @@ class AfterDateExperienceTests(RouteTestCase):
     post=fixtures.EvolutionApiTests.post
     sign=fixtures.EvolutionApiTests.sign
 
+    def test_shared_list_revision_and_private_quick_answers(self):
+        base=self.base+'/gate/'
+        self.post(base+'raise')
+        def propose(keys,rev=None,uid='owner'):
+            return self.post(base+'propose-topics',dict(round=1,proposal_id=rev,question_keys=keys),uid)
+        keys=['time_together','family_now','resolve_conflict']
+        self.assertEqual(propose(keys+['meet_friends']).status_code,400)
+        first=propose(keys).json['data']['proposal']['id']
+        self.assertEqual(propose(keys).status_code,409)
+        def accept(rev,uid):
+            return self.post(base+'accept-topics',dict(round=1,proposal_id=rev),uid)
+        self.assertEqual(accept(first,'owner').status_code,409)
+        answer=dict(round=1,question_key='time_together',value='Comfortable\nWeekends only',share_with_partner=True)
+        self.assertEqual(self.post(base+'answer',answer).status_code,409)
+        second=propose(keys[:1],first,'partner').json['data']['proposal']['id']
+        self.assertEqual(accept(first,'partner').status_code,409)
+        self.assertTrue(accept(second,'owner').json['data']['proposal']['accepted'])
+        self.assertEqual(propose(keys,second).status_code,409)
+        self.assertEqual(self.post(base+'answer',{**answer,'value':'invalid'}).status_code,400)
+        self.assertEqual(self.post(base+'answer',answer).status_code,200)
+        hidden=self.post(base+'answer',{**answer,'value':'It depends','share_with_partner':False},'partner')
+        self.assertNotIn('Weekends only',hidden.get_data(as_text=True))
+        self.assertEqual(hidden.json['data']['reflection']['remaining'],12)
+        visible=self.post(base+'answer',{**answer,'value':'It depends'},'partner').json['data']
+        self.assertEqual(visible['partner_answers']['time_together'],answer['value'])
+        self.assertFalse(visible['may_confirm'])
+        with mock.patch('async_rehearsal.enabled',return_value=True),mock.patch.dict(os.environ,{'BETA_DATE_SIMULATION_ENABLED':'1'}):
+            for uid in ('owner','partner'):
+                self.assertEqual(self.post(base+'reflection-ready',{'round':1},uid).status_code,200)
+            edit=self.post(base+'answer',{**answer,'value':'Comfortable','share_with_partner':False})
+            self.assertFalse(edit.json['data']['reflection']['my_ready'])
+            for uid in ('owner','partner'):
+                self.assertEqual(self.post(base+'reflection-ready',{'round':1},uid).status_code,200)
+            for uid in ('owner','partner'):
+                result=self.post(base+'confirm',dict(round=1,acknowledged=True),uid)
+                self.assertTrue(result.json['data']['gate']['my_exclusivity_ack'])
+            self.assertEqual(self.post(base+'answer',answer).status_code,409)
+            agreement=self.request(self.base+'/agreements/relationship_entry',uid='partner').json['data']
+            self.assertIsNone(agreement['conversation'][0]['partner'])
+
     def test_empty_and_text_only_report_does_not_claim_alignment(self):
         self.assertFalse(gate_conversation.report([],{}, {})['complete'])
         report=gate_conversation.report(['relationship_meaning'],{'relationship_meaning':'A'},{'relationship_meaning':'B'})
@@ -83,7 +123,9 @@ class AfterDateExperienceTests(RouteTestCase):
         for uid in ('owner','partner'):
             self.post(self.base+'/gate/answer',{'round':1,'question_key':'exclusivity_check','value':'exclusive'},uid)
         with mock.patch('async_rehearsal.enabled',return_value=True),mock.patch.dict(os.environ,{'BETA_DATE_SIMULATION_ENABLED':'1'}):
-            self.assertEqual(self.request('/profile/chemistry/entries/health_openness',method='PUT',body={'value':'when_relevant'}).status_code,409)
+            # One relationship reflection period. Pace already exists, so health is open.
+            self.assertTrue(self.request('/profile/chemistry').json['data']['pacing']['health_open'])
+            self.assertEqual(self.request('/profile/chemistry/entries/health_openness',method='PUT',body={'value':'when_relevant'}).status_code,200)
             for uid in ('owner','partner'):
                 self.assertEqual(self.post(self.base+'/gate/reflection-ready',{'round':1},uid).status_code,200)
             for uid in ('owner','partner'):

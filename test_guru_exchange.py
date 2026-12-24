@@ -51,6 +51,34 @@ class ExchangeTests(dates.DateCycleFixture):
         self.assertEqual(self.change('accept','partner',contact_value='@demo2',confirmation=accept).status_code,409)
         self.assertFalse(self.read('partner')['mine'])
 
+    def test_relationship_preserves_only_the_original_pair_and_requires_consent(self):
+        self.unlock()
+        helpers.EvolutionApiTests.prepare_gate(self)
+        self.assertEqual(self.request('/guidance').json['data']['date_context']['sharing_pair_id'],'lock-1')
+        self.assertEqual(self.post(self.base+'/gate/enter-relationship',{'round':1}).status_code,200)
+        for uid in ('owner','partner'):
+            self.assertEqual(self.request('/guidance',uid=uid).json['data']['sharing_pair_id'],'lock-1')
+            self.assertEqual(self.request('/journey/status',uid=uid).json['data']['next_action']['sharing_pair_id'],'lock-1')
+            self.assertFalse(self.read(uid)['shared'])
+            self.sign(ceremony.CONTACT_SHARE,uid)
+        self.assertEqual(self.change('request',contact_value='first').status_code,200)
+        self.assertNotIn('contact',self.read('partner'))
+        self.assertEqual(self.change('accept','partner',contact_value='second').status_code,200)
+        self.assertTrue(self.read()['shared'])
+        self.assertEqual(self.request(self.url,uid='stranger').status_code,404)
+        self.assertEqual(self.post('/safety/actions',dict(context='pair',context_id='lock-1',
+                         action='report',reason='unsafe',details='',request_id='test-report-01')).status_code,200)
+        for uid in ('owner','partner'):
+            self.assertEqual(self.request(self.url,uid=uid).status_code,409)
+            self.assertNotIn('sharing_pair_id',self.request('/guidance',uid=uid).json['data'])
+
+    def test_release_closes_sharing_and_pending_requests(self):
+        self.unlock()
+        self.conn.execute("UPDATE LockIn SET status='released'")
+        self.conn.commit()
+        self.assertEqual(self.request(self.url).status_code,409)
+        self.assertEqual(self.post(self.url,dict(action='accept',channel='instagram',reference='new'),'partner').status_code,409)
+
     def test_require_mutual_continue_on_same_date(self):
         self.assertEqual(self.request(self.url,uid='stranger').status_code,404)
         self.flags('owner')

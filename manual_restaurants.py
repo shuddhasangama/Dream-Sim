@@ -183,11 +183,49 @@ def save_slot(conn, actor, body):
     return sid
 
 
+def flexible_areas(conn, active):
+    """An Any match preview is one possible area, not a restaurant selection."""
+    if modes()!=('suggest',):
+        return None
+    selections=[]
+    flexible=False
+    for uid in (active['user_a'],active['user_b']):
+        row=db.fetch_one(conn,'User',id=uid)
+        stats=db.load_json_field(row['stats_json'],{})
+        prefs=db.load_json_field(row.get('preferences_json'),{})
+        profile=stats.get('neighbourhoods') or []
+        reach=(prefs.get('date_areas') or []) if not active.get('dates_completed') else []
+        if profile==['Any'] or reach==['Any']:
+            flexible=True
+        # A date-specific save wins. REACH Any cannot widen concrete Stats.
+        override=stats.get('date_area_selection') or {}
+        selected=(override.get('places') if override and override.get('scope')==planning.availability_scope(conn,active['id'])
+                  else None)
+        if not selected:
+            selected=(reach if reach and reach!=['Any'] else profile or reach)
+        if not selected:
+            return None
+        selections.append((stats.get('city'),selected))
+    if not flexible or all(places==['Any'] for _,places in selections):
+        return None
+    city=launch_cities.code(selections[0][0])
+    if not city or city!=launch_cities.code(selections[1][0]):
+        return []
+    common=neighbourhood_catalog.date_ids(city)
+    for _,places in selections:
+        if places!=['Any']:
+            common=common.intersection(places)
+    return sorted(common)
+
+
 def pair_preferences(conn, active):
     stats = [db.load_json_field(db.fetch_one(conn, 'User', id=u)['stats_json'], {}) for u in (active['user_a'], active['user_b'])]
     agreed = __import__('meeting_area').first_date(active)
+    shared = flexible_areas(conn,active)
     for member in stats:
-        if agreed:
+        if shared is not None:
+            member.update(neighbourhoods=shared,meeting_area=None)
+        elif agreed:
             member.update(neighbourhoods=[agreed], meeting_area=agreed)
         elif member.get('neighbourhoods') == ['Any']:
             member['neighbourhoods'] = (planning.date_areas_for_plan(conn, active['id'], member)

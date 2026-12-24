@@ -30,11 +30,13 @@ def register(api,get_db,get_clock,week_to_date):
     def gate_handler(action):
         def handle(lid):
             fields={'raise':set(),'ask':{'round','question_keys'},'answer':{'round','question_key','value'},
+                'propose-topics':{'round','question_keys','proposal_id'},'accept-topics':{'round','proposal_id'},
                 'reflection-ready':{'round'},'confirm':{'round'},'decline':{'round'},'exclusivity-ack':{'round','acknowledged'},'enter-relationship':{'round'}}[action]
-            result=gate_service.action(get_db(),uid(),lid,action,json_object(required=fields,optional={'custom_question'} if action=='ask' else {'share_with_partner'} if action=='answer' else set()),get_clock(),week_to_date(get_clock().week))
+            optional={'ask':{'custom_question'},'propose-topics':{'custom_question'},'answer':{'share_with_partner'},'confirm':{'acknowledged'}}
+            result=gate_service.action(get_db(),uid(),lid,action,json_object(required=fields,optional=optional.get(action,set())),get_clock(),week_to_date(get_clock().week))
             return jsonify(result or gate_service.state(get_db(),uid(),lid,get_clock()))
         return handle
-    for action in ('raise','ask','answer','reflection-ready','confirm','decline','exclusivity-ack','enter-relationship'):
+    for action in ('raise','ask','propose-topics','accept-topics','answer','reflection-ready','confirm','decline','exclusivity-ack','enter-relationship'):
         api.add_url_rule('/lock-ins/<lid>/gate/'+action,endpoint='gate_'+action,view_func=gate_handler(action),methods=['POST'])
     def view(lid):
         active=service.pair(get_db(),uid(),lid)
@@ -110,7 +112,7 @@ def register(api,get_db,get_clock,week_to_date):
         return jsonify(view(lid))
 
     def agreement_view(lid,kind):
-        active=service.pair(get_db(),uid(),lid)
+        active=service.agreement_pair(get_db(),uid(),lid,kind)
         if kind not in (ceremony.CONTACT_SHARE,ceremony.HOME_INVITE,ceremony.RELATIONSHIP_ENTRY):
             raise ApiError('not_found','Agreement not found.',404)
         state=service.agreement_state(get_db(),uid(),lid,kind)

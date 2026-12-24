@@ -94,7 +94,7 @@ def context(conn, uid, pair, plan, clock, epoch=None):
     elif phase=='agreement':
         focus=readiness['message']
     import guru_exchange
-    sharing_open = pair.get('status') == 'active' and completed and guru_exchange.eligible(conn, pair['id'])
+    sharing_open = pair.get('status') == 'active' and guru_exchange.eligible(conn, pair['id'])
     return {'readiness':readiness, 'phase':phase,'focus':focus,'debrief':debrief,'date_number': completed + 1, 'day':clock.day,
             'sharing_pair_id':pair['id'] if sharing_open else None,
             'when': plan.get('datetime') if plan else None,

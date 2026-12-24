@@ -1859,11 +1859,13 @@ def calendar_view():
     their_slots = planning_service.slots(get_db(), active['id'], partner_id, week)
     overlap = calendar_dating.compute_overlap(list(my_slots), their_slots)
     choose = planning_service.offer_open(get_clock())
+    import manual_restaurants
 
     return render_template(
         "calendar.html",
         proposal=planning_service.proposal_for(active, user['user_id'], week or max(active['week'], get_clock().week),
-                                              len(db.fetch_all(get_db(), 'DatePlan', lockin_id=active['id']))+1),
+                                              len(db.fetch_all(get_db(), 'DatePlan', lockin_id=active['id']))+1,
+                                              shared_areas=manual_restaurants.flexible_areas(get_db(),active)),
         booking=booking_coordination.view(get_db(), user['user_id'], active['id'], week=week, show_offers=choose),
         planning_week=get_clock().week, can_choose=choose or week is None,
         cycle=len(db.fetch_all(get_db(), "DatePlan", lockin_id=active["id"]))+1,
@@ -5204,6 +5206,11 @@ def _api_journey_state(user):
         result['current_lock_in']['name_hidden']=(partner or {}).get('name')==MASKED_NAME
     import dating_guidance
     result['next_action']['date_context']=dating_guidance.context(get_db(),user['user_id'],active,plan,get_clock(),WEEK_ONE_MONDAY) if active else None
+    if couple and not active:
+        import guru_exchange
+        connection=guru_exchange.relationship_pair(get_db(),couple)
+        if connection:
+            result['next_action']['sharing_pair_id']=connection['id']
     result['accelerated_test'] = getattr(g, 'accelerated_test_metadata', None) if accelerated_clock.enabled() and not async_rehearsal.enabled() else None
     # Owner switch (Admin > Payments & settings): block screenshots / screen recording in the app. Default on.
     result['screen_protection'] = __import__('screen_protection').enabled()

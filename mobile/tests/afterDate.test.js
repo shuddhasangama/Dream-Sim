@@ -5,9 +5,9 @@ import {render as after} from '../src/screens/afterDate.js';
 import {agreementPath,render as ceremony} from '../src/screens/ceremony.js';
 import {withRealDateOnly} from '../src/screens/week.js';
 const safe=v=>String(v??'').replaceAll('<','&lt;').replaceAll('"','&quot;');
-test('gate presents empty round as selection, not agreement; escapes custom prompts',()=>{
+test('existing conversations keep their original prompts and hide premature confirmation',()=>{
  const html=gate({safe,data:{gate:{status:'open',round:1},questions:[],asked:[{key:'x',prompt:'<script>',kind:'text'}],my_answers:{},report:{complete:false,headline:'Choose topics'},reflection:{},my_prerequisites:{}}});
- assert.match(html,/Choose up to three/);assert.match(html,/&lt;script>/);assert.doesNotMatch(html,/<script>/);assert.match(html,/data-gate="confirm" disabled/);
+ assert.match(html,/&lt;script>/);assert.doesNotMatch(html,/<script>/);assert.doesNotMatch(html,/id="confirm-entry"/);
 });
 test('after date requires own agreement to accept contact and both to propose home visit',()=>{
  const html=after({safe,data:{contact_requests:[{id:'r',channel:'phone',sent_by_me:false,status:'pending'}],home_invites:[],contact_channels:['phone'],agreements:{}}});
@@ -29,4 +29,23 @@ test('later checkpoints use the shared agreement screen and require partner comp
  assert.match(ceremony(ctx),/id="advance-stage" class="primary" disabled/);
  assert.doesNotMatch(ceremony(ctx),/Both partners have completed/);
  assert.match(ceremony({...ctx,data:{...ctx.data,partner_complete:true}}),/Both partners have completed/);
+});
+
+test('relationship entry waits for both payments, agreements and face checks',()=>{
+ const pair={status:'open',my_confirmed:true,partner_confirmed:true,my_exclusivity_ack:true,partner_exclusivity_ack:true};
+ const data={gate:pair,asked:[{key:'family_now',prompt:'Family?'}],my_answers:{family_now:'Comfortable'},
+  report:{complete:true},may_confirm:true,my_prerequisites:{met:true},partner_prerequisites_met:true,
+  payment:{state:'waiting_for_match',product:'relationship_entry',amount:999,currency:'INR',both_pay:true}};
+ const read=()=>gate({safe,data});
+ assert.match(read(),/entry-pay/);
+ assert.doesNotMatch(read(),/id="entry-agreement"|data-edit=/);
+ data.payment.state='paid';
+ assert.match(read(),/Read and sign agreement/);
+ pair.my_entry_complete=true;
+ assert.match(read(),/Waiting for your partner/);
+ assert.doesNotMatch(read(),/data-gate="enter-relationship"/);
+ pair.partner_entry_complete=true;
+ assert.match(read(),/data-gate="enter-relationship"/);
+ pair.status='progressed';
+ assert.match(read(),/You’re in a relationship/);
 });

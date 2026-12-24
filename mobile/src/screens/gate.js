@@ -2,11 +2,13 @@ import {labels as boundaryLabels} from './boundaries.js';
 import {skeleton} from '../ui/skeleton.js';   // dec3 item 4: skeletons, never a bare "Loading…"
 import * as payCard from '../ui/payCard.js';
 import { pairContext } from './pairContext.js';
-const preferred=['relationship_meaning','exclusivity_check','timeline_expectation','open_question','disagreement_handling','money_talk'];
+import {relationshipSteps} from '../ui/relationshipSteps.js';
+import {confirmAction} from '../ui/confirmSheet.js';
 export function nextStep(d) {
  if(!d.gate)return 'Start your conversation.';
  if(d.gate.status!=='open')return 'Return Home for your next step.';
- if(!d.my_questions_submitted)return 'Choose up to three topics.';
+ if(d.proposal&&!d.proposal.accepted)return d.proposal.mine?'Waiting for your partner to review the topics.':'Review your partner’s topics.';
+ if(!d.asked?.length&&!d.my_questions_submitted)return 'Choose up to three topics.';
  if((d.asked||[]).some(q=>!d.my_answers?.[q.key]))return 'Answer the open questions below.';
  if(!d.report?.complete)return 'Your answers are saved. Waiting for your partner.';
  if(d.reflection?.test_mode&&!d.reflection.my_ready)return 'Review your answers, then finish reflection.';
@@ -40,39 +42,150 @@ export function checklist(pre,s){
    +group('Review boundaries','boundaries',pre.chemistry_missing||[],pre.boundaries_total||Object.keys(boundaryLabels).length);
  return list+(items.length?`<button class="secondary" ${items[0]}>Complete profile</button>`:'');
 }
+
+function topicList(d,s){
+ const pending=d.proposal, asked=d.asked||[];
+ if(pending&&!d._change){
+  return `<h2>${pending.mine?'Your suggestions':'Your partner’s suggestions'}</h2>
+   <ol>${asked.map(q=>`<li class="clause">${s(q.prompt)}</li>`).join('')}</ol>
+   ${pending.mine?'<p>Waiting for your partner to review these topics.</p>':'<button class="primary" data-gate="accept-topics">Agree and answer</button>'}
+   <button class="secondary" data-local="change">Suggest a change</button>`;
+ }
+ const custom=asked.find(q=>q.key.startsWith('custom_'));
+ const options=(d.questions||[]).filter(q=>q.kind==='choice'||q.key==='exclusivity_check');
+ return `<h2>Choose your topics</h2><p>Choose up to three questions for both of you to answer.</p>
+ <form id="gate-ask">${options.map(q=>`<label class="checkbox-row clause">
+  <input type="checkbox" name="question" value="${s(q.key)}" ${asked.some(a=>a.key===q.key)?'checked':''}>
+  <span>${q.label?`<strong>${s(q.label)}</strong><br>`:''}${s(q.text)}</span></label>`).join('')}
+  <label>Your own question (optional)<textarea name="custom" maxlength="300">${s(custom?.prompt||'')}</textarea></label>
+  <p role="status" id="selected-count"></p><button class="primary">Send topics for review</button>
+  ${pending?'<button type="button" class="secondary" data-local="cancel">Cancel changes</button>':''}</form>`;
+}
+function editor(q,d,s){
+ const value=d.my_answers?.[q.key]||'', [choice,...note]=value.split('\n');
+ const input=q.options?.length?`<div class="relationship-choices">${q.options.map(o=>`<label>
+   <input required type="radio" name="value" value="${s(o)}" ${choice===o?'checked':''}>${s(o.replaceAll('_',' '))}</label>`).join('')}</div>
+   ${q.kind==='choice'?`<label>Note (optional)<textarea name="note" maxlength="3970">${s(note.join('\n'))}</textarea></label>`:''}`
+   :`<label>Your answer<textarea name="value" required maxlength="4000">${s(value)}</textarea></label>`;
+ return `<form data-answer="${s(q.key)}">${input}
+   <label class="checkbox-row"><input type="checkbox" name="share" ${d.my_sharing?.[q.key]?'checked':''}>
+   ${d.proposal?'Share my answer and note if we both opt in':'Share my answer once we both answer'}</label>
+   <button class="primary">Save answer</button>${value?'<button type="button" class="text-button" data-local="cancel">Cancel edit</button>':''}</form>`;
+}
+function answers(d,s,editing,locked){
+ return d.asked.map(q=>{
+  const value=d.my_answers?.[q.key], partner=d.partner_answers?.[q.key];
+  const fmt=v=>s(q.kind==='scale'?v.replaceAll('_',' '):v);
+  const other=partner?fmt(partner):d.partner_answered?.includes(q.key)?'Private':'Waiting';
+  return `<article class="clause"><h3>${s(q.prompt)}</h3>${editing===q.key?editor(q,d,s):value?
+   `<div class="relationship-comparison"><div><strong>You</strong><p>${fmt(value)}</p></div>
+   <div><strong>Your partner</strong><p>${other}</p></div></div>
+   <span class="bgv-badge good">✓ Saved${d.my_sharing?.[q.key]?'':' privately'}</span>
+   ${!locked&&!editing?`<button type="button" data-edit="${s(q.key)}" class="text-button">Edit</button>`:''}`:'<p>To answer</p>'}</article>`;
+ }).join('');
+}
 export function render(ctx) {
  const {data:d,safe:s}=ctx;
  if(!d)return skeleton('default');
- const button=(action,label,disabled=false)=>`<button class="secondary" type="button" data-gate="${action}" ${disabled?'disabled':''}>${label}</button>`;
- let html=`<h1>Relationship conversation</h1>${pairContext(ctx)}<section class="card guidance"><h2>Next step</h2><p role="status">${s(nextStep(d))}</p><button class="secondary" id="gate-refresh">Refresh progress</button></section>`;
- if(!d.gate)return html+button('raise','Start the conversation');
- if(d.gate.status!=='open')return html+`<p class="activity-complete">${d.gate.status==='progressed'?'<i class="icon-slot" data-icon="check" aria-hidden="true"></i> Relationship started':'Conversation closed'}</p>`;
- html+=`<section class="card"><h2>${d.my_questions_submitted?'<i class="icon-slot" data-icon="check" aria-hidden="true"></i> Topics chosen':'Choose topics'}</h2>`;
- if(!d.my_questions_submitted) {
-  const qs=d.questions||[];
-  const option=q=>`<label class="checkbox-row"><input type="checkbox" name="question" value="${s(q.key)}">${s(q.text)}${d.asked?.some(a=>a.key===q.key)?' · Partner chose this':''}</label>`;
-  html+=`<form id="gate-ask"><p>Choose up to three, including an optional question of your own.</p>${qs.filter(q=>preferred.includes(q.key)).map(option).join('')}<details><summary>More topics</summary>${qs.filter(q=>!preferred.includes(q.key)&&!q.key.startsWith('custom_')).map(option).join('')}</details><label>Your own question<textarea name="custom" maxlength="300"></textarea></label><button class="secondary">Save topics</button></form>`;
+ const g=d.gate, pre=d.my_prerequisites||{}, questions=d.asked||[];
+ const refresh='<button class="text-button" type="button" id="gate-refresh">Refresh progress</button>';
+ const page=(step,body)=>relationshipSteps(step)+
+  `<details class="card guidance"><summary>How this works</summary><p>Agree on up to three topics and answer separately. Review your boundaries during the 12-hour pause. If you both choose exclusivity, each person pays, signs and completes a live face check.</p></details>
+  <section class="card relationship-review">${body}</section>${g?.status==='open'?refresh+pairContext(ctx):''}`;
+ if(!g)return page(0,'<h2>Relationship conversation</h2><button class="primary" data-gate="raise">Start the conversation</button>');
+ if(g.status!=='open')return page(g.status==='progressed'?3:0,(g.status==='progressed'?
+   '<h2>You’re in a relationship</h2><p>You both signed and completed your face checks.</p>':'<h2>Conversation closed</h2>')+
+   '<button class="primary" data-nav="dashboard">Return home</button>');
+ const decline='<button class="text-button" data-gate="decline">Stay in Dating</button>';
+ if(!questions.length||d.proposal&&!d.proposal.accepted)return page(0,topicList(d,s)+decline);
+ const locked=g.my_confirmed||g.partner_confirmed;
+ const missing=questions.filter(q=>!d.my_answers?.[q.key]);
+ const editing=locked?null:d._edit||missing[0]?.key;
+ const compare=answers(d,s,editing,locked);
+ if(editing||!d.report?.complete)return page(0,`<h2>Your answers · ${questions.length-missing.length} of ${questions.length}</h2>
+  ${d.proposal?'<p>Answers stay private unless you both answer and opt in.</p>':'<p>Continue with the questions already saved here.</p>'}
+  ${d.report?.complete?'<p>Changing an answer or its visibility restarts the 12-hour pause.</p>':''}
+  ${compare}${!editing?'<p role="status">Waiting for your partner’s answers.</p>':''}${decline}`);
+ const review=`<details ${!d.may_confirm?'open':''}><summary>Review your conversation</summary>${compare}
+  ${locked?'':'<p>Changing an answer or its visibility restarts the 12-hour pause.</p>'}</details>`;
+ const boundaries='<button class="secondary" data-profile="boundaries">Review boundaries</button>';
+ if(!pre.met)return page(1,`<h2>Your conversation</h2>${compare}
+   ${locked?'':'<p>Editing an answer restarts the 12-hour pause.</p>'}
+   <h2>Complete your profile</h2>${checklist(pre,s)}${decline}`);
+ if(!d.may_confirm){
+  const r=d.reflection||{};
+  return page(1,`<h2>Time to reflect</h2><p>${r.started?`${s(String(r.remaining))} hours left before you can confirm.`:s(r.note||'Take 12 hours to review your conversation.')}</p>
+   ${r.test_mode?r.my_ready?'<p>Waiting for your partner to finish reflection.</p>':'<button class="primary" data-gate="reflection-ready">Finish reflection (test)</button>':''}
+   ${review}${boundaries}${decline}`);
  }
- html+='</section>';
- if(d.asked?.length)html+=`<section class="card"><h2>Answer together</h2>${d.asked.map(q=>{
-  const value=d.my_answers?.[q.key]||'', partner=d.partner_answers?.[q.key];
-  const frozen=d.gate.my_confirmed||d.gate.partner_confirmed;
-  const answered=d.partner_answered?.includes(q.key);
-  return `<article class="conversation-question"><h3>${s(q.prompt)}</h3><p class="question-origin">${s(({you:'Chosen by you',partner:'Chosen by your partner',both:'Chosen by both'})[q.origin]||'Shared topic')}</p><div class="answer-columns"><form id="conversation-${s(q.key)}" data-answer="${s(q.key)}"><h4>You ${value?'<i class="icon-slot" data-icon="check" aria-hidden="true"></i>':''}</h4><label><span class="sr-only">Your answer</span>${q.kind==='scale'?`<select name="value" required ${frozen?'disabled':''}><option value="">Choose…</option>${(q.options||[]).map(o=>`<option value="${s(o)}" ${value===o?'selected':''}>${s(o.replaceAll('_',' '))}</option>`).join('')}</select>`:`<textarea name="value" required maxlength="4000" ${frozen?'disabled':''}>${s(value)}</textarea>`}</label><label class="checkbox-row"><input type="checkbox" name="share" ${d.my_sharing?.[q.key]?'checked':''} ${frozen?'disabled':''}>Share this answer once we both answer</label><button class="secondary" ${frozen?'disabled':''}>Save answer</button></form><div><h4>Your partner ${answered?'<i class="icon-slot" data-icon="check" aria-hidden="true"></i>':''}</h4><p>${partner?s(partner.replaceAll('_',' ')):answered?'Answer saved privately.':'Waiting for an answer.'}</p></div></div></article>`;
- }).join('')}</section>`;
- html+=`<section class="card"><h2>${d.gate.my_confirmed?'<i class="icon-slot" data-icon="check" aria-hidden="true"></i> ':''}Reflect and choose</h2><p>${d.report?.complete?'Both answers are saved. Review them before choosing.':'Reflection opens once all answers are saved.'}</p>${d.reflection?.test_mode?button('reflection-ready',d.reflection.my_ready?'<i class="icon-slot" data-icon="check" aria-hidden="true"></i> Reflection complete':'Finish reflection (test)',!d.report?.complete||d.reflection.my_ready):`<p>${s(d.reflection?.note||'')}</p>`}<p>You: ${d.gate.my_confirmed?'<i class="icon-slot" data-icon="check" aria-hidden="true"></i> Confirmed':'Not confirmed'} · Partner: ${d.gate.partner_confirmed?'<i class="icon-slot" data-icon="check" aria-hidden="true"></i> Confirmed':'Waiting'}</p>${button('confirm','Move to Relationship',!d.may_confirm||d.gate.my_confirmed)}${button('decline','Stay in Dating')}</section>`;
- const pre=d.my_prerequisites||{};
- html+=`<section class="card"><h2>Readiness and agreement</h2><p>Your profile: ${pre.met?'<i class="icon-slot" data-icon="check" aria-hidden="true"></i> Complete':'Needs attention'} · Partner: ${d.partner_prerequisites_met?'<i class="icon-slot" data-icon="check" aria-hidden="true"></i> Complete':'Waiting'}</p>${!pre.met?checklist(pre,s):''}<button class="secondary" data-profile="boundaries">Review boundaries</button>${button('exclusivity-ack',d.gate.my_exclusivity_ack?'<i class="icon-slot" data-icon="check" aria-hidden="true"></i> Exclusivity acknowledged':'Acknowledge exclusivity',d.gate.my_exclusivity_ack)}${d.payment&&!['paid','already_paid','not_required'].includes(d.payment.state)&&d.gate.my_confirmed&&d.gate.partner_confirmed?payCard.render(d.payment,s,{id:'entry-pay',title:'Enter relationship'}):''}<button class="secondary" id="entry-agreement" ${d.gate.my_confirmed&&d.gate.partner_confirmed&&(!d.payment||['paid','already_paid','not_required'].includes(d.payment.state))?'':'disabled'}>${d.gate.my_entry_complete?'<i class="icon-slot" data-icon="check" aria-hidden="true"></i> Review signed agreement':'Read and sign agreement'}</button><p>Partner agreement: ${d.gate.partner_entry_complete?'<i class="icon-slot" data-icon="check" aria-hidden="true"></i> Complete':'Waiting'}</p>${button('enter-relationship','Enter Relationship',!d.gate.my_confirmed||!d.gate.partner_confirmed||!pre.met||!d.partner_prerequisites_met||!d.gate.my_entry_complete||!d.gate.partner_entry_complete||!d.gate.my_exclusivity_ack||!d.gate.partner_exclusivity_ack)}</section>`;
- return html;
+ if(!g.my_confirmed||!g.my_exclusivity_ack){
+  const mismatch=d.analysis?.must_resolve?.some(item=>item.question_key==='exclusivity_check');
+  return page(1,`<h2>Ready to be exclusive?</h2>${review}${boundaries}
+    ${mismatch?'<p>Discuss your different expectations about exclusivity and update your answers before continuing.</p>':
+    `<form id="confirm-entry"><label class="checkbox-row"><input type="checkbox" required>I agree to an exclusive relationship with my partner.</label>
+    <p>Once either person confirms, conversation answers are locked.</p>
+    <button class="primary">${g.my_confirmed?'Acknowledge exclusivity':'Move to Relationship'}</button></form>`}${decline}`);
+ }
+ if(!g.partner_confirmed||!g.partner_exclusivity_ack||!d.partner_prerequisites_met)
+  return page(1,`<h2>You’ve confirmed</h2><p>Waiting for your partner to finish their review.</p>${review}${decline}`);
+ if(d.payment&&!['paid','already_paid','not_required'].includes(d.payment.state))
+  return page(2,`<p>Each person pays separately. The playbook opens once both payments are confirmed.</p>${payCard.render(d.payment,s,{id:'entry-pay',title:'Relationship entry'})}${review}`);
+ const ready=g.my_entry_complete&&g.partner_entry_complete;
+ return page(ready?3:2,`<h2>Your agreement</h2><p>You · ${g.my_entry_complete?'Complete':'To complete'}</p>
+  <p>Your partner · ${g.partner_entry_complete?'Complete':'Waiting'}</p>
+  ${ready?'<button class="primary" data-gate="enter-relationship">Enter Relationship</button>':g.my_entry_complete?'<p>Your steps are complete. Waiting for your partner.</p>':''}
+  <button class="${g.my_entry_complete?'secondary':'primary'}" id="entry-agreement">${g.my_entry_complete?'Review signed agreement':'Read and sign agreement'}</button>${review}`);
 }
+
 export function bind(root,ctx){
- const base=`/api/v1/lock-ins/${encodeURIComponent(ctx.data.lock_in_id)}/gate`;
- root.querySelector('#gate-refresh')?.addEventListener('click',()=>ctx.run(async()=>{ctx.patch(await ctx.session.get(base));await ctx.refreshJourney();}));
- const act=async(action,body={})=>{const result=await ctx.session.post(`${base}/${action}`,{...(action==='raise'?{}:{round:ctx.data.gate.round}),...body});await ctx.refreshJourney();if(result.advanced)ctx.patch({...ctx.data,gate:{...ctx.data.gate,status:'progressed'}});else ctx.patch(result);};
- root.querySelectorAll('[data-gate]').forEach(b=>b.addEventListener('click',()=>ctx.run(()=>act(b.dataset.gate,b.dataset.gate==='exclusivity-ack'?{acknowledged:true}:{}))));
- root.querySelector('#gate-ask')?.addEventListener('submit',e=>{e.preventDefault();const f=new FormData(e.target),custom=f.get('custom').trim();ctx.run(()=>act('ask',{question_keys:f.getAll('question'),...(custom?{custom_question:custom}:{})}));});
- root.querySelectorAll('[data-answer]').forEach(f=>f.addEventListener('submit',e=>{e.preventDefault();const form=new FormData(f);ctx.run(()=>act('answer',{question_key:f.dataset.answer,value:form.get('value').trim(),share_with_partner:form.has('share')}));}));
- payCard.bind(root,{open:()=>ctx.navigateTo('pay',{product:'relationship_entry',reference:ctx.data.lock_in_id,returnTo:'gate'}),openPolicy:()=>ctx.payments?.openPolicy?.()});
- root.querySelector('#entry-agreement')?.addEventListener('click',()=>ctx.navigateTo('ceremony',{lockInId:ctx.data.lock_in_id,kind:'relationship_entry',returnTo:'gate'}));
- root.querySelectorAll('[data-profile]').forEach(b=>b.addEventListener('click',()=>ctx.navigateTo(b.dataset.profile,b.dataset.field?{focusKey:b.dataset.field}:undefined)));
+ const d=ctx.data,base=`/api/v1/lock-ins/${encodeURIComponent(d.lock_in_id)}/gate`;
+ const update=async result=>{
+   if(ctx.isCurrent&&!ctx.isCurrent())return;
+   ctx.patch(result.advanced?{...d,gate:{...d.gate,status:'progressed'}}:result);
+   await ctx.refreshJourney().catch(()=>{});
+ };
+ const act=(action,body={})=>ctx.run(async()=>update(await ctx.session.post(`${base}/${action}`,{
+   ...(action==='raise'?{}:{round:d.gate.round}),...body
+ })));
+ const local=fields=>ctx.run(()=>ctx.patch({...d,_edit:null,_change:false,...fields}));
+ root.querySelectorAll('form').forEach(form=>form.addEventListener('input',()=>{
+   const refresh=root.querySelector('#gate-refresh');
+   if(refresh)refresh.disabled=true;
+ }));
+ root.querySelector('#gate-refresh')?.addEventListener('click',()=>ctx.run(async()=>update(await ctx.session.get(base))));
+ root.querySelectorAll('[data-edit]').forEach(b=>b.addEventListener('click',()=>local({_edit:b.dataset.edit})));
+ root.querySelectorAll('[data-local]').forEach(b=>b.addEventListener('click',()=>local({_change:b.dataset.local==='change'})));
+ root.querySelectorAll('[data-gate]').forEach(b=>b.addEventListener('click',async()=>{
+   const action=b.dataset.gate;
+   if(action==='decline'&&!await confirmAction({title:'Stay in Dating?',body:'This closes the relationship conversation for both of you.',confirm:'Stay in Dating',cancel:'Keep discussing'}))return;
+   if(!ctx.isCurrent||ctx.isCurrent())act(action,action==='accept-topics'?{proposal_id:d.proposal.id}:{});
+ }));
+ const ask=root.querySelector('#gate-ask');
+ if(ask){
+  const count=()=>{
+   const f=new FormData(ask), n=f.getAll('question').length+Number(!!f.get('custom').trim());
+   ask.querySelector('#selected-count').textContent=n>3?'Choose at most three, including your own question.':n+' of 3 selected';
+   ask.querySelector('.primary').disabled=n<1||n>3||ctx.busy;
+  };
+  ask.addEventListener('input',count);
+  count();
+  ask.addEventListener('submit',e=>{
+   e.preventDefault();
+   const f=new FormData(ask),custom=f.get('custom').trim();
+   act('propose-topics',{proposal_id:d.proposal?.id??null,question_keys:f.getAll('question'),...(custom?{custom_question:custom}:{})});
+  });
+ }
+ root.querySelector('#confirm-entry')?.addEventListener('submit',e=>{
+  e.preventDefault();
+  act(d.gate.my_confirmed?'exclusivity-ack':'confirm',{acknowledged:true});
+ });
+ root.querySelector('[data-answer]')?.addEventListener('submit',e=>{
+  e.preventDefault();
+  const f=new FormData(e.target), value=f.get('value')?.trim(), note=f.get('note')?.trim();
+  if(!value)return;
+  act('answer',{question_key:e.target.dataset.answer,value:note?value+'\n'+note:value,share_with_partner:f.has('share')});
+ });
+ payCard.bind(root,{open:()=>ctx.navigateTo('pay',{product:'relationship_entry',reference:d.lock_in_id,returnTo:'gate'}),openPolicy:()=>ctx.payments?.openPolicy?.()});
+ root.querySelector('#entry-agreement')?.addEventListener('click',()=>ctx.navigateTo('ceremony',{lockInId:d.lock_in_id,kind:'relationship_entry',returnTo:'gate'}));
+ root.querySelectorAll('[data-profile]').forEach(b=>b.addEventListener('click',()=>ctx.navigateTo(b.dataset.profile,{focusKey:b.dataset.field,returnTo:'gate'})));
 }

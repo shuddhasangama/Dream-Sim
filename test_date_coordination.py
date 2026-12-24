@@ -84,6 +84,54 @@ class CoordinationTests(unittest.TestCase):
         self.assertEqual(r.status_code, 200, r.json)
         return r.json['data']
 
+    def flexible(self,who):
+        for uid in ('owner','partner'):
+            row=db.fetch_one(self.conn,'User',id=uid)
+            stats=db.load_json_field(row['stats_json'],{})
+            stats['neighbourhoods']=['Any'] if uid==who else ['hsr-layout','koramangala']
+            db.insert_row(self.conn,'User',{**row,'stats_json':json.dumps(stats),
+                          'preferences_json':json.dumps({'date_areas':['Any']})})
+        os.environ['DHASHU_MANUAL_CLOCK_START']='2027-06-10T12:00'
+
+    def test_any_keeps_both_neighbourhoods_in_every_google_request(self):
+        self.flexible('partner')
+        for uid in ('owner','partner'):
+            view=self.calendar(uid)
+            self.assertEqual(set(view['booking']['shared_neighbourhoods']),{'hsr-layout','koramangala'})
+            self.assertTrue(view['booking']['search_all_shared'])
+            self.assertIsNone(view['date_neighbourhoods']['agreed'])
+        self.assertEqual(self.submit(accept_offer=True).status_code,409)
+        del self.time['neighbourhood']
+        restaurant=self.confirm(self.propose())['restaurant']
+        self.assertEqual(set(restaurant['areas']),{'HSR Layout','Koramangala'})
+        self.assertTrue(self.http.return_value.request.called)
+        for request in self.http.return_value.request.call_args_list:
+            body=json.loads(request.args[2])
+            self.assertIn('HSR Layout',body['textQuery'])
+            self.assertIn('Koramangala',body['textQuery'])
+            self.assertNotIn('MG Road',body['textQuery'])
+            self.assertIn('locationRestriction',body)
+
+    def test_reversed_any_explicit_area_narrows(self):
+        self.flexible('owner')
+        self.assertEqual(set(self.calendar()['booking']['shared_neighbourhoods']),{'hsr-layout','koramangala'})
+        self.time['neighbourhood']='koramangala'
+        self.assertEqual(self.confirm(self.propose())['restaurant']['areas'],['Koramangala'])
+
+    def test_changed_areas_require_new_proposal_and_never_fall_back_to_preview(self):
+        self.flexible('partner')
+        del self.time['neighbourhood']
+        token=self.propose()
+        row=db.fetch_one(self.conn,'User',id='partner')
+        db.insert_row(self.conn,'User',{**row,'preferences_json':json.dumps({'date_areas':['whitefield']})})
+        self.assertTrue(self.calendar()['date_neighbourhoods']['no_overlap'])
+        self.assertEqual(self.submit('partner',proposal_id=token).status_code,409)
+        db.insert_row(self.conn,'User',{**row,'preferences_json':json.dumps({'date_areas':['hsr-layout']})})
+        self.assertIsNone(self.calendar()['time_proposal'])
+        self.assertEqual(self.submit('partner',proposal_id=token).status_code,409)
+        self.http.assert_not_called()
+        self.assertEqual(self.confirm(self.propose())['restaurant']['areas'],['HSR Layout'])
+
     def test_mg_road_disjoint_dining_choices_search_after_time_confirmation(self):
         for who, budget, cuisine, diet in [('owner', 0, 'Thai', 'Jain'), ('partner', 2, 'Italian', 'Vegetarian')]:
             r = self.f.request(self.f.base+'/alignment', uid=who, method='PUT',

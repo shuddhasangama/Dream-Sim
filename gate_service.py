@@ -4,16 +4,72 @@ import async_rehearsal
 import chemistry
 import expectations
 import hashlib
+import uuid
 import ceremony
 import after_date_service
 from evolution_service import transaction,text,hours
 from api_contract import ApiError
 
 
+TOPICS = {
+    'time_together': ('Time together','Would a weekly date work for you?'),
+    'family_now': ('Family involvement','Are you comfortable involving family now?'),
+    'resolve_conflict': ('Talking through conflict','Would you like to talk through disagreements the same day?'),
+    'future_plans': ('Future plans','Are you ready to discuss long-term plans?'),
+    'meet_friends': ('Meeting friends','Would you like to meet each other’s friends soon?'),
+    'money_together': ('Money','Are you comfortable discussing money together?'),
+}
+CHOICES = ['Comfortable','It depends','Let’s discuss','Not ready yet']
+QUICK = [{'key':k,'label':label,'text':prompt,'kind':'choice','options':CHOICES}
+         for k,(label,prompt) in TOPICS.items()]
+
+
 def questions_for(conn,lid):
-    return stage_gate.STAGE_GATE_QUESTIONS + [
+    return stage_gate.STAGE_GATE_QUESTIONS + QUICK + [
         {'key':a['question_key'],'text':a['custom_question'],'kind':'text','category':'custom'}
         for a in db.fetch_all(conn,'GateAsk',pair_id=lid) if a.get('custom_question')]
+
+
+def topic_proposal(current,uid):
+    # Versioned IDs distinguish new, mutually reviewed lists from in-flight legacy rounds.
+    if not current or not all(a['id'].startswith('topics:') for a in current):
+        return None
+    current.sort(key=lambda a:a['id'])
+    return {'id':current[0]['id'].split(':')[1],
+            'mine':current[0]['asked_by']==uid,
+            'accepted':all(a.get('also_asked_by') for a in current)}
+
+
+def review_topics(conn,uid,lid,gate,view,body,action,clock):
+    previous=view['proposal']
+    if gate['confirm_a'] or gate['confirm_b'] or (previous and previous['accepted']):
+        raise ApiError('round_started','These topics are already agreed.',409)
+    if view['asked'] and not previous:
+        raise ApiError('round_started','Continue your existing conversation.',409)
+    if body['proposal_id']!=(previous['id'] if previous else None):
+        raise ApiError('stale_round','The topics changed. Refresh to review them.',409)
+    asks=db.fetch_all(conn,'GateAsk',pair_id=lid,round_no=body['round'])
+    if action=='accept-topics':
+        if not previous or previous['mine']:
+            raise ApiError('invalid_proposal','Only your partner can accept your proposal.',409)
+        for ask in asks:
+            db.insert_row(conn,'GateAsk',{**ask,'also_asked_by':uid})
+        return
+    keys=body['question_keys']
+    custom=body.get('custom_question')
+    if custom is not None:
+        custom=text(custom,'custom_question',300)
+    if (not isinstance(keys,list) or not 1<=len(keys)+bool(custom)<=3
+            or any(not isinstance(k,str) or k not in (*TOPICS,'exclusivity_check') for k in keys)
+            or len(set(keys))!=len(keys)):
+        raise ApiError('validation_error','Choose one to three different topics.',400)
+    rev=uuid.uuid4().hex
+    for ask in asks:
+        db.delete_row(conn,'GateAsk',ask['id'])
+    for n,key in enumerate(keys+(['custom_'+rev] if custom else [])):
+        db.insert_row(conn,'GateAsk',dict(id=f'topics:{rev}:{n}',pair_id=lid,round_no=body['round'],
+            asked_by=uid,question_key=key,asked_at=str(clock),
+            custom_question=custom if key.startswith('custom_') else None))
 
 
 def state(conn,uid,lid,clock):
@@ -24,11 +80,14 @@ def state(conn,uid,lid,clock):
         after_date_service.pair(conn,uid,lid)
     role='a' if uid==pair['user_a'] else 'b'
     other='b' if role=='a' else 'a'
-    if not gate:return {'lock_in_id':lid,'gate':None,'questions':stage_gate.STAGE_GATE_QUESTIONS}
+    if not gate:return {'lock_in_id':lid,'gate':None,'questions':stage_gate.STAGE_GATE_QUESTIONS + QUICK}
     asks=db.fetch_all(conn,'GateAsk',pair_id=lid)
-    keys=[a['question_key'] for a in asks if a['round_no']==(gate.get('round_no') or 1)]
+    current=[a for a in asks if a['round_no']==(gate.get('round_no') or 1)]
+    proposal=topic_proposal(current,uid)
+    keys=[a['question_key'] for a in current]
     rows={side:db.fetch_all(conn,'GateResponse',pair_id=lid,user_id=pair['user_'+side]) for side in ('a','b')}
     answers={side:{r['question_key']:r['readiness_scale'] or r['answer_text'] for r in rows[side]} for side in rows}
+    shared_keys={r['question_key'] for r in rows[role] if r.get('share_with_partner')}
     analysis=stage_gate.analyze_gate(lid,rows['a'],rows['b'])
     # Guru prompts directed at a partner are private too.
     analysis['guru_prompts']=[p for p in analysis['guru_prompts'] if p['for']==role]
@@ -47,10 +106,7 @@ def state(conn,uid,lid,clock):
     pace=next((r for r in entries if r['key']==expectations.PACE),{})
     at=pace.get('updated_at_hours')
     now=hours(clock)
-    if (at is not None and async_rehearsal.enabled() and after_date_service.simulation_allowed(conn,uid)
-            and gate.get('reflection_ready_a') and gate.get('reflection_ready_b')):
-        now=max(now,at+expectations.HEALTH_OPENS_AFTER_HOURS)
-    mine.update(pacing=expectations.state({r['key']:r['value'] for r in entries},at,now),
+    mine.update(pacing=expectations.state({r['key']:r['value'] for r in entries},at,now,relationship_review=gate['status']=='open'),
                 stats_total=len(vision.MANDATORY_STATS_FIELDS),
                 boundaries_total=len(chemistry.MANDATORY_KEYS)+len(chemistry.INTIMACY_MANDATORY_KEYS))
     questions=questions_for(conn,lid)
@@ -68,13 +124,15 @@ def state(conn,uid,lid,clock):
         'my_entry_complete':after_date_service.complete(conn,uid,lid,ceremony.RELATIONSHIP_ENTRY),
         'partner_entry_complete':after_date_service.complete(conn,pair['user_'+other],lid,ceremony.RELATIONSHIP_ENTRY),
         'my_exclusivity_ack':bool(gate['exclusivity_ack_'+role]),'partner_exclusivity_ack':bool(gate['exclusivity_ack_'+other])},
+        'proposal':proposal,
         'questions':questions,'asked':[{'key':k,'prompt':lookup[k]['text'],'kind':lookup[k]['kind'],'options':lookup[k].get('options',[]),
             'origin':next(('both' if a.get('also_asked_by') else 'you' if a['asked_by']==uid else 'partner') for a in asks if a['question_key']==k and a['round_no']==(gate.get('round_no') or 1))} for k in keys],
         'my_questions_submitted':any(uid in (a['asked_by'],a.get('also_asked_by')) and a['round_no']==(gate.get('round_no') or 1) for a in asks),
         'my_answers':answers[role],
         'my_sharing':{r['question_key']:bool(r.get('share_with_partner')) for r in rows[role]},
         'partner_answers':{r['question_key']:(r['readiness_scale'] or r['answer_text']) for r in rows[other]
-            if r.get('share_with_partner') and answers[role].get(r['question_key']) and answers[other].get(r['question_key'])},
+            if r['question_key'] in keys and r.get('share_with_partner') and answers[role].get(r['question_key']) and answers[other].get(r['question_key'])
+            and (not proposal or r['question_key'] in shared_keys)},
         'partner_answered':[k for k,v in answers[other].items() if v], 'report':report,
         'analysis':analysis,'reflection':reflection,
         'may_confirm':report['complete'] and reflection['may_commit'],
@@ -102,6 +160,11 @@ def action(conn,uid,lid,action,body,clock,today):
         if type(body.get('round')) is not int or body['round']!=(gate.get('round_no') or 1):
             raise ApiError('stale_round','Use the current gate round.',409)
         view=state(conn,uid,lid,clock)
+        if action in ('propose-topics','accept-topics'):
+            return review_topics(conn,uid,lid,gate,view,body,action,clock)
+        proposal=view['proposal']
+        if proposal and (action=='ask' or (action!='decline' and not proposal['accepted'])):
+            raise ApiError('round_started','Agree on your shared topics first. Refresh the conversation.',409)
         if action=='ask':
             keys=body.get('question_keys')
             custom=body.get('custom_question')
@@ -135,13 +198,15 @@ def action(conn,uid,lid,action,body,clock,today):
             share=body.get('share_with_partner',False)
             if type(share) is not bool:raise ApiError('validation_error','Choose whether to share your answer.')
             value=body.get('value')
+            if question['kind']=='choice' and (not isinstance(value,str) or value.partition('\n')[0] not in CHOICES):
+                raise ApiError('validation_error','Select one of the four answers.')
             if value is not None:
                 value=text(value,'value')
                 if question['kind']=='scale' and value not in question['options']:raise ApiError('validation_error','Choose a listed scale option.')
             old=db.fetch_one(conn,'GateResponse',pair_id=lid,user_id=uid,question_key=key)
             if old and (old['readiness_scale'] or old['answer_text'])==value and bool(old.get('share_with_partner'))==share:return
             if gate['confirm_a'] or gate['confirm_b']:raise ApiError('confirmation_frozen','Answers cannot change after confirmation.',409)
-            row=stage_gate.submit_gate_response(lid,uid,'open_question' if key.startswith('custom_') else key,readiness_scale=value if question['kind']=='scale' else None,answer_text=value if question['kind']=='text' else None)
+            row=stage_gate.submit_gate_response(lid,uid,'open_question' if key.startswith('custom_') or key in TOPICS else key,readiness_scale=value if question['kind']=='scale' else None,answer_text=value if question['kind']!='scale' else None)
             row['question_key']=key
             row['share_with_partner']=int(share)
             db.insert_row(conn,'GateResponse',{'id':f'{lid}:{uid}:{key}',**row})
@@ -155,6 +220,10 @@ def action(conn,uid,lid,action,body,clock,today):
             if not view['may_confirm']:raise ApiError('reflection_required','Both partners must answer and complete the reflection interval.',409)
             if stage_gate.has_unresolved_exclusivity_mismatch(view['analysis']):raise ApiError('exclusivity_mismatch','Resolve exclusivity expectations first.',409)
             gate['confirm_'+role]=1
+            if 'acknowledged' in body:
+                if body['acknowledged'] is not True:
+                    raise ApiError('validation_error','Explicit acknowledgement required.')
+                gate['exclusivity_ack_'+role]=1
         elif action=='decline':gate=stage_gate.resolve_gate(gate,'declined',str(clock))
         elif action=='exclusivity-ack':
             if body.get('acknowledged') is not True:raise ApiError('validation_error','Explicit acknowledgement required.')

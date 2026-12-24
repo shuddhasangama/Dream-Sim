@@ -24,7 +24,7 @@ function choices(data, safe, payLocked) {
     const area = areas.find(a=>a.id===p.neighbourhood) ||
       data.date_neighbourhoods?.options?.find(a=>a.id===(p.neighbourhood || data.date_neighbourhoods.agreed));
     return `<section class="card"><h2>${p.mine?'Your proposed time':'Your match’s suggestion'}</h2>
-      <p>${safe(p.day)} · ${safe(MEAL_LABELS[p.meal_slot])} · ${safe(mealTimes[p.meal_slot])}${area?' · '+safe(area.name):''}</p>
+      <p>${safe(p.day)} · ${safe(MEAL_LABELS[p.meal_slot])} · ${safe(mealTimes[p.meal_slot])}${area?' · '+safe(area.name):booking?.search_all_shared?' · '+shared.map(a=>safe(a.name)).join(' or '):''}</p>
       ${p.mine ? '<p role="status">Waiting for your match to confirm.</p>' :
         `<button class="primary confirm-slot" type="button" data-day="${safe(p.day)}" data-meal="${safe(p.meal_slot)}" data-proposal="${safe(p.id)}" data-area="${safe(p.neighbourhood||'')}">Accept and confirm</button>`}
       <p class="hint">Changing availability clears this proposal.</p></section>`;
@@ -39,7 +39,7 @@ function choices(data, safe, payLocked) {
         ${!flexible && booking && !booking.ready ? 'disabled' : ''} style="width:auto;margin:0">Propose</button></div>`;
   }
   function options(times, places, flexible) {
-    const location = places.length > 1 ? `<label>Meeting area<select id="proposed-area">${places.map(a =>
+    const location = places.length > 1 ? `<label>Meeting area<select id="proposed-area">${booking?.search_all_shared?'<option value="">All shared areas</option>':''}${places.map(a =>
       `<option value="${safe(a.id)}">${safe(a.name)}</option>`).join('')}</select></label>` : '';
     return location + times.map(slot => button(slot, places.length === 1 ? places[0] : null, flexible)).join('');
   }
@@ -93,17 +93,19 @@ export function render(ctx) {
       ${alignment.my_missing.length ? `<p class="warn">Still needed: ${alignment.my_missing.map(safe).join(', ')}</p>` : ''}
       ${alignment.partner_missing.length ? `<p class="hint">Waiting on your match for: ${alignment.partner_missing.map(safe).join(', ')}</p>` : ''}
       <form id="alignment-form"><fieldset ${!data.editable ? 'disabled' : ''}>
+        ${neighbourhoods?.no_overlap?'<p role="status">No shared neighbourhood yet. Review your areas for this date.</p>':''}
         <div class="field"><label>Diet</label>
           <select name="diet">${alignment.options.diet.map((d) => `<option value="${safe(d)}" ${d === alignment.mine.diet ? 'selected' : ''}>${safe(dietLabel(d))}</option>`).join('')}</select>
         </div>
         <div class="field"><label>Budget</label><div class="chips">${alignment.options.budget.map((b) => `<label class="checkbox-row"><input type="checkbox" name="budget" value="${safe(b)}" ${asArray(alignment.mine.budget).includes(b) ? 'checked' : ''}> ${safe(b)}</label>`).join('')}</div></div>
         <div class="field"><label>Cuisine</label><div class="chips">${alignment.options.cuisine.map((c) => `<label class="checkbox-row"><input type="checkbox" name="cuisine" value="${safe(c)}" ${asArray(alignment.mine.cuisine).includes(c) ? 'checked' : ''}> ${safe(c)}</label>`).join('')}</div></div>
         ${neighbourhoods?.agreed ? `<p>Agreed meeting area · <strong>${safe(neighbourhoods.options[0]?.name || 'Unavailable — contact support')}</strong></p><input type="hidden" name="date_neighbourhood" value="${safe(neighbourhoods.agreed)}">` : neighbourhoods?.options?.length ? areaChoices({places:neighbourhoods.options,chosen:asArray(neighbourhoods.mine),safe,name:'date_neighbourhood',legend:'Date neighbourhoods · up to five',dropdown:true}) : ''}
+        ${neighbourhoods?.shared_names?.length?`<p>Shared date areas · ${neighbourhoods.shared_names.map(safe).join(' or ')}</p>`:''}
         <button class="secondary" type="submit">Save preferences</button></fieldset>
       </form>
     </details>
 
-    ${booking && !neighbourhoods?.options?.length ? `<section class="card"><h2>Where to meet · choose up to 5 areas</h2><p role="status">${safe(waitingForSlots && ['no_slot_overlap','your_slots','waiting_slots'].includes(booking.state) ? 'Choose areas where you would like to meet.' : booking.message)}</p><p class="hint">These areas apply to all your selected time slots.</p>
+    ${booking && !neighbourhoods?.options?.length && !neighbourhoods?.shared_names?.length ? `<section class="card"><h2>Where to meet · choose up to 5 areas</h2><p role="status">${safe(waitingForSlots && ['no_slot_overlap','your_slots','waiting_slots'].includes(booking.state) ? 'Choose areas where you would like to meet.' : booking.message)}</p><p class="hint">These areas apply to all your selected time slots.</p>
       ${booking.market ? `<p class="hint">${safe(booking.market.city)} · Restaurant search will use shared neighbourhoods, within 1–3 km.</p>` : ''}
       ${booking.editable && booking.neighbourhoods.length ? `<form id="neighbourhood-form"><div class="chips">${booking.neighbourhoods.map(p => `<label class="checkbox-row"><input type="checkbox" name="neighbourhood" value="${safe(p.id)}" ${booking.mine.includes(p.id) ? 'checked' : ''}> ${safe(p.name)}</label>`).join('')}</div><p class="hint">Save the areas you are comfortable meeting in. These are the areas you offer for this date.</p><button class="secondary" type="submit">Save neighbourhoods</button></form>` : ''}
       ${booking.shared_neighbourhoods?.length ? `<p>Shared areas: ${booking.neighbourhoods.filter(p => booking.shared_neighbourhoods.includes(p.id)).map(p => safe(p.name)).join(', ')}</p>` : ''}

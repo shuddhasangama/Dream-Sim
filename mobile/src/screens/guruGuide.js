@@ -96,6 +96,7 @@ export function render({data, safe, journey}) {
   if (!data) return skeleton('guru');
   const options = starters(data.date_context?.shared_activities);
   const [topic, question] = options[0];
+  const sharingPair=data.date_context?.sharing_pair_id || data.sharing_pair_id;
   const review = (data.date_context?.phase || data.topic_stage) === 'next_step_agreement';
   return `<div class="guru-guide">
     <section class="p-guru-header guru-head">
@@ -104,9 +105,9 @@ export function render({data, safe, journey}) {
       <button type="button" class="text-button guru-help-link" aria-controls="guru-support" aria-expanded="false">Need help?</button>
     </section>
     ${debrief(data, journey, safe)}
-    ${section('sharing',data.date_context?.sharing_pair_id?'sliders':'lock','Sharing &amp; invitations',
-      'Consent &amp; boundaries · Optional',data.date_context?.sharing_pair_id ?
-      `<div data-pair="${safe(data.date_context.sharing_pair_id)}"><div data-exchanges></div><p role="status" data-result></p>
+    ${section('sharing',sharingPair?'sliders':'lock','Sharing &amp; invitations',
+      'Consent &amp; boundaries · Optional',sharingPair ?
+      `<div data-pair="${safe(sharingPair)}"><div data-exchanges></div><p role="status" data-result></p>
       <button class="text-button" type="button" data-update>Refresh choices</button></div>` :
       '<p>Once you both complete your first Date Debrief and choose to keep dating, you can invite each other out or exchange contact details here.</p>')}
     ${section('starter','heart','Conversation starter',safe(topic),`
