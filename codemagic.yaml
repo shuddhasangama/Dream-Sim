@@ -185,6 +185,7 @@ workflows:
           rm -rf ios
           npx cap add ios
           npx cap sync ios
+          python3 scripts/configure-ios-version.py
           python3 scripts/configure-ios-privacy.py
           python3 scripts/configure-ios-scenes.py
           python3 scripts/test_ios_scenes.py

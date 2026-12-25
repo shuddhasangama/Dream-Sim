@@ -8,6 +8,8 @@ ext {
     androidxCoordinatorLayoutVersion = '1.3.0'
     androidxCoreVersion = '1.17.0'
     androidxFragmentVersion = '1.8.9'
+    // Capacitor Camera uses this override. 1.14 guards the legacy system bar colors on API 35+.
+    androidxMaterialVersion = '1.14.0'
     coreSplashScreenVersion = '1.2.0'
     androidxWebkitVersion = '1.14.0'
     junitVersion = '4.13.2'
