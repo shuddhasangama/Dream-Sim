@@ -113,7 +113,7 @@
 #verify-face-refresh + details>.verify-fold-summary{margin-inline-start:38px}
 @media(max-width:400px){
   #verify-face-refresh + details>.verify-fold-summary{grid-template-columns:minmax(0,1fr) 22px;row-gap:3px;padding-block:6px}
-  #verify-face-refresh + details>.verify-fold-summary .bgv-badge{grid-column:1;justify-self:start}
+  #verify-face-refresh + details>.verify-fold-summary .bgv-badge{grid-column:1;justify-self:start;max-width:100%}
   #verify-face-refresh + details>.verify-fold-summary .verify-chevron{grid-column:2;grid-row:1 / span 2}
 }
 .verification-sequence .verify-lock{width:100%;min-height:48px;display:flex;justify-content:space-between;align-items:center;text-align:left;background:none;border:0;padding:0;color:var(--v-grey);margin:0;opacity:1}

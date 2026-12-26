@@ -274,7 +274,7 @@ export function render({data,safe,busy=false,journey,onboarding=false}) {
     ${employment&&bundle.pan_retry_available?keep('digilocker',PAN_MISSING):''}`
     :stepOf('digilocker').status==='locked'?'':keep('digilocker',digilocker.render(data.digilocker,safe,true));
   const faceBody=identity?`${keep('face',faceMatch.render(data.face,safe,true))}
-    ${['not_matched','unknown','outcome_unknown','unavailable','expired'].includes(data.face?.state)&&!data.face?.can_retry&&!data.face?.can_restart?`<p class="hint">${data.face?.state==='not_matched'?'This does not mean your identity failed.':PLAIN.outcome_unknown} If you need help, write to <a href="mailto:hello@dhashu.com">hello@dhashu.com</a>.</p>`:''}`:'';
+    ${['not_matched','unknown','outcome_unknown','unavailable','expired'].includes(data.face?.state)&&!data.face?.can_retry&&!data.face?.can_restart?`<p class="hint">${data.face?.state==='not_matched'?'This does not mean your identity failed.':PLAIN.outcome_unknown}</p>`:''}`:'';
   const avatarBody=stepOf('avatar').status==='locked'?'':`<div id="verification-avatar-body">${data.avatar?keep('avatar',avatarScreen.render({data:data.avatar,safe,busy,embedded:true})):'<p>Avatar status unavailable.</p>'}</div>`;
   const consent=identity&&bundle.enabled&&!bundle.consented&&!data.verified;
   const hasResults=checkRows.some(r=>['done','team','attention'].includes(r.status));
@@ -296,8 +296,14 @@ export function render({data,safe,busy=false,journey,onboarding=false}) {
   const stepCards=list.map(step=>{
     const {key,status}=step;
     const title=key==='avatar'?'Your avatar':step.name;
-    if(key==='face' && data._returning==='digilocker' && stepOf('payment').status==='done'){
-      return `<details open class="verification-fold" id="verification-face" data-step-card="face">
+    const preparing=key==='face'&&data._returning==='digilocker'&&stepOf('payment').status==='done';
+    const waitingForFace=key==='face'&&stepOf('digilocker').status==='done'&&status!=='done'&&(
+      status==='working'||status==='team'||data.face?.state==='pending'||!data.face||
+      (['not_started','reset'].includes(data.face.state)&&(!data.face.reference_ready||!data.face.can_request)));
+    const refreshFace=preparing||waitingForFace
+      ? `<button type="button" id="verify-face-refresh" aria-label="Refresh live face check" ${busy?'disabled':''}>${ICON_SLOT('refresh')}</button>` : '';
+    if(preparing){
+      return `${refreshFace}<details open class="verification-fold has-chevron" id="verification-face" data-step-card="face">
         ${summary(title,'working',false,'Preparing')}<p role="status">Preparing your face check. Waiting for your DigiLocker photo…</p></details>`;
     }
     if(status==='locked'&&(key!=='checks'||!identity||stepOf('payment').status!=='done')){
@@ -306,8 +312,6 @@ export function render({data,safe,busy=false,journey,onboarding=false}) {
     const id='verification-'+key;
     const label=key==='payment'&&paymentSkipped?'Not required':status==='working'?'In progress':undefined;
     const auto=(here?.key===key&&key!=='checks')||status==='attention'||(key==='checks'&&consent)||(key==='digilocker'&&identity&&here?.key==='face');
-    const refreshFace=key==='face'&&stepOf('digilocker').status==='done'&&status!=='done'
-      ? `<button type="button" id="verify-face-refresh" aria-label="Refresh live face check" ${busy?'disabled':''}>${ICON_SLOT('refresh')}</button>` : '';
     return `${refreshFace}<details class="verification-fold has-chevron${status==='done'?' verify-done':''}" id="${id}" data-step-card="${key}" ${foldOpen(id,auto)}>
       ${summary(title,status,false,label)}
       ${bodies[key]||`<p class="hint">${safe(step.text)}</p>`}
