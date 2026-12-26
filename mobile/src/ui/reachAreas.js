@@ -109,8 +109,9 @@ export function bindAreaDropdown(root, {session,run,patch,data}) {
   drop.addEventListener('toggle',()=>{
     if (!drop.open) { form.reset(); filter(); sync(false); }
     else {
-      const bottom = root.querySelector('.p-tabbar')?.getBoundingClientRect().top || window.innerHeight;
-      if (drop.getBoundingClientRect().bottom > bottom) drop.scrollIntoView({block:'start'});
+      const bottom = drop.ownerDocument.querySelector('.p-tabbar')?.getBoundingClientRect().top || window.innerHeight;
+      const overlap = apply.getBoundingClientRect().bottom + 8 - bottom;
+      if (overlap > 0) window.scrollBy(0, Math.ceil(overlap));
     }
   });
   form.addEventListener('submit',e=>{

@@ -306,7 +306,9 @@ export function render({data,safe,busy=false,journey,onboarding=false}) {
     const id='verification-'+key;
     const label=key==='payment'&&paymentSkipped?'Not required':status==='working'?'In progress':undefined;
     const auto=(here?.key===key&&key!=='checks')||status==='attention'||(key==='checks'&&consent)||(key==='digilocker'&&identity&&here?.key==='face');
-    return `<details class="verification-fold has-chevron${status==='done'?' verify-done':''}" id="${id}" data-step-card="${key}" ${foldOpen(id,auto)}>
+    const refreshFace=key==='face'&&stepOf('digilocker').status==='done'&&status!=='done'
+      ? `<button type="button" id="verify-face-refresh" aria-label="Refresh live face check" ${busy?'disabled':''}>${ICON_SLOT('refresh')}</button>` : '';
+    return `${refreshFace}<details class="verification-fold has-chevron${status==='done'?' verify-done':''}" id="${id}" data-step-card="${key}" ${foldOpen(id,auto)}>
       ${summary(title,status,false,label)}
       ${bodies[key]||`<p class="hint">${safe(step.text)}</p>`}
     </details>`;
@@ -396,9 +398,10 @@ export function bind(root,ctx) {
     }).catch(()=>{}); // Normal polling and manual refresh remain available.
   }
   if(ctx.busy)root.querySelectorAll?.('button,input,select,textarea').forEach(el=>{el.disabled=true;});
-  const refresh=async()=>{
+  const refresh=async(openFace=false)=>{
     const next=await load(session);
     const folds=[...root.querySelectorAll?.('.verification-fold[open]')||[]].map(e=>e.id);
+    if(openFace&&next.face?.state!=='matched'&&!folds.includes('verification-face'))folds.push('verification-face');
     if(ctx.data?.face?.state!=='matched'&&next.face?.state==='matched'&&next.avatar?.can_capture&&!folds.includes('verification-avatar'))folds.push('verification-avatar');
     patch({...next,...(next.avatar?.can_capture&&ctx.data?.avatar?._stagedSelfie?{avatar:{...next.avatar,_stagedSelfie:ctx.data.avatar._stagedSelfie,_avatarConsent:ctx.data.avatar._avatarConsent}}:{}),_verificationFolds:folds});
   };
@@ -442,6 +445,7 @@ export function bind(root,ctx) {
   }});
   root.querySelector('#bgv-check-refresh')?.addEventListener('click',()=>run(refresh));
   root.querySelector('#bgv-refresh')?.addEventListener('click',()=>run(refresh));
+  root.querySelector('#verify-face-refresh')?.addEventListener('click',()=>run(()=>refresh(true)));
   root.querySelector('#verify-go-home')?.addEventListener('click',()=>{try{Promise.resolve(need('navigateTo')('dashboard')).catch(shown);}catch(e){shown(e);}});
   root.querySelector('#digilocker-pan-retry')?.addEventListener('click',()=>run(async()=>{await session.post('/api/v1/verification/digilocker/pan-retry',{});await refresh();}));
   root.querySelectorAll?.('form input,form select,form textarea').forEach(input=>input.addEventListener('input',()=>{ctx.data._verificationEditing=true;}));

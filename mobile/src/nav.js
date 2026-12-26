@@ -113,6 +113,9 @@ export function wireKeyboardScroll(win = globalThis) {
   const reveal = () => {
     const field = doc.activeElement;
     if (!field?.matches?.('input,textarea,select')) return;
+    // Filter taps do not open the keyboard. Keep the list and its save action in place.
+    if (field.matches('input[type=checkbox],input[type=radio],input[type=range]') &&
+        field.closest('.reach-filter-review,.reach-sheet,.reach-areas,.area-picker,#date-prefs-form,#neighbourhood-form')) return;
     const {el, block} = keyboardTarget(field, visible(), header());
     el.scrollIntoView({block, behavior: win.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'});
   };
