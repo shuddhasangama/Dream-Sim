@@ -124,13 +124,22 @@ test('no mobile source file contains the production server address', () => {
   assert.deepEqual(offenders, []);
 });
 
-test('the release config (codemagic.yaml) is the one place the production URL lives, in every workflow', () => {
+test('only the manual Android simulation workflow uses the simulation API', () => {
   const yaml = read(join(REPO, 'codemagic.yaml'));
-  const workflows = yaml.split(/\r?\n(?=  [a-z][\w-]*:\s*$)/m).filter(block => /^\s*name: DhaShu/m.test(block));
-  assert.equal(workflows.length, 3);
-  for (const block of workflows) {
-    assert.match(block, new RegExp(`\\n        VITE_API_BASE_URL: "${PROD.replace(/\./g, '\\.')}"\\r?\\n`), block.split('\n')[0]);
+  const workflows = yaml.split(/\r?\n(?=  [a-z][\w-]*:\s*$)/m).slice(1);
+  const targets = new Map(workflows.map(block => [block.split(':')[0].trim(), block]));
+  assert.deepEqual([...targets.keys()].sort(), ['android-beta', 'android-play', 'android-simulation', 'ios-testflight']);
+  const sim = 'https://dream-sim-simulation.up.railway.app';
+  for (const [id, block] of targets) {
+    const expected = id === 'android-simulation' ? sim : PROD;
+    assert.deepEqual([...block.matchAll(/^        VITE_API_BASE_URL: "([^"]+)"/gm)].map(m => m[1]), [expected], id);
   }
+  const block = targets.get('android-simulation');
+  assert.ok(!block.includes(PROD));
+  assert.doesNotMatch(block, /^    (publishing|triggering):/m);
+  assert.match(block, /android_signing:\s+- dhashu-upload/);
+  assert.match(block, /\*play-tests[\s\S]*\*play-bundle[\s\S]*\*play-check-firebase[\s\S]*check_simulation_bundle\.py/);
+  assert.match(block, /mobile\/artifacts\/DhaShu-SIMULATION-\*\.aab/);
 });
 
 test('main.js takes its server only from apiConfig; index.html CSP uses the build placeholder', () => {

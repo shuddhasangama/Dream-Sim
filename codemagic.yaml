@@ -16,11 +16,14 @@ workflows:
         # `npm run build` fails loudly if this is missing, non-https or private.
         VITE_API_BASE_URL: "https://dream-sim-production.up.railway.app"
     scripts:
-      - name: Install npm dependencies
+      - &play-install
+        name: Install npm dependencies
         script: cd "$CM_BUILD_DIR/mobile" && npm ci
-      - name: Run mobile tests
+      - &play-tests
+        name: Run mobile tests
         script: cd "$CM_BUILD_DIR/mobile" && npm test
-      - name: Firebase config for push (from a secure variable; never in git)
+      - &play-firebase
+        name: Firebase config for push (from a secure variable; never in git)
         script: |
           set -e
           # push batch: GOOGLE_SERVICES_JSON = base64 of google-services.json (docs/PUSH.md).
@@ -45,14 +48,16 @@ workflows:
               sys.exit(f'google-services.json is for {project} / {packages}; expected dhashu-3b19a / com.dhashu.app')
           print('google-services.json written (dhashu-3b19a, com.dhashu.app)')
           PY
-      - name: Build and sync Android
+      - &play-sync
+        name: Build and sync Android
         script: |
           set -e
           cd "$CM_BUILD_DIR/mobile"
           npm run build
           npx cap sync android
           npx capacitor-assets generate --android
-      - name: Build signed Play bundle
+      - &play-bundle
+        name: Build signed Play bundle
         script: |
           set -e
           : "${CM_KEYSTORE_PATH:?Missing signing keystore}"
@@ -65,7 +70,8 @@ workflows:
           chmod +x gradlew
           [ "${VITE_PUSH_ENABLED:-1}" = "0" ] || export DHASHU_REQUIRE_FIREBASE=1   # app/build.gradle fails without Firebase
           ./gradlew bundleRelease -PbuildNumber="$PROJECT_BUILD_NUMBER" --stacktrace
-      - name: Verify Firebase is inside the Play bundle
+      - &play-check-firebase
+        name: Verify Firebase is inside the Play bundle
         script: |
           set -e
           [ "${VITE_PUSH_ENABLED:-1}" = "0" ] && { echo "push switched off for this build: skipped"; exit 0; }
@@ -74,6 +80,45 @@ workflows:
     artifacts:
       - mobile/android/app/build/outputs/bundle/release/*.aab
     # Download and upload the first bundle manually to Play internal testing.
+  android-simulation:
+    name: DhaShu Android 1.0.1 Simulation - Closed Testing Only
+    max_build_duration: 45
+    instance_type: mac_mini_m2
+    environment:
+      groups:
+        - firebase_android
+      node: 22
+      java: 21
+      android_signing:
+        - dhashu-upload
+      vars:
+        # Railway holds the dating clock. Keep the handset's local controls off.
+        DHASHU_SIMULATED_CLOCK: "false"
+        VITE_API_BASE_URL: "https://dream-sim-simulation.up.railway.app"
+    scripts:
+      - name: Check simulation target before building
+        script: |
+          set -eu
+          test "$VITE_API_BASE_URL" = "https://dream-sim-simulation.up.railway.app" || {
+            echo "Refusing to build for a different API" >&2
+            exit 1
+          }
+      - *play-install
+      - *play-tests
+      - *play-firebase
+      - *play-sync
+      - *play-bundle
+      - *play-check-firebase
+      - name: Verify packaged simulation API and label the closed test bundle
+        script: |
+          set -eu
+          cd "$CM_BUILD_DIR/mobile"
+          bundle=android/app/build/outputs/bundle/release/app-release.aab
+          python3 scripts/check_simulation_bundle.py "$bundle"
+          mkdir -p artifacts
+          cp "$bundle" "artifacts/DhaShu-SIMULATION-1.0.1-$PROJECT_BUILD_NUMBER.aab"
+    artifacts:
+      - mobile/artifacts/DhaShu-SIMULATION-*.aab
   android-beta:
     name: DhaShu Android APK Beta
     max_build_duration: 45
